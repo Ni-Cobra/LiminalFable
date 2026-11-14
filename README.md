@@ -12,6 +12,14 @@ node serve.mjs          # then open http://localhost:5173
 Any static file server works (`python3 -m http.server`); it just can't be opened from `file://`.
 Nothing to install: three.js is vendored in `vendor/`.
 
+## Build a distributable
+
+```
+npm run dist            # writes dist/ (index.html, src/, vendor/) — a static site, host it anywhere
+```
+
+There is no bundling step; `dist/` is just the files the browser needs, without tests or tooling.
+
 ## Controls
 
 `WASD` / `ZQSD` (or arrows) move · mouse look · `Shift` run · click to enter, `Esc` to release the mouse.

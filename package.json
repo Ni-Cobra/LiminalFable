@@ -1,1 +1,11 @@
-{ "name": "liminal-fable", "version": "1.0.0", "private": true, "type": "module", "scripts": { "start": "node serve.mjs", "test": "node test/gen.test.mjs" } }
+{
+  "name": "liminal-fable",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node serve.mjs",
+    "test": "node test/gen.test.mjs",
+    "dist": "rm -rf dist && mkdir dist && cp -r index.html src vendor dist/"
+  }
+}
