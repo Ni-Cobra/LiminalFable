@@ -1,0 +1,300 @@
+// Everything you hear is synthesised: tube hum that follows the light, room tone, footsteps per
+// surface, water, far-off events, a faint tune from somewhere else, and the pull of the exit.
+
+export class GameAudio {
+  constructor() {
+    this.ctx = null; this.level = -1; this.pending = null;
+    this.amb = null; this.t = 0;
+    this.nextEvent = 8; this.nextDrip = 2; this.nextTune = 45;
+    this.tunePan = Math.random() * 1.6 - 0.8;
+    this.flickWas = 1; this.ended = false;
+  }
+  start() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ctx = (this.ctx = new AC());
+    this.master = ctx.createGain(); this.master.gain.value = 0;
+    this.muffle = ctx.createBiquadFilter(); this.muffle.type = 'lowpass'; this.muffle.frequency.value = 20000;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = 0.01; comp.release.value = 0.3;
+    this.master.connect(this.muffle); this.muffle.connect(comp); comp.connect(ctx.destination);
+    this.dry = ctx.createGain(); this.dry.connect(this.master);
+    this.send = ctx.createGain();
+    this.conv = ctx.createConvolver();
+    this.wet = ctx.createGain(); this.wet.gain.value = 0.3;
+    this.send.connect(this.conv); this.conv.connect(this.wet); this.wet.connect(this.master);
+    const sr = ctx.sampleRate;
+    this.white = ctx.createBuffer(1, sr * 3, sr);
+    this.brown = ctx.createBuffer(1, sr * 5, sr);
+    const w = this.white.getChannelData(0), b = this.brown.getChannelData(0);
+    for (let i = 0; i < w.length; i++) w[i] = Math.random() * 2 - 1;
+    let acc = 0;
+    for (let i = 0; i < b.length; i++) { acc = (acc + 0.02 * (Math.random() * 2 - 1)) / 1.02; b[i] = acc * 3.5; }
+    this.ir = [this.makeIR(1.1, 2.6, 0.35), this.makeIR(4.2, 1.8, 0.9)];
+    // always-there layers
+    this.wind = this.loop(this.white, 'bandpass', 500, 0.7, 0, this.master);
+    this.rumble = this.loop(this.brown, 'lowpass', 320, 0.5, 0, this.master);
+    this.master.gain.setTargetAtTime(0.9, ctx.currentTime, 0.8);
+    if (this.pending !== null) this.setLevel(this.pending);
+  }
+  makeIR(len, pow, bright) {
+    const ctx = this.ctx, sr = ctx.sampleRate, n = Math.floor(len * sr);
+    const buf = ctx.createBuffer(2, n, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / n;
+        const k = bright * (1 - t * 0.85) + 0.03;        // tail gets darker
+        lp += ((Math.random() * 2 - 1) - lp) * k;
+        d[i] = lp * Math.pow(1 - t, pow) * (i < 300 ? i / 300 : 1);
+      }
+    }
+    return buf;
+  }
+  // looping noise through a filter into a gain; returns handles
+  loop(buf, type, f, q, gain, dest) {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+    src.loopStart = 0; src.playbackRate.value = 0.9 + Math.random() * 0.2;
+    const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+    const g = ctx.createGain(); g.gain.value = gain;
+    src.connect(fl); fl.connect(g); g.connect(dest);
+    src.start(ctx.currentTime, Math.random() * 2);
+    return { src, filter: fl, gain: g };
+  }
+  osc(type, f, gain, dest) {
+    const o = this.ctx.createOscillator(); o.type = type; o.frequency.value = f;
+    const g = this.ctx.createGain(); g.gain.value = gain;
+    o.connect(g); g.connect(dest); o.start();
+    return { src: o, gain: g };
+  }
+  setLevel(level) {
+    this.pending = level;
+    if (!this.ctx) return;
+    const ctx = this.ctx, now = ctx.currentTime;
+    if (this.amb) {
+      const old = this.amb;
+      old.out.gain.setTargetAtTime(0, now, 0.4);
+      setTimeout(() => { for (const s of old.srcs) { try { s.stop(); } catch (e) { /* already stopped */ } } old.out.disconnect(); }, 2500);
+    }
+    this.level = level;
+    this.conv.buffer = this.ir[level];
+    const out = ctx.createGain(); out.gain.value = 0; out.gain.setTargetAtTime(1, now + 0.3, 1.2);
+    out.connect(this.dry);
+    const rs = ctx.createGain(); rs.gain.value = 1; rs.connect(this.send);
+    const A = (this.amb = { out, srcs: [], rs });
+    const keep = (h) => { A.srcs.push(h.src); return h; };
+    const pan = () => (ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain());
+    // exit cue bus
+    A.cue = ctx.createGain(); A.cue.gain.value = 0;
+    A.cuePan = pan();
+    A.cue.connect(A.cuePan); A.cuePan.connect(out);
+    const cueSend = ctx.createGain(); cueSend.gain.value = level ? 1.1 : 0.5; A.cuePan.connect(cueSend); cueSend.connect(rs);
+    // failing tube buzz
+    A.buzz = ctx.createGain(); A.buzz.gain.value = 0;
+    const bz = ctx.createBiquadFilter(); bz.type = 'bandpass'; bz.frequency.value = 2100; bz.Q.value = 2.5;
+    keep(this.osc('square', 120, 1, bz)); bz.connect(A.buzz); A.buzz.connect(out);
+
+    if (level === 0) {
+      A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
+      const hs = ctx.createGain(); hs.gain.value = 0.35; A.hum.connect(hs); hs.connect(rs);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520; lp.connect(A.hum);
+      keep(this.osc('sawtooth', 120, 0.035, lp)); keep(this.osc('sawtooth', 120.4, 0.02, lp));
+      keep(this.osc('sine', 60, 0.07, A.hum)); keep(this.osc('sine', 180.2, 0.012, A.hum));
+      const fizz = keep(this.loop(this.white, 'bandpass', 3400, 1.2, 0.5, ctx.createGain()));
+      const am = ctx.createGain(); am.gain.value = 0.5; fizz.gain.disconnect(); fizz.gain.connect(am);
+      const amo = keep(this.osc('sine', 120, 0.5, am.gain));
+      const fg = ctx.createGain(); fg.gain.value = 0.02; am.connect(fg); fg.connect(A.hum);
+      void amo;
+      keep(this.loop(this.brown, 'lowpass', 150, 0.4, 0.5, out));
+      keep(this.loop(this.white, 'bandpass', 2200, 0.3, 0.0035, out));
+      // the pit: a very low chord and air moving somewhere below
+      const cl = ctx.createBiquadFilter(); cl.type = 'lowpass'; cl.frequency.value = 120; cl.connect(A.cue);
+      keep(this.osc('sawtooth', 36.71, 0.5, cl)); keep(this.osc('sawtooth', 36.95, 0.4, cl)); keep(this.osc('sine', 55, 0.35, cl));
+      keep(this.osc('sine', 77.8, 0.12, A.cue));
+      const howl = keep(this.loop(this.white, 'bandpass', 230, 7, 0.35, A.cue));
+      keep(this.osc('sine', 0.08, 70, howl.filter.frequency));
+      keep(this.loop(this.brown, 'lowpass', 70, 0.5, 0.9, A.cue));
+    } else {
+      const tone = ctx.createGain(); tone.gain.value = 1; tone.connect(out); tone.connect(rs);
+      keep(this.loop(this.brown, 'lowpass', 240, 0.4, 0.22, tone));
+      keep(this.loop(this.white, 'bandpass', 1300, 0.3, 0.003, tone));
+      keep(this.osc('sine', 49, 0.03, out)); keep(this.osc('sine', 98.3, 0.008, out));
+      // water moving against tile
+      A.water = ctx.createGain(); A.water.gain.value = 0; A.water.connect(out);
+      const ws = ctx.createGain(); ws.gain.value = 0.8; A.water.connect(ws); ws.connect(rs);
+      const mk = (f, q, base, r1, r2) => {
+        const h = keep(this.loop(this.white, 'bandpass', f, q, base, A.water));
+        keep(this.osc('sine', r1, base * 0.7, h.gain.gain)); keep(this.osc('sine', r2, base * 0.5, h.gain.gain));
+        keep(this.osc('sine', r1 * 0.37, f * 0.25, h.filter.frequency));
+      };
+      mk(620, 0.9, 0.5, 0.17, 0.41); mk(1900, 1.4, 0.2, 0.29, 0.73); mk(3600, 2.0, 0.08, 0.53, 1.31);
+      // the stair: a wide, bright, slowly breathing chord
+      const hs = ctx.createBiquadFilter(); hs.type = 'lowpass'; hs.frequency.value = 3200; hs.connect(A.cue);
+      [146.83, 220, 293.66, 369.99, 440, 659.25, 880].forEach((f, i) => {
+        const g = ctx.createGain(); g.gain.value = 0.09 / (1 + i * 0.25); g.connect(hs);
+        keep(this.osc('sine', f, 1, g)); keep(this.osc('sine', f * 1.003 + 0.3, 0.8, g));
+        keep(this.osc('sine', 0.07 + i * 0.043, 0.05 / (1 + i * 0.25), g.gain));
+      });
+      keep(this.loop(this.white, 'bandpass', 5200, 3, 0.012, A.cue));
+    }
+  }
+  // ------------------------------------------------------------------ one-shots
+  out(pan, dry, send) {
+    const ctx = this.ctx;
+    const p = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+    if (p.pan) p.pan.value = Math.max(-1, Math.min(1, pan));
+    const d = ctx.createGain(); d.gain.value = dry; p.connect(d); d.connect(this.dry);
+    const s = ctx.createGain(); s.gain.value = send; p.connect(s); s.connect(this.send);
+    return p;
+  }
+  burst(o) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime + (o.delay || 0);
+    const src = ctx.createBufferSource(); src.buffer = o.brown ? this.brown : this.white; src.loop = true;
+    src.playbackRate.value = o.rate || 1;
+    const f = ctx.createBiquadFilter(); f.type = o.type || 'lowpass'; f.frequency.setValueAtTime(o.f, t); f.Q.value = o.q || 0.7;
+    if (o.f2) f.frequency.exponentialRampToValueAtTime(o.f2, t + o.a + o.d);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.peak), t + o.a);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + o.a + o.d);
+    src.connect(f); f.connect(g); g.connect(this.out(o.pan || 0, o.dry ?? 1, o.send ?? 0.3));
+    src.start(t, Math.random() * 2); src.stop(t + o.a + o.d + 0.05);
+  }
+  tone(o) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime + (o.delay || 0);
+    const src = ctx.createOscillator(); src.type = o.type || 'sine';
+    src.frequency.setValueAtTime(o.f, t);
+    if (o.f2) src.frequency.exponentialRampToValueAtTime(o.f2, t + (o.ft || o.a + o.d));
+    if (o.wow) { const l = ctx.createOscillator(); l.frequency.value = 0.7; const lg = ctx.createGain(); lg.gain.value = o.wow; l.connect(lg); lg.connect(src.detune); l.start(t); l.stop(t + o.a + o.d + 0.1); }
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.peak), t + o.a);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + o.a + o.d);
+    let head = g;
+    if (o.lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.lp; g.connect(f); head = f; }
+    src.connect(g); head.connect(this.out(o.pan || 0, o.dry ?? 1, o.send ?? 0.3));
+    src.start(t); src.stop(t + o.a + o.d + 0.05);
+  }
+  step(kind, run, left, depth) {
+    const v = (run ? 1.25 : 1) * (0.85 + Math.random() * 0.3), pan = left ? -0.12 : 0.12;
+    if (kind === 'water') {
+      const deep = Math.min(1, depth / 0.8);
+      this.burst({ type: 'bandpass', f: 500 + Math.random() * 700, f2: 1500 + Math.random() * 900, q: 0.8, a: 0.012, d: 0.22 + deep * 0.2, peak: 0.16 * v, pan, send: 0.7 });
+      this.burst({ type: 'highpass', f: 2600, q: 0.5, a: 0.02, d: 0.14, peak: 0.035 * v, pan: -pan, send: 0.6, delay: 0.04 });
+      this.tone({ f: 190 + Math.random() * 90, f2: 90, a: 0.008, d: 0.12, peak: 0.07 * v * (0.4 + deep), pan, send: 0.4 });
+    } else if (kind === 'carpet') {
+      this.burst({ type: 'lowpass', f: 330 + Math.random() * 160, q: 0.6, a: 0.006, d: 0.1, peak: 0.2 * v, pan, send: 0.12 });
+      this.tone({ f: 82 + Math.random() * 14, f2: 52, a: 0.004, d: 0.07, peak: 0.1 * v, pan, send: 0.1 });
+      this.burst({ type: 'bandpass', f: 2600, q: 0.7, a: 0.02, d: 0.06, peak: 0.012 * v, pan, send: 0.05, delay: 0.03 });
+    } else {
+      this.burst({ type: 'bandpass', f: 1500 + Math.random() * 700, q: 1.3, a: 0.002, d: 0.035, peak: 0.13 * v, pan, send: 0.8 });
+      this.tone({ f: 125 + Math.random() * 25, f2: 70, a: 0.003, d: 0.06, peak: 0.12 * v, pan, send: 0.6 });
+    }
+  }
+  land(v, kind) {
+    const k = Math.min(1, v / 14);
+    this.tone({ f: 70, f2: 34, a: 0.004, d: 0.35, peak: 0.5 * k, send: 0.6 });
+    this.burst({ type: 'lowpass', f: kind === 'carpet' ? 420 : 1300, a: 0.004, d: 0.16, peak: 0.35 * k, send: 0.5 });
+  }
+  splash(v) {
+    const k = Math.min(1, v / 9);
+    this.burst({ type: 'bandpass', f: 320, f2: 2400, q: 0.5, a: 0.02, d: 1.1, peak: 0.5 * k, send: 1 });
+    this.burst({ type: 'highpass', f: 1800, a: 0.05, d: 1.6, peak: 0.16 * k, send: 1, delay: 0.06 });
+    this.tone({ f: 120, f2: 40, a: 0.01, d: 0.5, peak: 0.45 * k, send: 0.5 });
+    for (let i = 0; i < 6; i++) this.tone({ f: 900 + Math.random() * 1600, f2: 500, a: 0.004, d: 0.07, peak: 0.03 * k, pan: Math.random() * 1.4 - 0.7, send: 1, delay: 0.5 + Math.random() * 1.4 });
+  }
+  tick(near) {
+    this.burst({ type: 'bandpass', f: 3800 + Math.random() * 2500, q: 2, a: 0.001, d: 0.03, peak: 0.07 * near, pan: Math.random() - 0.5, send: 0.2 });
+    if (Math.random() < 0.4) this.tone({ f: 2400, a: 0.001, d: 0.012, peak: 0.02 * near, send: 0.2 });
+  }
+  event() {
+    const far = () => Math.random() * 1.8 - 0.9, r = Math.random();
+    if (this.level === 0) {
+      if (r < 0.3) {          // something heavy, far away
+        this.tone({ f: 58 + Math.random() * 14, f2: 34, a: 0.01, d: 1.1, peak: 0.16, pan: far(), dry: 0.3, send: 1.4 });
+        this.burst({ brown: true, f: 240, a: 0.01, d: 0.5, peak: 0.25, pan: far(), dry: 0.2, send: 1.2 });
+      } else if (r < 0.55) {  // steps? knocks? evenly spaced, behind a wall
+        const n = 3 + Math.floor(Math.random() * 4), p = far(), gap = 0.5 + Math.random() * 0.25;
+        for (let i = 0; i < n; i++) {
+          this.burst({ f: 260, a: 0.005, d: 0.09, peak: 0.035, pan: p, dry: 0.15, send: 1.2, delay: i * gap });
+          this.tone({ f: 84, f2: 60, a: 0.004, d: 0.07, peak: 0.03, pan: p, dry: 0.15, send: 1.2, delay: i * gap });
+        }
+      } else if (r < 0.75) {  // a duct breathing out
+        this.burst({ type: 'bandpass', f: 420, f2: 300, q: 2.2, a: 1.6, d: 3.5, peak: 0.03, pan: far(), dry: 0.5, send: 1 });
+      } else if (r < 0.9) {   // metal settling
+        const f = 290 + Math.random() * 120;
+        this.tone({ type: 'triangle', f, f2: f * 1.12, a: 0.25, d: 1.0, peak: 0.01, pan: far(), dry: 0.2, send: 1.5, lp: 1200 });
+      } else {                // ballast dropping out for a second
+        this.tone({ type: 'sawtooth', f: 120, f2: 96, a: 0.05, d: 1.8, peak: 0.012, pan: far(), dry: 0.4, send: 1, lp: 700 });
+      }
+    } else {
+      if (r < 0.35) {
+        this.tone({ f: 380 + Math.random() * 120, f2: 170, a: 0.006, d: 0.3, peak: 0.05, pan: far(), dry: 0.2, send: 1.6 });
+        this.burst({ type: 'bandpass', f: 1700, q: 0.8, a: 0.01, d: 0.4, peak: 0.02, pan: far(), dry: 0.1, send: 1.5 });
+      } else if (r < 0.6) {   // pipe
+        this.tone({ f: 74, f2: 55, a: 1.2, d: 3.2, peak: 0.05, pan: far(), dry: 0.4, send: 1.2 });
+      } else if (r < 0.8) {   // something metal, a long way through the halls
+        const p = far();
+        for (const [f, k] of [[523, 1], [1318, 0.5], [2093, 0.3], [3410, 0.15]]) this.tone({ f: f * (0.98 + Math.random() * 0.04), a: 0.002, d: 1.8, peak: 0.012 * k, pan: p, dry: 0.1, send: 1.8 });
+      } else {
+        this.burst({ type: 'bandpass', f: 300, f2: 1800, q: 0.6, a: 0.03, d: 1.3, peak: 0.03, pan: far(), dry: 0.1, send: 1.8 });
+      }
+    }
+  }
+  drip() {
+    const f = 1300 + Math.random() * 1500, p = Math.random() * 1.6 - 0.8, v = 0.015 + Math.random() * 0.04;
+    this.tone({ f, f2: f * 0.55, ft: 0.08, a: 0.002, d: 0.11, peak: v, pan: p, dry: 0.3, send: 1.5 });
+    if (Math.random() < 0.35) this.tone({ f: f * 1.2, f2: f * 0.7, ft: 0.07, a: 0.002, d: 0.09, peak: v * 0.6, pan: p, dry: 0.3, send: 1.5, delay: 0.13 + Math.random() * 0.1 });
+  }
+  tune() {   // a few bars of something cheerful, heard through too many walls
+    const sc = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33];
+    let i = 2 + Math.floor(Math.random() * 3), t = 0;
+    const n = 14 + Math.floor(Math.random() * 12);
+    for (let k = 0; k < n; k++) {
+      i = Math.max(0, Math.min(sc.length - 1, i + Math.floor(Math.random() * 5) - 2));
+      const d = [0.45, 0.45, 0.9, 0.9, 1.35][Math.floor(Math.random() * 5)];
+      this.tone({ type: 'triangle', f: sc[i], a: 0.06, d: d + 0.5, peak: 0.011, pan: this.tunePan, dry: 0.12, send: 1.5, lp: 650, wow: 14, delay: t });
+      if (k % 4 === 0) this.tone({ type: 'sine', f: sc[i] / 2, a: 0.08, d: 1.6, peak: 0.009, pan: this.tunePan, dry: 0.1, send: 1.4, lp: 400, wow: 14, delay: t });
+      t += d;
+    }
+  }
+  // ------------------------------------------------------------------ per-frame
+  update(dt, s) {
+    if (!this.ctx || !this.amb || this.ended) return;
+    const ctx = this.ctx, now = ctx.currentTime, A = this.amb;
+    const set = (p, v, tc = 0.25) => p.setTargetAtTime(v, now, tc);
+    // exit cue: louder and more centred as you face / approach it
+    const cv = Math.max(0, 1 - s.exitDist / 60);
+    set(A.cue.gain, cv * cv * (this.level ? 0.55 : 0.8) * (s.exitFront < 0 ? 0.75 : 1), 0.4);
+    if (A.cuePan.pan) set(A.cuePan.pan, Math.max(-1, Math.min(1, s.exitPan * Math.min(1, s.exitDist / 4))), 0.15);
+    if (A.hum) set(A.hum.gain, 0.15 + 0.85 * s.lightAmt, 0.5);
+    if (A.water) set(A.water.gain, 0.05 + 0.4 * s.waterNear, 0.6);
+    set(A.buzz.gain, s.flickNear * (s.flick > 0.5 ? 0.012 : 0.0), 0.01);
+    if (s.flickNear > 0.05 && (s.flick > 0.5) !== (this.flickWas > 0.5)) this.tick(s.flickNear);
+    this.flickWas = s.flick;
+    set(this.muffle.frequency, s.under ? 380 : 20000, 0.08);
+    set(this.rumble.gain.gain, s.under ? 0.5 : 0, 0.15);
+    const fs = Math.max(0, s.fall - 5) / 25;
+    set(this.wind.gain.gain, Math.min(1, fs * fs) * 0.5, 0.2);
+    set(this.wind.filter.frequency, 380 + s.fall * 40, 0.2);
+    const wet = this.level === 0 ? Math.min(0.75, 0.16 + 0.07 * Math.max(0, s.roomH - 2.6)) : Math.min(1.1, 0.55 + 0.07 * Math.max(0, s.roomH - 3));
+    set(this.wet.gain, wet, 1.0);
+    this.nextEvent -= dt;
+    if (this.nextEvent <= 0) { this.event(); this.nextEvent = this.level === 0 ? 9 + Math.random() * 24 : 7 + Math.random() * 16; }
+    if (this.level === 1) { this.nextDrip -= dt; if (this.nextDrip <= 0) { this.drip(); this.nextDrip = 0.6 + Math.random() * 4.5; } }
+    if (this.level === 0) { this.nextTune -= dt; if (this.nextTune <= 0) { this.tune(); this.nextTune = 75 + Math.random() * 90; } }
+  }
+  duck(v, tc = 0.6) { if (this.ctx) this.dry.gain.setTargetAtTime(v, this.ctx.currentTime, tc); }
+  suspend(on) { if (this.ctx && !this.ended) this.master.gain.setTargetAtTime(on ? 0.12 : 0.9, this.ctx.currentTime, 0.3); }
+  end() {
+    if (!this.ctx) return;
+    this.ended = true;
+    const now = this.ctx.currentTime;
+    this.muffle.frequency.setTargetAtTime(20000, now, 0.1);
+    if (this.amb) { this.amb.cue.gain.setTargetAtTime(0.5, now, 1.5); this.amb.cuePan.pan && this.amb.cuePan.pan.setTargetAtTime(0, now, 1); }
+    this.master.gain.setTargetAtTime(0, now + 5, 3.5);
+  }
+}

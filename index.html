@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>&nbsp;</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #fade { position: fixed; inset: 0; background: #000; opacity: 1; pointer-events: none; }
+  #menu, #end {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    font: 13px/2.3 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.32em;
+    text-transform: lowercase; user-select: none; -webkit-user-select: none;
+  }
+  #menu { color: #cdbf8f; background: rgba(4, 3, 1, 0.62); cursor: pointer; transition: opacity 0.6s; }
+  #menu.hidden { opacity: 0; pointer-events: none; }
+  #menu table { border-spacing: 2.4em 0; }
+  #menu td:first-child { text-align: right; color: #f1e6bd; }
+  #menu td:last-child { opacity: 0.6; }
+  #menu .go { opacity: 0; transition: opacity 1.2s; }
+  #menu.ready .go { opacity: 1; animation: breathe 2.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: 0.35; } }
+  #end { color: #8d8d8a; opacity: 0; pointer-events: none; transition: opacity 4s; letter-spacing: 0.5em; }
+  #end.show { opacity: 1; }
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="fade"></div>
+<div id="menu">
+  <table>
+    <tr><td>w a s d &nbsp;/&nbsp; z q s d</td><td>move</td></tr>
+    <tr><td>mouse</td><td>look</td></tr>
+    <tr><td>shift</td><td>run</td></tr>
+    <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+    <tr class="go"><td>click</td><td>&nbsp;</td></tr>
+  </table>
+</div>
+<div id="end">thank you for playing</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

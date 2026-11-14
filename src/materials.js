@@ -1,0 +1,150 @@
+import * as THREE from 'three';
+import { UV_SCALE } from './textures.js';
+
+export const LOOK = [
+  { // carpet level
+    fogCol: [0.5, 0.44, 0.26], fogDen: 0.026, clear: [0.012, 0.011, 0.007],
+    flickCol: [1.0, 0.93, 0.72], baseboard: 1, baseCol: [0.07, 0.05, 0.03], gloss: 0.03,
+    waterTint: [0.3, 0.7, 0.7], exposure: 1.0, grain: 0.06, tint: [1.02, 1.0, 0.92], bloom: 0.6,
+  },
+  { // tile level
+    fogCol: [0.62, 0.78, 0.82], fogDen: 0.023, clear: [0.02, 0.03, 0.035],
+    flickCol: [0.9, 1.0, 1.1], baseboard: 0, baseCol: [0, 0, 0], gloss: 0.3,
+    waterTint: [0.16, 0.62, 0.66], exposure: 1.05, grain: 0.03, tint: [0.97, 1.0, 1.03], bloom: 0.7,
+  },
+];
+
+const COMMON = /* glsl */ `
+float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
+float caustic(vec2 p, float t){
+  vec2 q = p*1.7;
+  float a = sin(q.x*1.3 + t*0.9 + sin(q.y*1.7 + t*0.6)*1.6);
+  float b = sin(q.y*1.5 - t*0.8 + sin(q.x*2.1 - t*0.5)*1.6);
+  float c = sin((q.x+q.y)*1.1 + t*0.7 + sin((q.x-q.y)*0.9)*1.2);
+  return pow(max(0.0, (a+b+c)/3.0*0.5+0.5), 5.0)*2.4;
+}
+`;
+
+export function makeWorldMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTex: { value: null },
+      uScale: { value: UV_SCALE[0].map((s) => new THREE.Vector2(s, s)) },
+      uFogCol: { value: new THREE.Vector3() }, uFogDen: { value: 0.03 },
+      uFlick: { value: 1 }, uFlickCol: { value: new THREE.Vector3() },
+      uBase: { value: 1 }, uBaseCol: { value: new THREE.Vector3() },
+      uWaterTint: { value: new THREE.Vector3() }, uGloss: { value: 0 },
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec4 aLight; attribute vec4 aInfo;
+      varying vec4 vLight; varying vec4 vInfo; varying vec3 vW; varying vec3 vV;
+      void main(){
+        vLight = aLight; vInfo = aInfo; vW = position;
+        vV = cameraPosition - position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      precision highp float; precision highp sampler2DArray;
+      uniform sampler2DArray uTex; uniform vec2 uScale[16];
+      uniform vec3 uFogCol; uniform float uFogDen; uniform float uFlick; uniform vec3 uFlickCol;
+      uniform float uBase; uniform vec3 uBaseCol; uniform vec3 uWaterTint; uniform float uGloss; uniform float uTime;
+      varying vec4 vLight; varying vec4 vInfo; varying vec3 vW; varying vec3 vV;
+      ${COMMON}
+      void main(){
+        float code = floor(vInfo.x + 0.5);
+        float layer = floor(code / 4.0 + 0.01);
+        float axis = code - layer * 4.0;
+        int li = int(layer);
+        vec2 uv = axis < 0.5 ? vW.xz : (axis < 1.5 ? vec2(vW.z, vW.y) : vec2(vW.x, vW.y));
+        vec2 tuv = uv * uScale[li];
+        if (li == 8) tuv = vec2(uv.x, vInfo.y / 2.1);
+        vec3 alb = texture(uTex, vec3(tuv, layer)).rgb;
+        float g = vn(uv * 0.37 + layer * 7.3) * 0.6 + vn(uv * 1.9 + 3.1) * 0.4;
+        if (li != 15) alb *= 0.84 + 0.26 * g;
+        float wallish = step(0.5, axis);
+        if (wallish > 0.5 && uBase > 0.5 && li != 8 && vInfo.y < 0.1) alb = uBaseCol * (0.8 + 0.4 * g);
+        vec3 light = vLight.rgb + uFlickCol * vLight.a * uFlick;
+        float ao = 1.0;
+        if (wallish > 0.5) ao = mix(0.66, 1.0, smoothstep(0.0, 0.5, vInfo.y)) * mix(0.72, 1.0, smoothstep(0.0, 0.4, vInfo.z));
+        vec3 col = alb * light * ao;
+        float dist = length(vV);
+        vec3 V = vV / max(dist, 1e-4);
+        float ndv = axis < 0.5 ? abs(V.y) : (axis < 1.5 ? abs(V.x) : abs(V.z));
+        float lum = dot(light, vec3(0.3, 0.5, 0.2));
+        vec3 fogc = uFogCol * (0.04 + min(lum, 1.3) * 0.75);
+        if (li != 15) col += fogc * uGloss * pow(1.0 - ndv, 4.0) * ao;
+        float wl = vInfo.w;
+        if (vW.y < wl) {
+          float dep = wl - vW.y;
+          vec2 cp = axis < 0.5 ? vW.xz : vW.xz + vW.y * 0.7;
+          col *= mix(vec3(1.0), uWaterTint, 1.0 - exp(-dep * 1.6));
+          col += col * caustic(cp, uTime) * exp(-dep * 0.5) * 0.9;
+        }
+        float f = 1.0 - exp(-pow(dist * uFogDen, 2.0));
+        col = mix(col, fogc, f);
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
+}
+
+export function makeWaterMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: {
+      uFogCol: { value: new THREE.Vector3() }, uFogDen: { value: 0.03 }, uTime: { value: 0 },
+      uWaterTint: { value: new THREE.Vector3() },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec3 aLight;
+      varying vec3 vLight; varying vec3 vW; varying vec3 vV;
+      void main(){ vLight = aLight; vW = position; vV = cameraPosition - position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform vec3 uFogCol; uniform float uFogDen; uniform float uTime; uniform vec3 uWaterTint;
+      varying vec3 vLight; varying vec3 vW; varying vec3 vV;
+      ${COMMON}
+      float hgt(vec2 p){ float t = uTime;
+        return sin(p.x*2.1 + t*1.1 + sin(p.y*1.3 + t*0.7)) * 0.5 + sin(p.y*2.7 - t*0.9 + sin(p.x*1.9 - t*0.6)) * 0.5
+             + vn(p*3.0 + t*0.25) * 0.8; }
+      void main(){
+        float dist = length(vV);
+        vec3 V = vV / max(dist, 1e-4);
+        float e = 0.06;
+        float h0 = hgt(vW.xz), hx = hgt(vW.xz + vec2(e, 0.0)), hz = hgt(vW.xz + vec2(0.0, e));
+        float amp = 0.035 / (1.0 + dist * 0.06);
+        vec3 n = normalize(vec3(-(hx - h0) / e * amp, 1.0, -(hz - h0) / e * amp));
+        float ndv = abs(dot(n, V));
+        float fres = 0.04 + 0.96 * pow(1.0 - ndv, 4.0);
+        float lum = dot(vLight, vec3(0.3, 0.5, 0.2));
+        vec3 fogc = uFogCol * (0.04 + min(lum, 1.3) * 0.75);
+        // what the surface mirrors: the bright ceiling, broken up by the ripples
+        vec3 R = reflect(-V, n);
+        float sparkle = pow(max(0.0, R.y), 24.0) * (0.5 + vn(vW.xz * 9.0 + uTime) );
+        vec3 refl = vLight * (0.55 + 0.6 * vn(R.xz * 3.0 + vW.xz * 0.4)) + vLight * sparkle * 0.9;
+        vec3 body = uWaterTint * vLight * 0.35;
+        vec3 col = mix(body, refl, fres);
+        float alpha = mix(0.3, 0.92, fres);
+        if (V.y < 0.0) { col = mix(uWaterTint * vLight * 0.8, vLight, 0.25 + 0.3 * vn(vW.xz * 4.0 + uTime * 0.6)); alpha = 0.55; }
+        float f = 1.0 - exp(-pow(dist * uFogDen, 2.0));
+        col = mix(col, fogc, f);
+        gl_FragColor = vec4(col, alpha);
+      }`,
+  });
+}
+
+export function applyLook(level, world, water, tex) {
+  const k = LOOK[level];
+  const u = world.uniforms;
+  u.uTex.value = tex;
+  u.uScale.value = UV_SCALE[level].map((s) => new THREE.Vector2(s, s));
+  u.uFogCol.value.set(...k.fogCol); u.uFogDen.value = k.fogDen;
+  u.uFlickCol.value.set(...k.flickCol);
+  u.uBase.value = k.baseboard; u.uBaseCol.value.set(...k.baseCol);
+  u.uWaterTint.value.set(...k.waterTint); u.uGloss.value = k.gloss;
+  const w = water.uniforms;
+  w.uFogCol.value.set(...k.fogCol); w.uFogDen.value = k.fogDen; w.uWaterTint.value.set(...k.waterTint);
+}
