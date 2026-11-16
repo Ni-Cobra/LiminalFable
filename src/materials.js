@@ -54,6 +54,7 @@ export function makeWorldMaterial() {
       uBase: { value: 1 }, uBaseCol: { value: new THREE.Vector3() },
       uWaterTint: { value: new THREE.Vector3() }, uGloss: { value: 0 },
       uTime: { value: 0 },
+      uPanic: { value: new THREE.Vector4(0, 0, 0, 0.5) },   // x: amount, yz: which parts are out right now, w: how much of the place
     },
     vertexShader: /* glsl */ `
       attribute vec4 aLight; attribute vec4 aInfo;
@@ -67,7 +68,7 @@ export function makeWorldMaterial() {
       precision highp float; precision highp sampler2DArray;
       uniform sampler2DArray uTex; uniform vec2 uScale[${NL}]; uniform vec3 uSky; uniform vec3 uHorizon;
       uniform vec3 uFogCol; uniform float uFogDen; uniform float uFlick; uniform vec3 uFlickCol;
-      uniform float uBase; uniform vec3 uBaseCol; uniform vec3 uWaterTint; uniform float uGloss; uniform float uTime;
+      uniform float uBase; uniform vec3 uBaseCol; uniform vec3 uWaterTint; uniform float uGloss; uniform float uTime; uniform vec4 uPanic;
       varying vec4 vLight; varying vec4 vInfo; varying vec3 vW; varying vec3 vV;
       ${COMMON}
       void main(){
@@ -85,6 +86,10 @@ export function makeWorldMaterial() {
         float wallish = step(0.5, axis);
         if (wallish > 0.5 && uBase > 0.5 && li != 8 && vInfo.y < 0.1) alb = uBaseCol * (0.8 + 0.4 * g);
         vec3 light = vLight.rgb + uFlickCol * vLight.a * uFlick;
+        if (uPanic.x > 0.0) {   // something is after you: whole stretches of the lighting drop out and come back
+          float cut = smoothstep(uPanic.w - 0.06, uPanic.w + 0.06, vn(vW.xz * 0.05 + uPanic.yz));
+          light *= mix(1.0, mix(0.22, 1.0, cut), uPanic.x);
+        }
         float ao = 1.0;
         if (wallish > 0.5) ao = mix(0.66, 1.0, smoothstep(0.0, 0.5, vInfo.y)) * mix(0.72, 1.0, smoothstep(0.0, 0.4, vInfo.z));
         bool sky = li == 11 && uSky.r + uSky.g + uSky.b > 0.0;   // a ceiling that passes for a sky gives its own light

@@ -6,13 +6,19 @@ import { Post } from './post.js';
 import { Chunks } from './chunks.js';
 import { Player } from './player.js';
 import { GameAudio } from './audio.js';
+import { Monster, TUNE } from './monster.js';
+import { MonsterVoice } from './voice.js';
 
 const params = new URLSearchParams(location.search);
-const SEED = params.has('seed') ? +params.get('seed') | 0 : (Math.random() * 0x7fffffff) | 0;
+const newSeed = () => (Math.random() * 0x7fffffff) | 0;
+let SEED = params.has('seed') ? +params.get('seed') | 0 : newSeed();
 const DEBUG = params.has('debug');
+const START = Math.max(0, Math.min(LEVELS.length - 1, +(params.get('level') || 0) | 0));
 
 const canvas = document.getElementById('c');
 const fadeEl = document.getElementById('fade'), menuEl = document.getElementById('menu'), endEl = document.getElementById('end');
+const deadEl = document.getElementById('dead'), tapeEl = document.getElementById('tape'), tcEl = document.getElementById('tc');
+const nextEl = document.getElementById('next'), snowEl = document.getElementById('snow');
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -24,8 +30,20 @@ const worldMat = makeWorldMaterial(), waterMat = makeWaterMaterial();
 const chunks = new Chunks(scene, worldMat, waterMat);
 const player = new Player(chunks);
 const audio = new GameAudio();
+const monster = new Monster(scene, chunks, worldMat.uniforms);
+monster.enabled = params.get('monster') !== '0';
+const voice = new MonsterVoice(audio);
 
-const state = { mode: 'boot', level: 0, loading: true, switching: false, arriving: false, fade: 1, fadeTo: 1, fadeRate: 0.6, white: 0, time: 0 };
+// mode: boot, menu (paused), play, caught (the last tenth of a second), dead (the tape ran out), ending
+const state = {
+  mode: 'boot', level: 0, loading: true, switching: false, arriving: false, fade: 1, fadeTo: 1, fadeRate: 0.6, white: 0, time: 0,
+  played: 0,          // seconds of footage on this tape
+  notNow: 0,          // a pause during a chase lasts this much longer
+  denied: false,      // ... and there is only one of those per chase
+  loose: false,       // playing without the mouse captured (a pause that was refused)
+  caughtT: 0,
+};
+const fear = { seedT: 0, fov: 72 };
 const texs = [];
 let logic = null;
 const exitCache = new Map();
@@ -44,27 +62,54 @@ resize();
 
 // ---------------------------------------------------------------- input
 const keys = {};
-window.addEventListener('keydown', (e) => { keys[e.code] = true; if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); });
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+  if (state.loose && e.code !== 'Escape') enter();
+});
+window.addEventListener('mousedown', () => { if (state.loose) enter(); });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 document.addEventListener('mousemove', (e) => {
-  if (document.pointerLockElement !== canvas || state.mode !== 'play') return;
+  if (state.mode !== 'play' || (document.pointerLockElement !== canvas && !state.loose)) return;
   player.yaw -= e.movementX * 0.0021;
   player.pitch = Math.max(-1.5, Math.min(1.5, player.pitch - e.movementY * 0.0021));
 });
 function enter() {
-  if (state.mode === 'ending' || state.mode === 'boot') return;
+  if (state.mode !== 'menu' && state.mode !== 'play') return;
   audio.start();
+  if (DEBUG) return;   // automation never takes the mouse (headless Chromium leaks memory fast once it has it)
   const p = canvas.requestPointerLock && canvas.requestPointerLock();
   if (p && p.catch) p.catch(() => {});
 }
 menuEl.addEventListener('click', enter);
 canvas.addEventListener('click', enter);
 document.addEventListener('pointerlockchange', () => {
-  if (state.mode === 'ending') return;
-  if (document.pointerLockElement === canvas) { state.mode = 'play'; menuEl.classList.add('hidden'); audio.suspend(false); }
-  else if (state.mode === 'play' && !DEBUG) { state.mode = 'menu'; menuEl.classList.remove('hidden'); audio.suspend(true); for (const k in keys) keys[k] = false; }
+  if (state.mode !== 'menu' && state.mode !== 'play') return;
+  if (document.pointerLockElement === canvas) resume();
+  else if (state.mode === 'play' && !DEBUG) pause();
 });
+function resume() {
+  state.mode = 'play'; state.loose = false; state.notNow = 0;
+  menuEl.classList.add('hidden'); audio.suspend(false);
+}
+// Letting go of the mouse pauses the game — unless something is after you. Then the pause says
+// "not now" and is called off two seconds later, and there is no second one until the chase is over.
+function pause() {
+  if (monster.chasing) {
+    if (state.denied) { state.loose = true; return; }
+    state.denied = true; state.notNow = 2;
+    menuEl.classList.add('chase');
+  }
+  state.mode = 'menu'; menuEl.classList.remove('hidden'); audio.suspend(true);
+  for (const k in keys) keys[k] = false;
+}
+function unpause() {
+  state.mode = 'play'; state.notNow = 0;
+  state.loose = !DEBUG && document.pointerLockElement !== canvas;   // any key or click takes the mouse back
+  menuEl.classList.add('hidden'); audio.suspend(false);
+  voice.scream(1.15, 1.0);
+}
 
 // ---------------------------------------------------------------- levels
 async function loadLevel(level) {
@@ -78,6 +123,7 @@ async function loadLevel(level) {
   logic = new World(level, SEED);
   exitCache.clear();
   audio.setLevel(level);
+  monster.reset(level); player.boost = 1;
   const start = await chunks.setLevel(level, SEED);
   if (DEBUG && params.has('x')) { start.x = +params.get('x'); start.z = +params.get('z'); start.y = +(params.get('y') ?? start.y); start.falling = true; }
   if (DEBUG && params.has('yaw')) start.yaw = +params.get('yaw');
@@ -153,10 +199,75 @@ function surfaceKind() {
 function finish() {
   state.mode = 'ending';
   state.white = 1; state.fade = 1; state.fadeTo = 1;
-  audio.end();
+  audio.end(); voice.hush(); monster.remove();
   if (document.exitPointerLock) document.exitPointerLock();
   menuEl.classList.add('hidden');
   setTimeout(() => endEl.classList.add('show'), 2600);
+}
+
+// ---------------------------------------------------------------- the thing
+// where a sound at (x, z) is, relative to the way the player faces
+function rel(x, z) {
+  const dx = x - player.x, dz = z - player.z, d = Math.hypot(dx, dz) || 1;
+  return { d, pan: (dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / d, front: (-dx * Math.sin(player.yaw) - dz * Math.cos(player.yaw)) / d };
+}
+function monsterEvents() {
+  for (const ev of monster.events) {
+    if (ev.type === 'catch') { caught(); continue; }
+    const r = rel(ev.x, ev.z), pan = r.pan * Math.min(1, r.d / 3);
+    if (ev.type === 'tick') voice.tick(pan, Math.max(0, 1 - r.d / 24), ev.v);
+    else if (ev.type === 'cue') voice.cue(ev.kind, pan, r.front, Math.max(ev.kind === 'arrive' ? 0.6 : 0, 1 - r.d / 45));
+    else if (ev.type === 'vanish') voice.cue('skitter', pan, r.front, Math.max(0, 0.8 - r.d / 40));
+    else if (ev.type === 'seen') { voice.scream(1, 1.2); flick.burst = 1.2; flick.next = 1.3; }
+  }
+}
+// It has you: the camera is wrenched round to it, it screams, and a tenth of a second later
+// there is no more footage.
+function caught() {
+  state.mode = 'caught'; state.caughtT = 0;
+  const dx = monster.x - player.x, dz = monster.z - player.z;
+  player.yaw = Math.atan2(-dx, -dz);
+  player.pitch = Math.max(-1.2, Math.min(1.2, Math.atan2(monster.by - player.eyeY(), Math.hypot(dx, dz))));
+  voice.scream(1.5, 0.5);
+}
+function die() {
+  state.mode = 'dead';
+  audio.cut(); voice.hush(); monster.remove();
+  let n = 1;
+  try { n = (+localStorage.getItem('liminal-fable-tapes') || 0) + 1; localStorage.setItem('liminal-fable-tapes', n); } catch (e) { /* private window */ }
+  const t = state.played, two = (v) => String(Math.floor(v)).padStart(2, '0');
+  tapeEl.textContent = two(n);
+  tcEl.textContent = `${two(t / 3600)}:${two((t / 60) % 60)}:${two(t % 60)}:${two((t % 1) * 25)}`;
+  deadEl.classList.add('show');
+  menuEl.classList.add('hidden'); menuEl.classList.remove('chase');
+  if (document.exitPointerLock) document.exitPointerLock();
+}
+// the next tape: another world, from the beginning
+function restart() {
+  if (state.mode !== 'dead') return;
+  if (!params.has('seed')) SEED = newSeed();
+  Object.assign(state, { mode: DEBUG ? 'play' : 'menu', white: 0, fade: 1, fadeTo: 1, played: 0, notNow: 0, denied: false, loose: false, switching: false, arriving: false });
+  for (const k in keys) keys[k] = false;
+  deadEl.classList.remove('show');
+  audio.restore();
+  enter();   // the click is a gesture, so the mouse can be taken straight back
+  setTimeout(() => { if (state.mode === 'menu') menuEl.classList.remove('hidden'); }, 500);
+  loadLevel(START).then(() => { state.fadeTo = 0; state.fadeRate = 0.5; });
+}
+nextEl.addEventListener('click', restart);
+// tape noise behind the end card
+const snow = { ctx: snowEl.getContext('2d'), img: null, t: 0 };
+function drawSnow(now) {
+  if (now - snow.t < 60) return;
+  snow.t = now;
+  const w = snowEl.width, h = snowEl.height;
+  if (!snow.img) snow.img = snow.ctx.createImageData(w, h);
+  const d = snow.img.data, bar = Math.floor(((now / 4000) % 1) * h);
+  for (let y = 0, o = 0; y < h; y++) {
+    const k = Math.abs(y - bar) < 3 ? 2.2 : 1;
+    for (let x = 0; x < w; x++, o += 4) { const v = Math.random() * 70 * k; d[o] = d[o + 1] = d[o + 2] = v; d[o + 3] = 255; }
+  }
+  snow.ctx.putImageData(snow.img, 0, 0);
 }
 
 // keep it fluid on weaker GPUs: step the render resolution down if frames run long
@@ -180,11 +291,16 @@ function frame(now) {
   requestAnimationFrame(frame);
   const raw = (now - last) / 1000, dt = Math.min(0.05, raw);
   last = now;
+  if (state.mode === 'dead') { drawSnow(now); return; }
   if (!DEBUG) adapt(raw);
   state.time += dt;
   let extraFade = 0;
+  if (state.notNow > 0 && state.mode === 'menu') { state.notNow -= raw; if (state.notNow <= 0) unpause(); }
 
-  if (!state.loading && state.mode === 'play') {
+  const playing = !state.loading && state.mode === 'play';
+  if (playing) {
+    state.played += dt;
+    player.boost += ((monster.chasing ? TUNE.playerBoost : 1) - player.boost) * Math.min(1, dt * 4);   // fear is fast
     player.update(dt, keys);
     const kind = surfaceKind();
     for (const ev of player.events) {
@@ -213,13 +329,44 @@ function frame(now) {
     }
   }
 
-  sense.timer -= dt;
-  if (sense.timer <= 0 && !state.loading) { sense.timer = 0.2; updateSense(); }
-  updateFlicker(dt);
+  // the thing: it is not there while a level is changing, and does not turn up beside the way out
+  if (playing && logic) {
+    const quiet = state.switching || state.arriving || state.fade > 0.3 || extraFade > 0 || player.frozen;
+    monster.update(dt, { player, camera, quiet, noSpawn: ex.d < 30, fogDen: LOOK[state.level].fogDen });
+    monsterEvents();
+    if (!monster.chasing && state.denied && state.mode === 'play') {
+      // the chase is over: pausing works again (and a pause that was refused happens now)
+      state.denied = false; menuEl.classList.remove('chase');
+      if (state.loose) { state.loose = false; if (document.pointerLockElement !== canvas) pause(); }
+    }
+  }
+  if (state.mode === 'caught') {
+    state.caughtT += raw;
+    monster.lunge(dt, camera);
+    if (state.caughtT >= 0.1) { die(); return; }
+  }
 
-  // camera
+  sense.timer -= dt;
+  if (sense.timer <= 0 && !state.loading) { sense.timer = 0.2; updateSense(); monster.matBody.uniforms.uSheen.value = monster.matLeg.uniforms.uSheen.value = 0.04 + 0.8 * sense.lightAmt; }
+  updateFlicker(dt);
+  // while it hunts, the lighting of the whole level fails in patches, a few times a second
+  const panic = worldMat.uniforms.uPanic.value;
+  panic.x = monster.panic;
+  fear.seedT -= dt;
+  if (fear.seedT <= 0) {
+    fear.seedT = 0.18 + Math.random() * 0.45;
+    panic.y = Math.random() * 40; panic.z = Math.random() * 40;
+    panic.w = Math.random() < 0.2 ? 0.62 : 0.3 + Math.random() * 0.18;
+    if (monster.panic > 0.3 && playing) { audio.tick(0.7 * monster.panic); flick.next = Math.min(flick.next, 0.2); }
+  }
+
+  // camera: a wider lens when running for your life, and it shakes when the thing is close
+  const fovT = 72 + monster.panic * (4 + (player.speed > 4 ? 6 : 0));
+  fear.fov += (fovT - fear.fov) * Math.min(1, dt * 4);
+  if (Math.abs(camera.fov - fear.fov) > 0.02) { camera.fov = fear.fov; camera.updateProjectionMatrix(); }
+  const shake = state.mode === 'caught' ? 0.05 : monster.threat * monster.threat * 0.011;
   camera.position.set(player.x, player.eyeY(), player.z);
-  camera.rotation.set(player.pitch, player.yaw, 0);
+  camera.rotation.set(player.pitch + (Math.random() - 0.5) * shake, player.yaw + (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake * 0.6);
   const tsec = state.time;
   worldMat.uniforms.uTime.value = tsec; waterMat.uniforms.uTime.value = tsec;
   worldMat.uniforms.uFlick.value = flick.v;
@@ -231,6 +378,7 @@ function frame(now) {
   worldMat.uniforms.uFogCol.value.set(...fc); waterMat.uniforms.uFogCol.value.set(...fc);
   const pu = post.final.uniforms;
   pu.uUnder.value += ((under ? 1 : 0) - pu.uUnder.value) * Math.min(1, dt * 12);
+  pu.uFear.value.set(monster.panic, audio.pulse * monster.panic);
 
   if (audio.ctx && logic && !state.loading) {
     const e = ex.e, dx = e.x - player.x, dz = e.z - player.z, d = Math.hypot(dx, dz) || 1;
@@ -242,6 +390,11 @@ function frame(now) {
       lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear,
       under, fall: player.grounded ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
     });
+  }
+  {
+    const r = monster.active ? rel(monster.x, monster.z) : { d: 99, pan: 0, front: 1 };
+    voice.update(dt, { on: monster.chasing && playing, dist: r.d, pan: r.pan, front: r.front, los: monster.los });
+    audio.heartbeat(dt, monster.panic, monster.threat);
   }
 
   // fades
@@ -255,7 +408,7 @@ function frame(now) {
 }
 
 // ---------------------------------------------------------------- boot
-loadLevel(Math.max(0, Math.min(LEVELS.length - 1, +(params.get('level') || 0) | 0))).then(() => {
+loadLevel(START).then(() => {
   state.mode = 'menu';
   state.fadeTo = 0; state.fadeRate = 0.5;
   menuEl.classList.add('ready');
@@ -280,4 +433,10 @@ function tp(x, z, yaw, pitch = 0) {
   }
   return false;
 }
-window.__game = { state, player, chunks, audio, keys, sense, get logic() { return logic; }, nearestExit, finish, tp, loadLevel, SEED };
+window.__game = {
+  state, player, chunks, audio, keys, sense, monster, voice, TUNE, camera, renderer, scene, post, canvas,
+  get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,
+  // put the thing `dist` metres ahead of (or behind) the player; it still has to be looked at
+  summon: (dist, behind) => monster.summon({ player, camera }, dist, behind),
+  pause, restart,
+};

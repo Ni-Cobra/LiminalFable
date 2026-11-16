@@ -16,6 +16,7 @@ export class Player {
     this.camFeet = 0; this.bob = 0; this.stride = 0;
     this.waterLevel = -1e4; this.waterDepth = 0; this.under = false;
     this.speed = 0; this.surface = 0; this.frozen = false; this.fl = 0; this.upper = false; this.roomH = 2.6;
+    this.boost = 1;   // fear: main.js raises it while something is after you
     this.events = [];
   }
   spawn(s) {
@@ -89,7 +90,7 @@ export class Player {
     const run = keys.ShiftLeft || keys.ShiftRight;
     let wx = -Math.sin(this.yaw) * f + Math.cos(this.yaw) * s, wz = -Math.cos(this.yaw) * f - Math.sin(this.yaw) * s;
     const wl = Math.hypot(wx, wz);
-    let sp = run ? RUN : WALK;
+    let sp = (run ? RUN : WALK) * this.boost;
     sp *= 1 - 0.5 * Math.min(1, this.waterDepth / 1.1);
     if (wl > 0) { wx = (wx / wl) * sp; wz = (wz / wl) * sp; }
     const acc = Math.min(1, dt * (this.grounded ? 11 : 1.5));

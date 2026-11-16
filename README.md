@@ -2,7 +2,8 @@
 
 A short first-person walk through four endless, procedurally generated liminal spaces — carpeted
 offices, tiled baths, a shopping mall after hours, a housing estate at night (three.js, no assets
-— geometry, textures, lighting and sound are all generated).
+— geometry, textures, lighting and sound are all generated). Something with twelve legs is in
+there with you. If you see it, run.
 
 ## Run
 
@@ -25,7 +26,7 @@ There is no bundling step; `dist/` is just the files the browser needs, without 
 
 `WASD` / `ZQSD` (or arrows) move · mouse look · `Shift` run · click to enter, `Esc` to release the mouse.
 
-Each level hides a rare way out. Listen for it.
+Each level hides a rare way out. Listen for it. Pausing works, mostly.
 
 ## How the world is built
 
@@ -44,9 +45,13 @@ Each level hides a rare way out. Listen for it.
 - `src/chunkgen.js` — bakes lighting per block (each fixture is ray-tested through the cells, per
   storey, then diffused for bounce) and meshes it. Runs in a worker (`src/worker.js`).
 - `src/audio.js` — synthesised ambience, footsteps per surface, distant events and the exit cue.
+- `src/monster.js`, `src/nav.js`, `src/voice.js` — the creature: a floating body whose twelve legs
+  find their own footing on floors, walls and ceilings (procedural foot placement and IK), route
+  finding over the same walk model as the player, and a voice synthesised from random gestures.
 - `test/gen.test.mjs` — `npm test` generates thousands of zones and checks that every portal is
   reachable on foot (on both storeys) and that nothing you can fall into is impossible to walk out
-  of.
+  of. It also checks the route finder, and simulates hundreds of encounters with scripted
+  players to make sure the creature is beatable by running and never unfair.
 
-Debug: `?seed=1234` fixes the world, `?level=0..3` picks the level, `?debug=1` skips the pointer
-lock (and exposes `window.__game`).
+Debug: `?seed=1234` fixes the world, `?level=0..3` picks the level, `?monster=0` keeps the
+creature away, `?debug=1` skips the pointer lock (and exposes `window.__game`).

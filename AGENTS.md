@@ -1,7 +1,8 @@
 # Agent guide — Liminal Fable
 
 A short first-person liminal-space game in three.js. Four endless procedural levels (carpet
-offices, tiled baths, a shopping mall, a housing estate); each hides a rare exit. No assets:
+offices, tiled baths, a shopping mall, a housing estate); each hides a rare exit, about 100 m from
+where you start, and something with twelve legs hunts you on the way. No assets:
 geometry, textures, lighting and audio are all generated at runtime.
 No build step, no dependencies beyond the vendored `vendor/three.module.min.js` (r170).
 
@@ -9,14 +10,16 @@ No build step, no dependencies beyond the vendored `vendor/three.module.min.js` 
 
 Read this before changing anything; most "obvious improvements" violate one of these.
 
-1. **The game speaks for itself.** The only text is the controls screen and the final
-   "thank you for playing". No title, HUD, markers, objectives, prompts, tutorials or pickups.
+1. **The game speaks for itself.** The only text is the controls screen, "not now" (a pause
+   refused during a chase), the end-of-footage card and the final "thank you for playing". No title, HUD, markers, objectives, prompts, tutorials or pickups.
    The player is guided by light and sound alone (the pit sits in a dead-lit room and drones;
    the stair glows and hums a chord; the escalator is the one thing still running; the house
    is the one with every light on, and the tune is coming from it).
 2. **Nothing video-gamey.** Exits are places, not objects: a hole in the carpet, a stair into
-   light. No glowing collectibles, no enemies, no jump, no inventory. Transitions are physical
-   (you fall; you climb) and fade through black or white.
+   light. No glowing collectibles, no jump, no inventory, no health. Transitions are physical
+   (you fall; you climb) and fade through black or white. There is exactly one creature (see
+   "The thing"); it is never explained, never shown on a HUD, and being caught simply ends the
+   footage.
 3. **Never author a level by hand.** Everything derives from `(seed, coordinates)` through hashes.
    New content means a new archetype or a new rule, never a placed room.
 4. **Not boring, not repetitive.** Variety comes from zone archetypes, height (stairs, terraces,
@@ -35,30 +38,45 @@ Read this before changing anything; most "obvious improvements" violate one of t
 7. **Atmosphere is half the game.** Sound is synthesised and reactive (hum follows nearby
    lights, reverb follows ceiling height, footsteps follow the surface). Keep it quiet, sparse
    and slightly uneasy. No music beyond the faint far-away tune on level 0, and the same tune
-   heard clearly, coming from the exit house, on the last level.
+   heard clearly, coming from the exit house, on the last level. The creature's voice is the one
+   loud thing in the game, and only during a chase.
+8. **Frightening, but fair.** The creature never appears in view, is never first seen up close,
+   announces itself when it arrives behind you, does nothing until you have looked at it, and
+   (after one short lunge) is always slower than you. Fairness is enforced by test
+   (`test/monster.test.mjs`), like walkability.
 
 ## Run, test, look
 
 ```
 node serve.mjs            # http://localhost:5173 (ES modules + worker need http, not file://)
-npm test                  # generator checks: portals connected, no traps (must stay green)
+npm test                  # generator, route finder and encounter-fairness checks (must stay green)
 npm run dist              # copies the game into dist/
 node test/gen.test.mjs 14 2,3                           # larger radius, only levels 2 and 3
 node test/gen.test.mjs dump <level> <bi> <bj> [seed]    # ASCII map of the zone at a block
                                                         # (two-storey levels also print the upper floor)
 node test/gen.test.mjs find <level> <archetype> [seed]  # blocks where an archetype occurs
+node test/nav.test.mjs [radius]                         # nav.js finds a route between every pair of portals
+node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels]   # simulated encounters
+VERBOSE=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 4 0  # ... one line per encounter
 ```
 
-URL params: `?seed=N` fixes the world, `?level=0..3` picks the level, `?debug=1` plays
-without pointer lock and is meant for automation. `window.__game` exposes
-`state, player, chunks, audio, keys, logic, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n),
-finish()`.
+URL params: `?seed=N` fixes the world (and every "next footage" after a death; without it each
+tape is a new world), `?level=0..3` picks the level, `?monster=0` keeps the creature away,
+`?debug=1` plays without pointer lock and is meant for automation. `window.__game` exposes
+`state, player, chunks, audio, keys, logic, monster, voice, TUNE, camera, renderer, scene, post,
+canvas, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), finish(), summon(dist, behind),
+pause(), restart()`. `summon` puts the creature in front of (or behind) the player; it still has
+to be looked at before it chases.
 
 Headless visual checks work with Playwright's Chromium and software GL
 (`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`). It is very slow (a few
 fps), so allow long waits. To look at a far place: set `player.x/z`, wait for chunks to load,
 then call `tp()` (it returns false while chunks are missing). Do not leave the player inside
 solid matter between those steps for long — collision will slide it away.
+
+**Never let headless Chromium take pointer lock.** It leaks around 100 MB a second once it has the
+mouse (even on a blank page) and has taken a WSL machine down. `?debug=1` never requests it;
+keep it that way, and run a memory watchdog around long headless sessions.
 
 Audio cannot be verified headlessly beyond "no errors"; say so rather than claiming it sounds right.
 
@@ -75,13 +93,19 @@ Audio cannot be verified headlessly beyond "no errors"; say so rather than claim
 | `src/chunkgen.js` | Per-block light baking (per storey) and meshing into typed arrays. Pure. |
 | `src/worker.js` | Thin worker shell around the two files above. |
 | `src/chunks.js` | Main-thread streaming of blocks (radius 3), mesh creation, cell lookup for collision. Falls back to main-thread generation if the worker fails. |
-| `src/player.js` | Circle-vs-cells walker: slide, step up ≤ 0.32 m, fall, water, footstep events; picks the storey it has room in. |
+| `src/player.js` | Circle-vs-cells walker: slide, step up ≤ 0.32 m, fall, water, footstep events; picks the storey it has room in. `boost` scales speed (fear, during a chase). |
+| `src/nav.js` | Time-sliced A* over 2×2 footprints on either storey, the same walk model as the generator test; also straight-line walkability. Used by the creature. |
+| `src/monster.js` | The creature: spawning, stalk / chase / leave state machine (`TUNE` holds every number), body, 12 procedural legs (foot placement by ray casts onto floor, wall or ceiling, three-bone IK), the catch lunge. |
+| `src/voice.js` | The creature's voice: two synthesised throats fed random gestures (never a fixed pattern), arrival / rattle / croak cues, leg ticks. |
 | `src/materials.js` | World and water shaders, per-level look (`LOOK`; `sky` makes the SKY layer self-lit). |
 | `src/textures.js` | Paints the 20-layer array texture per level (only the current level's is kept alive). |
 | `src/post.js` | HDR target → bloom → grade, grain, vignette, tone map. |
-| `src/audio.js` | All sound (WebAudio synthesis). |
-| `src/main.js` | Boot, input, level switching, exit triggers, fades, per-frame glue. |
+| `src/audio.js` | All ambient sound (WebAudio synthesis), the heartbeat, and the tape cut when you are caught. |
+| `src/main.js` | Boot, input, pause rules, level switching, exit triggers, fades, chase effects (lights, lens, heartbeat), death and "next footage", per-frame glue. |
 | `test/gen.test.mjs` | Walkability analysis of generated zones, both storeys. |
+| `test/nav.test.mjs` | nav.js agrees with the generator: routes between all portals, only legal steps. |
+| `test/monster.test.mjs` | Simulated encounters with scripted players (ignore / freeze / walk / flee) against the real Player and Monster; checks the fairness rules. |
+| `test/lib/` | `three-loader.mjs` (lets Node import `three` from vendor/), `cells.mjs` (Chunks-style cell lookup straight from the generator). |
 
 ## The four levels
 
@@ -90,7 +114,7 @@ Audio cannot be verified headlessly beyond "no errors"; say so rather than claim
 | 0 | Carpet, wallpaper, tubes | Lattice of rooms behind doors | A pit in a dead-lit room (`pitroom`), you fall |
 | 1 | Tile, water, daylight wells | No doors: wide openings only; round, canal and curved archetypes (`baths`, `canals`, `meander`, `cistern`) | A stair climbing into white (`ascent`) |
 | 2 | Shopping mall after hours | Flat (`levelAmp` 0) with **two storeys**: the upper deck crosses zone walls where a portal has `up`; shops, voids, escalators | The one escalator that goes down (`descent`), fade to black |
-| 3 | Housing estate at night | **No zone walls** (`open`): a road on every zone edge; houses stand inside the hall under a painted sky | The one house with every light on (`home`), fade to white; last level, calls `finish()` |
+| 3 | Housing estate at night | **No zone walls** (`open`): a road on every zone edge; houses stand inside the hall under a painted sky. Instead the hall is partitioned every two blocks (`walls`): a wall on the street's centre line, painted as sky, plaster or brick, with one gate per block edge (`World.groupWall` / `edgeWall`, built in `streets`) | The one house with every light on (`home`), fade to white; last level, calls `finish()` |
 
 `LEVELS[n]` also carries the level's portal table, group-pattern weights, `start` mode
 (`floor`, `pool`, `road`), optional `archPal` (per-archetype palettes), `post` (a pass run after
@@ -126,7 +150,8 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
 - The **keep mask** reserves vestibules and mouths. Archetypes may write anywhere; keep cells are
   reset to flat base floor afterwards. Anything an archetype builds must be reachable from keep.
 - Cells `[18, 44)²` of a single-block zone are always keep-free — exits live there.
-- **Exits**: one per 5×5-block region (`exitBlock`); the exit block and the start block are
+- **Exits**: one per 5×5-block region (`exitBlock`); the start is a block 4–5 blocks (100–120 m)
+  from the nearest exit (`_pickStart`). The exit block and the start block are
   forced to be 1×1 zones with dedicated archetypes (`pitroom`/`ascent`/`descent`/`home` and
   `maze`/`startpool`/`atrium`/`lots`). `exitSpot` / `exitInfo` are pure, so the main thread
   knows exit positions without generating, and `World.exitProgress(exit, x, y, z)` says how far
@@ -142,6 +167,34 @@ layer of the *open cell that sees them*, so each room paints its own side), `wat
 `dd` (fake-door faces). Texture layer numbers are shared by convention across levels
 (`LAYER` in genlib; 5 plaster, 8 door, 9 dark, 10 special, 11 sky, 15 light panel); the rest are
 per level (see `paint` in textures.js).
+
+## The thing
+
+One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at the top of that file.
+
+- **Arrival** (`state: pending → stalk`): 70–120 s into a level (more on level 0), then again
+  75–135 s after each chase. It picks a standable node 15–25 m away, preferably behind you,
+  that you cannot see, and confirms you can walk to it (nav.js). Arriving behind you plays an
+  `arrive` cue; while it waits it rattles and croaks now and then.
+- **Stalking**: it creeps (1.9 m/s) to about 12.5 m (10.5 m with a wall between) and waits. If
+  you look at it for 0.22 s it has been seen. If you somehow get within 8.5 m without seeing it,
+  or it waits 45–75 s, it leaves with a skitter — it is never discovered at arm's length.
+- **Chase**: it screams, then lunges at 9 m/s, but only while you keep looking at it and never
+  inside 7 m; after that it runs at 5.7 m/s and tires after 16 s. You run at 6.0 while chased
+  (`playerBoost` 1.2). It follows nav.js routes, or comes straight at you when it can. It gives up
+  if you are 38 m away, out of sight for 10 s and 20 m off, or after 26 s and 15 m off.
+- **Caught** (< 1 m): the camera is wrenched to face it for 0.1 s with a last scream, the audio
+  cuts to hiss and the end-of-footage card offers "next footage" (a new world, from `?level`).
+- **During a chase**: lighting fails in patches level-wide (`uPanic` in the world shader), the
+  lens widens and fringes (`uFear` in post), a heartbeat follows its distance. Letting go of the
+  mouse shows "not now" and is cancelled 2 s later with a scream; further pauses do nothing until
+  the chase is over (then a refused pause happens).
+- **Legs**: each foot stays planted until the body (projected ahead by its velocity) has left it
+  behind; then it ray-casts around its preferred direction (down, out or up) for floor, wall or
+  ceiling within its length (≤ 4 m) and steps there, never with both neighbours in the air.
+  Knees bend toward open air (a few candidate planes are tested against the cells).
+- Change `TUNE`, then run the encounter test: it fails if a frozen or walking player escapes, if
+  runners mostly do not, or if any fairness rule breaks.
 
 ## Rules that keep it safe
 

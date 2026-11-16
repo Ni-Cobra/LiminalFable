@@ -1,5 +1,7 @@
 // Level 3 — the estate. A housing estate at night under a ceiling painted as sky. There are no
-// walls between zones: a road runs along every zone edge and each zone is a street block. Houses
+// walls between zones: a road runs along every zone edge and each zone is a street block. Every
+// two blocks the hall itself is partitioned: a wall on the centre line of the street, painted
+// like the sky it holds up, with gates in it (see `streets`). Houses
 // are real buildings standing in the hall (rooms under a roof, with the hall's air above it):
 // most are dark, many are sealed, and one, somewhere, has every light on.
 import { makeRng, vnoise } from './rng.js';
@@ -24,16 +26,63 @@ function yard(c) {
   }
 }
 
-// Road markings and street lights; runs on every zone of the level after the roads are final.
+// Road markings, street lights and the hall's partition walls; runs on every zone of the level
+// after the roads are final.
 export function streets(c, r) {
-  const { W, D } = c;
+  const { W, D, base } = c, top = base + c.H;
+  // which block edges of this zone stand on a partition wall (see World.groupWall)
+  const walled = [[], [], [], []];
+  for (const p of c.ports) walled[p.side][p.blk] = p.wall ? p : null;
   const dash = (g) => (((g % 12) + 12) % 12) < 6;
-  for (let z = 8; z < D - 8; z++) if (dash(c.gz0 + z)) { c.fm[c.i(0, z)] = LINE_V; c.fm[c.i(W - 1, z)] = LINE_V; }
-  for (let x = 8; x < W - 8; x++) if (dash(c.gx0 + x)) { c.fm[c.i(x, 0)] = LINE_H; c.fm[c.i(x, D - 1)] = LINE_H; }
+  for (let z = 8; z < D - 8; z++) if (dash(c.gz0 + z)) {
+    if (!walled[0][Math.floor(z / B)]) c.fm[c.i(0, z)] = LINE_V;
+    if (!walled[1][Math.floor(z / B)]) c.fm[c.i(W - 1, z)] = LINE_V;
+  }
+  for (let x = 8; x < W - 8; x++) if (dash(c.gx0 + x)) {
+    if (!walled[2][Math.floor(x / B)]) c.fm[c.i(x, 0)] = LINE_H;
+    if (!walled[3][Math.floor(x / B)]) c.fm[c.i(x, D - 1)] = LINE_H;
+  }
+  // The partitions: a wall one cell thick on each side of the zone edge, floor to sky, finished
+  // the same on both faces. Each block edge has one gate (its portal); the wall runs straight
+  // through the crossroads, so a street that meets one ends there.
+  for (const p of c.ports) {
+    if (!p.wall) continue;
+    const vert = p.side < 2, far = p.side & 1;
+    const P = (a, d) => (vert ? [far ? W - 1 - d : d, a] : [a, far ? D - 1 - d : d]);   // a along the edge, d cells in from it
+    const a0 = p.blk * B, g0 = (vert ? c.gz0 : c.gx0) + a0;
+    const mat = [LAYER.SKY, LAYER.PLASTER, BRICK][p.style.finish];
+    const gate = (a) => a >= p.a && a < p.a + p.w;
+    for (let a = a0; a < a0 + B; a++) {
+      const [x, z] = P(a, 0);
+      if (gate(a)) {
+        const i = c.i(x, z);
+        c.single(x, z, base, Math.min(top, base + p.gh)); c.fm[i] = ASPHALT; c.wm[i] = mat; c.cm[i] = SOFFIT; c.emi[i] = 0;
+      } else c.setSolid(x, z);
+      for (let d = 1; d <= 2; d++) { const [u, v] = P(a, d); c.wm[c.i(u, v)] = mat; }   // the lane sees the wall in its own finish
+    }
+    // piers at a regular spacing, the same on both faces
+    const sp = p.style.piers;
+    if (sp) for (let a = a0 + 2; a < a0 + B - 2; a++) {
+      if ((((g0 + a - a0) % sp) + sp) % sp !== 0 || (a >= p.a - 2 && a < p.a + p.w + 2)) continue;
+      const [x, z] = P(a, 1);
+      c.setSolid(x, z);
+    }
+    // a door or two that was never a door
+    if (r() < p.style.doorP) for (let k = r.int(1, 2); k > 0; k--) {
+      const a = a0 + 8 + 2 * r.int(0, (B - 18) >> 1) - (g0 & 1);
+      let ok = a > a0 + 7 && a + 1 < a0 + B - 7 && !(a + 1 >= p.a - 1 && a < p.a + p.w + 1);
+      for (let t = -1; t <= 2 && ok; t++) { const [x, z] = P(a + t, 1); if (c.sol(x, z)) ok = false; }
+      if (!ok) continue;
+      for (let t = 0; t < 2; t++) { const [x, z] = P(a + t, 1); c.dd[c.i(x, z)] |= vert ? (far ? 2 : 1) : (far ? 8 : 4); }
+    }
+  }
   // the street lights are panels in the sky: one per block edge, on the two edges this zone owns
+  // (and on the other two where a wall hides the neighbour's)
   const lamp = () => ({ col: 2, E: 1.5, well: 0, dead: r() < 0.22, flick: r() < 0.12, size: [2, 2] });
   for (let j = 0; j < c.zd.bh; j++) c.panel(3, j * B + r.int(14, 34), lamp());
   for (let k = 0; k < c.zd.bw; k++) c.panel(k * B + r.int(14, 34), 3, lamp());
+  for (let j = 0; j < c.zd.bh; j++) if (walled[1][j]) c.panel(W - 4, j * B + r.int(14, 34), lamp());
+  for (let k = 0; k < c.zd.bw; k++) if (walled[3][k]) c.panel(k * B + r.int(14, 34), D - 4, lamp());
 }
 
 // A building shell in a (u, v) frame mapped to cells by P: outer walls, rooms under a roof slab,

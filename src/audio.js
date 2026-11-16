@@ -1,6 +1,7 @@
 // Everything you hear is synthesised: tube hum that follows the light, room tone, footsteps per
 // surface, water, far-off events, a faint tune from somewhere else, and the pull of the exit
 // (a drone from the pit, a chord from the stair, a motor from the escalator, the tune from the house).
+// The thing that hunts you has its own voice (voice.js); what is here of it is your own pulse.
 
 export class GameAudio {
   constructor() {
@@ -8,7 +9,8 @@ export class GameAudio {
     this.amb = null; this.t = 0;
     this.nextEvent = 8; this.nextDrip = 2; this.nextTune = 45; this.clack = 0; this.nextHome = 1;
     this.tunePan = Math.random() * 1.6 - 0.8;
-    this.flickWas = 1; this.ended = false;
+    this.flickWas = 1; this.ended = false; this.dead = false;
+    this.hbT = 0; this.hbLevel = 0; this.pulse = 0; this.hiss = null;
   }
   start() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
@@ -367,7 +369,7 @@ export class GameAudio {
   }
   // ------------------------------------------------------------------ per-frame
   update(dt, s) {
-    if (!this.ctx || !this.amb || this.ended) return;
+    if (!this.ctx || !this.amb || this.ended || this.dead) return;
     const ctx = this.ctx, now = ctx.currentTime, A = this.amb;
     const set = (p, v, tc = 0.25) => p.setTargetAtTime(v, now, tc);
     // exit cue: louder and more centred as you face / approach it
@@ -408,8 +410,51 @@ export class GameAudio {
     }
     if (lv === 3) { this.nextHome -= dt; if (this.nextHome <= 0) this.nextHome = this.tune(A.cue) + 1.5 + Math.random() * 3; }
   }
+  // Your pulse: nothing until something is after you, then faster the closer it gets; it takes a
+  // while to settle afterwards. level 0..1 (how frightened), near 0..1 (how close it is).
+  // Sets this.pulse (1 at each beat, decaying) for whoever wants to draw it.
+  heartbeat(dt, level, near) {
+    this.hbLevel += (level - this.hbLevel) * Math.min(1, dt * (level > this.hbLevel ? 3 : 0.18));
+    this.pulse *= Math.exp(-dt * 7);
+    const L = this.hbLevel;
+    if (!this.ctx || this.dead || this.ended || L < 0.03) { this.hbT = 0; return; }
+    this.hbT -= dt;
+    if (this.hbT > 0) return;
+    const period = 1 / (1.15 + 1.0 * L + 0.75 * near);     // ~70 to ~175 beats a minute
+    this.hbT = period * (0.96 + Math.random() * 0.08);
+    const v = Math.min(1, L * 1.2) * (0.6 + 0.4 * near);
+    this.tone({ f: 58, f2: 36, a: 0.012, d: 0.11, peak: 0.55 * v, dry: 1, send: 0 });
+    this.tone({ f: 70, f2: 42, a: 0.01, d: 0.09, peak: 0.38 * v, dry: 1, send: 0, delay: Math.min(0.2, period * 0.3) });
+    this.burst({ brown: true, f: 120, a: 0.01, d: 0.1, peak: 0.25 * v, dry: 1, send: 0 });
+    this.pulse = 1;
+  }
+  // the recording stops: everything goes at once, and only tape hiss is left
+  cut() {
+    if (!this.ctx) return;
+    const ctx = this.ctx, now = ctx.currentTime;
+    this.dead = true;
+    this.master.gain.cancelScheduledValues(now);
+    this.master.gain.setValueAtTime(this.master.gain.value, now);
+    this.master.gain.linearRampToValueAtTime(0, now + 0.012);
+    const src = ctx.createBufferSource(); src.buffer = this.white; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 1800;
+    const g = ctx.createGain(); g.gain.value = 0;
+    g.gain.setValueAtTime(0.05, now + 0.012); g.gain.exponentialRampToValueAtTime(0.004, now + 0.5);
+    src.connect(f); f.connect(g); g.connect(ctx.destination); src.start(now);
+    this.hiss = { src, g };
+  }
+  // the next tape starts
+  restore() {
+    this.dead = false; this.hbLevel = 0; this.pulse = 0;
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.hiss) { const h = this.hiss; h.g.gain.cancelScheduledValues(now); h.g.gain.setTargetAtTime(0, now, 0.1); h.src.stop(now + 1); this.hiss = null; }
+    this.master.gain.cancelScheduledValues(now);
+    this.master.gain.setTargetAtTime(0.9, now + 0.4, 0.8);
+    this.muffle.frequency.setTargetAtTime(20000, now, 0.1);
+  }
   duck(v, tc = 0.6) { if (this.ctx) this.dry.gain.setTargetAtTime(v, this.ctx.currentTime, tc); }
-  suspend(on) { if (this.ctx && !this.ended) this.master.gain.setTargetAtTime(on ? 0.12 : 0.9, this.ctx.currentTime, 0.3); }
+  suspend(on) { if (this.ctx && !this.ended && !this.dead) this.master.gain.setTargetAtTime(on ? 0.12 : 0.9, this.ctx.currentTime, 0.3); }
   end() {
     if (!this.ctx) return;
     this.ended = true;

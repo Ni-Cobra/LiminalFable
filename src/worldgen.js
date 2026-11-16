@@ -13,7 +13,8 @@
 //   * a "keep" mask reserves the vestibules; archetypes are free everywhere else but must be
 //     walkable back to the keep area (checked by test/gen.test.mjs)
 //   * each level bends these rules its own way (see LEVELS): the baths have no doors, the mall is
-//     flat with a second storey that crosses zone walls, the estate has no zone walls at all
+//     flat with a second storey that crosses zone walls, the estate has no zone walls at all, only
+//     the hall's own partitions every two blocks
 //
 // Archetypes live here (the shared, older ones) and in arch-baths.js / arch-mall.js / arch-estate.js.
 
@@ -79,15 +80,16 @@ export const LEVELS = [
     portals: [['door', 12, 2, 2], ['opening', 22, 4, 6], ['wide', 44, 8, 14], ['grand', 22, 16, 24]],
     patterns: [22, 22, 28, 28],
   },
-  { // 3 — a housing estate at night, under a ceiling: no zone walls, streets on every block edge
-    water: false, levelAmp: 0, layers: true, open: true, road: 5, post: streets,
+  { // 3 — a housing estate at night, under a ceiling: no zone walls, streets on every block edge;
+    // every two blocks the hall itself is partitioned by a wall with gates in it (`walls`)
+    water: false, levelAmp: 0, layers: true, open: true, road: 5, post: streets, walls: { open: 0.3 },
     arch: [['lots', 66], ['park', 10], ['carpark', 10], ['hall', 8], ['close', 6]],
     startArch: 'lots', exitArch: 'home', start: 'road',
     palettes: [[{ floor: 0, floor2: 1, basin: 7, wall: 12, wall2: 2, ceil: 11 }, 1]],
     lightCols: [[1.0, 0.76, 0.46], [0.55, 0.72, 1.0], [1.0, 0.6, 0.28], [1, 1, 1]],
     lightColW: [[0, 1]],
     fakeDoors: {},
-    portals: [['open', 1, 8, 8]],
+    portals: [['open', 1, 6, 10]],
     patterns: [30, 16, 27, 27],
   },
 ];
@@ -625,16 +627,20 @@ export class World {
     const e = this.exitBlock(Math.floor(bi / RG), Math.floor(bj / RG));
     return e[0] === bi && e[1] === bj;
   }
+  // the start is a block four to five blocks (100-120 m) from the nearest exit, wherever that is
   _pickStart() {
     const exits = [];
-    for (let rz = -1; rz <= 1; rz++) for (let rx = -1; rx <= 1; rx++) exits.push(this.exitBlock(rx, rz));
-    const byDist = {};
-    for (let bj = 0; bj < RG; bj++) for (let bi = 0; bi < RG; bi++) {
+    for (let rz = -2; rz <= 2; rz++) for (let rx = -2; rx <= 2; rx++) exits.push(this.exitBlock(rx, rz));
+    const all = [];
+    let best = 0;
+    for (let bj = -RG; bj < 2 * RG; bj++) for (let bi = -RG; bi < 2 * RG; bi++) {
       let m = 99;
-      for (const e of exits) m = Math.min(m, Math.max(Math.abs(e[0] - bi), Math.abs(e[1] - bj)));
-      (byDist[m] = byDist[m] || []).push([bi, bj]);
+      for (const e of exits) m = Math.min(m, Math.hypot(e[0] - bi, e[1] - bj));
+      all.push([bi, bj, m]);
+      if (m > best) best = m;
     }
-    const list = byDist[3] || byDist[2] || byDist[4] || byDist[1];
+    let list = all.filter((c) => c[2] >= 4 && c[2] <= 5);
+    if (!list.length) list = all.filter((c) => c[2] >= best - 0.3);   // a crowded world: as far as it gets
     return list[hash(this.seed, 5, 5, 5) % list.length];
   }
   isStart(bi, bj) { return this.startBlock[0] === bi && this.startBlock[1] === bj; }
@@ -767,6 +773,35 @@ export class World {
     return zd;
   }
 
+  // Partition walls (levels with `walls`): the hall is divided along the edges of the 2x2-block
+  // groups, which are always zone edges. kind 0 = the W edge of group (gi, gj), 1 = its N edge.
+  // An edge is left open only if its hash beats every other edge of the two groups it separates,
+  // so a group never has more than one open side and nobody can see further than the group next door.
+  groupWall(kind, gi, gj) {
+    const w = this.cfg.walls;
+    if (!w) return false;
+    const h = (k, i, j) => hash(this.seed, i, j, 411 + k);
+    const me = h(kind, gi, gj);
+    if (me / 4294967296 < w.open) return true;
+    const others = kind === 0
+      ? [h(0, gi - 1, gj), h(1, gi - 1, gj), h(1, gi - 1, gj + 1), h(0, gi + 1, gj), h(1, gi, gj), h(1, gi, gj + 1)]
+      : [h(1, gi, gj - 1), h(0, gi, gj - 1), h(0, gi + 1, gj - 1), h(1, gi, gj + 1), h(0, gi, gj), h(0, gi + 1, gj)];
+    for (const o of others) if (o >= me) return true;
+    return false;
+  }
+  // does the W (side 0) or N (side 1) edge of block (bi, bj) stand on a partition wall?
+  edgeWall(bi, bj, side) {
+    if (!this.cfg.walls) return false;
+    if (side === 0) return !(bi & 1) && this.groupWall(0, bi >> 1, bj >> 1);
+    return !(bj & 1) && this.groupWall(1, bi >> 1, bj >> 1);
+  }
+  // how the wall along that group edge is finished (0 sky paint, 1 plaster, 2 brick) and the
+  // spacing of its piers in cells (0 = none)
+  wallStyle(kind, gi, gj) {
+    const r = makeRng(hash(this.seed, gi, gj, 421 + kind));
+    return { finish: r.weighted([[0, 62], [1, 22], [2, 16]]), piers: r.pick([0, 0, 8, 12, 12, 16]), doorP: r.pick([0, 0, 0.5, 1]) };
+  }
+
   // portal on the W (side 0) or N (side 1) edge of block (bi, bj) — pure function of the edge
   portal(bi, bj, side) {
     const cfg = this.cfg;
@@ -776,9 +811,15 @@ export class World {
     for (const p of cfg.portals) tot += p[1];
     for (const p of cfg.portals) { acc += p[1]; if (x < acc / tot) { pick = p; break; } }
     const w = pick[2] === pick[3] ? pick[2] : r.int(pick[2], pick[3]);
-    const pos = cfg.open ? (B - w) >> 1 : r.int(16, B - 2 - w);
+    const pos = cfg.open ? r.int(10, B - 10 - w) : r.int(16, B - 2 - w);
     const up = !!cfg.upper && r() < cfg.upP;   // the second storey crosses here too
-    return { pos, w, kind: pick[0], up };
+    const p = { pos, w, kind: pick[0], up };
+    if (cfg.walls && this.edgeWall(bi, bj, side)) {   // a gate through the partition wall
+      p.wall = true;
+      p.gh = r.pick([2.4, 2.8, 2.8, 3.2, 3.2, 4.0, 5.2, 99]);
+      p.style = this.wallStyle(side, bi >> 1, bj >> 1);
+    }
+    return p;
   }
 
   zonePortals(zd) {
@@ -786,16 +827,16 @@ export class World {
     for (let j = 0; j < zd.bh; j++) {
       const bj = zd.bz + j;
       let p = this.portal(zd.bx, bj, 0);
-      out.push({ side: 0, a: j * B + p.pos, w: p.w, kind: p.kind, up: p.up, nb: this.zoneAt(zd.bx - 1, bj) });
+      out.push({ ...p, side: 0, a: j * B + p.pos, blk: j, nb: this.zoneAt(zd.bx - 1, bj) });
       p = this.portal(zd.bx + zd.bw, bj, 0);
-      out.push({ side: 1, a: j * B + p.pos, w: p.w, kind: p.kind, up: p.up, nb: this.zoneAt(zd.bx + zd.bw, bj) });
+      out.push({ ...p, side: 1, a: j * B + p.pos, blk: j, nb: this.zoneAt(zd.bx + zd.bw, bj) });
     }
     for (let i = 0; i < zd.bw; i++) {
       const bi = zd.bx + i;
       let p = this.portal(bi, zd.bz, 1);
-      out.push({ side: 2, a: i * B + p.pos, w: p.w, kind: p.kind, up: p.up, nb: this.zoneAt(bi, zd.bz - 1) });
+      out.push({ ...p, side: 2, a: i * B + p.pos, blk: i, nb: this.zoneAt(bi, zd.bz - 1) });
       p = this.portal(bi, zd.bz + zd.bh, 1);
-      out.push({ side: 3, a: i * B + p.pos, w: p.w, kind: p.kind, up: p.up, nb: this.zoneAt(bi, zd.bz + zd.bh) });
+      out.push({ ...p, side: 3, a: i * B + p.pos, blk: i, nb: this.zoneAt(bi, zd.bz + zd.bh) });
     }
     for (const p of out) {
       p.n = p.side === 0 || p.side === 2 ? stairsCount(p.nb.base - zd.base) : 0;
@@ -971,8 +1012,9 @@ export class World {
       return { x: (d.gx0 + 31) * CELL, z: (d.gz0 + 30) * CELL, y: zd.base + 15, yaw, falling: true };   // inside the dark shaft above the pool
     }
     if (this.cfg.start === 'road') {
-      // on the centre line of the street, looking down its length
-      return { x: d.gx0 * CELL, z: (d.gz0 + 30) * CELL, y: zd.base, yaw: yaw < Math.PI ? 0 : Math.PI, falling: false };
+      // on the centre line of the street (or beside the wall that stands on it), looking down its length
+      const off = this.edgeWall(bi, bj, 0) ? 3 : 0;
+      return { x: (d.gx0 + off) * CELL, z: (d.gz0 + 30) * CELL, y: zd.base, yaw: yaw < Math.PI ? 0 : Math.PI, falling: false };
     }
     const free = (x, z) => x > 0 && z > 0 && x < d.W && z < d.D && Math.abs(d.F[x + z * d.W] - zd.base) < 0.01 && d.C[x + z * d.W] - zd.base >= 2.2;
     const ok = (x, z) => {

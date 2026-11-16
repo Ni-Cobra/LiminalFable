@@ -23,6 +23,29 @@
   @keyframes breathe { 50% { opacity: 0.35; } }
   #end { color: #8d8d8a; opacity: 0; pointer-events: none; transition: opacity 4s; letter-spacing: 0.5em; }
   #end.show { opacity: 1; }
+  /* a pause while something is after you */
+  #menu .nn { display: none; color: #f1e6bd; }
+  #menu.chase table { display: none; }
+  #menu.chase .nn { display: block; }
+  #menu.chase { cursor: default; }
+  /* where the footage stops */
+  #dead {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: #000;
+    font: 13px/2.3 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.32em;
+    text-transform: lowercase; user-select: none; -webkit-user-select: none; color: #9a9a96; cursor: default;
+  }
+  #dead.show { display: flex; }
+  #snow { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.22; image-rendering: pixelated; }
+  #dead .card { position: relative; text-align: center; }
+  #dead .stop { display: inline-block; width: 0.75em; height: 0.75em; background: #9a9a96; margin-right: 1.1em; }
+  #dead .tc { opacity: 0.55; font-variant-numeric: tabular-nums; }
+  #next {
+    margin-top: 3.4em; padding: 0.5em 1.8em 0.5em 2.1em; font: inherit; letter-spacing: inherit; text-transform: inherit;
+    color: #cfcfc8; background: none; border: 1px solid #55554f; cursor: pointer; opacity: 0;
+    animation: later 0.6s 1.6s forwards;
+  }
+  #next:hover, #next:focus-visible { color: #fff; border-color: #cfcfc8; outline: none; }
+  @keyframes later { to { opacity: 1; } }
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 </head>
@@ -37,8 +60,17 @@
     <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
     <tr class="go"><td>click</td><td>&nbsp;</td></tr>
   </table>
+  <div class="nn">not now</div>
 </div>
 <div id="end">thank you for playing</div>
+<div id="dead">
+  <canvas id="snow" width="192" height="108"></canvas>
+  <div class="card">
+    <div><span class="stop"></span>footage <span id="tape">01</span> ends here</div>
+    <div class="tc" id="tc">00:00:00:00</div>
+    <button id="next" type="button">next footage</button>
+  </div>
+</div>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>
