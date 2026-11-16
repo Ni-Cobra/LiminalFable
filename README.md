@@ -1,7 +1,8 @@
 # Liminal Fable
 
-A short first-person walk through two endless, procedurally generated liminal spaces
-(three.js, no assets — geometry, textures, lighting and sound are all generated).
+A short first-person walk through four endless, procedurally generated liminal spaces — carpeted
+offices, tiled baths, a shopping mall after hours, a housing estate at night (three.js, no assets
+— geometry, textures, lighting and sound are all generated).
 
 ## Run
 
@@ -28,18 +29,24 @@ Each level hides a rare way out. Listen for it.
 
 ## How the world is built
 
-- `src/worldgen.js` — the world is an infinite heightfield of 0.5 m cells, each with a floor and a
-  ceiling height. Walls, stairs, pits, windows, door headers, pools and light wells are all just
-  floor/ceiling patterns. Space is cut into 24 m blocks, merged into zones of 1–4 blocks; each zone
-  gets a base level from low-frequency noise and one of ten archetypes (partition maze, offices,
-  pillar hall, terraces, plinths/pools, arcades, stepped dunes, void halls, plus the two exits).
-  Every zone boundary owns a door/opening/grand portal derived from a hash of the edge, with a
-  stair vestibule when the two sides sit at different heights.
-- `src/chunkgen.js` — bakes lighting per block (each fixture is ray-tested through the heightfield,
-  then diffused for bounce) and meshes it. Runs in a worker (`src/worker.js`).
+- `src/worldgen.js` — the world is an infinite field of 0.5 m cells, each with a floor and a
+  ceiling height (and, on the mall and estate, a second open interval above it for galleries,
+  bridges and roofs). Walls, stairs, pits, windows, door headers, pools and light wells are all
+  just floor/ceiling patterns. Space is cut into 24 m blocks, merged into zones of 1–4 blocks;
+  each zone gets a base level from low-frequency noise and an archetype. Every zone boundary owns
+  a door/opening/grand portal derived from a hash of the edge, with a stair vestibule when the
+  two sides sit at different heights.
+- Each level generates differently, not just looks different (`src/arch-*.js`): the offices are a
+  lattice of rooms; the baths have no doors, with round pools under domes, canals, curved halls
+  and a flooded cistern; the mall is flat with two storeys around skylit voids and escalators;
+  the estate has no zone walls, just streets, and houses standing inside the hall under a painted
+  sky.
+- `src/chunkgen.js` — bakes lighting per block (each fixture is ray-tested through the cells, per
+  storey, then diffused for bounce) and meshes it. Runs in a worker (`src/worker.js`).
 - `src/audio.js` — synthesised ambience, footsteps per surface, distant events and the exit cue.
 - `test/gen.test.mjs` — `npm test` generates thousands of zones and checks that every portal is
-  reachable on foot and that nothing you can fall into is impossible to walk out of.
+  reachable on foot (on both storeys) and that nothing you can fall into is impossible to walk out
+  of.
 
-Debug: `?seed=1234` fixes the world, `?level=1` starts on the second level, `?debug=1` skips the
-pointer lock (and exposes `window.__game`).
+Debug: `?seed=1234` fixes the world, `?level=0..3` picks the level, `?debug=1` skips the pointer
+lock (and exposes `window.__game`).

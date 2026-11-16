@@ -84,6 +84,7 @@ export class Chunks {
     }
     this._lc = null; this._lbi = NaN;
     c.F = m.F; c.C = m.C; c.wat = m.wat; c.fm = m.fm; c.lights = m.lights; c.zone = m.zone;
+    c.F2 = m.F2 || null; c.C2 = m.C2 || null; c.fm2 = m.fm2 || null;   // second storey, where there is one
   }
   // request what is missing (nearest first), drop what is far
   update(x, z) {

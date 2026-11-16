@@ -1,17 +1,18 @@
 // Headless checks for the generator: every portal of every zone must be mutually reachable on
 // foot, and nowhere you can fall into may be impossible to walk back out of (pits excepted).
-import { World, B, STEP, PIT_DEPTH } from '../src/worldgen.js';
+// On two-storey levels every landing of the upper storey must also have a way down.
+import { World, LEVELS, B, STEP, PIT_DEPTH } from '../src/worldgen.js';
 
 const EYE = 1.75, UP = 0.3 + 1e-4;
 
 function analyze(world, zd) {
   const d = world.getData(zd);
-  const M = 3, W = d.W + 2 * M, D = d.D + 2 * M;
+  const M = 3, W = d.W + 2 * M, D = d.D + 2 * M, N = W * D;
   const reg = world.fillRegion(d.gx0 - M, d.gz0 - M, W, D);
-  const F = reg.F, C = reg.C;
-  const allow = new Uint8Array(W * D);
+  const F = reg.F, C = reg.C, two = !!reg.F2, F2 = reg.F2, C2 = reg.C2, NL = two ? 2 : 1;
+  const allow = new Uint8Array(N);
   for (let z = 0; z < d.D; z++) for (let x = 0; x < d.W; x++) allow[x + M + (z + M) * W] = 1;
-  const anchors = [];
+  const anchors = [], upper = [];
   for (const p of d.ports) {
     for (let t = 0; t < p.w; t++) for (let k = 1; k <= M; k++) {
       let x, z;
@@ -19,67 +20,100 @@ function analyze(world, zd) {
       else if (p.side === 2) { x = p.a + t; z = -k; } else { x = p.a + t; z = d.D - 1 + k; }
       allow[x + M + (z + M) * W] = 1;
     }
-    if (p.side === 0) anchors.push([M - 1, p.a + M]); else if (p.side === 1) anchors.push([d.W - 1 + M, p.a + M]);
-    else if (p.side === 2) anchors.push([p.a + M, M - 1]); else anchors.push([p.a + M, d.D - 1 + M]);
+    let a;
+    if (p.side === 0) a = [M - 1, p.a + M]; else if (p.side === 1) a = [d.W - 1 + M, p.a + M];
+    else if (p.side === 2) a = [p.a + M, M - 1]; else a = [p.a + M, d.D - 1 + M];
+    anchors.push(a);
+    if (p.up) upper.push(a);
   }
-  for (let i = 0; i < W * D; i++) if (!allow[i]) F[i] = C[i] = 1e4;
-  const valid = new Uint8Array(W * D), stand = new Float32Array(W * D), head = new Float32Array(W * D);
-  for (let z = 0; z < D - 1; z++) for (let x = 0; x < W - 1; x++) {
-    const i = x + z * W;
-    const f = [F[i], F[i + 1], F[i + W], F[i + W + 1]], c = [C[i], C[i + 1], C[i + W], C[i + W + 1]];
-    const fmax = Math.max(...f), fmin = Math.min(...f), cmin = Math.min(...c);
+  for (let i = 0; i < N; i++) if (!allow[i]) { F[i] = C[i] = 1e4; if (two) F2[i] = C2[i] = 1e4; }
+  // a node is a 2x2-cell footprint on one storey: index = position + storey * N. Where a cell
+  // has no second storey its single space serves both.
+  const valid = new Uint8Array(N * 2), stand = new Float32Array(N * 2), head = new Float32Array(N * 2);
+  const dbl = (i) => two && F2[i] < 5000;
+  for (let l = 0; l < NL; l++) for (let z = 0; z < D - 1; z++) for (let x = 0; x < W - 1; x++) {
+    const i = x + z * W, f = [], c = [];
+    let any2 = false;
+    for (const j of [i, i + 1, i + W, i + W + 1]) {
+      if (dbl(j)) { any2 = true; f.push(l ? F2[j] : F[j]); c.push(l ? C2[j] : C[j]); } else { f.push(F[j]); c.push(C[j]); }
+    }
+    if (l && !any2) continue;
+    const fmax = Math.max(...f), cmin = Math.min(...c);
     if (fmax > 5000) continue;
     if (fmax < zd.base - PIT_DEPTH + 5) continue;       // inside the exit pit: not a place
     // every side-by-side pair must be a climbable step (diagonals may differ by two steps)
     if (Math.abs(f[0] - f[1]) > UP || Math.abs(f[2] - f[3]) > UP || Math.abs(f[0] - f[2]) > UP || Math.abs(f[1] - f[3]) > UP) continue;
     if (cmin - fmax < EYE) continue;
-    valid[i] = 1; stand[i] = fmax; head[i] = cmin;
+    valid[i + l * N] = 1; stand[i + l * N] = fmax; head[i + l * N] = cmin;
   }
   const edge = (a, b, dist, generous) => {
     if (!valid[a] || !valid[b]) return false;
     if (dist === 1) return generous || head[b] >= stand[a] + EYE - 1e-3;
-    if (generous) return stand[b] <= stand[a] + UP;
+    if (generous) return stand[b] <= stand[a] + UP && (!two || head[b] > stand[a]);   // never through a deck
     return stand[b] < stand[a] && head[b] >= stand[a] + EYE;
+  };
+  // do the footprints at position a and at a + (dx, dz) share a cell that has two storeys?
+  const sharedDouble = (a, dx, dz) => {
+    if (!two) return false;
+    const ax = a % W, az = (a / W) | 0;
+    for (let v = 0; v < 2; v++) for (let u = 0; u < 2; u++) {
+      const x = ax + u, z = az + v;
+      if (x >= ax + dx && x <= ax + dx + 1 && z >= az + dz && z <= az + dz + 1 && dbl(x + z * W)) return true;
+    }
+    return false;
   };
   const moves = [];
   for (const s of [1, 2]) moves.push([s, 0, s], [-s, 0, s], [0, s, s], [0, -s, s]);
   const gmoves = moves.concat([[1, 1, 2], [1, -1, 2], [-1, 1, 2], [-1, -1, 2]]);
-  const bfs = (start, mv, generous, reverse) => {
-    const seen = new Uint8Array(W * D), q = [start];
-    seen[start] = 1;
+  const bfs = (starts, mv, generous, reverse) => {
+    const seen = new Uint8Array(N * 2), q = [];
+    for (const s of starts) if (!seen[s]) { seen[s] = 1; q.push(s); }
     while (q.length) {
-      const a = q.pop(), ax = a % W, az = (a / W) | 0;
+      const a = q.pop(), la = a >= N ? 1 : 0, ap = a - la * N, ax = ap % W, az = (ap / W) | 0;
       for (const [dx, dz, dist] of mv) {
         const bx = ax + dx, bz = az + dz;
         if (bx < 0 || bz < 0 || bx >= W - 1 || bz >= D - 1) continue;
-        const b = bx + bz * W;
-        if (seen[b]) continue;
-        if (reverse ? edge(b, a, dist, generous) : edge(a, b, dist, generous)) { seen[b] = 1; q.push(b); }
+        const bp = bx + bz * W;
+        for (let lb = 0; lb < NL; lb++) {
+          const b = bp + lb * N;
+          if (seen[b] || !valid[b]) continue;
+          if (la !== lb && sharedDouble(ap, dx, dz)) continue;   // cannot change storey inside a cell
+          if (reverse ? edge(b, a, dist, generous) : edge(a, b, dist, generous)) { seen[b] = 1; q.push(b); }
+        }
       }
     }
     return seen;
   };
-  const A = anchors.map(([x, z]) => x + z * W);
+  const A = anchors.map(([x, z]) => x + z * W), AU = upper.map(([x, z]) => x + z * W + N);
   const errs = [];
   A.forEach((a, k) => { if (!valid[a]) errs.push(`anchor ${k} (side ${d.ports[k].side}) invalid`); });
+  AU.forEach((a, k) => { if (!valid[a]) errs.push(`upper anchor ${k} invalid`); });
   if (errs.length) return { errs, reg, W, D, M };
-  const R = bfs(A[0], moves, false, false), Bk = bfs(A[0], moves, false, true), G = bfs(A[0], gmoves, true, false);
+  const R = bfs([A[0]], moves, false, false), Bk = bfs([A[0]], moves, false, true), G = bfs(A.concat(AU), gmoves, true, false);
   A.forEach((a, k) => { if (!R[a] || !Bk[a]) errs.push(`portal ${k} (side ${d.ports[k].side}, ${d.ports[k].kind}) not connected fwd=${R[a]} back=${Bk[a]}`); });
+  AU.forEach((a, k) => { if (!Bk[a]) errs.push(`upper landing ${k} has no way down`); });
   let traps = 0, first = null;
-  for (let i = 0; i < W * D; i++) if (G[i] && !Bk[i]) { traps++; if (first === null) first = i; }
-  if (traps) errs.push(`${traps} trap nodes, first at local (${(first % W) - M}, ${((first / W) | 0) - M}) stand=${stand[first].toFixed(2)} base=${zd.base.toFixed(2)}`);
-  let reach = 0, open = 0;
-  for (let i = 0; i < W * D; i++) { if (valid[i]) open++; if (R[i]) reach++; }
-  return { errs, reach, open, reg, W, D, M };
+  for (let i = 0; i < N * 2; i++) if (G[i] && !Bk[i]) { traps++; if (first === null) first = i; }
+  if (traps) { const fp = first % N; errs.push(`${traps} trap nodes, first at local (${(fp % W) - M}, ${((fp / W) | 0) - M}) storey ${first >= N ? 2 : 1} stand=${stand[first].toFixed(2)} base=${zd.base.toFixed(2)}`); }
+  let reach = 0, open = 0, reach2 = 0;
+  for (let i = 0; i < N * 2; i++) { if (valid[i]) open++; if (R[i]) { reach++; if (i >= N) reach2++; } }
+  return { errs, reach, open, reach2, reg, W, D, M };
 }
 
-export function dump(world, zd) {
+export function dump(world, zd, up = false) {
   const d = world.getData(zd);
   const rows = [];
   for (let z = 0; z < d.D; z++) {
     let s = '';
     for (let x = 0; x < d.W; x++) {
       const i = x + z * d.W, f = d.F[i];
+      if (up) {   // second storey: floor height above base in half metres (base 36), lights as * / o
+        if (f > 5000) s += '#';
+        else if (!d.F2 || d.F2[i] > 5000) s += d.C[i] - f < 1.5 ? '=' : ' ';
+        else if (d.emi2[i] > 0) s += d.emi2[i] < 0.1 ? 'o' : '*';
+        else s += Math.max(0, Math.min(35, Math.round((d.F2[i] - zd.base) * 2))).toString(36);
+        continue;
+      }
       if (f > 5000) s += '#';
       else if (d.emi[i] > 0) s += d.emi[i] < 0.1 ? 'o' : '*';
       else if (d.dd[i]) s += 'D';
@@ -87,7 +121,7 @@ export function dump(world, zd) {
       else if (d.wat[i] > f && !process.env.NOW) s += '~';
       else {
         const k = Math.round((f - zd.base) / STEP);
-        s += k === 0 ? (d.C[i] - f < 2.3 ? ':' : '.') : k > 0 ? (k < 10 ? String(k) : '^') : (k > -27 ? String.fromCharCode(96 - k) : ' ');
+        s += k === 0 ? (d.C[i] - f < 2.3 ? ':' : d.F2 && d.F2[i] < 5000 ? ',' : '.') : k > 0 ? (k < 10 ? String(k) : '^') : (k > -27 ? String.fromCharCode(96 - k) : ' ');
       }
     }
     rows.push(s);
@@ -101,6 +135,7 @@ if (args[0] === 'dump') {
   const zd = w.zoneAt(+args[2], +args[3]);
   console.log(zd.arch, 'base', zd.base.toFixed(2), 'H', zd.H, 'size', zd.bw, zd.bh, 'flood', zd.flood);
   console.log(dump(w, zd));
+  if (w.cfg.layers) console.log('\nsecond storey:\n' + dump(w, zd, true));
   console.log(analyze(w, zd).errs);
 } else if (args[0] === 'find') {
   const w = new World(+args[1], +(args[3] ?? 1234));
@@ -108,11 +143,12 @@ if (args[0] === 'dump') {
 } else {
   let bad = 0, total = 0;
   const R = +(args[0] ?? 9);
-  for (const seed of [1234, 99, 4242, 7, 31337]) for (const level of [0, 1]) {
+  const LVS = args[1] !== undefined ? args[1].split(',').map(Number) : LEVELS.map((_, k) => k);   // optional: which levels
+  for (const seed of [1234, 99, 4242, 7, 31337]) for (const level of LVS) {
     const w = new World(level, seed);
     const counts = {}, seen = new Set();
     const t0 = performance.now();
-    let reach = 0, open = 0;
+    let reach = 0, open = 0, reach2 = 0;
     for (let bj = -R; bj <= R; bj++) for (let bi = -R; bi <= R; bi++) {
       const zd = w.zoneAt(bi, bj);
       if (seen.has(zd.key)) continue;
@@ -120,12 +156,12 @@ if (args[0] === 'dump') {
       counts[zd.arch] = (counts[zd.arch] || 0) + 1;
       const res = analyze(w, zd);
       total++;
-      reach += res.reach || 0; open += res.open || 0;
+      reach += res.reach || 0; open += res.open || 0; reach2 += res.reach2 || 0;
       if (res.errs.length) { bad++; if (bad <= 25) console.log(`seed ${seed} L${level} zone ${zd.key} ${zd.arch} ${zd.bw}x${zd.bh}:`, res.errs.join(' | ')); }
     }
     const s = w.findStart(), e = [];
     for (let rz = -1; rz <= 1; rz++) for (let rx = -1; rx <= 1; rx++) { const x = w.exitInfo(rx, rz); e.push(Math.hypot(x.x - s.x, x.z - s.z)); }
-    console.log(`seed ${seed} L${level}: ${seen.size} zones in ${(performance.now() - t0).toFixed(0)}ms, reachable ${(100 * reach / open).toFixed(1)}%, start->nearest exit ${Math.min(...e).toFixed(0)}m`, JSON.stringify(counts));
+    console.log(`seed ${seed} L${level}: ${seen.size} zones in ${(performance.now() - t0).toFixed(0)}ms, reachable ${(100 * reach / open).toFixed(1)}%${w.cfg.layers ? ` (${(100 * reach2 / reach).toFixed(0)}% of it upstairs)` : ''}, start->nearest exit ${Math.min(...e).toFixed(0)}m`, JSON.stringify(counts));
   }
   console.log(bad ? `FAILED: ${bad}/${total} zones with problems` : `OK: ${total} zones, all portals connected, no traps`);
   process.exit(bad ? 1 : 0);

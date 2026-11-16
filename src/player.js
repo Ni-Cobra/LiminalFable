@@ -1,5 +1,6 @@
-// First-person walker over the cell heightfield: a circle that slides along blocked cells,
-// climbs anything up to one stair riser, and falls off everything else.
+// First-person walker over the cell field: a circle that slides along blocked cells, climbs
+// anything up to one stair riser, and falls off everything else. A cell may have a second
+// storey; the body is in whichever of the two spaces has room for it at its current height.
 import { CELL } from './worldgen.js';
 
 const R = 0.28, HEIGHT = 1.75, EYE = 1.62, STEP_UP = 0.32;
@@ -14,7 +15,7 @@ export class Player {
     this.grounded = false;
     this.camFeet = 0; this.bob = 0; this.stride = 0;
     this.waterLevel = -1e4; this.waterDepth = 0; this.under = false;
-    this.speed = 0; this.surface = 0; this.frozen = false;
+    this.speed = 0; this.surface = 0; this.frozen = false; this.fl = 0; this.upper = false; this.roomH = 2.6;
     this.events = [];
   }
   spawn(s) {
@@ -23,12 +24,18 @@ export class Player {
     this.grounded = !s.falling; this.camFeet = s.y; this.stride = 0;
     this.wasInWater = false;
   }
+  // can the body stand in / pass through this cell? sets this.fl to the floor it would be over
   blocked(gx, gz, feet) {
     const c = this.chunks.cell(gx, gz);
     if (!c) return true;
     const i = this.chunks.ci, f = c.F[i];
-    if (f > 5000 || f > feet + STEP_UP) return true;
-    return c.C[i] - Math.max(f, feet) < HEIGHT;
+    if (f > 5000) return true;
+    if (f <= feet + STEP_UP && c.C[i] - Math.max(f, feet) >= HEIGHT) { this.fl = f; return false; }
+    if (!c.F2) return true;
+    const g = c.F2[i];
+    if (g > feet + STEP_UP || c.C2[i] - Math.max(g, feet) < HEIGHT) return true;
+    this.fl = g;
+    return false;
   }
   // push the circle out of blocked cells; returns the highest floor it rests on
   collide() {
@@ -56,13 +63,12 @@ export class Player {
     const gx0 = Math.floor((this.x - R) / CELL), gx1 = Math.floor((this.x + R) / CELL);
     const gz0 = Math.floor((this.z - R) / CELL), gz1 = Math.floor((this.z + R) / CELL);
     for (let gz = gz0; gz <= gz1; gz++) for (let gx = gx0; gx <= gx1; gx++) {
-      if (this.blocked(gx, gz, feet)) continue;
       const ax = gx * CELL, az = gz * CELL;
       const cx = Math.max(ax, Math.min(this.x, ax + CELL)), cz = Math.max(az, Math.min(this.z, az + CELL));
       const dx = this.x - cx, dz = this.z - cz;
       if (dx * dx + dz * dz >= R * R * 0.98) continue;
-      const f = this.chunks.cell(gx, gz).F[this.chunks.ci];
-      if (f > ground) ground = f;
+      if (this.blocked(gx, gz, feet)) continue;
+      if (this.fl > ground) ground = this.fl;
     }
     return ground;
   }
@@ -72,8 +78,10 @@ export class Player {
     this.frozen = !here;
     if (!here) return;
     const hi = this.chunks.ci;
-    this.surface = here.fm[hi];
-    this.waterLevel = here.wat[hi];
+    this.upper = !!here.F2 && here.F2[hi] < 5000 && this.y >= here.F2[hi] - STEP_UP;   // on the second storey
+    this.surface = this.upper ? here.fm2[hi] : here.fm[hi];
+    this.waterLevel = this.upper ? -1e4 : here.wat[hi];
+    this.roomH = this.upper ? here.C2[hi] - here.F2[hi] : here.C[hi] - here.F[hi];
     this.waterDepth = Math.max(0, this.waterLevel - this.y);
 
     const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);

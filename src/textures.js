@@ -1,7 +1,8 @@
-// All surfaces are painted procedurally into one 16-layer array texture per level.
+// All surfaces are painted procedurally into one array texture per level (NL layers of 512 px).
 import * as THREE from 'three';
 
 const S = 512;
+export const NL = 20;
 
 function rnd(x, y, s) {
   let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 1274126177)) | 0;
@@ -41,8 +42,60 @@ const tiles = (n, base, grout, vary, seed, alt) => (x, y) => {
   return mul(c, glaze * (0.985 + 0.03 * rnd(x, y, seed + 3)));
 };
 
+// a door leaf (1 m x 2.1 m, v up) in its frame
+const door = (frame, leaf, knob, seed) => (x, y) => {
+  const u = x / S, v = y / S;
+  if (v < 0.01) return [0.01, 0.01, 0.01];
+  if (u < 0.07 || u > 0.93 || v > 0.958) return mul(frame, 0.85 + 0.3 * tn(x, y, 4, 40, seed));
+  if (u < 0.08 || u > 0.92 || v > 0.951) return [0.03, 0.02, 0.015];
+  let k = 0.85 + 0.3 * tn(x, y, 40, 3, seed + 1);
+  const panel = (v0, v1) => {
+    if (u > 0.2 && u < 0.8 && v > v0 && v < v1) {
+      const e = Math.min(u - 0.2, 0.8 - u) * 2.1 < 0.03 || Math.min(v - v0, v1 - v) < 0.014;
+      k *= e ? 0.6 : 0.9;
+    }
+  };
+  panel(0.09, 0.44); panel(0.53, 0.9);
+  const kx = (u - 0.855) / 0.03, ky = (v - 0.47) / (0.03 / 2.1);
+  const kd = kx * kx + ky * ky;
+  if (kd < 1) return mul(knob, 0.5 + 0.7 * Math.max(0, 1 - Math.hypot(kx + 0.3, ky - 0.3)));
+  if (kd < 1.9) k *= 0.6;
+  return mul(leaf, k);
+};
+// terrazzo: chips of stone in a ground, with thin metal joints every metre
+const terrazzo = (base, chips, seed) => (x, y) => {
+  const edge = Math.min(x, S - x, y, S - y);
+  if (edge < 1.5) return [0.55, 0.47, 0.25];
+  let c = mul(base, 0.95 + 0.1 * fbm(x, y, 4, seed));
+  for (let k = 0; k < 3; k++) {
+    const q = 3 + k * 2, cx = Math.floor(x / q), cy = Math.floor(y / q), h = rnd(cx, cy, seed + 10 + k);
+    if (h > 0.8) {
+      const ox = (rnd(cx, cy, seed + 20 + k) - 0.5) * q * 0.5, oy = (rnd(cx, cy, seed + 30 + k) - 0.5) * q * 0.5;
+      if (Math.hypot(x - (cx + 0.5) * q - ox, y - (cy + 0.5) * q - oy) < q * (0.25 + 0.2 * rnd(cx, cy, seed + 40))) c = mul(chips[Math.floor(h * 97) % chips.length], 0.9 + 0.2 * rnd(cx, cy, seed + 50));
+    }
+  }
+  return c;
+};
+// horizontal boards or slats: `n` per metre, each with a lit top edge and a shadow under it
+const boards = (n, base, seed, depth = 0.25) => (x, y) => {
+  const h = S / n, k = Math.floor(y / h), fy = (y - k * h) / h;
+  const shade = fy < 0.1 ? 1 - depth * 1.6 : fy > 0.9 ? 1 + depth * 0.3 : 1 - depth * 0.25 * (1 - fy);
+  return mul(base, shade * (0.94 + 0.12 * rnd(k, 0, seed)) * (0.95 + 0.1 * tn(x, y, 6, 48, seed + 1)));
+};
+// running bond: bricks or blocks, nx across and ny courses per metre
+const bond = (nx, ny, base, mortar, vary, seed) => (x, y) => {
+  const bh = S / ny, row = Math.floor(y / bh), bw = S / nx, xx = (x + (row & 1) * bw * 0.5) % S, col = Math.floor(xx / bw);
+  const fx = xx - col * bw, fy = y - row * bh, edge = Math.min(fx, bw - fx, fy, bh - fy);
+  if (edge < Math.max(1.5, bh * 0.07)) return mul(mortar, 0.9 + 0.2 * rnd(x, y, seed));
+  return mul(base, (1 + vary * (rnd(col, row, seed + 1) - 0.5)) * (0.9 + 0.2 * fbm(x, y, 12, seed + 2)));
+};
+const speckle = (base, amt, seed, big = 0.985) => (x, y) => {
+  const k = 1 - amt / 2 + amt * rnd(x, y, seed), peb = rnd(x >> 1, y >> 1, seed + 3) > big ? 1.9 : 1;
+  return mul(base, k * peb * (0.85 + 0.3 * fbm(x, y, 5, seed + 5)));
+};
+
 function paint(level) {
-  const L = new Array(16).fill(null);
+  const L = new Array(NL).fill(null);
   if (level === 0) {
     L[0] = carpet([0.5, 0.43, 0.25], 1);
     L[1] = carpet([0.3, 0.36, 0.33], 2);
@@ -87,31 +140,13 @@ function paint(level) {
       const speck = rnd(x, y, 61) > 0.93 ? 1.18 : 1;
       return mul(base, speck * (edge < 1.5 ? 0.7 : 1) * (0.88 + 0.24 * fbm(x, y, 5, 62)));
     };
-    L[8] = (x, y) => {   // a door (1 m x 2.1 m), v up
-      const u = x / S, v = y / S;
-      if (v < 0.01) return [0.01, 0.01, 0.01];
-      if (u < 0.07 || u > 0.93 || v > 0.958) return mul([0.2, 0.14, 0.09], 0.85 + 0.3 * tn(x, y, 4, 40, 71));
-      if (u < 0.08 || u > 0.92 || v > 0.951) return [0.03, 0.02, 0.015];
-      let k = 0.85 + 0.3 * tn(x, y, 40, 3, 72);
-      const panel = (v0, v1) => {
-        if (u > 0.2 && u < 0.8 && v > v0 && v < v1) {
-          const e = Math.min(u - 0.2, 0.8 - u) * 2.1 < 0.03 || Math.min(v - v0, v1 - v) < 0.014;
-          k *= e ? 0.6 : 0.9;
-        }
-      };
-      panel(0.09, 0.44); panel(0.53, 0.9);
-      const kx = (u - 0.855) / 0.03, ky = (v - 0.47) / (0.03 / 2.1);
-      const kd = kx * kx + ky * ky;
-      if (kd < 1) return mul([0.72, 0.6, 0.3], 0.5 + 0.7 * Math.max(0, 1 - Math.hypot(kx + 0.3, ky - 0.3)));
-      if (kd < 1.9) k *= 0.6;
-      return mul([0.4, 0.28, 0.16], k);
-    };
+    L[8] = door([0.2, 0.14, 0.09], [0.4, 0.28, 0.16], [0.72, 0.6, 0.3], 71);
     L[9] = plaster([0.045, 0.04, 0.035], 81, 0.5);
     L[10] = (x, y) => {  // carpet gone dark and damp
       const c = carpet([0.5, 0.43, 0.25], 1)(x, y);
       return mul(c, 0.22 + 0.3 * fbm(x, y, 4, 91));
     };
-  } else {
+  } else if (level === 1) {
     L[0] = tiles(8, [0.84, 0.86, 0.84], [0.5, 0.54, 0.54], 0.06, 101);
     L[1] = tiles(16, [0.5, 0.78, 0.82], [0.72, 0.84, 0.84], 0.16, 102);
     L[2] = tiles(4, [0.86, 0.87, 0.85], [0.56, 0.58, 0.57], 0.04, 103);
@@ -122,6 +157,101 @@ function paint(level) {
     L[7] = tiles(4, [0.86, 0.87, 0.85], [0.5, 0.55, 0.56], 0.05, 108, [0.3, 0.58, 0.66]);
     L[9] = plaster([0.03, 0.035, 0.04], 109, 0.5);
     L[10] = () => [0.97, 0.97, 0.97];
+  } else if (level === 2) {   // the mall
+    L[0] = terrazzo([0.74, 0.69, 0.6], [[0.4, 0.32, 0.26], [0.86, 0.84, 0.78], [0.55, 0.36, 0.28], [0.3, 0.3, 0.3]], 201);
+    L[1] = terrazzo([0.66, 0.44, 0.4], [[0.8, 0.7, 0.66], [0.42, 0.24, 0.22], [0.3, 0.3, 0.32]], 202);
+    L[2] = (x, y) => {   // cream wall panels, a joint every metre and a rail line
+      const edge = Math.min(x, S - x), k = edge < 2 ? 0.8 : 1, v = y / S;
+      const rail = v > 0.46 && v < 0.5 ? 0.86 : 1;
+      return mul([0.8, 0.76, 0.67], k * rail * (0.95 + 0.1 * fbm(x, y, 3, 203)));
+    };
+    L[3] = (x, y) => {   // teal laminate in tall strips
+      const pw = S / 4, p = Math.floor(x / pw), fx = x - p * pw;
+      if (fx < 2) return [0.05, 0.1, 0.1];
+      return mul([0.13, 0.42, 0.42], (0.9 + 0.2 * rnd(p, 0, 204)) * (0.93 + 0.14 * tn(x, y, 3, 30, 205)));
+    };
+    L[4] = (x, y) => {   // lay-in ceiling tiles, 0.5 m
+      const px = S / 2, fx = x % px, fy = y % px, edge = Math.min(fx, px - fx, fy, px - fy);
+      if (edge < 3) return [0.52, 0.52, 0.5];
+      return mul([0.84, 0.84, 0.81], (0.95 + 0.08 * fbm(x, y, 8, 206)) * (rnd(x >> 1, y >> 1, 207) > 0.97 ? 0.75 : 1));
+    };
+    L[5] = plaster([0.7, 0.7, 0.67], 208, 0.1);
+    L[6] = (x, y) => {   // dark carpet with confetti
+      let c = carpet([0.1, 0.11, 0.2], 209)(x, y);
+      const q = 16, cx = Math.floor(x / q), cy = Math.floor(y / q), h = rnd(cx, cy, 210);
+      if (h > 0.55) {
+        const ang = rnd(cx, cy, 211) * Math.PI, dx = x - (cx + 0.5) * q, dy = y - (cy + 0.5) * q;
+        const a = dx * Math.cos(ang) + dy * Math.sin(ang), b = -dx * Math.sin(ang) + dy * Math.cos(ang);
+        if (Math.abs(a) < 6 && Math.abs(b) < 1.4) c = mul([[0.75, 0.25, 0.5], [0.2, 0.65, 0.65], [0.8, 0.7, 0.25]][Math.floor(h * 131) % 3], 0.7 + 0.5 * rnd(x, y, 212));
+      }
+      return c;
+    };
+    L[7] = speckle([0.36, 0.36, 0.34], 0.12, 213, 0.997);
+    L[8] = door([0.3, 0.31, 0.32], [0.46, 0.48, 0.5], [0.7, 0.7, 0.72], 214);
+    L[9] = plaster([0.025, 0.025, 0.028], 215, 0.5);
+    L[10] = (x, y) => {  // escalator tread: ribbed steel
+      const rib = ((x >> 2) & 1) ^ ((y >> 5) & 1) ? 1 : 0.62;
+      return mul([0.34, 0.35, 0.37], rib * (0.9 + 0.2 * rnd(x >> 2, y >> 2, 216)));
+    };
+    L[12] = bond(2.5, 5, [0.6, 0.63, 0.58], [0.4, 0.42, 0.4], 0.07, 217);
+    L[13] = (x, y) => mul([0.56, 0.57, 0.59], 0.85 + 0.3 * tn(x, y, 3, 96, 218));   // brushed metal
+    L[14] = tiles(16, [0.2, 0.62, 0.66], [0.75, 0.84, 0.84], 0.2, 219);
+    L[16] = boards(12, [0.47, 0.48, 0.5], 220, 0.5);
+    L[17] = (x, y) => mul([0.16, 0.11, 0.07], (0.6 + 0.8 * fbm(x, y, 24, 221)) * (rnd(x >> 2, y >> 2, 222) > 0.9 ? 1.6 : 1));
+  } else {   // the estate
+    const asphalt = speckle([0.085, 0.085, 0.09], 0.5, 301);
+    const line = (x, y, d) => (d < 0.065 * S ? mix(asphalt(x, y), [0.62, 0.6, 0.5], 0.75 * (0.6 + 0.4 * fbm(x, y, 10, 302))) : asphalt(x, y));
+    L[0] = asphalt;
+    L[1] = (x, y) => {   // paving slabs, 0.5 m
+      const q = S / 2, fx = x % q, fy = y % q, edge = Math.min(fx, q - fx, fy, q - fy);
+      if (edge < 2) return [0.14, 0.14, 0.13];
+      return mul([0.4, 0.4, 0.38], (0.9 + 0.12 * rnd(Math.floor(x / q), Math.floor(y / q), 303)) * (0.9 + 0.2 * fbm(x, y, 10, 304)) * (0.96 + 0.08 * rnd(x, y, 305)));
+    };
+    L[2] = boards(8, [0.78, 0.78, 0.73], 306);
+    L[3] = bond(4, 12, [0.4, 0.2, 0.15], [0.46, 0.44, 0.4], 0.35, 307);
+    L[4] = plaster([0.72, 0.72, 0.69], 308, 0.08);
+    L[5] = (x, y) => mul([0.68, 0.63, 0.52], (0.95 + 0.1 * fbm(x, y, 3, 309)) * (1 + 0.02 * Math.sin((x / S) * Math.PI * 24)));
+    L[6] = (x, y) => {   // roof tiles in courses
+      const h = S / 6, row = Math.floor(y / h), w = S / 5, xx = (x + (row & 1) * w * 0.5) % S, col = Math.floor(xx / w);
+      const fy = (y - row * h) / h, fx = (xx - col * w) / w;
+      const k = (fy < 0.12 ? 0.5 : 0.8 + 0.3 * fy) * (fx < 0.04 ? 0.6 : 1) * (0.85 + 0.3 * rnd(col, row, 310));
+      return mul([0.19, 0.15, 0.14], k * (0.9 + 0.2 * rnd(x, y, 311)));
+    };
+    L[7] = (x, y) => {   // turf, mown in bands
+      const band = Math.floor((y / S) * 2) & 1 ? 1.08 : 0.94;
+      return mul([0.11, 0.22, 0.08], band * (0.7 + 0.6 * rnd(x, y >> 2, 312)) * (0.85 + 0.3 * fbm(x, y, 8, 313)));
+    };
+    L[8] = door([0.74, 0.74, 0.7], [0.36, 0.1, 0.09], [0.72, 0.6, 0.3], 314);
+    L[9] = plaster([0.02, 0.022, 0.03], 315, 0.5);
+    L[10] = () => [1.0, 0.98, 0.93];
+    L[11] = (x, y) => {  // the sky: paint on panels, 4 m to a panel
+      const edge = Math.min(x, S - x, y, S - y);
+      const cloud = Math.pow(fbm(x, y, 3, 316), 3) * 1.6;
+      let c = mix([0.1, 0.14, 0.36], [0.3, 0.33, 0.52], Math.min(1, cloud));
+      const q = 32, cx = Math.floor(x / q), cy = Math.floor(y / q), h = rnd(cx, cy, 317);
+      if (h > 0.9) {   // painted stars
+        const d = Math.hypot(x - (cx + 0.3 + 0.4 * rnd(cx, cy, 326)) * q, y - (cy + 0.3 + 0.4 * rnd(cx, cy, 327)) * q);
+        if (d < 2.5 + (h - 0.9) * 45) c = [1, 0.97, 0.8];
+      }
+      return edge < 1.5 ? mul(c, 0.45) : c;
+    };
+    L[12] = (x, y) => {  // clipped hedge
+      const leaf = rnd(x >> 2, y >> 2, 318), k = leaf > 0.7 ? 1.5 : leaf < 0.25 ? 0.45 : 1;
+      return mul([0.05, 0.12, 0.045], k * (0.7 + 0.6 * fbm(x, y, 12, 319)));
+    };
+    L[13] = carpet([0.42, 0.36, 0.29], 320);
+    L[14] = (x, y) => line(x, y, Math.min(x, S - x));   // a painted line along z
+    L[16] = (x, y) => line(x, y, Math.min(y, S - y));   // and along x
+    L[17] = (x, y) => {  // sectional garage door
+      const h = S / 2, fy = (y % h) / h, rib = (x % (S / 4)) < 3 ? 0.85 : 1;
+      return mul([0.66, 0.66, 0.63], (fy < 0.04 ? 0.5 : fy > 0.94 ? 0.75 : 1) * rib * (0.94 + 0.1 * fbm(x, y, 6, 321)));
+    };
+    L[18] = boards(8, [0.42, 0.5, 0.55], 322);
+    L[19] = (x, y) => {  // strip floor, varnished
+      const pw = S / 10, p = Math.floor(x / pw), fx = x - p * pw, yy = (y + Math.floor(rnd(p, 0, 323) * S)) % S;
+      if (fx < 1.2 || yy < 2) return [0.14, 0.09, 0.05];
+      return mul([0.5, 0.34, 0.17], (0.85 + 0.3 * rnd(p, 0, 324)) * (0.9 + 0.2 * tn(x + p * 31, y, 48, 2, 325)));
+    };
   }
   L[15] = (x, y) => {    // diffuser panel, 0.5 m modules
     const q = S / 2, fx = x % q, fy = y % q, edge = Math.min(fx, q - fx, fy, q - fy);
@@ -132,15 +262,19 @@ function paint(level) {
   return L;
 }
 
+// repeats per metre for every layer
+const pad = (a) => a.concat(new Array(NL - a.length).fill(1));
 export const UV_SCALE = [
-  [0.6, 0.6, 1, 1, 1, 0.5, 1, 1, 1, 0.5, 0.6, 1, 1, 1, 1, 1],
-  [1.25, 1.25, 1.25, 1.25, 0.5, 0.5, 1.25, 1.25, 1, 0.5, 0.5, 1, 1, 1, 1, 1],
+  pad([0.6, 0.6, 1, 1, 1, 0.5, 1, 1, 1, 0.5, 0.6]),
+  pad([1.25, 1.25, 1.25, 1.25, 0.5, 0.5, 1.25, 1.25, 1, 0.5, 0.5]),
+  pad([1, 1, 1, 1, 1, 0.5, 0.8, 0.5, 1, 0.5, 2, 1, 1, 0.5, 1.25, 1, 1, 0.5]),
+  pad([1, 1, 1, 1, 0.5, 0.5, 1, 0.5, 1, 0.5, 0.5, 0.25, 0.5, 0.6, 1, 1, 1, 1, 1, 1]),
 ];
 
 export function buildTextureArray(level, renderer) {
   const layers = paint(level);
-  const data = new Uint8Array(S * S * 4 * 16);
-  for (let l = 0; l < 16; l++) {
+  const data = new Uint8Array(S * S * 4 * NL);
+  for (let l = 0; l < NL; l++) {
     const fn = layers[l] || (() => [0.5, 0.5, 0.5]);
     let o = l * S * S * 4;
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
@@ -151,7 +285,7 @@ export function buildTextureArray(level, renderer) {
       data[o++] = 255;
     }
   }
-  const tex = new THREE.DataArrayTexture(data, S, S, 16);
+  const tex = new THREE.DataArrayTexture(data, S, S, NL);
   tex.format = THREE.RGBAFormat;
   tex.type = THREE.UnsignedByteType;
   tex.colorSpace = THREE.SRGBColorSpace;

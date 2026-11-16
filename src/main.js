@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { World, B, CELL, RG } from './worldgen.js';
+import { World, LEVELS, B, CELL, RG } from './worldgen.js';
 import { buildTextureArray } from './textures.js';
 import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK } from './materials.js';
 import { Post } from './post.js';
@@ -25,7 +25,7 @@ const chunks = new Chunks(scene, worldMat, waterMat);
 const player = new Player(chunks);
 const audio = new GameAudio();
 
-const state = { mode: 'boot', level: 0, loading: true, switching: false, fade: 1, fadeTo: 1, fadeRate: 0.6, white: 0, time: 0 };
+const state = { mode: 'boot', level: 0, loading: true, switching: false, arriving: false, fade: 1, fadeTo: 1, fadeRate: 0.6, white: 0, time: 0 };
 const texs = [];
 let logic = null;
 const exitCache = new Map();
@@ -69,6 +69,7 @@ document.addEventListener('pointerlockchange', () => {
 // ---------------------------------------------------------------- levels
 async function loadLevel(level) {
   state.loading = true; state.level = level;
+  for (let k = 0; k < texs.length; k++) if (k !== level && texs[k]) { texs[k].dispose(); texs[k] = null; }   // there is no going back
   if (!texs[level]) texs[level] = buildTextureArray(level, renderer);
   applyLook(level, worldMat, waterMat, texs[level]);
   const k = LOOK[level], u = post.final.uniforms;
@@ -134,14 +135,19 @@ function updateSense() {
     if (c.wat[chunks.ci] > c.F[chunks.ci] && c.F[chunks.ci] < 5000) wet++;
   }
   sense.waterNear = tot ? Math.min(1, (wet / tot) * 2.2) : 0;
-  const here = chunks.cell(gx, gz);
-  if (here) sense.roomH = Math.min(12, here.C[chunks.ci] - here.F[chunks.ci]);
+  sense.roomH = Math.min(12, player.roomH);
 }
 
+// what each level's floor layers sound like underfoot (anything not listed is hard)
+const SURFACE = [
+  { 0: 'carpet', 1: 'carpet', 10: 'carpet' },
+  {},
+  { 6: 'carpet', 10: 'metal', 13: 'metal', 17: 'grass' },
+  { 0: 'asphalt', 14: 'asphalt', 16: 'asphalt', 7: 'grass', 12: 'grass', 13: 'carpet', 19: 'wood', 6: 'wood' },
+];
 function surfaceKind() {
   if (player.waterDepth > 0.03) return 'water';
-  if (state.level === 0) return player.surface === 0 || player.surface === 1 || player.surface === 10 ? 'carpet' : 'hard';
-  return 'hard';
+  return SURFACE[state.level][player.surface] || 'hard';
 }
 
 function finish() {
@@ -192,25 +198,18 @@ function frame(now) {
   let ex = { e: null, d: 1e9 };
   if (logic && !state.loading) {
     ex = nearestExit();
-    const e = ex.e;
-    if (state.level === 0) {
-      // the pit: the further down, the darker; then somewhere else entirely
-      const depth = e.base - player.y;
-      if (depth > 3 && ex.d < 6) {
-        extraFade = Math.min(1, (depth - 3) / 20);
-        if (depth > 30 && !state.switching) {
-          state.switching = true; state.fade = 1; state.fadeTo = 1;
-          loadLevel(1).then(() => { state.switching = false; state.fadeTo = 0; state.fadeRate = 1.6; });
-        }
+    // every exit is a place you go through (down a pit, up a stair, down an escalator, into a
+    // lit room); the screen fades with how far through you are, then you are somewhere else
+    const pr = logic.exitProgress(ex.e, player.x, player.y, player.z);
+    extraFade = pr.fade;
+    if (!state.arriving && state.mode !== 'ending') state.white = pr.white ? 1 : 0;
+    if (pr.done && state.mode === 'play' && !state.switching) {
+      if (state.level === LEVELS.length - 1) finish();
+      else {
+        const white = pr.white;
+        state.switching = true; state.fade = 1; state.fadeTo = 1; state.white = white ? 1 : 0; state.arriving = white;
+        loadLevel(state.level + 1).then(() => { state.switching = false; state.fadeTo = 0; state.fadeRate = state.level === 1 ? 1.6 : 0.45; });
       }
-    } else if (state.mode === 'play') {
-      const inBlock = Math.abs(player.x - (e.bi + 0.5) * B * CELL) < 12 && Math.abs(player.z - (e.bj + 0.5) * B * CELL) < 12;
-      if (inBlock) {
-        const prog = Math.max(0, Math.min(1, (player.y - (e.base + 1.2)) / 3.3));
-        extraFade = Math.pow(prog, 1.6);
-        state.white = prog > 0 ? 1 : 0;
-        if (prog >= 1) finish();
-      } else state.white = 0;
     }
   }
 
@@ -247,6 +246,7 @@ function frame(now) {
 
   // fades
   state.fade += Math.sign(state.fadeTo - state.fade) * Math.min(Math.abs(state.fadeTo - state.fade), dt * state.fadeRate);
+  if (state.arriving && state.fade <= 0) state.arriving = false;
   const a = Math.max(state.fade, extraFade);
   fadeEl.style.opacity = a.toFixed(3);
   fadeEl.style.background = state.white ? '#f4f4f1' : '#000';
@@ -255,7 +255,7 @@ function frame(now) {
 }
 
 // ---------------------------------------------------------------- boot
-loadLevel(+(params.get('level') || 0) ? 1 : 0).then(() => {
+loadLevel(Math.max(0, Math.min(LEVELS.length - 1, +(params.get('level') || 0) | 0))).then(() => {
   state.mode = 'menu';
   state.fadeTo = 0; state.fadeRate = 0.5;
   menuEl.classList.add('ready');
@@ -280,4 +280,4 @@ function tp(x, z, yaw, pitch = 0) {
   }
   return false;
 }
-window.__game = { state, player, chunks, audio, keys, sense, get logic() { return logic; }, nearestExit, finish, tp, SEED };
+window.__game = { state, player, chunks, audio, keys, sense, get logic() { return logic; }, nearestExit, finish, tp, loadLevel, SEED };

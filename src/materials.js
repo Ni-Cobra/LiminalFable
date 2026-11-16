@@ -1,16 +1,32 @@
 import * as THREE from 'three';
-import { UV_SCALE } from './textures.js';
+import { UV_SCALE, NL } from './textures.js';
 
+// sky: colour the SKY layer glows with by itself (black = it is an ordinary lit surface);
+// horizon: what that sky fades to with distance
 export const LOOK = [
   { // carpet level
     fogCol: [0.5, 0.44, 0.26], fogDen: 0.026, clear: [0.012, 0.011, 0.007],
     flickCol: [1.0, 0.93, 0.72], baseboard: 1, baseCol: [0.07, 0.05, 0.03], gloss: 0.03,
     waterTint: [0.3, 0.7, 0.7], exposure: 1.0, grain: 0.06, tint: [1.02, 1.0, 0.92], bloom: 0.6,
+    sky: [0, 0, 0], horizon: [0, 0, 0],
   },
   { // tile level
     fogCol: [0.62, 0.78, 0.82], fogDen: 0.023, clear: [0.02, 0.03, 0.035],
     flickCol: [0.9, 1.0, 1.1], baseboard: 0, baseCol: [0, 0, 0], gloss: 0.3,
     waterTint: [0.16, 0.62, 0.66], exposure: 1.05, grain: 0.03, tint: [0.97, 1.0, 1.03], bloom: 0.7,
+    sky: [0, 0, 0], horizon: [0, 0, 0],
+  },
+  { // the mall
+    fogCol: [0.8, 0.75, 0.66], fogDen: 0.015, clear: [0.03, 0.028, 0.025],
+    flickCol: [1.0, 0.95, 0.86], baseboard: 1, baseCol: [0.2, 0.19, 0.17], gloss: 0.3,
+    waterTint: [0.25, 0.75, 0.78], exposure: 1.0, grain: 0.035, tint: [1.03, 1.0, 0.95], bloom: 0.75,
+    sky: [0, 0, 0], horizon: [0, 0, 0],
+  },
+  { // the estate
+    fogCol: [0.5, 0.55, 0.78], fogDen: 0.017, clear: [0.016, 0.02, 0.045],
+    flickCol: [0.75, 0.85, 1.0], baseboard: 0, baseCol: [0, 0, 0], gloss: 0.08,
+    waterTint: [0.2, 0.5, 0.6], exposure: 1.1, grain: 0.07, tint: [0.97, 0.99, 1.05], bloom: 0.9,
+    sky: [0.2, 0.24, 0.44], horizon: [0.03, 0.04, 0.085],
   },
 ];
 
@@ -32,6 +48,7 @@ export function makeWorldMaterial() {
     uniforms: {
       uTex: { value: null },
       uScale: { value: UV_SCALE[0].map((s) => new THREE.Vector2(s, s)) },
+      uSky: { value: new THREE.Vector3() }, uHorizon: { value: new THREE.Vector3() },
       uFogCol: { value: new THREE.Vector3() }, uFogDen: { value: 0.03 },
       uFlick: { value: 1 }, uFlickCol: { value: new THREE.Vector3() },
       uBase: { value: 1 }, uBaseCol: { value: new THREE.Vector3() },
@@ -48,7 +65,7 @@ export function makeWorldMaterial() {
       }`,
     fragmentShader: /* glsl */ `
       precision highp float; precision highp sampler2DArray;
-      uniform sampler2DArray uTex; uniform vec2 uScale[16];
+      uniform sampler2DArray uTex; uniform vec2 uScale[${NL}]; uniform vec3 uSky; uniform vec3 uHorizon;
       uniform vec3 uFogCol; uniform float uFogDen; uniform float uFlick; uniform vec3 uFlickCol;
       uniform float uBase; uniform vec3 uBaseCol; uniform vec3 uWaterTint; uniform float uGloss; uniform float uTime;
       varying vec4 vLight; varying vec4 vInfo; varying vec3 vW; varying vec3 vV;
@@ -62,20 +79,24 @@ export function makeWorldMaterial() {
         vec2 tuv = uv * uScale[li];
         if (li == 8) tuv = vec2(uv.x, vInfo.y / 2.1);
         vec3 alb = texture(uTex, vec3(tuv, layer)).rgb;
-        float g = vn(uv * 0.37 + layer * 7.3) * 0.6 + vn(uv * 1.9 + 3.1) * 0.4;
+        float gl = (li == 14 || li == 16) ? 0.0 : layer;   // paint on the ground weathers with the ground
+        float g = vn(uv * 0.37 + gl * 7.3) * 0.6 + vn(uv * 1.9 + 3.1) * 0.4;
         if (li != 15) alb *= 0.84 + 0.26 * g;
         float wallish = step(0.5, axis);
         if (wallish > 0.5 && uBase > 0.5 && li != 8 && vInfo.y < 0.1) alb = uBaseCol * (0.8 + 0.4 * g);
         vec3 light = vLight.rgb + uFlickCol * vLight.a * uFlick;
         float ao = 1.0;
         if (wallish > 0.5) ao = mix(0.66, 1.0, smoothstep(0.0, 0.5, vInfo.y)) * mix(0.72, 1.0, smoothstep(0.0, 0.4, vInfo.z));
+        bool sky = li == 11 && uSky.r + uSky.g + uSky.b > 0.0;   // a ceiling that passes for a sky gives its own light
         vec3 col = alb * light * ao;
+        if (sky) col = alb * uSky;
         float dist = length(vV);
         vec3 V = vV / max(dist, 1e-4);
         float ndv = axis < 0.5 ? abs(V.y) : (axis < 1.5 ? abs(V.x) : abs(V.z));
         float lum = dot(light, vec3(0.3, 0.5, 0.2));
         vec3 fogc = uFogCol * (0.04 + min(lum, 1.3) * 0.75);
-        if (li != 15) col += fogc * uGloss * pow(1.0 - ndv, 4.0) * ao;
+        if (sky) fogc = uHorizon;
+        else if (li != 15) col += fogc * uGloss * pow(1.0 - ndv, 4.0) * ao;
         float wl = vInfo.w;
         if (vW.y < wl) {
           float dep = wl - vW.y;
@@ -145,6 +166,7 @@ export function applyLook(level, world, water, tex) {
   u.uFlickCol.value.set(...k.flickCol);
   u.uBase.value = k.baseboard; u.uBaseCol.value.set(...k.baseCol);
   u.uWaterTint.value.set(...k.waterTint); u.uGloss.value = k.gloss;
+  u.uSky.value.set(...k.sky); u.uHorizon.value.set(...k.horizon);
   const w = water.uniforms;
   w.uFogCol.value.set(...k.fogCol); w.uFogDen.value = k.fogDen; w.uWaterTint.value.set(...k.waterTint);
 }

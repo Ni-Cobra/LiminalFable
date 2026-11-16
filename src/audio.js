@@ -1,11 +1,12 @@
 // Everything you hear is synthesised: tube hum that follows the light, room tone, footsteps per
-// surface, water, far-off events, a faint tune from somewhere else, and the pull of the exit.
+// surface, water, far-off events, a faint tune from somewhere else, and the pull of the exit
+// (a drone from the pit, a chord from the stair, a motor from the escalator, the tune from the house).
 
 export class GameAudio {
   constructor() {
     this.ctx = null; this.level = -1; this.pending = null;
     this.amb = null; this.t = 0;
-    this.nextEvent = 8; this.nextDrip = 2; this.nextTune = 45;
+    this.nextEvent = 8; this.nextDrip = 2; this.nextTune = 45; this.clack = 0; this.nextHome = 1;
     this.tunePan = Math.random() * 1.6 - 0.8;
     this.flickWas = 1; this.ended = false;
   }
@@ -31,7 +32,7 @@ export class GameAudio {
     for (let i = 0; i < w.length; i++) w[i] = Math.random() * 2 - 1;
     let acc = 0;
     for (let i = 0; i < b.length; i++) { acc = (acc + 0.02 * (Math.random() * 2 - 1)) / 1.02; b[i] = acc * 3.5; }
-    this.ir = [this.makeIR(1.1, 2.6, 0.35), this.makeIR(4.2, 1.8, 0.9)];
+    this.ir = [this.makeIR(1.1, 2.6, 0.35), this.makeIR(4.2, 1.8, 0.9), this.makeIR(3.2, 2.0, 0.7), this.makeIR(2.4, 2.6, 0.45)];
     // always-there layers
     this.wind = this.loop(this.white, 'bandpass', 500, 0.7, 0, this.master);
     this.rumble = this.loop(this.brown, 'lowpass', 320, 0.5, 0, this.master);
@@ -91,7 +92,7 @@ export class GameAudio {
     A.cue = ctx.createGain(); A.cue.gain.value = 0;
     A.cuePan = pan();
     A.cue.connect(A.cuePan); A.cuePan.connect(out);
-    const cueSend = ctx.createGain(); cueSend.gain.value = level ? 1.1 : 0.5; A.cuePan.connect(cueSend); cueSend.connect(rs);
+    const cueSend = ctx.createGain(); cueSend.gain.value = [0.5, 1.1, 0.9, 0.7][level]; A.cuePan.connect(cueSend); cueSend.connect(rs);
     // failing tube buzz
     A.buzz = ctx.createGain(); A.buzz.gain.value = 0;
     const bz = ctx.createBiquadFilter(); bz.type = 'bandpass'; bz.frequency.value = 2100; bz.Q.value = 2.5;
@@ -117,7 +118,7 @@ export class GameAudio {
       const howl = keep(this.loop(this.white, 'bandpass', 230, 7, 0.35, A.cue));
       keep(this.osc('sine', 0.08, 70, howl.filter.frequency));
       keep(this.loop(this.brown, 'lowpass', 70, 0.5, 0.9, A.cue));
-    } else {
+    } else if (level === 1) {
       const tone = ctx.createGain(); tone.gain.value = 1; tone.connect(out); tone.connect(rs);
       keep(this.loop(this.brown, 'lowpass', 240, 0.4, 0.22, tone));
       keep(this.loop(this.white, 'bandpass', 1300, 0.3, 0.003, tone));
@@ -139,6 +140,53 @@ export class GameAudio {
         keep(this.osc('sine', 0.07 + i * 0.043, 0.05 / (1 + i * 0.25), g.gain));
       });
       keep(this.loop(this.white, 'bandpass', 5200, 3, 0.012, A.cue));
+    } else if (level === 2) {
+      // air handling: a wide, soft hush that never changes
+      const tone = ctx.createGain(); tone.gain.value = 1; tone.connect(out); tone.connect(rs);
+      keep(this.loop(this.brown, 'lowpass', 300, 0.4, 0.2, tone));
+      keep(this.loop(this.white, 'bandpass', 800, 0.3, 0.0045, tone));
+      keep(this.loop(this.white, 'highpass', 6000, 0.3, 0.0009, tone));
+      // the lights: a thin mains hum
+      A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
+      keep(this.osc('sine', 100, 0.02, A.hum)); keep(this.osc('sine', 200.3, 0.005, A.hum)); keep(this.osc('sine', 50, 0.028, A.hum));
+      // fountains
+      A.water = ctx.createGain(); A.water.gain.value = 0; A.water.connect(out);
+      const ws = ctx.createGain(); ws.gain.value = 0.9; A.water.connect(ws); ws.connect(rs);
+      const mk = (f, q, base, r1, r2) => {
+        const h = keep(this.loop(this.white, 'bandpass', f, q, base, A.water));
+        keep(this.osc('sine', r1, base * 0.6, h.gain.gain)); keep(this.osc('sine', r2, base * 0.4, h.gain.gain));
+      };
+      mk(900, 0.8, 0.3, 0.23, 0.61); mk(2600, 1.2, 0.16, 0.37, 0.89); mk(5200, 1.5, 0.06, 0.71, 1.43);
+      // the one escalator still running: motor and belt (update() adds the steps passing the comb)
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 190; lp.connect(A.cue);
+      keep(this.osc('sawtooth', 49.6, 0.42, lp)); keep(this.osc('sawtooth', 99.5, 0.2, lp)); keep(this.osc('sine', 24.8, 0.3, A.cue));
+      const belt = keep(this.loop(this.white, 'bandpass', 420, 4, 0.2, A.cue));
+      keep(this.osc('sine', 2.33, 60, belt.filter.frequency));
+      keep(this.loop(this.brown, 'lowpass', 90, 0.5, 0.6, A.cue));
+    } else {
+      // night air, indoors
+      keep(this.loop(this.brown, 'lowpass', 110, 0.5, 0.3, out));
+      const air = ctx.createGain(); air.gain.value = 1; air.connect(out); air.connect(rs);
+      keep(this.loop(this.white, 'bandpass', 500, 0.3, 0.0022, air));
+      // crickets, or a recording of crickets: two voices that never quite line up
+      const cricket = (f, rate, slow, where) => {
+        const fast = ctx.createGain(); fast.gain.value = 0.5; keep(this.osc('square', rate, 0.5, fast.gain));
+        const gate = ctx.createGain(); gate.gain.value = 0.5; keep(this.osc('square', slow, 0.5, gate.gain));
+        const p = pan(); if (p.pan) p.pan.value = where;
+        keep(this.osc('sine', f, 0.0028, fast)); fast.connect(gate); gate.connect(p); p.connect(air);
+      };
+      cricket(4350, 15.5, 0.43, -0.7); cricket(4720, 13.2, 0.29, 0.6); cricket(3980, 17, 0.19, 0.1);
+      // street lights: a ballast buzz that follows them
+      A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
+      const bl = ctx.createBiquadFilter(); bl.type = 'lowpass'; bl.frequency.value = 800; bl.connect(A.hum);
+      keep(this.osc('sawtooth', 100, 0.016, bl)); keep(this.osc('sine', 50, 0.03, A.hum));
+      // the house: a warm, steady chord (update() plays the tune over it)
+      const hp = ctx.createBiquadFilter(); hp.type = 'lowpass'; hp.frequency.value = 1400; hp.connect(A.cue);
+      [130.81, 196, 261.63, 329.63].forEach((f, i) => {
+        const g = ctx.createGain(); g.gain.value = 0.07 / (1 + i * 0.35); g.connect(hp);
+        keep(this.osc('sine', f, 1, g)); keep(this.osc('sine', f * 1.002 + 0.2, 0.7, g));
+        keep(this.osc('sine', 0.05 + i * 0.031, 0.03 / (1 + i * 0.35), g.gain));
+      });
     }
   }
   // ------------------------------------------------------------------ one-shots
@@ -175,7 +223,7 @@ export class GameAudio {
     g.gain.exponentialRampToValueAtTime(0.0001, t + o.a + o.d);
     let head = g;
     if (o.lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.lp; g.connect(f); head = f; }
-    src.connect(g); head.connect(this.out(o.pan || 0, o.dry ?? 1, o.send ?? 0.3));
+    src.connect(g); head.connect(o.dest || this.out(o.pan || 0, o.dry ?? 1, o.send ?? 0.3));
     src.start(t); src.stop(t + o.a + o.d + 0.05);
   }
   step(kind, run, left, depth) {
@@ -189,6 +237,21 @@ export class GameAudio {
       this.burst({ type: 'lowpass', f: 330 + Math.random() * 160, q: 0.6, a: 0.006, d: 0.1, peak: 0.2 * v, pan, send: 0.12 });
       this.tone({ f: 82 + Math.random() * 14, f2: 52, a: 0.004, d: 0.07, peak: 0.1 * v, pan, send: 0.1 });
       this.burst({ type: 'bandpass', f: 2600, q: 0.7, a: 0.02, d: 0.06, peak: 0.012 * v, pan, send: 0.05, delay: 0.03 });
+    } else if (kind === 'metal') {
+      const f = 290 + Math.random() * 90;
+      this.burst({ type: 'bandpass', f: 2300 + Math.random() * 900, q: 3, a: 0.002, d: 0.05, peak: 0.1 * v, pan, send: 0.8 });
+      this.tone({ type: 'triangle', f, f2: f * 0.97, a: 0.003, d: 0.2, peak: 0.05 * v, pan, send: 0.9 });
+      this.tone({ f: 96, f2: 60, a: 0.003, d: 0.08, peak: 0.12 * v, pan, send: 0.5 });
+    } else if (kind === 'grass') {
+      this.burst({ type: 'bandpass', f: 1500 + Math.random() * 900, q: 0.5, a: 0.02, d: 0.12, peak: 0.055 * v, pan, send: 0.15 });
+      this.tone({ f: 70 + Math.random() * 12, f2: 48, a: 0.006, d: 0.07, peak: 0.06 * v, pan, send: 0.1 });
+    } else if (kind === 'asphalt') {
+      this.burst({ type: 'bandpass', f: 800 + Math.random() * 400, q: 0.8, a: 0.003, d: 0.05, peak: 0.12 * v, pan, send: 0.3 });
+      this.burst({ type: 'highpass', f: 3400, q: 0.5, a: 0.004, d: 0.04, peak: 0.028 * v, pan, send: 0.2, delay: 0.02 });
+      this.tone({ f: 105 + Math.random() * 20, f2: 65, a: 0.003, d: 0.06, peak: 0.1 * v, pan, send: 0.25 });
+    } else if (kind === 'wood') {
+      this.tone({ f: 150 + Math.random() * 40, f2: 85, a: 0.003, d: 0.1, peak: 0.15 * v, pan, send: 0.6 });
+      this.burst({ type: 'bandpass', f: 650 + Math.random() * 250, q: 1.2, a: 0.002, d: 0.04, peak: 0.08 * v, pan, send: 0.6 });
     } else {
       this.burst({ type: 'bandpass', f: 1500 + Math.random() * 700, q: 1.3, a: 0.002, d: 0.035, peak: 0.13 * v, pan, send: 0.8 });
       this.tone({ f: 125 + Math.random() * 25, f2: 70, a: 0.003, d: 0.06, peak: 0.12 * v, pan, send: 0.6 });
@@ -197,7 +260,7 @@ export class GameAudio {
   land(v, kind) {
     const k = Math.min(1, v / 14);
     this.tone({ f: 70, f2: 34, a: 0.004, d: 0.35, peak: 0.5 * k, send: 0.6 });
-    this.burst({ type: 'lowpass', f: kind === 'carpet' ? 420 : 1300, a: 0.004, d: 0.16, peak: 0.35 * k, send: 0.5 });
+    this.burst({ type: 'lowpass', f: kind === 'carpet' || kind === 'grass' ? 420 : 1300, a: 0.004, d: 0.16, peak: 0.35 * k, send: 0.5 });
   }
   splash(v) {
     const k = Math.min(1, v / 9);
@@ -230,6 +293,43 @@ export class GameAudio {
       } else {                // ballast dropping out for a second
         this.tone({ type: 'sawtooth', f: 120, f2: 96, a: 0.05, d: 1.8, peak: 0.012, pan: far(), dry: 0.4, send: 1, lp: 700 });
       }
+    } else if (this.level === 2) {
+      if (r < 0.16) {         // the public address chimes; nobody speaks
+        const p = far();
+        [659.25, 523.25].forEach((f, i) => {
+          this.tone({ f, a: 0.01, d: 1.7, peak: 0.018, pan: p, dry: 0.12, send: 1.8, delay: i * 0.6 });
+          this.tone({ type: 'triangle', f: f * 2, a: 0.01, d: 0.9, peak: 0.004, pan: p, dry: 0.1, send: 1.8, delay: i * 0.6, lp: 2400 });
+        });
+      } else if (r < 0.42) {  // a shutter moving in its guides
+        const n = 5 + Math.floor(Math.random() * 6), p = far();
+        for (let i = 0; i < n; i++) this.burst({ type: 'bandpass', f: 1200 + Math.random() * 1500, q: 2, a: 0.002, d: 0.05, peak: 0.018, pan: p, dry: 0.1, send: 1.5, delay: i * (0.05 + Math.random() * 0.05) });
+      } else if (r < 0.66) {  // a fire door, floors away
+        this.tone({ f: 62 + Math.random() * 14, f2: 36, a: 0.01, d: 1.0, peak: 0.13, pan: far(), dry: 0.2, send: 1.5 });
+        this.burst({ brown: true, f: 300, a: 0.01, d: 0.4, peak: 0.2, pan: far(), dry: 0.15, send: 1.3 });
+      } else if (r < 0.84) {  // one wheel of something
+        const f = 880 + Math.random() * 300;
+        this.tone({ type: 'triangle', f, f2: f * 1.2, a: 0.12, d: 0.5, peak: 0.005, pan: far(), dry: 0.1, send: 1.6, lp: 2400 });
+      } else {                // the air handling shifting down
+        this.burst({ type: 'bandpass', f: 340, f2: 220, q: 1.8, a: 2.0, d: 4.0, peak: 0.03, pan: far(), dry: 0.5, send: 1 });
+      }
+    } else if (this.level === 3) {
+      if (r < 0.3) {          // a car, a few streets over, that never comes round the corner
+        const p = far();
+        this.burst({ brown: true, f: 170, f2: 330, a: 3.2, d: 5.0, peak: 0.09, pan: p, dry: 0.5, send: 0.7 });
+        this.burst({ type: 'bandpass', f: 800, f2: 1300, q: 0.5, a: 3.2, d: 4.5, peak: 0.005, pan: p, dry: 0.5, send: 0.7 });
+      } else if (r < 0.5) {   // a sprinkler
+        const n = 8 + Math.floor(Math.random() * 8), p = far();
+        for (let i = 0; i < n; i++) this.burst({ type: 'highpass', f: 3200, a: 0.002, d: 0.045, peak: 0.011, pan: p, dry: 0.4, send: 0.5, delay: i * 0.17 });
+      } else if (r < 0.68) {  // a gate
+        const p = far();
+        this.tone({ type: 'triangle', f: 190, f2: 120, a: 0.004, d: 0.5, peak: 0.02, pan: p, dry: 0.3, send: 1.0, lp: 900 });
+        this.burst({ type: 'bandpass', f: 700, q: 1.5, a: 0.003, d: 0.12, peak: 0.03, pan: p, dry: 0.3, send: 1.0 });
+      } else if (r < 0.88) {  // air moving through the hall
+        this.burst({ type: 'bandpass', f: 300, f2: 520, q: 1.5, a: 2.5, d: 4.0, peak: 0.03, pan: far(), dry: 0.6, send: 0.6 });
+      } else {                // a door closing, indoors
+        this.tone({ f: 92, f2: 50, a: 0.006, d: 0.35, peak: 0.07, pan: far(), dry: 0.3, send: 0.9 });
+        this.burst({ f: 320, a: 0.004, d: 0.1, peak: 0.04, pan: far(), dry: 0.3, send: 0.9 });
+      }
     } else {
       if (r < 0.35) {
         this.tone({ f: 380 + Math.random() * 120, f2: 170, a: 0.006, d: 0.3, peak: 0.05, pan: far(), dry: 0.2, send: 1.6 });
@@ -249,17 +349,21 @@ export class GameAudio {
     this.tone({ f, f2: f * 0.55, ft: 0.08, a: 0.002, d: 0.11, peak: v, pan: p, dry: 0.3, send: 1.5 });
     if (Math.random() < 0.35) this.tone({ f: f * 1.2, f2: f * 0.7, ft: 0.07, a: 0.002, d: 0.09, peak: v * 0.6, pan: p, dry: 0.3, send: 1.5, delay: 0.13 + Math.random() * 0.1 });
   }
-  tune() {   // a few bars of something cheerful, heard through too many walls
+  // A few bars of something cheerful. On level 0 it is heard through too many walls; on the last
+  // level it is given a destination (the exit cue) and plays clearly: this is where it came from.
+  tune(dest) {
     const sc = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33];
     let i = 2 + Math.floor(Math.random() * 3), t = 0;
     const n = 14 + Math.floor(Math.random() * 12);
+    const o = dest ? { dest, peak: 0.13, lp: 2400, wow: 5 } : { pan: this.tunePan, dry: 0.12, send: 1.5, peak: 0.011, lp: 650, wow: 14 };
     for (let k = 0; k < n; k++) {
       i = Math.max(0, Math.min(sc.length - 1, i + Math.floor(Math.random() * 5) - 2));
       const d = [0.45, 0.45, 0.9, 0.9, 1.35][Math.floor(Math.random() * 5)];
-      this.tone({ type: 'triangle', f: sc[i], a: 0.06, d: d + 0.5, peak: 0.011, pan: this.tunePan, dry: 0.12, send: 1.5, lp: 650, wow: 14, delay: t });
-      if (k % 4 === 0) this.tone({ type: 'sine', f: sc[i] / 2, a: 0.08, d: 1.6, peak: 0.009, pan: this.tunePan, dry: 0.1, send: 1.4, lp: 400, wow: 14, delay: t });
+      this.tone({ ...o, type: 'triangle', f: sc[i], a: 0.06, d: d + 0.5, delay: t });
+      if (k % 4 === 0) this.tone({ ...o, type: 'sine', f: sc[i] / 2, a: 0.08, d: 1.6, peak: o.peak * 0.8, lp: o.lp * 0.6, delay: t });
       t += d;
     }
+    return t;
   }
   // ------------------------------------------------------------------ per-frame
   update(dt, s) {
@@ -268,8 +372,11 @@ export class GameAudio {
     const set = (p, v, tc = 0.25) => p.setTargetAtTime(v, now, tc);
     // exit cue: louder and more centred as you face / approach it
     const cv = Math.max(0, 1 - s.exitDist / 60);
-    set(A.cue.gain, cv * cv * (this.level ? 0.55 : 0.8) * (s.exitFront < 0 ? 0.75 : 1), 0.4);
-    if (A.cuePan.pan) set(A.cuePan.pan, Math.max(-1, Math.min(1, s.exitPan * Math.min(1, s.exitDist / 4))), 0.15);
+    const lv = this.level;
+    const cg = cv * cv * [0.8, 0.55, 0.6, 0.75][lv] * (s.exitFront < 0 ? 0.75 : 1);
+    const cp = Math.max(-1, Math.min(1, s.exitPan * Math.min(1, s.exitDist / 4)));
+    set(A.cue.gain, cg, 0.4);
+    if (A.cuePan.pan) set(A.cuePan.pan, cp, 0.15);
     if (A.hum) set(A.hum.gain, 0.15 + 0.85 * s.lightAmt, 0.5);
     if (A.water) set(A.water.gain, 0.05 + 0.4 * s.waterNear, 0.6);
     set(A.buzz.gain, s.flickNear * (s.flick > 0.5 ? 0.012 : 0.0), 0.01);
@@ -280,12 +387,26 @@ export class GameAudio {
     const fs = Math.max(0, s.fall - 5) / 25;
     set(this.wind.gain.gain, Math.min(1, fs * fs) * 0.5, 0.2);
     set(this.wind.filter.frequency, 380 + s.fall * 40, 0.2);
-    const wet = this.level === 0 ? Math.min(0.75, 0.16 + 0.07 * Math.max(0, s.roomH - 2.6)) : Math.min(1.1, 0.55 + 0.07 * Math.max(0, s.roomH - 3));
+    const wet = lv === 0 ? Math.min(0.75, 0.16 + 0.07 * Math.max(0, s.roomH - 2.6))
+      : lv === 1 ? Math.min(1.1, 0.55 + 0.07 * Math.max(0, s.roomH - 3))
+      : lv === 2 ? Math.min(1.0, 0.38 + 0.06 * Math.max(0, s.roomH - 3))
+      : s.roomH < 5 ? 0.34 : 0.2;   // the estate: rooms ring a little, the street hardly at all
     set(this.wet.gain, wet, 1.0);
     this.nextEvent -= dt;
-    if (this.nextEvent <= 0) { this.event(); this.nextEvent = this.level === 0 ? 9 + Math.random() * 24 : 7 + Math.random() * 16; }
-    if (this.level === 1) { this.nextDrip -= dt; if (this.nextDrip <= 0) { this.drip(); this.nextDrip = 0.6 + Math.random() * 4.5; } }
-    if (this.level === 0) { this.nextTune -= dt; if (this.nextTune <= 0) { this.tune(); this.nextTune = 75 + Math.random() * 90; } }
+    if (this.nextEvent <= 0) { this.event(); this.nextEvent = [9, 7, 10, 9][lv] + Math.random() * [24, 16, 22, 20][lv]; }
+    if (lv === 1) { this.nextDrip -= dt; if (this.nextDrip <= 0) { this.drip(); this.nextDrip = 0.6 + Math.random() * 4.5; } }
+    if (lv === 0) { this.nextTune -= dt; if (this.nextTune <= 0) { this.tune(); this.nextTune = 75 + Math.random() * 90; } }
+    if (lv === 2) {   // steps of the running escalator going over the comb, as loud as its motor
+      this.clack -= dt;
+      if (this.clack <= 0) {
+        this.clack = 0.43;
+        if (cg > 0.004) {
+          this.burst({ type: 'bandpass', f: 1500, q: 3, a: 0.002, d: 0.05, peak: 0.22 * cg, pan: cp, send: 0.9 });
+          this.tone({ f: 94, f2: 68, a: 0.004, d: 0.09, peak: 0.3 * cg, pan: cp, send: 0.6 });
+        }
+      }
+    }
+    if (lv === 3) { this.nextHome -= dt; if (this.nextHome <= 0) this.nextHome = this.tune(A.cue) + 1.5 + Math.random() * 3; }
   }
   duck(v, tc = 0.6) { if (this.ctx) this.dry.gain.setTargetAtTime(v, this.ctx.currentTime, tc); }
   suspend(on) { if (this.ctx && !this.ended) this.master.gain.setTargetAtTime(on ? 0.12 : 0.9, this.ctx.currentTime, 0.3); }
