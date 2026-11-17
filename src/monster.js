@@ -817,7 +817,7 @@ export class Monster {
     m.scale.set(th, len, th);
   }
 
-  // the last tenth of a second: it is on you
+  // the last moment (main.js CAUGHT): it is on you
   lunge(dt, cam) {
     this.time += dt;
     const f = this._v.set(0, 0, -1).applyQuaternion(cam.quaternion);

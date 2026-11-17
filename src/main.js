@@ -34,7 +34,7 @@ const monster = new Monster(scene, chunks, worldMat.uniforms);
 monster.enabled = params.get('monster') !== '0';
 const voice = new MonsterVoice(audio);
 
-// mode: boot, menu (paused), play, caught (the last tenth of a second), dead (the tape ran out), ending
+// mode: boot, menu (paused), play, caught (the last moment: CAUGHT seconds), dead (the tape ran out), ending
 const state = {
   mode: 'boot', level: 0, loading: true, switching: false, arriving: false, fade: 1, fadeTo: 1, fadeRate: 0.6, white: 0, time: 0,
   played: 0,          // seconds of footage on this tape
@@ -43,6 +43,7 @@ const state = {
   loose: false,       // playing without the mouse captured (a pause that was refused)
   caughtT: 0,
 };
+const CAUGHT = 0.3;   // how long the last scream in your face lasts before the tape stops
 const fear = { seedT: 0, fov: 72, jolt: 0, wave: 0, drop: 0, dropT: 3 };
 const texs = [];
 let logic = null;
@@ -226,7 +227,7 @@ function monsterEvents() {
     else if (ev.type === 'gone') voice.hush();   // it gave up while you were not looking: it is just not there any more
   }
 }
-// It has you: the camera is wrenched round to it, it screams, and a tenth of a second later
+// It has you: the camera is wrenched round to it, it screams, and CAUGHT seconds later
 // there is no more footage.
 function caught() {
   state.mode = 'caught'; state.caughtT = 0;
@@ -348,7 +349,7 @@ function frame(now) {
   if (state.mode === 'caught') {
     state.caughtT += raw;
     monster.lunge(dt, camera);
-    if (state.caughtT >= 0.1) { die(); return; }
+    if (state.caughtT >= CAUGHT) { die(); return; }
   }
 
   sense.timer -= dt;

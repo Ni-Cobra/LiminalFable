@@ -203,7 +203,7 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   would give up if you are 38 m away (or 5 m further than where the chase began), out of sight
   for 10 s and 20 m off, or after 26 s and 15 m off — but it only goes while nothing of it is on
   screen, and then it is simply not there (no sound; the darkness it carried lifts slowly).
-- **Caught** (< 1 m, at your height): the camera is wrenched to face it for 0.1 s with a last
+- **Caught** (< 1 m, at your height): the camera is wrenched to face it for 0.3 s with a last
   scream, the audio cuts to hiss and the end-of-footage card offers "next footage" (a new world,
   from `?level`).
 - **Darkness**: light dies in a ball 8 m across around its body and under each foot (`uDark`,
