@@ -1,7 +1,7 @@
 # Agent guide — Liminal Fable
 
 A short first-person liminal-space game in three.js. Four endless procedural levels (carpet
-offices, tiled baths, a shopping mall, a housing estate); each hides a rare exit, about 100 m from
+offices, tiled baths, a shopping mall, a housing estate); each hides a rare exit, about 170 m from
 where you start, and something with twelve legs hunts you on the way. No assets:
 geometry, textures, lighting and audio are all generated at runtime.
 No build step, no dependencies beyond the vendored `vendor/three.module.min.js` (r170).
@@ -40,9 +40,11 @@ Read this before changing anything; most "obvious improvements" violate one of t
    and slightly uneasy. No music beyond the faint far-away tune on level 0, and the same tune
    heard clearly, coming from the exit house, on the last level. The creature's voice is the one
    loud thing in the game, and only during a chase.
-8. **Frightening, but fair.** The creature never appears in view, is never first seen up close,
-   announces itself when it arrives behind you, does nothing until you have looked at it, and
-   (after one short lunge) is always slower than you. Fairness is enforced by test
+8. **Frightening, but fair.** The creature can turn up anywhere around you (the next room, round
+   the next corner, behind you), but it never comes into view by itself, is never first seen up
+   close, announces itself when it arrives behind you, does nothing until you have looked at it
+   (any of it: one leg is enough), is (after one short lunge) always slower than you, and when it
+   gives up it is gone while nothing of it is on screen. Fairness is enforced by test
    (`test/monster.test.mjs`), like walkability.
 
 ## Run, test, look
@@ -94,17 +96,17 @@ Audio cannot be verified headlessly beyond "no errors"; say so rather than claim
 | `src/worker.js` | Thin worker shell around the two files above. |
 | `src/chunks.js` | Main-thread streaming of blocks (radius 3), mesh creation, cell lookup for collision. Falls back to main-thread generation if the worker fails. |
 | `src/player.js` | Circle-vs-cells walker: slide, step up ≤ 0.32 m, fall, water, footstep events; picks the storey it has room in. `boost` scales speed (fear, during a chase). |
-| `src/nav.js` | Time-sliced A* over 2×2 footprints on either storey, the same walk model as the generator test; also straight-line walkability. Used by the creature. |
-| `src/monster.js` | The creature: spawning, stalk / chase / leave state machine (`TUNE` holds every number), body, 12 procedural legs (foot placement by ray casts onto floor, wall or ceiling, three-bone IK), the catch lunge. |
-| `src/voice.js` | The creature's voice: two synthesised throats fed random gestures (never a fixed pattern), arrival / rattle / croak cues, leg ticks. |
-| `src/materials.js` | World and water shaders, per-level look (`LOOK`; `sky` makes the SKY layer self-lit). |
+| `src/nav.js` | Time-sliced A* over 2×2 footprints. Walking (default): either storey, the same walk model as the generator test, plus straight-line walkability (the test's scripted players use it). Flying (`{ fly: true }`, the creature): bands of air at least `GAP` tall, plus `bandAt` / `fits` / `flyLine`, which judge a body by the cells it really overlaps. |
+| `src/monster.js` | The creature: spawning, stalk / chase state machine (`TUNE` holds every number), floating body and the darkness around it, 12 procedural legs up to 7 m (foot placement by ray casts onto floor, wall or ceiling, three-bone IK), sight tests for every part of it, the catch lunge. |
+| `src/voice.js` | The creature's voice: three synthesised throats (one far below) fed random gestures (never a fixed pattern), overdrive, delay-line pitch shifters, a comb and a long reverb of its own; arrival / rattle / croak cues, leg ticks. |
+| `src/materials.js` | World and water shaders, per-level look (`LOOK`; `sky` makes the SKY layer self-lit), the darkness the creature carries (`uDark`, `uFeet`). |
 | `src/textures.js` | Paints the 20-layer array texture per level (only the current level's is kept alive). |
-| `src/post.js` | HDR target → bloom → grade, grain, vignette, tone map. |
+| `src/post.js` | HDR target → bloom → grade, grain, vignette, tone map; fear (`uFear`: lens, fringe, the picture going dark in waves). |
 | `src/audio.js` | All ambient sound (WebAudio synthesis), the heartbeat, and the tape cut when you are caught. |
 | `src/main.js` | Boot, input, pause rules, level switching, exit triggers, fades, chase effects (lights, lens, heartbeat), death and "next footage", per-frame glue. |
 | `test/gen.test.mjs` | Walkability analysis of generated zones, both storeys. |
 | `test/nav.test.mjs` | nav.js agrees with the generator: routes between all portals, only legal steps. |
-| `test/monster.test.mjs` | Simulated encounters with scripted players (ignore / freeze / walk / flee) against the real Player and Monster; checks the fairness rules. |
+| `test/monster.test.mjs` | Simulated encounters with scripted players (ignore / freeze / walk / flee; all but ignore wander until they see something of it) against the real Player and Monster; checks the fairness rules. |
 | `test/lib/` | `three-loader.mjs` (lets Node import `three` from vendor/), `cells.mjs` (Chunks-style cell lookup straight from the generator). |
 
 ## The four levels
@@ -150,8 +152,10 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
 - The **keep mask** reserves vestibules and mouths. Archetypes may write anywhere; keep cells are
   reset to flat base floor afterwards. Anything an archetype builds must be reachable from keep.
 - Cells `[18, 44)²` of a single-block zone are always keep-free — exits live there.
-- **Exits**: one per 5×5-block region (`exitBlock`); the start is a block 4–5 blocks (100–120 m)
-  from the nearest exit (`_pickStart`). The exit block and the start block are
+- **Exits**: one per 5×5-block region (`exitBlock`), except that regions whose exit would lie
+  within 7 blocks of the start have none (`START_CLEAR`; `exitBlock` / `exitInfo` return null
+  there, so scan two regions around a point, as `nearestExit` does). The start is a block whose
+  nearest remaining exit is 7–8.5 blocks (about 160–200 m) away (`_pickStart`). The exit block and the start block are
   forced to be 1×1 zones with dedicated archetypes (`pitroom`/`ascent`/`descent`/`home` and
   `maze`/`startpool`/`atrium`/`lots`). `exitSpot` / `exitInfo` are pure, so the main thread
   knows exit positions without generating, and `World.exitProgress(exit, x, y, z)` says how far
@@ -172,27 +176,52 @@ per level (see `paint` in textures.js).
 
 One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at the top of that file.
 
-- **Arrival** (`state: pending → stalk`): 70–120 s into a level (more on level 0), then again
-  75–135 s after each chase. It picks a standable node 15–25 m away, preferably behind you,
-  that you cannot see, and confirms you can walk to it (nav.js). Arriving behind you plays an
-  `arrive` cue; while it waits it rattles and croaks now and then.
-- **Stalking**: it creeps (1.9 m/s) to about 12.5 m (10.5 m with a wall between) and waits. If
-  you look at it for 0.22 s it has been seen. If you somehow get within 8.5 m without seeing it,
-  or it waits 45–75 s, it leaves with a skitter — it is never discovered at arm's length.
+- **Arrival** (`state: pending → stalk`): 30–40 s into a level (25 s more on level 0), then again
+  75–135 s after each chase, and 1–6 s after it left unseen, so it can turn up at any time. It
+  picks a place where you cannot see it: 60% of the time 25–100 m ahead along the way you are
+  *walking* (a room by your way, round a corner; in practice up to the edge of the loaded
+  world, ~75 m), 15% 15–40 m behind you, the rest 15–40 m anywhere around. It checks it can fly to you, and
+  puts its legs down out of your sight; if any part of it would be on screen it tries elsewhere.
+  Arriving behind you plays an `arrive` cue; while it waits it rattles and croaks now and then.
+- **Stalking**: unseen and further than 25 m it closes in fast (+0.15 m/s per m, up to 7 m/s),
+  then creeps (2.3 m/s) to about 12.5 m (10.5 m with a wall between) and waits,
+  perfectly still. Nothing it does brings it into view: every creeping step and every leg swing
+  is posed in advance and refused if any bone would show (`hiddenAt`, `swingHidden`). If any of
+  it (body or any bone of any leg) is on your screen for 0.22 s, it has been seen. If you get
+  within 8.5 m without seeing it, or it waits 10–30 s (longer if it arrived far off), it leaves
+  with a skitter.
+- **Moving**: the body floats (about head height in a room, up to 2.9 m in a hall) and flies:
+  routes are A* over bands of air (nav.js, fly mode), so it crosses pits, water, railings and the
+  voids between storeys, but never walls, windows or slabs. Climbing costs it speed, and hauling
+  itself over an edge you would have had to walk round slows it to 55% for half a second; water
+  still slows it as it slows you. That is what keeps runners able to escape.
 - **Chase**: it screams, then lunges at 9 m/s, but only while you keep looking at it and never
-  inside 7 m; after that it runs at 5.7 m/s and tires after 16 s. You run at 6.0 while chased
-  (`playerBoost` 1.2). It follows nav.js routes, or comes straight at you when it can. It gives up
-  if you are 38 m away, out of sight for 10 s and 20 m off, or after 26 s and 15 m off.
-- **Caught** (< 1 m): the camera is wrenched to face it for 0.1 s with a last scream, the audio
-  cuts to hiss and the end-of-footage card offers "next footage" (a new world, from `?level`).
+  inside 7 m (longer when first seen from far off). Seen from further than 25 m, it then comes at
+  8 m/s until it is within 25 m (at most 12 s; it does not give up meanwhile). After that it
+  flies at 5.7 m/s and tires after 16 s. You run at 6.0 while chased
+  (`playerBoost` 1.2). It follows its routes, or comes straight at your face when it can. It
+  would give up if you are 38 m away (or 5 m further than where the chase began), out of sight
+  for 10 s and 20 m off, or after 26 s and 15 m off — but it only goes while nothing of it is on
+  screen, and then it is simply not there (no sound; the darkness it carried lifts slowly).
+- **Caught** (< 1 m, at your height): the camera is wrenched to face it for 0.1 s with a last
+  scream, the audio cuts to hiss and the end-of-footage card offers "next footage" (a new world,
+  from `?level`).
+- **Darkness**: light dies in a ball 8 m across around its body and under each foot (`uDark`,
+  `uFeet` in the world shader; it fades in over a couple of seconds so it never pops into view),
+  and a camera-facing haze darkens the air around it.
 - **During a chase**: lighting fails in patches level-wide (`uPanic` in the world shader), the
-  lens widens and fringes (`uFear` in post), a heartbeat follows its distance. Letting go of the
-  mouse shows "not now" and is cancelled 2 s later with a scream; further pauses do nothing until
-  the chase is over (then a refused pause happens).
-- **Legs**: each foot stays planted until the body (projected ahead by its velocity) has left it
-  behind; then it ray-casts around its preferred direction (down, out or up) for floor, wall or
-  ceiling within its length (≤ 4 m) and steps there, never with both neighbours in the air.
-  Knees bend toward open air (a few candidate planes are tested against the cells).
+  lens widens and fringes and the picture goes dark from the edges in, in uneven waves, on every
+  heartbeat and now and then almost to black (`uFear` in post). The heartbeat is loud and closes
+  the world's sound down on each beat (the master low-pass). Letting go of the mouse shows "not
+  now", which is torn away 1 s later — no fade, the sound slams back, a scream, a hard camera
+  jolt; further pauses do nothing until the chase is over (then a refused pause happens).
+- **Legs**: twelve, of three kinds (6.2–7, 5–6 and 4–4.8 m), thick, and most of them reach as far
+  as they can, so there is nearly always a foot on the floor or the ceiling a long way off (in a
+  hall too tall for the up-reaching ones, they come down). Each foot stays planted until the body,
+  projected ahead along its route, has left it behind; then it ray-casts from that point ahead
+  for floor, wall or ceiling and steps there (the hip must reach it in a clear line), never with
+  both neighbours in the air. Knees bend toward open air (a few candidate planes are tested
+  against the cells).
 - Change `TUNE`, then run the encounter test: it fails if a frozen or walking player escapes, if
   runners mostly do not, or if any fairness rule breaks.
 

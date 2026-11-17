@@ -384,7 +384,9 @@ export class GameAudio {
     set(A.buzz.gain, s.flickNear * (s.flick > 0.5 ? 0.012 : 0.0), 0.01);
     if (s.flickNear > 0.05 && (s.flick > 0.5) !== (this.flickWas > 0.5)) this.tick(s.flickNear);
     this.flickWas = s.flick;
-    set(this.muffle.frequency, s.under ? 380 : 20000, 0.08);
+    // under water everything is muffled; while your heart pounds, every beat closes the world down for a moment
+    const thump = this.pulse * Math.min(1, this.hbLevel * 1.4);
+    set(this.muffle.frequency, s.under ? 380 : 20000 * Math.pow(0.04, thump * 0.85), s.under ? 0.08 : 0.015);
     set(this.rumble.gain.gain, s.under ? 0.5 : 0, 0.15);
     const fs = Math.max(0, s.fall - 5) / 25;
     set(this.wind.gain.gain, Math.min(1, fs * fs) * 0.5, 0.2);
@@ -412,7 +414,9 @@ export class GameAudio {
   }
   // Your pulse: nothing until something is after you, then faster the closer it gets; it takes a
   // while to settle afterwards. level 0..1 (how frightened), near 0..1 (how close it is).
-  // Sets this.pulse (1 at each beat, decaying) for whoever wants to draw it.
+  // Sets this.pulse (1 at each beat, decaying) for whoever wants to draw it. It is meant to be
+  // heard over everything: a deep double knock, the thud of it in your ears, and a knock high
+  // enough for small speakers.
   heartbeat(dt, level, near) {
     this.hbLevel += (level - this.hbLevel) * Math.min(1, dt * (level > this.hbLevel ? 3 : 0.18));
     this.pulse *= Math.exp(-dt * 7);
@@ -420,12 +424,17 @@ export class GameAudio {
     if (!this.ctx || this.dead || this.ended || L < 0.03) { this.hbT = 0; return; }
     this.hbT -= dt;
     if (this.hbT > 0) return;
-    const period = 1 / (1.15 + 1.0 * L + 0.75 * near);     // ~70 to ~175 beats a minute
+    const period = 1 / (1.2 + 1.05 * L + 0.8 * near);     // ~72 to ~180 beats a minute
     this.hbT = period * (0.96 + Math.random() * 0.08);
-    const v = Math.min(1, L * 1.2) * (0.6 + 0.4 * near);
-    this.tone({ f: 58, f2: 36, a: 0.012, d: 0.11, peak: 0.55 * v, dry: 1, send: 0 });
-    this.tone({ f: 70, f2: 42, a: 0.01, d: 0.09, peak: 0.38 * v, dry: 1, send: 0, delay: Math.min(0.2, period * 0.3) });
-    this.burst({ brown: true, f: 120, a: 0.01, d: 0.1, peak: 0.25 * v, dry: 1, send: 0 });
+    const v = Math.min(1, L * 1.3) * (0.7 + 0.3 * near), gap = Math.min(0.21, period * 0.32);
+    // lub
+    this.tone({ f: 60, f2: 33, a: 0.008, d: 0.17, peak: 0.85 * v, dry: 1, send: 0.04 });
+    this.tone({ f: 118, f2: 64, a: 0.004, d: 0.07, peak: 0.3 * v, dry: 1, send: 0 });
+    this.burst({ brown: true, f: 170, a: 0.006, d: 0.13, peak: 0.55 * v, dry: 1, send: 0 });
+    // dub
+    this.tone({ f: 72, f2: 40, a: 0.007, d: 0.13, peak: 0.62 * v, dry: 1, send: 0.04, delay: gap });
+    this.tone({ f: 140, f2: 76, a: 0.004, d: 0.05, peak: 0.2 * v, dry: 1, send: 0, delay: gap });
+    this.burst({ brown: true, f: 150, a: 0.006, d: 0.1, peak: 0.35 * v, dry: 1, send: 0, delay: gap });
     this.pulse = 1;
   }
   // the recording stops: everything goes at once, and only tape hiss is left
@@ -454,7 +463,13 @@ export class GameAudio {
     this.muffle.frequency.setTargetAtTime(20000, now, 0.1);
   }
   duck(v, tc = 0.6) { if (this.ctx) this.dry.gain.setTargetAtTime(v, this.ctx.currentTime, tc); }
-  suspend(on) { if (this.ctx && !this.ended && !this.dead) this.master.gain.setTargetAtTime(on ? 0.12 : 0.9, this.ctx.currentTime, 0.3); }
+  // paused: almost silent. hard: back at once, no fade
+  suspend(on, hard = false) {
+    if (!this.ctx || this.ended || this.dead) return;
+    const g = this.master.gain, now = this.ctx.currentTime;
+    if (hard && !on) { g.cancelScheduledValues(now); g.setValueAtTime(0.9, now); }
+    else g.setTargetAtTime(on ? 0.12 : 0.9, now, 0.3);
+  }
   end() {
     if (!this.ctx) return;
     this.ended = true;

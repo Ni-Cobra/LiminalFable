@@ -1,19 +1,28 @@
-// Walking routes over the cell field, for whatever follows the player around. Pure JS: it only
-// needs something with the `cell(gx, gz)` / `ci` lookup of Chunks.
+// Routes over the cell field, for whatever follows the player around. Pure JS: it only needs
+// something with the `cell(gx, gz)` / `ci` lookup of Chunks.
 //
-// The model is the one test/gen.test.mjs checks the generator against: a body is a 2x2-cell
-// footprint standing on one storey; it may step to the next footprint if the floors are within a
-// riser of each other and there is headroom, and may drop off an edge it could not climb. So
-// anything the player can walk to, this can route to — and nothing else.
+// Walking (the default) is the model test/gen.test.mjs checks the generator against: a body is a
+// 2x2-cell footprint standing on one storey; it may step to the next footprint if the floors are
+// within a riser of each other and there is headroom, and may drop off an edge it could not
+// climb. So anything the player can walk to, this can route to — and nothing else.
+//
+// Flying (`{ fly: true }`) is for a body that is carried through the air: a node is a 2x2
+// footprint with an open band at least GAP tall (on either storey), and it may move to the next
+// footprint if the two bands overlap by GAP. Pits, water, railings, stairs and the voids between
+// storeys are all just air; walls, windows and floor slabs are not.
 import { CELL } from './genlib.js';
 
 const WS = 256, WN = WS * WS;          // the search window, in cells (128 m square)
 const BODY = 1.75, UP = 0.3 + 1e-4;
+export const GAP = 1.3;                // the band a flying body needs
+export const RH = 0.3, RV = 0.4;       // ... and the box it is judged by: half-width, half-height
 const MOVES = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [2, 0, 2], [-2, 0, 2], [0, 2, 2], [0, -2, 2]];
 
 export class Nav {
-  constructor(cells) {
+  constructor(cells, opts = {}) {
     this.cells = cells;
+    this.fly = !!opts.fly;
+    this.lo = 0; this.hi = 0;          // the band bandAt() found
     this.ox = 0; this.oz = 0;
     this.stamp = 1;
     // per node (footprint position x storey): validity cache and search state
@@ -31,6 +40,11 @@ export class Nav {
     this.stamp++;
     this.state = 'idle';
   }
+  // re-centre on (x, z) if it is getting near the edge of the window (never mid-search)
+  keep(x, z) {
+    if (this.state === 'busy') return;
+    if (Math.abs(x / CELL - this.ox - WS / 2) > 48 || Math.abs(z / CELL - this.oz - WS / 2) > 48) this.recentre(x, z);
+  }
   // is footprint (x, z) (window cells) standable on storey l? fills stand / head
   valid(x, z, l) {
     if (x < 0 || z < 0 || x >= WS - 1 || z >= WS - 1) return false;
@@ -38,6 +52,23 @@ export class Nav {
     if (this.vs[id] === this.stamp) return this.ok[id] === 1;
     this.vs[id] = this.stamp; this.ok[id] = 0;
     const cs = this.cells;
+    if (this.fly) {
+      // the band of air common to the four cells, on storey l
+      let lo = -1e9, hi = 1e9, any2 = 0;
+      for (let k = 0; k < 4; k++) {
+        const c = cs.cell(this.ox + x + (k & 1), this.oz + z + (k >> 1));
+        if (!c) return false;
+        const i = cs.ci;
+        let f = c.F[i], h = c.C[i];
+        if (f > 5000) return false;
+        if (c.F2 && c.F2[i] < 5000) { any2 |= 1 << k; if (l) { f = c.F2[i]; h = c.C2[i]; } }
+        if (f > lo) lo = f;
+        if (h < hi) hi = h;
+      }
+      if ((l && !any2) || hi - lo < GAP) return false;
+      this.ok[id] = 1; this.stand[id] = lo; this.head[id] = hi; this.dbl[id] = any2;
+      return true;
+    }
     let fmax = -1e9, fmin = 1e9, cmin = 1e9, any2 = 0, pit = 0;
     const fl = [0, 0, 0, 0];
     for (let k = 0; k < 4; k++) {
@@ -61,6 +92,7 @@ export class Nav {
   }
   // may a body on node a move to node b = a + (dx, dz)? (b must be valid)
   edge(a, b, dx, dz, dist) {
+    if (this.fly) return Math.min(this.head[a], this.head[b]) - Math.max(this.stand[a], this.stand[b]) >= GAP;
     if (((a ^ b) & 1) && this.shared(a, dx, dz)) return false;       // never change storey inside a cell
     if (dist === 1) return this.head[b] >= this.stand[a] + BODY - 1e-3 && this.stand[b] <= this.stand[a] + 0.45;
     return this.stand[b] < this.stand[a] - 0.01 && this.head[b] >= this.stand[a] + BODY;   // a drop
@@ -84,7 +116,9 @@ export class Nav {
     for (let dz = -reach; dz <= reach; dz++) for (let dx = -reach; dx <= reach; dx++) for (let l = 0; l < 2; l++) {
       const x = x0 + dx, z = z0 + dz;
       if (!this.valid(x, z, l)) continue;
-      const id = (x + z * WS) * 2 + l, dy = Math.abs(this.stand[id] - wy);
+      const id = (x + z * WS) * 2 + l;
+      // walking: how far the floor is from wy; flying: how far wy is from the band
+      const dy = !this.fly ? Math.abs(this.stand[id] - wy) : wy < this.stand[id] ? this.stand[id] - wy : wy > this.head[id] ? wy - this.head[id] : 0;
       if (dy > maxDy) continue;
       const d = Math.hypot(x - fx, z - fz) + dy * 2;
       if (d < bd) { bd = d; best = id; }
@@ -140,7 +174,7 @@ export class Nav {
       this.closed[a] = 1;
       if (a === this.goal) { this.finish(); return this.state; }
       const p = a >> 1, ax = p % WS, az = (p / WS) | 0;
-      for (let m = 0; m < 8; m++) {
+      for (let m = 0, nm = this.fly ? 4 : 8; m < nm; m++) {
         const dx = MOVES[m][0], dz = MOVES[m][1], dist = MOVES[m][2];
         const bx = ax + dx, bz = az + dz;
         for (let l = 0; l < 2; l++) {
@@ -192,4 +226,57 @@ export class Nav {
   }
   // the same for a world position
   under(wx, wz, y) { return this.at(Math.round(wx / CELL - this.ox - 1), Math.round(wz / CELL - this.oz - 1), y); }
+
+  // ---- flying bodies: these look at the cells themselves (a box RH either side of the body),
+  // not at footprints, so a body between two route nodes is judged by what it really overlaps
+  // the band of air around a world position at height y (each cell's space that y is in, or
+  // nearest): fills lo / hi; false if there is nothing there
+  bandAt(x, y, z, rh = RH) {
+    const cs = this.cells;
+    let lo = -1e9, hi = 1e9;
+    for (let gz = Math.floor((z - rh) / CELL), gz1 = Math.floor((z + rh) / CELL); gz <= gz1; gz++) {
+      for (let gx = Math.floor((x - rh) / CELL), gx1 = Math.floor((x + rh) / CELL); gx <= gx1; gx++) {
+        const c = cs.cell(gx, gz);
+        if (!c) return false;
+        const i = cs.ci;
+        let f = c.F[i], h = c.C[i];
+        if (c.F2 && c.F2[i] < 5000 && (f > 5000 || y > h)) {
+          const f2 = c.F2[i], h2 = c.C2[i];
+          if (f > 5000 || y >= f2 || y - h > f2 - y) { f = f2; h = h2; }   // the upper space is the one y is in, or nearer
+        }
+        if (f > 5000) return false;
+        if (f > lo) lo = f;
+        if (h < hi) hi = h;
+      }
+    }
+    this.lo = lo; this.hi = hi;
+    return true;
+  }
+  // is there air between heights ylo and yhi over everything a body sweeps moving (straight)
+  // from (x0, z0) to (x1, z1)?
+  fits(x0, z0, x1, z1, ylo, yhi, rh = RH) {
+    const cs = this.cells;
+    const gx0 = Math.floor((Math.min(x0, x1) - rh) / CELL), gx1 = Math.floor((Math.max(x0, x1) + rh) / CELL);
+    const gz0 = Math.floor((Math.min(z0, z1) - rh) / CELL), gz1 = Math.floor((Math.max(z0, z1) + rh) / CELL);
+    for (let gz = gz0; gz <= gz1; gz++) for (let gx = gx0; gx <= gx1; gx++) {
+      const c = cs.cell(gx, gz);
+      if (!c) return false;
+      const i = cs.ci;
+      if (ylo >= c.F[i] && yhi <= c.C[i]) continue;
+      if (c.F2 && ylo >= c.F2[i] && yhi <= c.C2[i]) continue;
+      return false;
+    }
+    return true;
+  }
+  // could a body of half-height rv fly the straight line from one point to another?
+  flyLine(x0, y0, z0, x1, y1, z1, rv = RV) {
+    const d = Math.hypot(x1 - x0, y1 - y0, z1 - z0), n = Math.max(1, Math.ceil(d / 0.2));
+    let px = x0, py = y0, pz = z0;
+    for (let k = 1; k <= n; k++) {
+      const t = k / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, z = z0 + (z1 - z0) * t;
+      if (!this.fits(px, pz, x, z, Math.min(py, y) - rv, Math.max(py, y) + rv)) return false;
+      px = x; py = y; pz = z;
+    }
+    return true;
+  }
 }

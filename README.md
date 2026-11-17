@@ -45,9 +45,10 @@ Each level hides a rare way out. Listen for it. Pausing works, mostly.
 - `src/chunkgen.js` — bakes lighting per block (each fixture is ray-tested through the cells, per
   storey, then diffused for bounce) and meshes it. Runs in a worker (`src/worker.js`).
 - `src/audio.js` — synthesised ambience, footsteps per surface, distant events and the exit cue.
-- `src/monster.js`, `src/nav.js`, `src/voice.js` — the creature: a floating body whose twelve legs
-  find their own footing on floors, walls and ceilings (procedural foot placement and IK), route
-  finding over the same walk model as the player, and a voice synthesised from random gestures.
+- `src/monster.js`, `src/nav.js`, `src/voice.js` — the creature: a floating body that carries a
+  darkness with it, whose twelve legs (up to 7 m) find their own footing on floors, walls and
+  ceilings (procedural foot placement and IK), route finding through the air it can fly in, and
+  a voice synthesised from random gestures, doubled lower and drowned in its own reverb.
 - `test/gen.test.mjs` — `npm test` generates thousands of zones and checks that every portal is
   reachable on foot (on both storeys) and that nothing you can fall into is impossible to walk out
   of. It also checks the route finder, and simulates hundreds of encounters with scripted

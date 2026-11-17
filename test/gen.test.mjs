@@ -160,7 +160,7 @@ if (args[0] === 'dump') {
       if (res.errs.length) { bad++; if (bad <= 25) console.log(`seed ${seed} L${level} zone ${zd.key} ${zd.arch} ${zd.bw}x${zd.bh}:`, res.errs.join(' | ')); }
     }
     const s = w.findStart(), e = [];
-    for (let rz = -1; rz <= 1; rz++) for (let rx = -1; rx <= 1; rx++) { const x = w.exitInfo(rx, rz); e.push(Math.hypot(x.x - s.x, x.z - s.z)); }
+    for (let rz = -3; rz <= 3; rz++) for (let rx = -3; rx <= 3; rx++) { const x = w.exitInfo(rx, rz); if (x) e.push(Math.hypot(x.x - s.x, x.z - s.z)); }
     console.log(`seed ${seed} L${level}: ${seen.size} zones in ${(performance.now() - t0).toFixed(0)}ms, reachable ${(100 * reach / open).toFixed(1)}%${w.cfg.layers ? ` (${(100 * reach2 / reach).toFixed(0)}% of it upstairs)` : ''}, start->nearest exit ${Math.min(...e).toFixed(0)}m`, JSON.stringify(counts));
   }
   console.log(bad ? `FAILED: ${bad}/${total} zones with problems` : `OK: ${total} zones, all portals connected, no traps`);

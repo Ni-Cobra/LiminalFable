@@ -26,8 +26,12 @@
   /* a pause while something is after you */
   #menu .nn { display: none; color: #f1e6bd; }
   #menu.chase table { display: none; }
-  #menu.chase .nn { display: block; }
-  #menu.chase { cursor: default; }
+  #menu.chase .nn { display: block; animation: tremble 0.09s steps(1) infinite; }
+  #menu.chase { cursor: default; transition: none; }   /* no fade in, no fade out: it is torn away */
+  @keyframes tremble {
+    0% { transform: translate(1px, 0); } 25% { transform: translate(-2px, 1px); }
+    50% { transform: translate(1px, -1px); } 75% { transform: translate(-1px, 2px); }
+  }
   /* where the footage stops */
   #dead {
     position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: #000;
@@ -57,6 +61,8 @@
     <tr><td>w a s d &nbsp;/&nbsp; z q s d</td><td>move</td></tr>
     <tr><td>mouse</td><td>look</td></tr>
     <tr><td>shift</td><td>run</td></tr>
+    <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+    <tr><td>headphones</td><td>required</td></tr>
     <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
     <tr class="go"><td>click</td><td>&nbsp;</td></tr>
   </table>

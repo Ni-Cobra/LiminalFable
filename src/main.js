@@ -43,7 +43,7 @@ const state = {
   loose: false,       // playing without the mouse captured (a pause that was refused)
   caughtT: 0,
 };
-const fear = { seedT: 0, fov: 72 };
+const fear = { seedT: 0, fov: 72, jolt: 0, wave: 0, drop: 0, dropT: 3 };
 const texs = [];
 let logic = null;
 const exitCache = new Map();
@@ -94,21 +94,24 @@ function resume() {
   menuEl.classList.add('hidden'); audio.suspend(false);
 }
 // Letting go of the mouse pauses the game — unless something is after you. Then the pause says
-// "not now" and is called off two seconds later, and there is no second one until the chase is over.
+// "not now" and is torn away a second later, and there is no second one until the chase is over.
 function pause() {
   if (monster.chasing) {
     if (state.denied) { state.loose = true; return; }
-    state.denied = true; state.notNow = 2;
+    state.denied = true; state.notNow = 1;
     menuEl.classList.add('chase');
   }
   state.mode = 'menu'; menuEl.classList.remove('hidden'); audio.suspend(true);
   for (const k in keys) keys[k] = false;
 }
+// ... and it is not a fade back in: the picture is simply there again, the sound slams back, it
+// screams and the camera is shaken
 function unpause() {
   state.mode = 'play'; state.notNow = 0;
   state.loose = !DEBUG && document.pointerLockElement !== canvas;   // any key or click takes the mouse back
-  menuEl.classList.add('hidden'); audio.suspend(false);
-  voice.scream(1.15, 1.0);
+  menuEl.classList.add('hidden'); audio.suspend(false, true);
+  voice.scream(1.25, 1.0);
+  fear.jolt = 1; flick.burst = 0.5; flick.next = 0.6;
 }
 
 // ---------------------------------------------------------------- levels
@@ -138,10 +141,11 @@ async function loadLevel(level) {
 function nearestExit() {
   const rx = Math.floor(player.x / (RG * B * CELL)), rz = Math.floor(player.z / (RG * B * CELL));
   let best = null, bd = 1e9;
-  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+  for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {   // the exits near the start are cleared away: look further
     const key = rx + i + ',' + (rz + j);
     let e = exitCache.get(key);
-    if (!e) { e = logic.exitInfo(rx + i, rz + j); exitCache.set(key, e); }
+    if (e === undefined) { e = logic.exitInfo(rx + i, rz + j); exitCache.set(key, e); }
+    if (!e) continue;
     const d = Math.hypot(e.x - player.x, e.z - player.z);
     if (d < bd) { bd = d; best = e; }
   }
@@ -215,10 +219,11 @@ function monsterEvents() {
   for (const ev of monster.events) {
     if (ev.type === 'catch') { caught(); continue; }
     const r = rel(ev.x, ev.z), pan = r.pan * Math.min(1, r.d / 3);
-    if (ev.type === 'tick') voice.tick(pan, Math.max(0, 1 - r.d / 24), ev.v);
+    if (ev.type === 'tick') voice.tick(pan, Math.max(0, 1 - r.d / 24), ev.v, ev.heavy);
     else if (ev.type === 'cue') voice.cue(ev.kind, pan, r.front, Math.max(ev.kind === 'arrive' ? 0.6 : 0, 1 - r.d / 45));
     else if (ev.type === 'vanish') voice.cue('skitter', pan, r.front, Math.max(0, 0.8 - r.d / 40));
     else if (ev.type === 'seen') { voice.scream(1, 1.2); flick.burst = 1.2; flick.next = 1.3; }
+    else if (ev.type === 'gone') voice.hush();   // it gave up while you were not looking: it is just not there any more
   }
 }
 // It has you: the camera is wrenched round to it, it screams, and a tenth of a second later
@@ -360,11 +365,13 @@ function frame(now) {
     if (monster.panic > 0.3 && playing) { audio.tick(0.7 * monster.panic); flick.next = Math.min(flick.next, 0.2); }
   }
 
-  // camera: a wider lens when running for your life, and it shakes when the thing is close
+  // camera: a wider lens when running for your life, and it shakes when the thing is close (and
+  // hard, for a moment, when a pause is torn away)
   const fovT = 72 + monster.panic * (4 + (player.speed > 4 ? 6 : 0));
   fear.fov += (fovT - fear.fov) * Math.min(1, dt * 4);
   if (Math.abs(camera.fov - fear.fov) > 0.02) { camera.fov = fear.fov; camera.updateProjectionMatrix(); }
-  const shake = state.mode === 'caught' ? 0.05 : monster.threat * monster.threat * 0.011;
+  if (state.mode === 'play') fear.jolt = Math.max(0, fear.jolt - dt * 1.6);
+  const shake = state.mode === 'caught' ? 0.05 : monster.threat * monster.threat * 0.011 + fear.jolt * fear.jolt * 0.09;
   camera.position.set(player.x, player.eyeY(), player.z);
   camera.rotation.set(player.pitch + (Math.random() - 0.5) * shake, player.yaw + (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake * 0.6);
   const tsec = state.time;
@@ -378,7 +385,24 @@ function frame(now) {
   worldMat.uniforms.uFogCol.value.set(...fc); waterMat.uniforms.uFogCol.value.set(...fc);
   const pu = post.final.uniforms;
   pu.uUnder.value += ((under ? 1 : 0) - pu.uUnder.value) * Math.min(1, dt * 12);
-  pu.uFear.value.set(monster.panic, audio.pulse * monster.panic);
+  // the picture goes in and out while it hunts: slow uneven waves, a dip on every heartbeat, and
+  // now and then a near blackout
+  fear.wave += dt * (0.8 + 0.7 * monster.threat);
+  fear.dropT -= dt;
+  if (fear.dropT <= 0) { fear.dropT = 1.5 + Math.random() * 3.5; if (monster.panic > 0.5) fear.drop = 0.5 + Math.random() * 0.35; }
+  fear.drop = Math.max(0, fear.drop - dt * 2.2);
+  const wave = 0.5 + 0.5 * Math.sin(fear.wave * 2.1 + Math.sin(fear.wave * 0.77) * 2.0) * Math.sin(fear.wave * 0.53 + 1.3);
+  const dim = Math.min(0.9, monster.panic * (0.12 + 0.38 * wave * wave + 0.35 * audio.pulse) + fear.drop * monster.panic);
+  pu.uFear.value.set(monster.panic, audio.pulse * monster.panic, state.mode === 'caught' ? 0.3 : dim);
+  // the darkness the thing carries (it outlasts the body for a moment)
+  {
+    const dk = worldMat.uniforms.uDark.value, a = monster.aura;
+    dk.set(monster.auraPos.x, monster.auraPos.y, monster.auraPos.z, a);
+    waterMat.uniforms.uDark.value.copy(dk);
+    worldMat.uniforms.uDarkR.value = waterMat.uniforms.uDarkR.value = TUNE.aura;
+    const ft = worldMat.uniforms.uFeet.value;
+    for (let k = 0; k < ft.length; k++) ft[k].copy(monster.legs[k].foot);
+  }
 
   if (audio.ctx && logic && !state.loading) {
     const e = ex.e, dx = e.x - player.x, dz = e.z - player.z, d = Math.hypot(dx, dz) || 1;

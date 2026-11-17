@@ -1,12 +1,14 @@
 // Headless check that the thing plays fair. The real Player, Monster and generator are run
 // without rendering, and whole encounters are simulated at 60 steps a second with scripted
 // players:
-//   ignore  never looks at it                        -> must never be chased
+//   ignore  stands still, never looks at it          -> must never be chased
 //   freeze  looks at it and stands there             -> must be caught (it is a threat)
 //   walk    looks, then walks away                   -> must be caught (you have to run)
 //   flee    looks, then runs along sensible routes   -> must nearly always get away
-// and for every encounter: it arrives out of sight and far off, makes a noise if it arrives
-// behind you, is never first seen at arm's length, and after its opening lunge never outruns you.
+// (the three that look wander about until they see something of it, as people exploring do)
+// and for every encounter: it arrives out of sight (legs included) and far off, makes a noise if
+// it arrives behind you, is never first seen at arm's length, after its opening lunge never
+// outruns you, and when it gives up it is gone while nothing of it is on screen.
 //
 //   node --import ./test/lib/three-loader.mjs test/monster.test.mjs [encounters per level and policy] [levels]
 import * as THREE from 'three';
@@ -39,7 +41,8 @@ class Sim {
     this.monster = new Monster(new THREE.Scene(), this.cells, { uFogCol: { value: new THREE.Vector3() }, uFogDen: { value: LOOK[level].fogDen } });
     this.nav = new Nav(this.cells);           // the scripted player's own sense of direction
     this.player.spawn(this.world.findStart());
-    this.t = 0; this.route = null; this.ri = 0; this.stuck = 0; this.replan = 0;
+    this.t = 0; this.route = null; this.ri = 0; this.stuck = 0; this.replan = 0; this.tag = '';
+    this.range = Math.min(45, 1.1 / LOOK[level].fogDen);
     for (let k = 0; k < 240; k++) this.step();   // land, on the level that starts with a fall
   }
   step() {
@@ -47,14 +50,23 @@ class Sim {
     p.boost += ((m.chasing ? TUNE.playerBoost : 1) - p.boost) * Math.min(1, DT * 4);
     p.update(DT, this.keys);
     this.cam.position.set(p.x, p.eyeY(), p.z); this.cam.rotation.set(p.pitch, p.yaw, 0); this.cam.updateMatrixWorld();
+    const was = m.state, onScreen = was === 'chase' && m.visible(this.cam, this.range);
     m.update(DT, { player: p, camera: this.cam, quiet: false, noSpawn: false, fogDen: LOOK[this.level].fogDen });
+    if (was === 'chase' && m.state === 'none' && onScreen) fail(`${this.tag}: gave up and vanished in plain view`);
     this.t += DT;
     return m.events;
   }
   dist() { return Math.hypot(this.monster.x - this.player.x, this.monster.z - this.player.z); }
   face(x, z) { this.player.yaw = Math.atan2(-(x - this.player.x), -(z - this.player.z)); this.player.pitch = 0; }
-  // could the player see the body right now (ignoring which way they face)?
-  line() { const c = this.cam.position, m = this.monster; return m.clear(c.x, c.y, c.z, m.x, m.by, m.z); }
+  // is there anything of it the player could see right now, if they faced it (the body, or a knee
+  // or a foot)? returns that point
+  line() {
+    const c = this.cam.position, m = this.monster;
+    if (m.clear(c.x, c.y, c.z, m.x, m.by, m.z)) return { x: m.x, y: m.by, z: m.z };
+    for (const L of m.legs) for (const q of [L.knee, L.tip]) if (Math.hypot(q.x - c.x, q.z - c.z) < 38 && m.clear(c.x, c.y, c.z, q.x, q.y, q.z)) return q;
+    return null;
+  }
+  look(q) { const p = this.player; this.face(q.x, q.z); this.player.pitch = Math.max(-1.2, Math.min(1.2, Math.atan2(q.y - p.eyeY(), Math.hypot(q.x - p.x, q.z - p.z)))); }
   // plan a route to somewhere 25-45 m off, preferring places far from `ax, az` (what is being fled)
   plan(ax, az) {
     const p = this.player, nav = this.nav;
@@ -109,8 +121,10 @@ function encounter(level, seed, policy) {
   seedRandom(seed * 7919 + level * 131 + policy.length);
   const sim = new Sim(level, seed), m = sim.monster, p = sim.player;
   const tag = `L${level} seed ${seed} ${policy}`;
+  sim.tag = tag;
   sim.travel(8 + Math.random() * 20, false, false);        // wander off somewhere first
-  sim.keys.KeyW = false;
+  sim.keys.KeyW = false; sim.keys.ShiftLeft = false;
+  for (let t = 0; t < 1.5; t += DT) sim.step();             // come to a stop before it turns up
   const res = { policy, arrived: false, seenAt: null, outcome: 'none', chase: 0, minDist: 1e9, over: 0 };
   // ---- it turns up
   m.cool = 0;
@@ -121,17 +135,20 @@ function encounter(level, seed, policy) {
   const d0 = sim.dist(), ang = Math.acos(Math.max(-1, Math.min(1, ((m.x - p.x) * -Math.sin(p.yaw) + (m.z - p.z) * -Math.cos(p.yaw)) / d0)));
   res.arriveDist = d0; res.behind = ang > Math.PI / 2;
   if (d0 < TUNE.spawnNear - 2.5) fail(`${tag}: arrived only ${d0.toFixed(1)} m away`);
-  if (m.sees(sim.cam, m.x, m.by, m.z, 60)) fail(`${tag}: arrived in plain view`);
+  if (m.visible(sim.cam, 60)) fail(`${tag}: arrived in plain view`);
   if (ang > Math.PI * 0.56 && !cue) fail(`${tag}: arrived behind the player without a sound`);
   // ---- before it has been looked at
   const look = policy !== 'ignore';
   let seen = false;
   for (let t = 0; t < 90 && !seen; t += DT) {
     if (m.state === 'none') break;                          // it gave up waiting
-    if (look && sim.line()) sim.face(m.x, m.z);             // turn round when there is something to see
+    const q = look && m.active ? sim.line() : null;
+    if (q) { sim.keys.KeyW = false; sim.look(q); }          // turn round when there is something to see
+    else if (look && !sim.follow(false)) sim.plan();        // otherwise wander on
     for (const e of sim.step()) if (e.type === 'seen') seen = true;
     if (m.state === 'stalk' && sim.dist() < TUNE.seeMin - 1.5) fail(`${tag}: lurking ${sim.dist().toFixed(1)} m away, unseen`);
   }
+  sim.keys.KeyW = false; sim.keys.ShiftLeft = false;
   if (!seen) { res.outcome = m.state === 'none' ? 'left' : 'waiting'; if (policy === 'ignore' && m.chasing) fail(`${tag}: chased a player who never looked`); return res; }
   if (policy === 'ignore') fail(`${tag}: was "seen" by a player who never turned round`);
   res.seenAt = sim.dist();
@@ -144,9 +161,9 @@ function encounter(level, seed, policy) {
     const d = sim.dist(), v = Math.hypot(m.x - px, m.z - pz) / DT;   // how fast it really moved
     px = m.x; pz = m.z;
     if (d < res.minDist) res.minDist = d;
-    calm = m.boost > 0 ? 0 : calm + DT;
+    calm = m.boost > 0 || m.closing ? 0 : calm + DT;   // the lunge, and the approach from far off, are allowed to be fast
     if (calm > 0.1 && v > res.over) res.over = v;
-    if (m.boost > 0 && d < TUNE.boostStop - 0.3 && v > TUNE.chaseSpeed + 0.2) fail(`${tag}: still lunging ${d.toFixed(1)} m away`);
+    if (m.boost > 0 && !m.closing && d < TUNE.boostStop - 0.3 && v > TUNE.chaseSpeed + 0.2) fail(`${tag}: still lunging ${d.toFixed(1)} m away`);
   }
   res.chase = t;
   res.outcome = m.state === 'catch' ? 'caught' : m.state === 'chase' ? 'still' : 'escaped';

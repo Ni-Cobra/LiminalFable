@@ -24,6 +24,7 @@ import { BATHS } from './arch-baths.js';
 import { MALL } from './arch-mall.js';
 import { ESTATE, streets } from './arch-estate.js';
 
+const START_CLEAR = 7, START_FAR = 8.5;   // blocks (24 m): 1.7x the old 4-5
 export { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER };
 
 // portals: [kind, weight, min width, max width]; patterns: weights of 1x1, 2x2, 2x1, 1x2 zones
@@ -619,28 +620,33 @@ export class World {
     this.startBlock = this._pickStart();
   }
 
-  exitBlock(rx, rz) {
+  // the exit block of region (rx, rz): one per region, except that there is none within
+  // START_CLEAR blocks of the start (so the way out is far, but exits are as rare as ever elsewhere)
+  rawExitBlock(rx, rz) {
     const h = hash(this.seed, rx, rz, 101);
     return [rx * RG + (h % RG), rz * RG + ((h >>> 8) % RG)];
   }
+  exitBlock(rx, rz) {
+    const e = this.rawExitBlock(rx, rz), s = this.startBlock;
+    return Math.hypot(e[0] - s[0], e[1] - s[1]) < START_CLEAR ? null : e;
+  }
   isExit(bi, bj) {
     const e = this.exitBlock(Math.floor(bi / RG), Math.floor(bj / RG));
-    return e[0] === bi && e[1] === bj;
+    return !!e && e[0] === bi && e[1] === bj;
   }
-  // the start is a block four to five blocks (100-120 m) from the nearest exit, wherever that is
+  // the start is a block START_CLEAR to START_FAR blocks (about 170-205 m) from the nearest exit
+  // that is left once the ones closer than that have been taken away
   _pickStart() {
     const exits = [];
-    for (let rz = -2; rz <= 2; rz++) for (let rx = -2; rx <= 2; rx++) exits.push(this.exitBlock(rx, rz));
+    for (let rz = -4; rz <= 4; rz++) for (let rx = -4; rx <= 4; rx++) exits.push(this.rawExitBlock(rx, rz));
     const all = [];
-    let best = 0;
     for (let bj = -RG; bj < 2 * RG; bj++) for (let bi = -RG; bi < 2 * RG; bi++) {
       let m = 99;
-      for (const e of exits) m = Math.min(m, Math.hypot(e[0] - bi, e[1] - bj));
+      for (const e of exits) { const d = Math.hypot(e[0] - bi, e[1] - bj); if (d >= START_CLEAR) m = Math.min(m, d); }
       all.push([bi, bj, m]);
-      if (m > best) best = m;
     }
-    let list = all.filter((c) => c[2] >= 4 && c[2] <= 5);
-    if (!list.length) list = all.filter((c) => c[2] >= best - 0.3);   // a crowded world: as far as it gets
+    let list = all.filter((c) => c[2] <= START_FAR);
+    if (!list.length) { const lo = Math.min(...all.map((c) => c[2])); list = all.filter((c) => c[2] <= lo + 0.3); }
     return list[hash(this.seed, 5, 5, 5) % list.length];
   }
   isStart(bi, bj) { return this.startBlock[0] === bi && this.startBlock[1] === bj; }
@@ -665,7 +671,9 @@ export class World {
   }
   // world-space description of the exit of region (rx, rz)
   exitInfo(rx, rz) {
-    const [bi, bj] = this.exitBlock(rx, rz);
+    const eb = this.exitBlock(rx, rz);
+    if (!eb) return null;   // cleared away around the start
+    const [bi, bj] = eb;
     const zd = this.zoneAt(bi, bj);
     const lv = this.level;
     if (lv === 0) {

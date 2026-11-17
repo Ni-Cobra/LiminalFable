@@ -1,8 +1,12 @@
-// What the thing sounds like. Nothing here is a recording or a fixed pattern: two "throats"
-// (oscillators and noise through an amplitude-modulated, three-formant, overdriven filter bank)
-// are fed an endless string of gestures — shriek, roar, chatter, wail, garble, inhale, screech —
-// and every pitch, sweep, rate and length of every gesture is drawn at random when it is
-// scheduled, so no two seconds of a chase sound alike.
+// What the thing sounds like. Nothing here is a recording or a fixed pattern: three "throats"
+// (detuned oscillators that never hold their pitch, and breath that pulses with them, through an
+// amplitude-modulated, three-formant, overdriven filter bank) are fed an endless string of
+// gestures — shriek, roar, chatter, wail, garble, inhale, screech — and every pitch, sweep, rate
+// and length of every gesture is drawn at random when it is scheduled, so no two seconds of a
+// chase sound alike. One throat is far below the others.
+// Then the whole voice is made worse: overdriven again, darkened, doubled an octave and a fifth
+// down by delay-line pitch shifters (so it seems to come from something much bigger), smeared
+// through a dark comb, and sent into a long, black reverb of its own as well as the room's.
 // Before it has been seen it only clicks, rattles and croaks, from wherever it is.
 
 const R = (a, b) => a + Math.random() * (b - a);
@@ -16,6 +20,7 @@ function weighted(pairs) {
 }
 const HIGH = [['shriek', 30], ['wail', 18], ['screech', 16], ['garble', 14], ['chatter', 10], ['inhale', 6], ['roar', 6]];
 const LOW = [['roar', 40], ['chatter', 18], ['garble', 14], ['inhale', 10], ['wail', 8], ['shriek', 6], ['screech', 4]];
+const DEEP = [['roar', 46], ['wail', 16], ['garble', 12], ['inhale', 10], ['chatter', 8], ['shriek', 8]];
 
 export class MonsterVoice {
   constructor(audio) { this.au = audio; this.ctx = null; this.keep = 0; }
@@ -24,31 +29,90 @@ export class MonsterVoice {
     const ctx = this.au.ctx;
     if (!ctx) return false;
     this.ctx = ctx;
-    this.bus = ctx.createGain(); this.bus.gain.value = 0;
-    this.lp = ctx.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 16000;
+    const gain = (v) => { const g = ctx.createGain(); g.gain.value = v; return g; };
+    const filter = (type, f, q, db = 0) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = db; return b; };
+    const shaperCurve = (drive, asym) => {
+      const c = new Float32Array(1024);
+      for (let i = 0; i < 1024; i++) { const x = (i / 511.5 - 1) * drive; c[i] = Math.tanh(x + asym * x * x) * 0.9 + Math.sin(x * 2.7) * 0.06; }
+      return c;
+    };
+    this.curve = shaperCurve(3.2, 0);
+
+    // the throats feed pre; everything after it is the treatment
+    this.pre = gain(0.8);
+    const sh = ctx.createWaveShaper(); sh.curve = shaperCurve(1.8, 0.35); sh.oversample = '2x';   // uneven: a torn, throaty edge
+    const low = filter('lowpass', 5200, 0.5), chest = filter('peaking', 210, 0.9, 5), dull = filter('highshelf', 2800, 0.7, -7);
+    this.pre.connect(sh); sh.connect(low); low.connect(chest); chest.connect(dull);
+    this.mix = gain(1);
+    const direct = gain(0.8); dull.connect(direct); direct.connect(this.mix);
+    // the same voice an octave and a fifth down: something much bigger is screaming with it
+    const o8 = gain(0.62), o5 = gain(0.34);
+    this.shift(dull, 0.5, 0.083).connect(o8); o8.connect(this.mix);
+    this.shift(dull, 0.667, 0.061).connect(o5); o5.connect(this.mix);
+    // a dark, wandering comb (a throat that is too long)
+    const comb = ctx.createDelay(0.05); comb.delayTime.value = 0.011;
+    const wob = ctx.createOscillator(); wob.frequency.value = 0.17; const wobG = gain(0.005); wob.connect(wobG); wobG.connect(comb.delayTime); wob.start();
+    const combLp = filter('lowpass', 2400, 0.6), fb = gain(0.6), combOut = gain(0.3);
+    dull.connect(comb); comb.connect(combLp); combLp.connect(fb); fb.connect(comb); combLp.connect(combOut); combOut.connect(this.mix);
+
+    // loudness (bus), distance (lp), direction (pan); then dry, the room, and its own reverb
+    this.bus = gain(0);
+    this.lp = filter('lowpass', 16000, 0.7);
     this.pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
-    this.wet = ctx.createGain(); this.wet.gain.value = 0.5;
-    this.bus.connect(this.lp); this.lp.connect(this.pan); this.pan.connect(this.au.dry); this.pan.connect(this.wet); this.wet.connect(this.au.send);
-    const curve = new Float32Array(1024);
-    for (let i = 0; i < 1024; i++) { const x = (i / 511.5 - 1) * 3.2; curve[i] = Math.tanh(x) * 0.9 + Math.sin(x * 2.7) * 0.06; }
-    this.curve = curve;
-    this.throats = [this.throat(HIGH), this.throat(LOW)];
+    this.wet = gain(0.6);
+    this.mix.connect(this.bus); this.bus.connect(this.lp); this.lp.connect(this.pan);
+    this.pan.connect(this.au.dry); this.pan.connect(this.wet); this.wet.connect(this.au.send);
+    this.verb = gain(0.6);
+    const pre = ctx.createDelay(0.2); pre.delayTime.value = 0.045;
+    const conv = ctx.createConvolver(); conv.buffer = this.au.makeIR(4.8, 1.5, 0.22);
+    const verbOut = gain(0.9);
+    this.lp.connect(this.verb); this.verb.connect(pre); pre.connect(conv); conv.connect(verbOut); verbOut.connect(this.au.dry);
+
+    this.throats = [this.throat(HIGH, 1, 1), this.throat(LOW, 1, 1), this.throat(DEEP, 0.42, 0.6)];
     return true;
   }
-  throat(table) {
-    const ctx = this.ctx, T = { table, next: 0, after: null };
+  // a delay-line pitch shifter: two taps whose delay grows steadily (so they play back slower:
+  // lower) and jumps back once a grain, each faded out over its jump, half a grain apart
+  shift(input, ratio, grain) {
+    const ctx = this.ctx, sr = ctx.sampleRate, n = Math.max(64, Math.floor(grain * sr));
+    const ramp = ctx.createBuffer(1, n, sr), win = ctx.createBuffer(1, n, sr);
+    const rd = ramp.getChannelData(0), wd = win.getChannelData(0), span = (1 - ratio) * grain;
+    for (let i = 0; i < n; i++) { const t = i / n; rd[i] = t * span; wd[i] = Math.sin(Math.PI * t) ** 2; }
+    const out = ctx.createGain(), t0 = ctx.currentTime + 0.05;
+    for (let k = 0; k < 2; k++) {
+      const d = ctx.createDelay(0.5); d.delayTime.value = 0.004;
+      const g = ctx.createGain(); g.gain.value = 0;
+      const a = ctx.createBufferSource(); a.buffer = ramp; a.loop = true; a.connect(d.delayTime);
+      const b = ctx.createBufferSource(); b.buffer = win; b.loop = true; b.connect(g.gain);
+      input.connect(d); d.connect(g); g.connect(out);
+      a.start(t0, (k * grain) / 2); b.start(t0, (k * grain) / 2);
+    }
+    return out;
+  }
+  // pm: pitch multiplier, fm: formant multiplier (the deep throat is both lower and bigger)
+  throat(table, pm, fm) {
+    const ctx = this.ctx, T = { table, next: 0, after: null, pm, fmul: fm };
     const osc = (type) => { const o = ctx.createOscillator(); o.type = type; o.start(); return o; };
     const gain = (v) => { const g = ctx.createGain(); g.gain.value = v; return g; };
-    T.o1 = osc('sawtooth'); T.o2 = osc('square'); T.g2 = gain(0.5); T.og = gain(1);
+    T.o1 = osc('sawtooth'); T.o2 = osc('square'); T.o3 = osc('sawtooth'); T.g2 = gain(0.5); T.og = gain(1);
+    T.o1.detune.value = R(3, 9); T.o3.detune.value = -R(9, 18);           // never one clean pitch
     T.fm = osc('sine'); T.fmG = gain(0);
-    T.fm.connect(T.fmG); T.fmG.connect(T.o1.frequency); T.fmG.connect(T.o2.frequency);
+    T.fm.connect(T.fmG); T.fmG.connect(T.o1.frequency); T.fmG.connect(T.o2.frequency); T.fmG.connect(T.o3.frequency);
+    // and never a steady one: slow random drift on all three
+    const jit = ctx.createBufferSource(); jit.buffer = this.au.brown; jit.loop = true; jit.playbackRate.value = R(0.7, 1.4); jit.start(0, Math.random() * 4);
+    const jf = ctx.createBiquadFilter(); jf.type = 'lowpass'; jf.frequency.value = 12; const jg = gain(R(450, 650));
+    jit.connect(jf); jf.connect(jg); jg.connect(T.o1.detune); jg.connect(T.o2.detune); jg.connect(T.o3.detune);
     T.nz = ctx.createBufferSource(); T.nz.buffer = this.au.white; T.nz.loop = true; T.nz.playbackRate.value = R(0.8, 1.2); T.nz.start(0, Math.random() * 2);
     T.nzF = ctx.createBiquadFilter(); T.nzF.type = 'bandpass'; T.nzF.Q.value = 1.2;
     T.nzG = gain(0);
+    // the breath pulses with the voice (rough, like a throat, not a filter)
+    const am = gain(0.55), amD = gain(0.45);
+    T.o1.connect(amD); amD.connect(am.gain);
     T.ring = gain(1); T.rm = osc('sine'); T.rmG = gain(0);
     T.rm.connect(T.rmG); T.rmG.connect(T.ring.gain);
-    T.o1.connect(T.og); T.o2.connect(T.g2); T.g2.connect(T.og); T.og.connect(T.ring);
-    T.nz.connect(T.nzF); T.nzF.connect(T.nzG); T.nzG.connect(T.ring);
+    const o3g = gain(0.7);
+    T.o1.connect(T.og); T.o3.connect(o3g); o3g.connect(T.og); T.o2.connect(T.g2); T.g2.connect(T.og); T.og.connect(T.ring);
+    T.nz.connect(T.nzF); T.nzF.connect(T.nzG); T.nzG.connect(am); am.connect(T.ring);
     T.sh = ctx.createWaveShaper(); T.sh.curve = this.curve; T.sh.oversample = '2x';
     T.F = [0, 1, 2].map((k) => {
       const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 5;
@@ -56,9 +120,9 @@ export class MonsterVoice {
       T.ring.connect(f); f.connect(g); g.connect(T.sh);
       return f;
     });
-    const thin = gain(0.12); T.ring.connect(thin); thin.connect(T.sh);
+    const thin = gain(0.05); T.ring.connect(thin); thin.connect(T.sh);
     T.env = gain(0);
-    T.sh.connect(T.env); T.env.connect(this.bus);
+    T.sh.connect(T.env); T.env.connect(this.pre);
     T.ratio = 1.5;
     return T;
   }
@@ -69,11 +133,12 @@ export class MonsterVoice {
     const lin = (p, v, t) => p.linearRampToValueAtTime(v, t0 + t);
     const exp = (p, v, t) => p.exponentialRampToValueAtTime(Math.max(0.01, v), t0 + t);
     const at = (p, v, t) => p.setValueAtTime(v, t0 + t);
-    const f1 = T.o1.frequency, f2 = T.o2.frequency, env = T.env.gain;
-    const pitch = (fn, v, t) => { fn(f1, v, t); fn(f2, v * T.ratio, t); };
-    const formants = (a, b, c, q) => { [a, b, c].forEach((v, k) => { set(T.F[k].frequency, v); set(T.F[k].Q, q); }); };
-    const voice = (og, g2, nzF, nzG) => { set(T.og.gain, og); set(T.g2.gain, g2); set(T.nzF.frequency, nzF); set(T.nzG.gain, nzG); };
-    const rough = (fmHz, fmDepth, rmHz, rmDepth) => { set(T.fm.frequency, fmHz); set(T.fmG.gain, fmDepth); set(T.rm.frequency, rmHz); set(T.rmG.gain, rmDepth); set(T.ring.gain, 1 - rmDepth * 0.4); };
+    const f1 = T.o1.frequency, f2 = T.o2.frequency, f3 = T.o3.frequency, env = T.env.gain, PM = T.pm, FM = T.fmul;
+    const pitch = (fn, v, t) => { fn(f1, v * PM, t); fn(f2, v * PM * T.ratio, t); fn(f3, v * PM, t); };
+    const formants = (a, b, c, q) => { [a, b, c].forEach((v, k) => { set(T.F[k].frequency, v * FM); set(T.F[k].Q, q); }); };
+    const fexp = (k, v, t) => exp(T.F[k].frequency, v * FM, t);
+    const voice = (og, g2, nzF, nzG) => { set(T.og.gain, og); set(T.g2.gain, g2); set(T.nzF.frequency, nzF * FM); set(T.nzG.gain, nzG); };
+    const rough = (fmHz, fmDepth, rmHz, rmDepth) => { set(T.fm.frequency, fmHz); set(T.fmG.gain, fmDepth * PM); set(T.rm.frequency, rmHz); set(T.rmG.gain, rmDepth); set(T.ring.gain, 1 - rmDepth * 0.4); };
     // a held, trembling envelope with a hard edge at each end
     const hold = (D, att, rel) => {
       set(env, 0.0001); lin(env, loud, att);
@@ -85,14 +150,14 @@ export class MonsterVoice {
     if (kind === 'shriek') {
       D = len || R(0.25, 0.95);
       T.ratio = pick([1.005, 1.5, 2.01, 0.5, 1.33]);
-      const a = R(380, 800), b = R(1000, 2300);
+      const a = R(320, 700), b = R(850, 2000);
       pitch(set, a); pitch(exp, b, D * R(0.2, 0.6)); pitch(exp, b * R(0.7, 1.15), D * 0.9); pitch(exp, b * R(0.3, 0.6), D);
-      rough(R(18, 70), R(20, 80), R(40, 140), R(0, 0.7));
-      lin(T.fmG.gain, R(120, 340), D * 0.8);
-      const q = R(3, 8), fa = R(900, 1500);
-      formants(fa, R(2200, 3200), R(3600, 5200), q);
-      exp(T.F[0].frequency, fa * R(1.1, 1.6), D * 0.7);
-      voice(1, R(0.2, 0.8), R(2500, 6000), R(0.1, 0.5));
+      rough(R(18, 70), R(20, 80), R(40, 140), R(0.1, 0.7));
+      lin(T.fmG.gain, R(120, 340) * PM, D * 0.8);
+      const q = R(3, 8), fa = R(800, 1400);
+      formants(fa, R(2000, 3000), R(3400, 4800), q);
+      fexp(0, fa * R(1.1, 1.6), D * 0.7);
+      voice(1, R(0.2, 0.8), R(2200, 5000), R(0.25, 0.6));
       hold(D, R(0.015, 0.05), R(0.04, 0.12));
     } else if (kind === 'roar') {
       D = len || R(0.5, 1.5);
@@ -102,9 +167,9 @@ export class MonsterVoice {
       rough(R(25, 90), a * R(0.6, 2.5), R(18, 48), R(0.5, 0.95));
       const fa = R(300, 700), fb = R(900, 1600);
       formants(fa, fb, R(2200, 3000), R(1.5, 4));
-      exp(T.F[0].frequency, fa * R(1.3, 1.9), D * 0.4); exp(T.F[0].frequency, fa * R(0.7, 1), D);
-      exp(T.F[1].frequency, fb * R(1.1, 1.5), D * 0.5); exp(T.F[1].frequency, fb * R(0.8, 1), D);
-      voice(1, R(0.3, 0.9), R(500, 1800), R(0.4, 1.0));
+      fexp(0, fa * R(1.3, 1.9), D * 0.4); fexp(0, fa * R(0.7, 1), D);
+      fexp(1, fb * R(1.1, 1.5), D * 0.5); fexp(1, fb * R(0.8, 1), D);
+      voice(1, R(0.3, 0.9), R(500, 1800), R(0.5, 1.0));
       hold(D, R(0.04, 0.12), R(0.06, 0.2));
     } else if (kind === 'chatter') {
       D = len || R(0.3, 1.0);
@@ -123,15 +188,15 @@ export class MonsterVoice {
     } else if (kind === 'wail') {
       D = len || R(0.8, 1.9);
       T.ratio = pick([1.003, 1.5, 0.502, 1.26]);
-      const a = R(260, 620), b = a * R(0.35, 0.6), n = 3 + Math.floor(Math.random() * 4);
+      const a = R(240, 560), b = a * R(0.35, 0.6), n = 3 + Math.floor(Math.random() * 4);
       pitch(set, a);
       for (let k = 1; k <= n; k++) pitch(lin, (a + ((b - a) * k) / n) * R(0.86, 1.18), (D * k) / n);
       rough(R(4.5, 9), R(8, 30), R(60, 200), R(0, 0.4));
-      lin(T.fmG.gain, R(30, 90), D);
+      lin(T.fmG.gain, R(30, 90) * PM, D);
       const fa = R(500, 900);
       formants(fa, R(1400, 2200), R(2800, 3600), R(4, 10));
-      exp(T.F[0].frequency, R(1200, 2000), D * R(0.3, 0.6)); exp(T.F[0].frequency, fa * R(0.7, 1.2), D);
-      voice(1, R(0.3, 0.7), R(1500, 3000), R(0.05, 0.2));
+      fexp(0, R(1200, 2000), D * R(0.3, 0.6)); fexp(0, fa * R(0.7, 1.2), D);
+      voice(1, R(0.3, 0.7), R(1500, 3000), R(0.15, 0.35));
       hold(D, R(0.05, 0.2), R(0.1, 0.3));
     } else if (kind === 'garble') {
       D = len || R(0.3, 0.9);
@@ -139,11 +204,11 @@ export class MonsterVoice {
       const slot = R(0.025, 0.07), n = Math.max(3, Math.floor(D / slot));
       rough(R(20, 200), R(0, 200), R(30, 300), R(0.3, 0.9));
       formants(R(400, 2400), R(1500, 3000), R(3000, 5000), R(3, 9));
-      voice(1, R(0.2, 0.9), R(800, 5000), R(0.1, 0.6));
+      voice(1, R(0.2, 0.9), R(800, 5000), R(0.2, 0.6));
       set(env, 0.0001); pitch(set, R(90, 1100));
       for (let k = 0; k < n; k++) {
         const t = k * slot;
-        pitch(at, R(90, 1100), t); at(T.F[0].frequency, R(400, 2400), t);
+        pitch(at, R(90, 1100), t); at(T.F[0].frequency, R(400, 2400) * FM, t);
         at(env, Math.random() < 0.2 ? loud * 0.05 : loud * R(0.5, 1), t + 0.001);
       }
       at(env, 0.0001, n * slot);
@@ -154,20 +219,20 @@ export class MonsterVoice {
       rough(R(20, 40), 0, R(25, 60), R(0.2, 0.6));
       const fa = R(600, 1000);
       formants(fa, fa * 2.2, fa * 3.6, 1.2);
-      exp(T.F[0].frequency, fa * 3, D); exp(T.F[1].frequency, fa * 5, D);
+      fexp(0, fa * 3, D); fexp(1, fa * 5, D);
       voice(0.06, 0.3, 500, 1.2);
-      exp(T.nzF.frequency, R(2600, 3600), D);
+      exp(T.nzF.frequency, R(2600, 3600) * FM, D);
       set(env, 0.0001); exp(env, loud * 0.7, D * 0.94); lin(env, 0.0001, D);
     } else {   // screech: two tones that do not belong together, torn up
       D = len || R(0.15, 0.6);
       T.ratio = pick([1.4142, 2.76, 1.19, 0.63]);
-      const a = R(900, 2200);
+      const a = R(800, 1900);
       pitch(set, a);
       const n = 2 + Math.floor(Math.random() * 5);
       for (let k = 1; k <= n; k++) pitch(lin, a * R(0.85, 1.2), (D * k) / n);
       rough(R(90, 400), R(200, 900), R(150, 600), R(0.6, 0.95));
       formants(R(1800, 2600), R(3200, 4400), R(5200, 7000), R(3, 7));
-      voice(1, R(0.5, 1), R(4000, 8000), R(0.2, 0.7));
+      voice(1, R(0.5, 1), R(4000, 8000), R(0.3, 0.7));
       hold(D, R(0.005, 0.03), R(0.02, 0.08));
     }
     return D;
@@ -181,9 +246,11 @@ export class MonsterVoice {
     // loud up close, never far enough away to stop hearing it while it hunts
     const g = sounding ? Math.max(0.22, Math.min(1, 1.3 / (1 + s.dist / 8))) * 0.85 : 0;
     this.bus.gain.setTargetAtTime(g, now, sounding ? 0.06 : 0.25);
-    this.lp.frequency.setTargetAtTime(Math.max(900, (s.los ? 15000 : 2600) - s.dist * (s.los ? 180 : 30)) * (s.front < -0.3 ? 0.7 : 1), now, 0.1);
+    this.lp.frequency.setTargetAtTime(Math.max(900, (s.los ? 12000 : 2400) - s.dist * (s.los ? 160 : 30)) * (s.front < -0.3 ? 0.7 : 1), now, 0.1);
     if (this.pan.pan) this.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, s.pan * Math.min(1, s.dist / 3))), now, 0.08);
-    this.wet.gain.setTargetAtTime(Math.min(1.2, 0.35 + s.dist * 0.03), now, 0.2);
+    // further off, more of it is the halls ringing with it
+    this.wet.gain.setTargetAtTime(Math.min(1.4, 0.5 + s.dist * 0.035), now, 0.2);
+    this.verb.gain.setTargetAtTime(Math.min(1.3, 0.55 + s.dist * 0.03), now, 0.2);
     if (!s.on) return;
     for (const T of this.throats) {
       let guard = 0;
@@ -192,8 +259,8 @@ export class MonsterVoice {
         const kind = T.after || weighted(T.table);
         T.after = kind === 'inhale' ? pick(['shriek', 'roar', 'screech']) : null;
         let D = 0.3;
-        try { D = this.gesture(T, kind, t0, R(0.55, 1)); } catch (e) { /* an automation clash: skip this one */ }
-        T.next = t0 + D + (kind === 'inhale' ? 0 : Math.random() < 0.3 ? R(0.15, T.table === LOW ? 0.9 : 0.4) : R(0, 0.08));
+        try { D = this.gesture(T, kind, t0, R(0.55, 1) * (T.table === DEEP ? 0.85 : 1)); } catch (e) { /* an automation clash: skip this one */ }
+        T.next = t0 + D + (kind === 'inhale' ? 0 : Math.random() < 0.3 ? R(0.15, T.table === HIGH ? 0.4 : 0.9) : R(0, 0.08));
       }
     }
   }
@@ -204,12 +271,14 @@ export class MonsterVoice {
     this.keep = now + len + 0.3;
     this.bus.gain.cancelScheduledValues(now); this.bus.gain.setTargetAtTime(Math.min(1.2, 0.8 * strength), now, 0.008);
     try {
-      const A = this.throats[0], B = this.throats[1];
+      const [A, B, C] = this.throats;
       A.next = t0 + this.gesture(A, 'shriek', t0, strength, len); A.after = pick(['screech', 'garble']);
       B.next = t0 + this.gesture(B, 'roar', t0, strength, len * R(0.9, 1.2)); B.after = null;
+      C.next = t0 + this.gesture(C, 'roar', t0, strength * 0.9, len * R(1.1, 1.4)); C.after = null;
     } catch (e) { /* ignore */ }
-    this.au.burst({ type: 'bandpass', f: R(1200, 2200), f2: R(3000, 5000), q: 0.6, a: 0.01, d: len * 0.8, peak: 0.3 * strength, send: 0.8 });
-    this.au.tone({ f: 54, f2: 30, a: 0.006, d: 0.7, peak: 0.6 * strength, send: 0.5 });
+    this.au.burst({ type: 'bandpass', f: R(1000, 1800), f2: R(2400, 4000), q: 0.6, a: 0.01, d: len * 0.8, peak: 0.26 * strength, send: 1.0 });
+    this.au.burst({ brown: true, f: 380, f2: 140, a: 0.01, d: len * 1.1, peak: 0.4 * strength, send: 1.2 });   // the air it pushes out
+    this.au.tone({ f: 54, f2: 28, a: 0.006, d: 0.9, peak: 0.6 * strength, send: 0.7 });
   }
   hush() { if (this.ctx) { this.keep = 0; this.bus.gain.cancelScheduledValues(this.ctx.currentTime); this.bus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02); } }
 
@@ -248,11 +317,12 @@ export class MonsterVoice {
       }
     }
   }
-  // one foot coming down
-  tick(pan, near, v) {
+  // one foot coming down; heavy: how long the leg is (0..1); the long ones land like a weight
+  tick(pan, near, v, heavy = 0.5) {
     const au = this.au;
     if (!au.ctx || near <= 0.02) return;
-    au.burst({ type: 'bandpass', f: R(1800, 3600), q: 3, a: 0.001, d: 0.018, peak: 0.1 * near * v, pan, send: 0.5 });
-    au.tone({ f: R(70, 120), f2: 50, a: 0.002, d: 0.05, peak: 0.13 * near * v, pan, send: 0.4 });
+    au.burst({ type: 'bandpass', f: R(1600, 3200), q: 3, a: 0.001, d: 0.018, peak: 0.1 * near * v, pan, send: 0.5 });
+    au.tone({ f: R(70, 120) * (1.25 - heavy * 0.5), f2: 45, a: 0.002, d: 0.05 + heavy * 0.06, peak: (0.1 + 0.08 * heavy) * near * v, pan, send: 0.5 });
+    if (heavy > 0.75) au.burst({ brown: true, f: 220, a: 0.003, d: 0.09, peak: 0.12 * near * v, pan, send: 0.6 });
   }
 }

@@ -30,6 +30,17 @@ export const LOOK = [
   },
 ];
 
+// The darkness the thing carries: a soft-edged ball around its body, and a smaller one where
+// each foot holds on. 1 = untouched, down to almost nothing.
+export const NFEET = 12;
+const DARK = /* glsl */ `
+float dark(vec3 p, bool feet){
+  float k = (1.0 - smoothstep(uDarkR * 0.25, uDarkR, length(p - uDark.xyz))) * 0.95;
+  if (feet) for (int i = 0; i < ${NFEET}; i++) k = max(k, (1.0 - smoothstep(0.2, 1.7, length(p - uFeet[i]))) * 0.85);
+  return 1.0 - uDark.w * k;
+}
+`;
+
 const COMMON = /* glsl */ `
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -55,6 +66,9 @@ export function makeWorldMaterial() {
       uWaterTint: { value: new THREE.Vector3() }, uGloss: { value: 0 },
       uTime: { value: 0 },
       uPanic: { value: new THREE.Vector4(0, 0, 0, 0.5) },   // x: amount, yz: which parts are out right now, w: how much of the place
+      // the thing: the light dies around its body (xyz, w: how much) and under each of its feet
+      uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
+      uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
     },
     vertexShader: /* glsl */ `
       attribute vec4 aLight; attribute vec4 aInfo;
@@ -69,8 +83,10 @@ export function makeWorldMaterial() {
       uniform sampler2DArray uTex; uniform vec2 uScale[${NL}]; uniform vec3 uSky; uniform vec3 uHorizon;
       uniform vec3 uFogCol; uniform float uFogDen; uniform float uFlick; uniform vec3 uFlickCol;
       uniform float uBase; uniform vec3 uBaseCol; uniform vec3 uWaterTint; uniform float uGloss; uniform float uTime; uniform vec4 uPanic;
+      uniform vec4 uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
       varying vec4 vLight; varying vec4 vInfo; varying vec3 vW; varying vec3 vV;
       ${COMMON}
+      ${DARK}
       void main(){
         float code = floor(vInfo.x + 0.5);
         float layer = floor(code / 4.0 + 0.01);
@@ -90,6 +106,7 @@ export function makeWorldMaterial() {
           float cut = smoothstep(uPanic.w - 0.06, uPanic.w + 0.06, vn(vW.xz * 0.05 + uPanic.yz));
           light *= mix(1.0, mix(0.22, 1.0, cut), uPanic.x);
         }
+        if (uDark.w > 0.0) light *= dark(vW, true);
         float ao = 1.0;
         if (wallish > 0.5) ao = mix(0.66, 1.0, smoothstep(0.0, 0.5, vInfo.y)) * mix(0.72, 1.0, smoothstep(0.0, 0.4, vInfo.z));
         bool sky = li == 11 && uSky.r + uSky.g + uSky.b > 0.0;   // a ceiling that passes for a sky gives its own light
@@ -122,6 +139,8 @@ export function makeWaterMaterial() {
     uniforms: {
       uFogCol: { value: new THREE.Vector3() }, uFogDen: { value: 0.03 }, uTime: { value: 0 },
       uWaterTint: { value: new THREE.Vector3() },
+      uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
+      uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
     },
     vertexShader: /* glsl */ `
       attribute vec3 aLight;
@@ -131,8 +150,10 @@ export function makeWaterMaterial() {
     fragmentShader: /* glsl */ `
       precision highp float;
       uniform vec3 uFogCol; uniform float uFogDen; uniform float uTime; uniform vec3 uWaterTint;
+      uniform vec4 uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
       varying vec3 vLight; varying vec3 vW; varying vec3 vV;
       ${COMMON}
+      ${DARK}
       float hgt(vec2 p){ float t = uTime;
         return sin(p.x*2.1 + t*1.1 + sin(p.y*1.3 + t*0.7)) * 0.5 + sin(p.y*2.7 - t*0.9 + sin(p.x*1.9 - t*0.6)) * 0.5
              + vn(p*3.0 + t*0.25) * 0.8; }
@@ -145,16 +166,18 @@ export function makeWaterMaterial() {
         vec3 n = normalize(vec3(-(hx - h0) / e * amp, 1.0, -(hz - h0) / e * amp));
         float ndv = abs(dot(n, V));
         float fres = 0.04 + 0.96 * pow(1.0 - ndv, 4.0);
-        float lum = dot(vLight, vec3(0.3, 0.5, 0.2));
+        vec3 lit = vLight;
+        if (uDark.w > 0.0) lit *= dark(vW, false);
+        float lum = dot(lit, vec3(0.3, 0.5, 0.2));
         vec3 fogc = uFogCol * (0.04 + min(lum, 1.3) * 0.75);
         // what the surface mirrors: the bright ceiling, broken up by the ripples
         vec3 R = reflect(-V, n);
         float sparkle = pow(max(0.0, R.y), 24.0) * (0.5 + vn(vW.xz * 9.0 + uTime) );
-        vec3 refl = vLight * (0.55 + 0.6 * vn(R.xz * 3.0 + vW.xz * 0.4)) + vLight * sparkle * 0.9;
-        vec3 body = uWaterTint * vLight * 0.35;
+        vec3 refl = lit * (0.55 + 0.6 * vn(R.xz * 3.0 + vW.xz * 0.4)) + lit * sparkle * 0.9;
+        vec3 body = uWaterTint * lit * 0.35;
         vec3 col = mix(body, refl, fres);
         float alpha = mix(0.3, 0.92, fres);
-        if (V.y < 0.0) { col = mix(uWaterTint * vLight * 0.8, vLight, 0.25 + 0.3 * vn(vW.xz * 4.0 + uTime * 0.6)); alpha = 0.55; }
+        if (V.y < 0.0) { col = mix(uWaterTint * lit * 0.8, lit, 0.25 + 0.3 * vn(vW.xz * 4.0 + uTime * 0.6)); alpha = 0.55; }
         float f = 1.0 - exp(-pow(dist * uFogDen, 2.0));
         col = mix(col, fogc, f);
         gl_FragColor = vec4(col, alpha);
