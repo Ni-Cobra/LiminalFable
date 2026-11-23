@@ -3,12 +3,14 @@
 // players:
 //   ignore  stands still, never looks at it          -> must never be chased
 //   freeze  looks at it and stands there             -> must be caught (it is a threat)
-//   walk    looks, then walks away                   -> must be caught (you have to run)
+//   walk    looks, turns its back, then walks away   -> must be caught (you have to run)
 //   flee    looks, then runs along sensible routes   -> must nearly always get away
 // (the three that look wander about until they see something of it, as people exploring do)
-// and for every encounter: it arrives out of sight (legs included) and far off, makes a noise if
-// it arrives behind you, is never first seen at arm's length, after its opening lunge never
-// outruns you, and when it gives up it is gone while nothing of it is on screen.
+// and for every encounter: it arrives out of sight (legs included), far off and ahead (in the
+// way the player has been going and looking, never behind them), waits there without coming
+// closer, is never first seen at arm's length, comes TUNE.spot seconds after it is seen (whether
+// you look away or not), after its opening lunge never outruns you, catches at TUNE.catchDist,
+// and when it gives up it is gone while nothing of it is on screen.
 //
 //   node --import ./test/lib/three-loader.mjs test/monster.test.mjs [encounters per level and policy] [levels]
 import * as THREE from 'three';
@@ -68,6 +70,7 @@ class Sim {
   }
   look(q) { const p = this.player; this.face(q.x, q.z); this.player.pitch = Math.max(-1.2, Math.min(1.2, Math.atan2(q.y - p.eyeY(), Math.hypot(q.x - p.x, q.z - p.z)))); }
   // plan a route to somewhere 25-45 m off, preferring places far from `ax, az` (what is being fled)
+  // or, exploring, places more or less ahead
   plan(ax, az) {
     const p = this.player, nav = this.nav;
     nav.recentre(p.x, p.z);
@@ -77,7 +80,8 @@ class Sim {
       const id = nav.nodeAt(p.x + Math.sin(a) * r, p.y, p.z + Math.cos(a) * r, 4, 3);
       if (id < 0) continue;
       const x = nav.wx(id), z = nav.wz(id), y = nav.stand[id];
-      const s = ax === undefined ? Math.random() : Math.hypot(x - ax, z - az) - 0.5 * Math.hypot(x - p.x, z - p.z) + Math.random() * 4;
+      const fwd = ((x - p.x) * -Math.sin(p.yaw) + (z - p.z) * -Math.cos(p.yaw)) / Math.max(1, Math.hypot(x - p.x, z - p.z));
+      const s = ax === undefined ? fwd + Math.random() * 1.2 : Math.hypot(x - ax, z - az) - 0.5 * Math.hypot(x - p.x, z - p.z) + Math.random() * 4;
       if (s > bs) { bs = s; best = [x, y, z]; }
     }
     this.route = null;
@@ -128,25 +132,35 @@ function encounter(level, seed, policy) {
   const res = { policy, arrived: false, seenAt: null, outcome: 'none', chase: 0, minDist: 1e9, over: 0 };
   // ---- it turns up
   m.cool = 0;
-  let cue = false;
-  for (let t = 0; t < 40 && m.state !== 'stalk'; t += DT) for (const e of sim.step()) if (e.type === 'cue' && e.kind === 'arrive') cue = true;
+  for (let t = 0; t < 40 && m.state !== 'stalk'; t += DT) sim.step();
   if (m.state !== 'stalk') return res;                      // nowhere to appear near here: no encounter
   res.arrived = true;
   const d0 = sim.dist(), ang = Math.acos(Math.max(-1, Math.min(1, ((m.x - p.x) * -Math.sin(p.yaw) + (m.z - p.z) * -Math.cos(p.yaw)) / d0)));
-  res.arriveDist = d0; res.behind = ang > Math.PI / 2;
-  if (d0 < TUNE.spawnNear - 2.5) fail(`${tag}: arrived only ${d0.toFixed(1)} m away`);
+  res.arriveDist = d0; res.ang = ang; res.off = m.offWay(p, m.x, m.z);
+  const x0 = m.x, z0 = m.z;
+  if (d0 < TUNE.lurk[0] - 2.5) fail(`${tag}: arrived only ${d0.toFixed(1)} m away`);
   if (m.visible(sim.cam, 60)) fail(`${tag}: arrived in plain view`);
-  if (ang > Math.PI * 0.56 && !cue) fail(`${tag}: arrived behind the player without a sound`);
+  if (ang > TUNE.front + 0.25) fail(`${tag}: arrived behind the player (${(ang * 180 / Math.PI).toFixed(0)} deg off their view)`);
+  if (res.off > TUNE.cone + 0.3) fail(`${tag}: arrived off the player's way (${(res.off * 180 / Math.PI).toFixed(0)} deg)`);
   // ---- before it has been looked at
   const look = policy !== 'ignore';
-  let seen = false;
+  let seen = false, spotAt = null;
   for (let t = 0; t < 90 && !seen; t += DT) {
     if (m.state === 'none') break;                          // it gave up waiting
-    const q = look && m.active ? sim.line() : null;
-    if (q) { sim.keys.KeyW = false; sim.look(q); }          // turn round when there is something to see
+    const away = policy === 'walk' && spotAt !== null;      // this one turns its back the moment it has seen it
+    const q = look && m.active && !away ? sim.line() : null;
+    if (away) { sim.keys.KeyW = false; sim.face(2 * p.x - m.x, 2 * p.z - m.z); }
+    else if (q) { sim.keys.KeyW = false; sim.look(q); }     // turn round when there is something to see
     else if (look && !sim.follow(false)) sim.plan();        // otherwise wander on
     for (const e of sim.step()) if (e.type === 'seen') seen = true;
+    if (m.state === 'spot' && spotAt === null) { spotAt = sim.t; res.headFirst = m.headFirst; }
+    if (seen) {
+      const wait = spotAt === null ? 0 : sim.t - spotAt, want = TUNE.spot[res.headFirst ? 1 : 0];
+      if (Math.abs(wait - want) > 2.5 * DT) fail(`${tag}: came ${wait.toFixed(2)} s after it was seen (should be ${want} s)`);
+      res.bodyAtChase = m.bodyVisible(sim.cam, sim.range);
+    }
     if (m.state === 'stalk' && sim.dist() < TUNE.seeMin - 1.5) fail(`${tag}: lurking ${sim.dist().toFixed(1)} m away, unseen`);
+    if (m.state === 'stalk' && Math.hypot(m.x - x0, m.z - z0) > 1) fail(`${tag}: left its place to come closer, unseen`);
   }
   sim.keys.KeyW = false; sim.keys.ShiftLeft = false;
   if (!seen) { res.outcome = m.state === 'none' ? 'left' : 'waiting'; if (policy === 'ignore' && m.chasing) fail(`${tag}: chased a player who never looked`); return res; }
@@ -154,13 +168,17 @@ function encounter(level, seed, policy) {
   res.seenAt = sim.dist();
   if (res.seenAt < 6) fail(`${tag}: first seen at ${res.seenAt.toFixed(1)} m`);
   // ---- the chase
-  let t = 0, calm = 0, px = m.x, pz = m.z;
+  let t = 0, calm = 0, px = m.x, pz = m.z, late = 0;
   for (; t < 150 && m.state === 'chase'; t += DT) {
     if (policy === 'freeze' || t < 0.45) { sim.keys.KeyW = false; sim.face(m.x, m.z); sim.step(); }   // nobody turns round instantly
     else sim.travel(DT, policy !== 'walk', true);
     const d = sim.dist(), v = Math.hypot(m.x - px, m.z - pz) / DT;   // how fast it really moved
     px = m.x; pz = m.z;
     if (d < res.minDist) res.minDist = d;
+    // in reach, at your height and in plain view: it must have you (a frame or two of slack)
+    const c = sim.cam.position, reach = m.state === 'chase' && d < TUNE.catchDist - 0.15 && Math.abs(m.by - (p.y + 1.3)) < TUNE.catchHigh - 0.05 && m.clear(c.x, c.y, c.z, m.x, m.by, m.z);
+    late = reach ? late + 1 : 0;
+    if (late === 3) fail(`${tag}: ${d.toFixed(2)} m away and at hand, but did not catch`);
     calm = m.boost > 0 || m.closing ? 0 : calm + DT;   // the lunge, and the approach from far off, are allowed to be fast
     if (calm > 0.1 && v > res.over) res.over = v;
     if (m.boost > 0 && !m.closing && d < TUNE.boostStop - 0.3 && v > TUNE.chaseSpeed + 0.2) fail(`${tag}: still lunging ${d.toFixed(1)} m away`);
@@ -169,7 +187,7 @@ function encounter(level, seed, policy) {
   res.outcome = m.state === 'catch' ? 'caught' : m.state === 'chase' ? 'still' : 'escaped';
   if (res.over > TUNE.chaseSpeed + 0.05) fail(`${tag}: ran at ${res.over.toFixed(2)} m/s after the lunge was over`);
   if (res.over >= 5.0 * TUNE.playerBoost) fail(`${tag}: it is not slower than a running player`);
-  if (VERBOSE) console.log(`  ${tag}: arrived ${d0.toFixed(0)} m ${res.behind ? 'behind' : 'ahead'}, seen at ${res.seenAt.toFixed(1)} m, ${res.outcome} after ${t.toFixed(1)} s, closest ${res.minDist.toFixed(1)} m`);
+  if (VERBOSE) console.log(`  ${tag}: arrived ${d0.toFixed(0)} m, ${(res.off * 180 / Math.PI).toFixed(0)} deg off the way, seen at ${res.seenAt.toFixed(1)} m, ${res.outcome} after ${t.toFixed(1)} s, closest ${res.minDist.toFixed(1)} m`);
   return res;
 }
 
@@ -182,8 +200,12 @@ for (const level of LVS) {
     const met = R.filter((r) => r.arrived), saw = met.filter((r) => r.seenAt !== null);
     const count = (o) => saw.filter((r) => r.outcome === o).length;
     const avg = (a, f) => (a.length ? (a.reduce((s, r) => s + f(r), 0) / a.length).toFixed(1) : '-');
-    console.log(`L${level} ${policy.padEnd(6)}: ${met.length}/${N} arrived (${met.filter((r) => r.behind).length} behind, ${avg(met, (r) => r.arriveDist)} m), ${saw.length} seen at ${avg(saw, (r) => r.seenAt)} m`
+    console.log(`L${level} ${policy.padEnd(6)}: ${met.length}/${N} arrived (${avg(met, (r) => r.arriveDist)} m, ${avg(met, (r) => (r.off * 180) / Math.PI)} deg off the way), ${saw.length} seen at ${avg(saw, (r) => r.seenAt)} m`
       + (saw.length ? ` -> caught ${count('caught')}, escaped ${count('escaped')}${count('still') ? ', unresolved ' + count('still') : ''}; chase ${avg(saw, (r) => r.chase)} s, closest ${avg(saw, (r) => r.minDist)} m` : ''));
+    if (policy !== 'walk') {   // seen by a leg only, does it show itself before it comes?
+      const legs = saw.filter((r) => !r.headFirst);
+      if (legs.length) console.log(`         seen by a leg first ${legs.length}x: body on screen as it came ${legs.filter((r) => r.bodyAtChase).length}x`);
+    }
     if (policy === 'freeze' || policy === 'walk') for (const r of saw) if (r.outcome !== 'caught') fail(`L${level} ${policy}: got away without running (${r.outcome})`);
     if (policy === 'flee' && saw.length >= 4 && count('escaped') < saw.length * 0.7) fail(`L${level} flee: only ${count('escaped')}/${saw.length} runners got away`);
     if (policy === 'flee' && met.length < N * 0.5) fail(`L${level}: it only found a place to arrive ${met.length}/${N} times`);

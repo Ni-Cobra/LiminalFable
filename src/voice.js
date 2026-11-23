@@ -7,7 +7,8 @@
 // Then the whole voice is made worse: overdriven again, darkened, doubled an octave and a fifth
 // down by delay-line pitch shifters (so it seems to come from something much bigger), smeared
 // through a dark comb, and sent into a long, black reverb of its own as well as the room's.
-// Before it has been seen it only clicks, rattles and croaks, from wherever it is.
+// Before it has been seen it only clicks, rattles and croaks, from wherever it is. When it has
+// you, the last scream is a different one, and dry: it is not across a room any more.
 
 const R = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -23,7 +24,7 @@ const LOW = [['roar', 40], ['chatter', 18], ['garble', 14], ['inhale', 10], ['wa
 const DEEP = [['roar', 46], ['wail', 16], ['garble', 12], ['inhale', 10], ['chatter', 8], ['shriek', 8]];
 
 export class MonsterVoice {
-  constructor(audio) { this.au = audio; this.ctx = null; this.keep = 0; }
+  constructor(audio) { this.au = audio; this.ctx = null; this.keep = 0; this.close = 0; }
   ensure() {
     if (this.ctx) return true;
     const ctx = this.au.ctx;
@@ -223,6 +224,21 @@ export class MonsterVoice {
       voice(0.06, 0.3, 500, 1.2);
       exp(T.nzF.frequency, R(2600, 3600) * FM, D);
       set(env, 0.0001); exp(env, loud * 0.7, D * 0.94); lin(env, 0.0001, D);
+    } else if (kind === 'choke') {   // a shriek that starts at the top and is strangled on the way down into a gargle
+      D = len || R(0.4, 0.7);
+      T.ratio = pick([1.06, 1.414, 0.53]);
+      const a = R(1300, 2100);
+      pitch(set, a); pitch(exp, a * R(1.05, 1.25), D * 0.12); pitch(exp, a * R(0.35, 0.5), D * 0.55); pitch(exp, R(110, 190), D);
+      rough(R(40, 90), R(150, 420), R(22, 38), 0.2);
+      lin(T.rmG.gain, 0.95, D * 0.6);                 // the gargle comes up as the pitch goes
+      formants(R(1100, 1600), R(2600, 3400), R(4200, 5600), R(2, 4));
+      fexp(0, R(450, 650), D); fexp(1, R(1100, 1500), D);
+      voice(1, R(0.5, 0.9), R(3000, 5000), R(0.5, 0.8));
+      exp(T.nzF.frequency, R(900, 1400) * FM, D);
+      set(env, 0.0001); lin(env, loud, 0.006);
+      const n = Math.max(4, Math.floor(D * R(14, 22)));   // and it shakes, faster than any of its other noises
+      for (let k = 1; k < n; k++) lin(env, loud * (k % 2 ? R(0.35, 0.6) : R(0.85, 1)), (D * 0.9 * k) / n);
+      lin(env, 0.0001, D);
     } else {   // screech: two tones that do not belong together, torn up
       D = len || R(0.15, 0.6);
       T.ratio = pick([1.4142, 2.76, 1.19, 0.63]);
@@ -243,6 +259,7 @@ export class MonsterVoice {
     if (!this.ensure()) return;
     const ctx = this.ctx, now = ctx.currentTime;
     const sounding = s.on || now < this.keep;
+    if (now < this.close) return;   // the last scream is in your face: it holds its own levels
     // loud up close, never far enough away to stop hearing it while it hunts
     const g = sounding ? Math.max(0.22, Math.min(1, 1.3 / (1 + s.dist / 8))) * 0.85 : 0;
     this.bus.gain.setTargetAtTime(g, now, sounding ? 0.06 : 0.25);
@@ -264,7 +281,7 @@ export class MonsterVoice {
       }
     }
   }
-  // one scream, now, whatever it was doing (seen for the first time; "not now"; the last one)
+  // one scream, now, whatever it was doing (seen for the first time; "not now")
   scream(strength = 1, len = 1) {
     if (!this.ensure()) return;
     const now = this.ctx.currentTime, t0 = now + 0.01;
@@ -280,7 +297,30 @@ export class MonsterVoice {
     this.au.burst({ brown: true, f: 380, f2: 140, a: 0.01, d: len * 1.1, peak: 0.4 * strength, send: 1.2 });   // the air it pushes out
     this.au.tone({ f: 54, f2: 28, a: 0.006, d: 0.9, peak: 0.6 * strength, send: 0.7 });
   }
-  hush() { if (this.ctx) { this.keep = 0; this.bus.gain.cancelScheduledValues(this.ctx.currentTime); this.bus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02); } }
+  // the last one, when it has you: not across a room but at your ear, so almost none of either
+  // reverb, nothing taken off the top, dead centre; a wet click of something opening, a short
+  // torn shriek that chokes into a gargle, a cough of air in your face
+  kill(len = 0.35) {
+    if (!this.ensure()) return;
+    const ctx = this.ctx, now = ctx.currentTime, t0 = now + 0.005;
+    this.keep = now + len + 0.3; this.close = now + len + 1;
+    const to = (p, v, tc) => { p.cancelScheduledValues(now); p.setTargetAtTime(v, now, tc); };
+    to(this.wet.gain, 0.04, 0.008); to(this.verb.gain, 0.03, 0.008); to(this.lp.frequency, 15000, 0.01);
+    if (this.pan.pan) to(this.pan.pan, 0, 0.01);
+    to(this.bus.gain, 1.25, 0.005);
+    try {
+      const [A, B, C] = this.throats;
+      A.next = t0 + this.gesture(A, 'choke', t0, 1.3, len); A.after = null;
+      B.next = t0 + this.gesture(B, 'garble', t0 + len * 0.15, 0.9, len * 0.85); B.after = null;
+      C.next = t0 + this.gesture(C, 'roar', t0, 1.1, len * R(1, 1.25)); C.after = null;
+    } catch (e) { /* ignore */ }
+    const o = { dry: 1, send: 0.04 };
+    this.au.burst({ ...o, type: 'highpass', f: 1800, a: 0.001, d: 0.03, peak: 0.5 });                 // the click
+    this.au.tone({ ...o, f: 210, f2: 70, a: 0.001, d: 0.06, peak: 0.35 });
+    this.au.burst({ ...o, type: 'bandpass', f: R(1400, 2200), f2: R(500, 800), q: 0.9, a: 0.02, d: len, peak: 0.42 });   // breath, close
+    this.au.burst({ ...o, brown: true, f: 900, f2: 160, a: 0.004, d: len * 0.7, peak: 0.55 });
+  }
+  hush() { if (this.ctx) { this.keep = 0; this.close = 0; this.bus.gain.cancelScheduledValues(this.ctx.currentTime); this.bus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02); } }
 
   // ---- before it has been seen: small sounds from where it is. near: 0..1, pan: -1..1, front: -1..1
   cue(kind, pan, front, near) {
@@ -288,7 +328,7 @@ export class MonsterVoice {
     if (!au.ctx) return;
     const v = Math.max(0.3, near), back = front < -0.2, lp = back ? 0.6 : 1;
     const o = { pan, dry: 0.5 + 0.5 * near, send: 1.1 };
-    if (kind === 'arrive' || kind === 'rattle') {
+    if (kind === 'rattle') {
       // a rattle in the throat: clicks that speed up or slow down
       const n = 7 + Math.floor(Math.random() * 9), up = Math.random() < 0.5;
       let t = 0;
@@ -297,11 +337,6 @@ export class MonsterVoice {
         au.burst({ ...o, type: 'bandpass', f: R(900, 2000) * lp, q: 7, a: 0.001, d: 0.02, peak: 0.22 * v, delay: t });
         au.tone({ ...o, f: R(130, 170), f2: 90, a: 0.001, d: 0.025, peak: 0.12 * v, delay: t });
         t += 0.095 - 0.06 * q + Math.random() * 0.01;
-      }
-      if (kind === 'arrive') {   // and its weight coming down on the floor
-        au.tone({ ...o, f: 64, f2: 36, a: 0.006, d: 0.5, peak: 0.34 * v, delay: t + 0.15 });
-        au.burst({ ...o, brown: true, f: 260, a: 0.006, d: 0.25, peak: 0.3 * v, delay: t + 0.15 });
-        for (let k = 0; k < 5; k++) au.burst({ ...o, type: 'highpass', f: 2400 * lp, a: 0.001, d: 0.022, peak: 0.1 * v, delay: t + 0.3 + k * R(0.06, 0.13) });
       }
     } else if (kind === 'croak') {
       const f = R(46, 70);

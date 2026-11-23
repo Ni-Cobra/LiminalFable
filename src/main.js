@@ -221,7 +221,7 @@ function monsterEvents() {
     if (ev.type === 'catch') { caught(); continue; }
     const r = rel(ev.x, ev.z), pan = r.pan * Math.min(1, r.d / 3);
     if (ev.type === 'tick') voice.tick(pan, Math.max(0, 1 - r.d / 24), ev.v, ev.heavy);
-    else if (ev.type === 'cue') voice.cue(ev.kind, pan, r.front, Math.max(ev.kind === 'arrive' ? 0.6 : 0, 1 - r.d / 45));
+    else if (ev.type === 'cue') voice.cue(ev.kind, pan, r.front, Math.max(0, 1 - r.d / 45));
     else if (ev.type === 'vanish') voice.cue('skitter', pan, r.front, Math.max(0, 0.8 - r.d / 40));
     else if (ev.type === 'seen') { voice.scream(1, 1.2); flick.burst = 1.2; flick.next = 1.3; }
     else if (ev.type === 'gone') voice.hush();   // it gave up while you were not looking: it is just not there any more
@@ -234,7 +234,7 @@ function caught() {
   const dx = monster.x - player.x, dz = monster.z - player.z;
   player.yaw = Math.atan2(-dx, -dz);
   player.pitch = Math.max(-1.2, Math.min(1.2, Math.atan2(monster.by - player.eyeY(), Math.hypot(dx, dz))));
-  voice.scream(1.5, 0.5);
+  voice.kill(CAUGHT + 0.05);   // its own scream, dry and close: it is over before the tape stops
 }
 function die() {
   state.mode = 'dead';

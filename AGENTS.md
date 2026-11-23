@@ -40,9 +40,10 @@ Read this before changing anything; most "obvious improvements" violate one of t
    and slightly uneasy. No music beyond the faint far-away tune on level 0, and the same tune
    heard clearly, coming from the exit house, on the last level. The creature's voice is the one
    loud thing in the game, and only during a chase.
-8. **Frightening, but fair.** The creature can turn up anywhere around you (the next room, round
-   the next corner, behind you), but it never comes into view by itself, is never first seen up
-   close, announces itself when it arrives behind you, does nothing until you have looked at it
+8. **Frightening, but fair.** The creature can be in any room ahead of you (the next room, round
+   the next corner: you look in, widen your view, and it is there), but it never turns up behind
+   you, never comes into view by itself, never comes closer before it is seen, is never first
+   seen up close, does nothing until you have looked at it
    (any of it: one leg is enough), is (after one short lunge) always slower than you, and when it
    gives up it is gone while nothing of it is on screen. Fairness is enforced by test
    (`test/monster.test.mjs`), like walkability.
@@ -98,7 +99,7 @@ Audio cannot be verified headlessly beyond "no errors"; say so rather than claim
 | `src/player.js` | Circle-vs-cells walker: slide, step up ≤ 0.32 m, fall, water, footstep events; picks the storey it has room in. `boost` scales speed (fear, during a chase). |
 | `src/nav.js` | Time-sliced A* over 2×2 footprints. Walking (default): either storey, the same walk model as the generator test, plus straight-line walkability (the test's scripted players use it). Flying (`{ fly: true }`, the creature): bands of air at least `GAP` tall, plus `bandAt` / `fits` / `flyLine`, which judge a body by the cells it really overlaps. |
 | `src/monster.js` | The creature: spawning, stalk / chase state machine (`TUNE` holds every number), floating body and the darkness around it, 12 procedural legs up to 7 m (foot placement by ray casts onto floor, wall or ceiling, three-bone IK), sight tests for every part of it, the catch lunge. |
-| `src/voice.js` | The creature's voice: three synthesised throats (one far below) fed random gestures (never a fixed pattern), overdrive, delay-line pitch shifters, a comb and a long reverb of its own; arrival / rattle / croak cues, leg ticks. |
+| `src/voice.js` | The creature's voice: three synthesised throats (one far below) fed random gestures (never a fixed pattern), overdrive, delay-line pitch shifters, a comb and a long reverb of its own; rattle / croak / skitter cues, leg ticks, the dry last scream (`kill`). |
 | `src/materials.js` | World and water shaders, per-level look (`LOOK`; `sky` makes the SKY layer self-lit), the darkness the creature carries (`uDark`, `uFeet`). |
 | `src/textures.js` | Paints the 20-layer array texture per level (only the current level's is kept alive). |
 | `src/post.js` | HDR target → bloom → grade, grain, vignette, tone map; fear (`uFear`: lens, fringe, the picture going dark in waves). |
@@ -106,7 +107,7 @@ Audio cannot be verified headlessly beyond "no errors"; say so rather than claim
 | `src/main.js` | Boot, input, pause rules, level switching, exit triggers, fades, chase effects (lights, lens, heartbeat), death and "next footage", per-frame glue. |
 | `test/gen.test.mjs` | Walkability analysis of generated zones, both storeys. |
 | `test/nav.test.mjs` | nav.js agrees with the generator: routes between all portals, only legal steps. |
-| `test/monster.test.mjs` | Simulated encounters with scripted players (ignore / freeze / walk / flee; all but ignore wander until they see something of it) against the real Player and Monster; checks the fairness rules. |
+| `test/monster.test.mjs` | Simulated encounters with scripted players (ignore / freeze / walk / flee; all but ignore wander, mostly onward, until they see something of it; walkers turn their back the moment it is spotted) against the real Player and Monster; checks the fairness rules. |
 | `test/lib/` | `three-loader.mjs` (lets Node import `three` from vendor/), `cells.mjs` (Chunks-style cell lookup straight from the generator). |
 
 ## The four levels
@@ -177,20 +178,28 @@ per level (see `paint` in textures.js).
 One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at the top of that file.
 
 - **Arrival** (`state: pending → stalk`): 30–40 s into a level (25 s more on level 0), then again
-  75–135 s after each chase, and 1–6 s after it left unseen, so it can turn up at any time. It
-  picks a place where you cannot see it: 60% of the time 25–100 m ahead along the way you are
-  *walking* (a room by your way, round a corner; in practice up to the edge of the loaded
-  world, ~75 m), 15% 15–40 m behind you, the rest 15–40 m anywhere around. It checks it can fly to you, and
-  puts its legs down out of your sight; if any part of it would be on screen it tries elsewhere.
-  Arriving behind you plays an `arrive` cue; while it waits it rattles and croaks now and then.
-- **Stalking**: unseen and further than 25 m it closes in fast (+0.15 m/s per m, up to 7 m/s),
-  then creeps (2.3 m/s) to about 12.5 m (10.5 m with a wall between) and waits,
-  perfectly still. Nothing it does brings it into view: every creeping step and every leg swing
-  is posed in advance and refused if any bone would show (`hiddenAt`, `swingHidden`). If any of
-  it (body or any bone of any leg) is on your screen for 0.22 s, it has been seen. If you get
-  within 8.5 m without seeing it, or it waits 10–30 s (longer if it arrived far off), it leaves
-  with a skitter.
-- **Moving**: the body floats (about head height in a room, up to 2.9 m in a hall) and flies:
+  75–135 s after each chase, and 1–6 s after it left unseen, so a room ahead may hold it at any
+  time. It lies in wait 16–50 m ahead, within 45° either side of *your way*: the average, over
+  the last 5 s, of where you walked and where you looked (`track` / `heading`, sampled every
+  0.25 s). Never more than 100° off where you look as it arrives (never behind you), and always
+  somewhere you cannot see from where you stand (a room by your way, round a corner). It checks
+  it can fly to you, and puts its legs down out of your sight; if any part of it would be on
+  screen it tries elsewhere.
+- **Lurking**: it does not come to you. It waits where it arrived, perfectly still, and rattles
+  and croaks now and then. Nothing it does brings it into view: any settling of the body and every
+  leg swing is posed in advance and refused if any bone would show (`hiddenAt`, `swingHidden`).
+  If any of it (body or any bone of any leg) is on your screen for 0.22 s, it has been seen. If you
+  get within 8.5 m without seeing it, if it has been more than ~110° off your way for 2.5 s (you
+  went another way), or after 15–35 s (longer if it is far off), it leaves with a skitter and
+  soon waits somewhere else ahead.
+- **Spotted** (`state: spot`): once seen, its eyes open and the chase starts 0.6 s later, or 0.2 s
+  if its body (its head) was in view at that moment; looking away does not stop the clock. Seen
+  only by a leg, it uses those 0.6 s to scuttle (up to 12 m/s, at most 6.5 m of the way, never
+  within 6.5 m of you) to the nearest place where its body is well inside your view: a
+  breadth-first search through the air around it, any way including up and down, round a door
+  jamb if it must (`reframe` / `findFrame`).
+- **Moving**: the body floats halfway between floor and ceiling (`hover`; under a ceiling higher
+  than 5.8 m it keeps to 2.9 m up) and flies:
   routes are A* over bands of air (nav.js, fly mode), so it crosses pits, water, railings and the
   voids between storeys, but never walls, windows or slabs. Climbing costs it speed, and hauling
   itself over an edge you would have had to walk round slows it to 55% for half a second; water
@@ -199,12 +208,14 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   inside 7 m (longer when first seen from far off). Seen from further than 25 m, it then comes at
   8 m/s until it is within 25 m (at most 12 s; it does not give up meanwhile). After that it
   flies at 5.7 m/s and tires after 16 s. You run at 6.0 while chased
-  (`playerBoost` 1.2). It follows its routes, or comes straight at your face when it can. It
+  (`playerBoost` 1.2). It follows its routes, or comes straight at you when it can (halfway up
+  the air you stand in, or at your face in a tall hall), rising or sinking as it comes. It
   would give up if you are 38 m away (or 5 m further than where the chase began), out of sight
   for 10 s and 20 m off, or after 26 s and 15 m off — but it only goes while nothing of it is on
   screen, and then it is simply not there (no sound; the darkness it carried lifts slowly).
-- **Caught** (< 1 m, at your height): the camera is wrenched to face it for 0.3 s with a last
-  scream, the audio cuts to hiss and the end-of-footage card offers "next footage" (a new world,
+- **Caught** (within 1.5 m across, no more than 1.8 m above or below your chest, nothing between): the camera is wrenched to face it for 0.3 s with a last
+  scream of its own (`voice.kill`: a shriek choked into a gargle, close and almost dry, both
+  reverbs pulled out from under it), the audio cuts to hiss and the end-of-footage card offers "next footage" (a new world,
   from `?level`).
 - **Darkness**: light dies in a ball 8 m across around its body and under each foot (`uDark`,
   `uFeet` in the world shader; it fades in over a couple of seconds so it never pops into view),
@@ -223,7 +234,9 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   both neighbours in the air. Knees bend toward open air (a few candidate planes are tested
   against the cells).
 - Change `TUNE`, then run the encounter test: it fails if a frozen or walking player escapes, if
-  runners mostly do not, or if any fairness rule breaks.
+  runners mostly do not, if the spotted delay is off, if it is in reach and does not catch, or if
+  any fairness rule breaks. It also reports how often a creature seen only by a leg got its body
+  on screen before it came.
 
 ## Rules that keep it safe
 

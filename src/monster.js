@@ -4,10 +4,13 @@
 // as the leg goes, and toward where the body is heading — and goes there. Two-bone IK does the
 // rest, bending each knee whichever way there is room for it. Light dies around it.
 //
+// It lies in wait somewhere ahead of you, in a room by the way you have been going, out of sight,
+// perfectly still: any room you look into may be the one it is in.
+//
 // It is meant to be fair (see TUNE): it never comes into view by itself, it is never first seen
-// from close by, it announces itself when it arrives behind you, it does nothing until you have
-// looked at it (at any of it: one leg is enough), after the first lunge it is always a little
-// slower than you are, and when it gives up it goes while nobody is looking.
+// from close by, it never turns up behind you, it does nothing until you have looked at it (at
+// any of it: one leg is enough), after the first lunge it is always a little slower than you
+// are, and when it gives up it goes while nobody is looking.
 import * as THREE from 'three';
 import { CELL } from './worldgen.js';
 import { Nav, RV } from './nav.js';
@@ -16,21 +19,22 @@ export const TUNE = {
   first: [30, 10],        // seconds into a level before it can turn up: base, random extra
   again: [75, 60],        // after a chase
   retry: [1, 5],          // after it came and left unseen
-  spawnNear: 15, spawnFar: 40,   // how far away it arrives (m) behind you or to the side ...
-  aheadFar: [25, 100],           // ... and ahead, along the way you are going (as far as the world is loaded)
-  ahead: 0.6, behind: 0.15,      // where: this share ahead of you (a room by your way), this share behind, the rest anywhere around
-  catchUp: [25, 0.15, 7],        // unseen and further than this, it closes in faster: + m/s per m, up to (m/s)
+  lurk: [16, 50],         // it lies in wait this far ahead of you (m), out of sight ...
+  cone: Math.PI / 4,      // ... within this angle either side of the way you have been going and looking ...
+  heading: 5,             // ... over the last so many seconds
+  front: 1.75,            // never further than this (rad) from where you look as it arrives
+  behind: [1.9, 2.5],     // left this far off your way (rad) for so long (s), it goes to wait somewhere else
   seeMin: 8.5,            // it is never first seen from closer than this; unseen, it goes away instead
-  hold: [12.5, 10.5],     // how close it creeps while nobody has looked at it: in the open, and with a wall between
-  creep: 2.3,             // ... and how fast (slower than a walk)
-  patience: [10, 20],     // how long it waits to be noticed before it goes away again
+  patience: [15, 20],     // how long it waits to be found before it goes away again
   notice: 0.22,           // seconds in view (any of it) before it counts as seen
+  spot: [0.6, 0.2],       // then this long before it comes, looked at or not (shorter if you saw its body, not just a leg)
+  reframe: [12, 6.5],     // seen only by a leg, it scuttles (m/s, at most m of the way) to where its body is in your view
   rear: 0.2,
   approach: [25, 8, 12],  // seen from further than this, it first closes in at this speed (m/s), for at most so long (s)              // it screams first, then it comes
   boostSpeed: 9.0, boostTime: 1.8, boostStop: 7,   // the lunge: only while you watch, never closer than this
   chaseSpeed: 5.7,        // the player runs at 6.0 while chased (player.boost)
   tireAfter: 16, tireRate: 0.05, tireMax: 0.9,   // it flags: slower by so much a second, after so long
-  catchDist: 1.0,
+  catchDist: 1.5, catchHigh: 1.8,   // it has you: this close (m, across), and no further above or below your chest
   loseDist: 38, loseSight: [10, 20], loseTime: [26, 15],  // it gives up: this far (or 5 m further than it began), [after seconds (unsighted / in all), if further than]
   playerBoost: 1.2,
   climb: [0.55, 0.5],     // over an edge you would have had to walk round: this much speed, for so long (s)
@@ -49,9 +53,11 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const wrap = (a) => a - Math.round(a / (Math.PI * 2)) * Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-// how high the body floats in a band of air from lo to hi: about head height in a room, higher in a hall
+// how high the body floats in a band of air from lo to hi: halfway between floor and ceiling,
+// but under a ceiling higher than HIGH it keeps to 2.9 m up
+const HIGH = 5.8;
 export function hover(lo, hi) {
-  return Math.max(lo + 0.5, Math.min(hi - 0.62, lo + Math.max(1.45, Math.min(2.9, (hi - lo) * 0.62))));
+  return Math.max(lo + 0.5, Math.min(hi - 0.62, lo + Math.min(HIGH / 2, (hi - lo) / 2)));
 }
 const alt = (n) => hover(n.y, n.h);
 
@@ -124,6 +130,8 @@ export class Monster {
     this.time = Math.random() * 100;
     this.path = null; this.pi = 0; this.steer = 0; this.direct = false; this.cam = null;
     this.goal = new THREE.Vector3();
+    // where you have been going and looking: one sample a quarter second, TUNE.heading seconds of them
+    this.way = new Float32Array(Math.round(TUNE.heading * 4) * 2); this.wayN = 0; this.wayT = 0;
     this.hit = { x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, d: 0 };
 
     const g = (this.group = new THREE.Group());
@@ -207,10 +215,11 @@ export class Monster {
     this.remove();
     this.cool = TUNE.first[0] + Math.random() * TUNE.first[1] + (level === 0 ? 25 : 0);
     this.panic = 0; this.threat = 0; this.aura = 0;
+    this.way.fill(0); this.wayN = 0;
   }
   remove() {
     this.state = 'none'; this.group.visible = false; this.path = null; this.direct = false;
-    this.nav.state = 'idle'; this.dist = 1e9; this.los = false; this.vis = false; this.hidden = false; this.giveUp = false; this.speed = 0; this.vx = this.vz = 0;
+    this.nav.state = 'idle'; this.dist = 1e9; this.los = false; this.vis = false; this.head = false; this.hidden = false; this.giveUp = false; this.speed = 0; this.vx = this.vz = 0;
   }
 
   // ------------------------------------------------------------------ the cell field
@@ -255,8 +264,12 @@ export class Monster {
     return this.clear(cam.position.x, cam.position.y, cam.position.z, x, y, z);
   }
   // is any of it on screen: the body, or any part of any leg?
-  visible(cam, range, margin = 0.96) {
-    if (this.sees(cam, this.x, this.by, this.z, range, margin) || this.sees(cam, this.x, this.by + 0.35, this.z, range, margin)) return true;
+  visible(cam, range, margin = 0.96) { return this.bodyVisible(cam, range, margin) || this.legsVisible(cam, range, margin); }
+  // its body (where its eyes are: what counts as its head)
+  bodyVisible(cam, range, margin = 0.96) {
+    return this.sees(cam, this.x, this.by, this.z, range, margin) || this.sees(cam, this.x, this.by + 0.35, this.z, range, margin);
+  }
+  legsVisible(cam, range, margin = 0.96) {
     const r = range * 0.85;   // a leg is thin: it is lost in the fog a little sooner
     for (const L of this.legs) {
       if (this.seesBone(cam, L.hip, L.knee, r, margin) || this.seesBone(cam, L.knee, L.hock, r, margin) || this.seesBone(cam, L.hock, L.tip, r, margin)) return true;
@@ -266,35 +279,51 @@ export class Monster {
   seesBone(cam, a, b, range, margin) {
     return this.sees(cam, b.x, b.y, b.z, range, margin) || this.sees(cam, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2, range, margin);
   }
-  // could the player see the body at (x, y, z) from the eye e? Behind them it may be in the open
-  // (they will turn round and find it far off); anywhere else it must be out of sight
-  exposed(e, x, y, z, cos) {
-    if (cos <= -0.2) return false;
+  // could the player see the body at (x, y, z) from the eye e (if they turned that way)?
+  exposed(e, x, y, z) {
     for (const o of PROBES) if (this.clear(e.x, e.y, e.z, x + o[0], y + o[1], z + o[2])) return true;
     return false;
   }
 
+  // ------------------------------------------------------------------ where you are headed
+  // every quarter second: where you look, plus where you are walking (if you are)
+  track(dt, p) {
+    this.wayT -= dt;
+    if (this.wayT > 0) return;
+    this.wayT = 0.25;
+    let x = -Math.sin(p.yaw), z = -Math.cos(p.yaw);
+    const v = Math.hypot(p.vx, p.vz);
+    if (v > 0.8) { x += p.vx / v; z += p.vz / v; }
+    const W = this.way, k = (this.wayN++ % (W.length / 2)) * 2;
+    W[k] = x; W[k + 1] = z;
+  }
+  // the yaw of the way you have been going and looking (the last TUNE.heading seconds)
+  heading(p) {
+    const W = this.way;
+    let x = 0, z = 0;
+    for (let k = 0; k < W.length; k += 2) { x += W[k]; z += W[k + 1]; }
+    return Math.hypot(x, z) > 0.5 ? Math.atan2(-x, -z) : p.yaw;
+  }
+  // how far off that way (rad) the point (x, z) is
+  offWay(p, x, z) { return Math.abs(wrap(Math.atan2(-(x - p.x), -(z - p.z)) - this.heading(p))); }
+
   // ------------------------------------------------------------------ arriving
+  // somewhere ahead, in a room by your way or round the next corner, where you cannot see it yet
   trySpawn(env) {
     const p = env.player, nav = this.nav;
     nav.recentre(p.x, p.z);
-    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), e = env.camera.position;
-    // "ahead" is where you are going, not where you look
-    const pv = Math.hypot(p.vx, p.vz), way = pv > 1 ? Math.atan2(-p.vx, -p.vz) : p.yaw;
+    const e = env.camera.position, way = this.heading(p);
     for (let k = 0; k < 16; k++) {
-      // anywhere around: in a room along the way you are going (often far off), behind you, or off to one side
-      const u = Math.random(), ahead = u < TUNE.ahead;
-      const ang = ahead ? way + rnd(-0.75, 0.75) : u < TUNE.ahead + TUNE.behind ? p.yaw + Math.PI + rnd(-1.1, 1.1) : rnd(0, Math.PI * 2);
-      const r = ahead ? rnd(TUNE.aheadFar[0], TUNE.aheadFar[1]) : rnd(TUNE.spawnNear, TUNE.spawnFar);
+      const ang = way + rnd(-TUNE.cone, TUNE.cone), r = rnd(TUNE.lurk[0], TUNE.lurk[1]);
       const cx = p.x - Math.sin(ang) * r, cz = p.z - Math.cos(ang) * r;
       nav.recentre((p.x + cx) / 2, (p.z + cz) / 2);   // the search window has to hold both ends
       const id = nav.nodeAt(cx, p.y + 1.6, cz, 4, 3);
       if (id < 0) continue;
       const x = nav.wx(id), z = nav.wz(id), lo = nav.stand[id], hi = nav.head[id], y = hover(lo, hi);
       const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
-      if (d < TUNE.spawnNear - 1) continue;
-      const cos = (dx * fx + dz * fz) / d;
-      if (this.exposed(e, x, y, z, cos)) continue;
+      if (d < TUNE.lurk[0] - 1 || this.offWay(p, x, z) > TUNE.cone + 0.15) continue;
+      if (Math.abs(wrap(Math.atan2(-dx, -dz) - p.yaw)) > TUNE.front) continue;   // never behind you
+      if (this.exposed(e, x, y, z)) continue;
       this.cand = { x, y, z, lo, hi };
       if (nav.begin(x, y, z, p.x, p.y + 1.4, p.z) !== 'busy') continue;
       this.state = 'pending';
@@ -327,7 +356,7 @@ export class Monster {
     if (id < 0) return false;
     const lo = nav.stand[id], hi = nav.head[id];
     this.place({ x: nav.wx(id), y: hover(lo, hi), z: nav.wz(id), lo, hi }, env, null);
-    this.state = 'stalk'; this.wait = 1e9; this.patience = 1e9;
+    this.state = 'stalk'; this.behindT = 0; this.patience = 1e9;
     return true;
   }
 
@@ -336,6 +365,7 @@ export class Monster {
     this.events.length = 0;
     this.time += dt;
     const p = env.player, cam = (this.cam = env.camera);
+    this.track(dt, p);
     const chase = this.state === 'chase' || this.state === 'catch';
     this.panic += ((chase ? 1 : 0) - this.panic) * Math.min(1, dt * (chase ? 5 : 0.4));
     if (this.panic < 0.004) this.panic = 0;
@@ -357,18 +387,15 @@ export class Monster {
       if (s === 'busy') return;
       const c = this.cand, e = cam.position;
       // the player may have turned round in the meantime
-      const dx = c.x - p.x, dz = c.z - p.z, d = Math.hypot(dx, dz), cos = (dx * -Math.sin(p.yaw) + dz * -Math.cos(p.yaw)) / d;
-      let ok = s === 'done' && this.nav.path.length < 480 && !env.quiet && d >= TUNE.spawnNear - 2 && !this.exposed(e, c.x, c.y, c.z, cos);
+      const d = Math.hypot(c.x - p.x, c.z - p.z), off = Math.abs(wrap(Math.atan2(-(c.x - p.x), -(c.z - p.z)) - p.yaw));
+      let ok = s === 'done' && this.nav.path.length < 480 && !env.quiet && d >= TUNE.lurk[0] - 2 && off <= TUNE.front + 0.2 && !this.exposed(e, c.x, c.y, c.z);
       if (ok) {
         this.place(c, env, cam);
         if (this.visible(cam, 60, 1.25)) ok = false;   // nor any of its legs
       }
       if (!ok) { this.remove(); this.tryT = 0.25; return; }
-      this.state = 'stalk';
-      this.wait = cos < 0.1 ? 2.5 : d > 45 ? 1 : 6;
-      this.patience = TUNE.patience[0] + Math.random() * TUNE.patience[1] + Math.max(0, d - 40) / 5;   // far off, it has further to come
-      // it never arrives behind you without a sound
-      if (cos < 0.1) this.events.push({ type: 'cue', kind: 'arrive', x: this.x, z: this.z });
+      this.state = 'stalk'; this.behindT = 0;
+      this.patience = TUNE.patience[0] + Math.random() * TUNE.patience[1] + Math.max(0, d - 30) / 4;   // far off, you take longer to get there
     }
 
     const dx = p.x - this.x, dz = p.z - this.z, dist = Math.hypot(dx, dz);
@@ -376,7 +403,8 @@ export class Monster {
     this.losT -= dt;
     if (this.losT <= 0) {
       this.losT = 0.07;
-      this.vis = this.visible(cam, range);
+      this.head = this.bodyVisible(cam, range);
+      this.vis = this.head || this.legsVisible(cam, range);
       this.los = this.clear(cam.position.x, cam.position.y, cam.position.z, this.x, this.by, this.z);
       if (this.giveUp) this.hidden = !this.vis && !this.visible(cam, range, 1.12);
     }
@@ -387,18 +415,23 @@ export class Monster {
       this.age += dt;
       this.seenT = this.vis ? this.seenT + dt : Math.max(0, this.seenT - dt * 0.5);
       if (this.seenT > TUNE.notice || (this.vis && dist < TUNE.seeMin)) {
-        if (dist >= 6) this.startChase(true); else return this.vanish(TUNE.retry);
-      } else if (dist < TUNE.seeMin - 0.5 || dist > TUNE.aheadFar[1] + 15 || this.age > this.patience || env.quiet) {
-        return this.vanish(TUNE.retry);   // it must not be found at arm's length: it was never here
+        if (dist >= 6) this.spot(); else return this.vanish(TUNE.retry);
+      } else if (dist < TUNE.seeMin - 0.5 || dist > TUNE.lurk[1] + 15 || this.age > this.patience || this.behindT > TUNE.behind[1] || env.quiet) {
+        // it must not be found at arm's length (it was never here); and you went another way, or
+        // never came: it goes to wait somewhere else ahead of you
+        return this.vanish(TUNE.retry);
       } else {
-        if (this.age > this.wait && dist > TUNE.hold[this.los ? 0 : 1]) {
-          // far off and unseen it comes quickly; near, it creeps
-          this.route(dt, p.x, p.y + 1.4, p.z, 1.3);
-          sp = Math.min(TUNE.catchUp[2], TUNE.creep + Math.max(0, dist - TUNE.catchUp[0]) * TUNE.catchUp[1]);
-        }
+        // it does not come to you: it waits where it is for you to find it
+        this.behindT = this.offWay(p, this.x, this.z) > TUNE.behind[0] ? this.behindT + dt : 0;
         this.cueT -= dt;
         if (this.cueT <= 0) { this.cueT = rnd(5, 11); this.events.push({ type: 'cue', kind: Math.random() < 0.6 ? 'rattle' : 'croak', x: this.x, z: this.z }); }
       }
+    }
+    if (this.state === 'spot') {
+      // you have seen it, and it has seen you: a moment, whether you look away or not, then it comes
+      this.spotT += dt;
+      if (env.quiet) return this.vanish(TUNE.retry);
+      if (this.spotT >= TUNE.spot[this.headFirst ? 1 : 0]) this.startChase(true);
     }
     if (this.state === 'chase') {
       this.chaseT += dt;
@@ -421,7 +454,7 @@ export class Monster {
       if (c) sp *= 1 - 0.5 * Math.min(1, Math.max(0, c.wat[this.chunks.ci] - this.fy) / 1.1);   // its feet wade as yours do
       if (this.climb > 0) { this.climb -= dt; sp *= TUNE.climb[0]; }
       this.giveUp = this.stuckT > 4 || (!this.closing && (dist > this.loseAt || (this.lostT > TUNE.loseSight[0] && dist > TUNE.loseSight[1]) || (this.chaseT > TUNE.loseTime[0] && dist > TUNE.loseTime[1])));
-      if (dist < TUNE.catchDist && Math.abs(this.by - (p.y + 1.3)) < 1.5) {
+      if (dist < TUNE.catchDist && Math.abs(this.by - (p.y + 1.3)) < TUNE.catchHigh && this.clear(cam.position.x, cam.position.y, cam.position.z, this.x, this.by, this.z)) {
         this.state = 'catch'; this.events.push({ type: 'catch' });
       } else if (env.quiet) {
         this.remove(); this.cool = TUNE.again[0] + Math.random() * TUNE.again[1]; return;
@@ -433,11 +466,84 @@ export class Monster {
     }
     this.threat += ((this.state === 'chase' ? Math.max(0, Math.min(1, 1 - (dist - 2) / 26)) : 0) - this.threat) * Math.min(1, dt * 3);
 
-    this.advance(dt, sp, p);
+    if (this.state === 'spot') this.reframe(dt, p, cam, range);
+    else this.advance(dt, sp, p);
     if (this.state === 'chase') this.stuckT = this.moved ? 0 : this.stuckT + dt;
     this.animate(dt, p);
   }
 
+  // it has been seen: if only by a leg, it will move so that you see the rest of it
+  spot() {
+    this.state = 'spot'; this.spotT = 0; this.headFirst = this.head; this.frame = null; this.frameT = 0;
+    this.frameLeft = this.head ? 0 : TUNE.reframe[1];
+  }
+  // shift (any way, up and down too) to the nearest place where its body is well inside your
+  // view: through open air, round a door jamb if it has to; looked for again as you move too
+  reframe(dt, p, cam, range) {
+    const nav = this.nav;
+    this.frameT -= dt;
+    if (!this.frame && this.frameLeft > 0.05 && this.frameT <= 0) {
+      this.frameT = 0.12;
+      if (!this.bodyVisible(cam, range, 0.75)) this.frame = this.findFrame(p, cam, range);
+    }
+    let wx = 0, wz = 0;
+    const W = this.frame;
+    if (W) {
+      let left = Math.min(TUNE.reframe[0] * dt, this.frameLeft);
+      while (W.length && left > 1e-4) {
+        const g = W[0], dx = g.x - this.x, dy = g.y - this.by, dz = g.z - this.z, d = Math.hypot(dx, dy, dz);
+        const st = Math.min(d, left);
+        if (d > 1e-4) { this.x += (dx / d) * st; this.by += (dy / d) * st; this.z += (dz / d) * st; wx += (dx / d) * (st / dt); wz += (dz / d) * (st / dt); }
+        left -= st; this.frameLeft -= st;
+        if (d - st < 1e-3) W.shift();
+      }
+      if (!W.length || this.frameLeft <= 0.05) this.frame = null;
+      if (nav.bandAt(this.x, this.by, this.z)) { this.fy = nav.lo; this.room = nav.hi - nav.lo; }
+    }
+    const k = Math.min(1, dt * 9);
+    this.vx += (wx - this.vx) * k; this.vz += (wz - this.vz) * k;
+    this.speed = Math.hypot(this.vx, this.vz);
+    // and it turns to you
+    this.yaw += wrap(Math.atan2(-(p.x - this.x), -(p.z - this.z)) - this.yaw) * Math.min(1, dt * 4);
+  }
+  // a breadth-first search through the air around it (0.5 m steps, at most frameLeft metres of
+  // travel, every step a straight flight), trying a few heights at each place; returns the
+  // waypoints to the nearest place its body can be seen from, or null
+  findFrame(p, cam, range) {
+    const nav = this.nav, S = 0.5, max = this.frameLeft;
+    const start = { ix: 0, iz: 0, x: this.x, y: this.by, z: this.z, d: 0, prev: null };
+    const Q = [start], seen = new Set(['0,0']);
+    let best = null;
+    for (let qi = 0; qi < Q.length; qi++) {
+      const n = Q[qi];
+      if (best && n.d >= best.d) continue;
+      if (Math.hypot(n.x - p.x, n.z - p.z) >= 6.5 && nav.bandAt(n.x, n.y, n.z)) {
+        const lo = nav.lo + 0.45, hi = nav.hi - 0.45;
+        for (const y of [n.y, hover(nav.lo, nav.hi), lo + 0.2, hi - 0.4]) {
+          const yy = clamp(y, lo, hi), d = n.d + Math.abs(yy - n.y);
+          if (d > max || (best && d >= best.d)) continue;
+          if (!this.sees(cam, n.x, yy, n.z, range, 0.75) || !this.sees(cam, n.x, yy + 0.35, n.z, range, 0.8)) continue;
+          if (Math.abs(yy - n.y) > 0.02 && !nav.flyLine(n.x, n.y, n.z, n.x, yy, n.z)) continue;
+          best = { n, y: yy, d };
+        }
+      }
+      for (let oz = -1; oz <= 1; oz++) for (let ox = -1; ox <= 1; ox++) {
+        if (!ox && !oz) continue;
+        const ix = n.ix + ox, iz = n.iz + oz, key = ix + ',' + iz, step = S * Math.hypot(ox, oz);
+        if (n.d + step > max || seen.has(key)) continue;
+        const x = this.x + ix * S, z = this.z + iz * S;
+        if (!nav.bandAt(x, n.y, z)) continue;
+        const y = clamp(n.y, nav.lo + 0.45, nav.hi - 0.45);
+        if (!nav.flyLine(n.x, n.y, n.z, x, y, z)) continue;
+        seen.add(key);
+        Q.push({ ix, iz, x, y, z, d: n.d + Math.hypot(step, y - n.y), prev: n });
+      }
+    }
+    if (!best) return null;
+    const W = [{ x: best.n.x, y: best.y, z: best.n.z }];
+    for (let n = best.n; n.prev; n = n.prev) W.unshift({ x: n.x, y: n.y, z: n.z });
+    return W;
+  }
   startChase(fresh) {
     this.state = 'chase'; this.chaseT = fresh ? 0 : TUNE.rear; this.boost = fresh ? TUNE.boostTime + Math.max(0, this.dist - 25) / TUNE.boostSpeed : 0;   // seen from far off, a longer lunge
     this.loseAt = Math.max(TUNE.loseDist, this.dist + 5);
@@ -456,10 +562,12 @@ export class Monster {
     this.remove();
     this.cool = TUNE.again[0] + Math.random() * TUNE.again[1];
   }
-  // where it would like to be when it reaches you: at your face, if there is room
+  // the height it would like to be at when it reaches you: halfway up the air you are standing in,
+  // or, under a ceiling too high for that (HIGH), at your face
   chestY(p) {
     const n = this.nav, y = p.y + 1.4;
-    return n.bandAt(p.x, y, p.z) ? clamp(y, n.lo + 0.5, n.hi - 0.55) : y;
+    if (!n.bandAt(p.x, y, p.z)) return y;
+    return n.hi - n.lo > HIGH ? clamp(y, n.lo + 0.5, n.hi - 0.55) : hover(n.lo, n.hi);
   }
 
   // keep a route to (tx, ty, tz) fresh; the search is spread over frames
@@ -511,13 +619,14 @@ export class Monster {
     let wx = 0, wz = 0;
     this.moved = false;
     // climbing and sinking come out of the same speed as going forward
-    let budget = sp * dt;
+    let budget = sp * dt, vshare = 0;
     // rising or sinking first, if it can (if the air here does not reach that height, it goes on across)
     if (up && Math.abs(clamp(ty, lo + 0.45, hi - 0.45) - this.by) > 0.02) { go = false; this.moved = true; }
     if (go) {
       const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);
       if (d > 1e-3) {
         const dyv = clamp(ty, lo + 0.45, hi - 0.45) - this.by, l3 = Math.hypot(d, dyv);
+        vshare = (budget * Math.abs(dyv)) / l3;   // its share of the speed goes up or down at the same time
         const st = Math.min(d, (budget * d) / l3), ux = dx / d, uz = dz / d, y0 = this.by - RV, y1 = this.by + RV;
         let nx = this.x + ux * st, nz = this.z + uz * st;
         if (this.state === 'stalk' && this.cam && !this.hiddenAt(nx, nz, this.cam)) {
@@ -544,7 +653,7 @@ export class Monster {
         }
       } else this.moved = true;
     }
-    const vmax = go || up ? Math.max(0, budget) : 2.5 * dt;
+    const vmax = go || up ? Math.max(0, budget, vshare) : 2.5 * dt;
     const ny = this.by + clamp(clamp(ty, lo + 0.45, hi - 0.45) - this.by, -vmax, vmax);
     // rising or sinking must not bring it into view either
     if (ny !== this.by && !(this.state === 'stalk' && this.cam && Math.abs(ny - this.by) > 1e-4 && !this.hiddenAt(this.x, this.z, this.cam, ny))) this.by = ny;
@@ -596,7 +705,8 @@ export class Monster {
     this.matBody.uniforms.uWrithe.value += ((chase ? 0.18 : 0.12) - this.matBody.uniforms.uWrithe.value) * Math.min(1, dt * 3);
     this.core.position.set(this.x, cy0, this.z);
     this.core.rotation.set(Math.sin(t * 1.7) * 0.12 - Math.min(0.35, this.speed * 0.05), this.yaw, Math.sin(t * 2.9) * 0.1, 'YXZ');
-    this.eye += ((chase ? 1 : 0) - this.eye) * Math.min(1, dt * (chase ? 14 : 2));
+    const woke = chase || this.state === 'spot';   // it has seen you see it
+    this.eye += ((woke ? 1 : 0) - this.eye) * Math.min(1, dt * (woke ? 14 : 2));
     for (const e of this.eyes) e.scale.setScalar(Math.max(0.0001, e.userData.r * this.eye * (1 + 0.15 * Math.sin(t * 9 + e.position.x * 40))));
     this.auraPos.set(this.x, cy0, this.z);
     if (this.cam) this.haze.quaternion.copy(this.cam.quaternion);
