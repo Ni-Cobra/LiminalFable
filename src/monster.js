@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { CELL } from './worldgen.js';
 import { Nav, RV } from './nav.js';
+import { FAR } from './materials.js';
 
 export const TUNE = {
   first: [30, 10],        // seconds into a level before it can turn up: base, random extra
@@ -63,7 +64,10 @@ const alt = (n) => hover(n.y, n.h);
 
 function darkMaterial(fog, writhe) {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uWrithe: { value: writhe }, uFogCol: fog.uFogCol, uFogDen: fog.uFogDen, uSheen: { value: 0.5 } },
+    uniforms: {
+      uTime: { value: 0 }, uWrithe: { value: writhe }, uFogCol: fog.uFogCol, uFogDen: fog.uFogDen, uSheen: { value: 0.5 },
+      uFarCol: fog.uFarCol || { value: new THREE.Vector3() }, uFar: fog.uFar || { value: new THREE.Vector2(...FAR) },
+    },
     vertexShader: /* glsl */ `
       uniform float uTime; uniform float uWrithe;
       varying vec3 vW; varying vec3 vV;
@@ -83,7 +87,7 @@ function darkMaterial(fog, writhe) {
       }`,
     fragmentShader: /* glsl */ `
       precision highp float;
-      uniform vec3 uFogCol; uniform float uFogDen; uniform float uSheen;
+      uniform vec3 uFogCol; uniform float uFogDen; uniform float uSheen; uniform vec3 uFarCol; uniform vec2 uFar;
       varying vec3 vW; varying vec3 vV;
       void main(){
         // darker than anything else in the picture: it takes almost no light and only half the fog
@@ -94,24 +98,27 @@ function darkMaterial(fog, writhe) {
         vec3 col = vec3(0.0012) + uFogCol * uSheen * rim * 0.07;
         float f = 1.0 - exp(-pow(dist * uFogDen, 2.0));
         col = mix(col, uFogCol * 0.035, f * 0.55);
+        col = mix(col, uFarCol, smoothstep(uFar.x, uFar.y, dist));   // but far off, it goes where the world goes
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
 }
 
 // the air around it: a camera-facing smudge of darkness that never quite holds still
-function hazeMaterial() {
+function hazeMaterial(fog) {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: { uAmt: { value: 0 }, uTime: { value: 0 } },
-    vertexShader: /* glsl */ `varying vec2 vP; void main(){ vP = position.xy * 2.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    uniforms: { uAmt: { value: 0 }, uTime: { value: 0 }, uFar: fog.uFar || { value: new THREE.Vector2(...FAR) } },
+    vertexShader: /* glsl */ `varying vec2 vP; varying float vD;
+      void main(){ vP = position.xy * 2.0; vec4 w = modelMatrix * vec4(position, 1.0); vD = length(cameraPosition - w.xyz);
+        gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: /* glsl */ `
-      uniform float uAmt; uniform float uTime; varying vec2 vP;
+      uniform float uAmt; uniform float uTime; uniform vec2 uFar; varying vec2 vP; varying float vD;
       void main(){
         float r = length(vP), a = atan(vP.y, vP.x);
         float w = sin(a * 3.0 + uTime * 0.9 + r * 5.0) * sin(a * 5.0 - uTime * 1.3 - r * 3.0);
         float k = pow(max(0.0, 1.0 - r * (0.92 + 0.12 * w)), 1.5);
-        gl_FragColor = vec4(0.0, 0.0, 0.0, clamp(k * uAmt, 0.0, 0.93));
+        gl_FragColor = vec4(0.0, 0.0, 0.0, clamp(k * uAmt, 0.0, 0.93) * (1.0 - smoothstep(uFar.x, uFar.y, vD)));
       }`,
   });
 }
@@ -163,7 +170,7 @@ export class Monster {
       this.core.add(m); this.eyes.push(m);
     }
     g.add(this.core);
-    this.haze = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), hazeMaterial());
+    this.haze = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), hazeMaterial(fog));
     this.haze.scale.setScalar(HAZE * 2); this.haze.frustumCulled = false; this.haze.renderOrder = 2;
     g.add(this.haze);
 

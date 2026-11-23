@@ -5,7 +5,7 @@ import { UV_SCALE, NL } from './textures.js';
 // horizon: what that sky fades to with distance
 export const LOOK = [
   { // carpet level
-    fogCol: [0.5, 0.44, 0.26], fogDen: 0.026, clear: [0.012, 0.011, 0.007],
+    fogCol: [0.5, 0.44, 0.26], fogDen: 0.026, clear: [0.05, 0.043, 0.026],
     flickCol: [1.0, 0.93, 0.72], baseboard: 1, baseCol: [0.07, 0.05, 0.03], gloss: 0.03,
     waterTint: [0.3, 0.7, 0.7], exposure: 1.0, grain: 0.06, tint: [1.02, 1.0, 0.92], bloom: 0.6,
     sky: [0, 0, 0], horizon: [0, 0, 0],
@@ -23,12 +23,23 @@ export const LOOK = [
     sky: [0, 0, 0], horizon: [0, 0, 0],
   },
   { // the estate
-    fogCol: [0.5, 0.55, 0.78], fogDen: 0.017, clear: [0.016, 0.02, 0.045],
+    fogCol: [0.5, 0.55, 0.78], fogDen: 0.017, clear: [0.03, 0.04, 0.085],
     flickCol: [0.75, 0.85, 1.0], baseboard: 0, baseCol: [0, 0, 0], gloss: 0.08,
     waterTint: [0.2, 0.5, 0.6], exposure: 1.1, grain: 0.07, tint: [0.97, 0.99, 1.05], bloom: 0.9,
     sky: [0.2, 0.24, 0.44], horizon: [0.03, 0.04, 0.085],
   },
 ];
+
+// Distance: whatever the level's own fog leaves, the world melts into the background colour
+// (`clear`) between these two distances (m). Blocks stream in 3 around yours, so the loaded
+// world reaches at least 72 m along an axis; past FAR[1] nothing is drawn but that colour, and its
+// edge (blocks still arriving, the void beyond) is never seen.
+export const FAR = [40, 66];
+const FARFOG = /* glsl */ `
+uniform vec3 uFarCol; uniform vec2 uFar;
+float farFog(float dist){ return smoothstep(uFar.x, uFar.y, dist); }
+`;
+const farUniforms = () => ({ uFarCol: { value: new THREE.Vector3() }, uFar: { value: new THREE.Vector2(...FAR) } });
 
 // The darkness the thing carries: a soft-edged ball around its body, and a smaller one where
 // each foot holds on. 1 = untouched, down to almost nothing.
@@ -69,6 +80,7 @@ export function makeWorldMaterial() {
       // the thing: the light dies around its body (xyz, w: how much) and under each of its feet
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
       uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
+      ...farUniforms(),
     },
     vertexShader: /* glsl */ `
       attribute vec4 aLight; attribute vec4 aInfo;
@@ -87,6 +99,7 @@ export function makeWorldMaterial() {
       varying vec4 vLight; varying vec4 vInfo; varying vec3 vW; varying vec3 vV;
       ${COMMON}
       ${DARK}
+      ${FARFOG}
       void main(){
         float code = floor(vInfo.x + 0.5);
         float layer = floor(code / 4.0 + 0.01);
@@ -128,6 +141,7 @@ export function makeWorldMaterial() {
         }
         float f = 1.0 - exp(-pow(dist * uFogDen, 2.0));
         col = mix(col, fogc, f);
+        col = mix(col, uFarCol, farFog(dist));
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
@@ -141,6 +155,7 @@ export function makeWaterMaterial() {
       uWaterTint: { value: new THREE.Vector3() },
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
       uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
+      ...farUniforms(),
     },
     vertexShader: /* glsl */ `
       attribute vec3 aLight;
@@ -154,6 +169,7 @@ export function makeWaterMaterial() {
       varying vec3 vLight; varying vec3 vW; varying vec3 vV;
       ${COMMON}
       ${DARK}
+      ${FARFOG}
       float hgt(vec2 p){ float t = uTime;
         return sin(p.x*2.1 + t*1.1 + sin(p.y*1.3 + t*0.7)) * 0.5 + sin(p.y*2.7 - t*0.9 + sin(p.x*1.9 - t*0.6)) * 0.5
              + vn(p*3.0 + t*0.25) * 0.8; }
@@ -180,6 +196,7 @@ export function makeWaterMaterial() {
         if (V.y < 0.0) { col = mix(uWaterTint * lit * 0.8, lit, 0.25 + 0.3 * vn(vW.xz * 4.0 + uTime * 0.6)); alpha = 0.55; }
         float f = 1.0 - exp(-pow(dist * uFogDen, 2.0));
         col = mix(col, fogc, f);
+        col = mix(col, uFarCol, farFog(dist));
         gl_FragColor = vec4(col, alpha);
       }`,
   });
@@ -195,6 +212,8 @@ export function applyLook(level, world, water, tex) {
   u.uBase.value = k.baseboard; u.uBaseCol.value.set(...k.baseCol);
   u.uWaterTint.value.set(...k.waterTint); u.uGloss.value = k.gloss;
   u.uSky.value.set(...k.sky); u.uHorizon.value.set(...k.horizon);
+  u.uFarCol.value.set(...k.clear);   // far away it all goes the colour of the background
   const w = water.uniforms;
   w.uFogCol.value.set(...k.fogCol); w.uFogDen.value = k.fogDen; w.uWaterTint.value.set(...k.waterTint);
+  w.uFarCol.value.set(...k.clear);
 }
