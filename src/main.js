@@ -313,6 +313,12 @@ function frame(now) {
       if (ev.type === 'step') audio.step(kind, ev.run, ev.left, player.waterDepth);
       else if (ev.type === 'land') audio.land(kind === 'water' ? ev.v * 0.35 : ev.v, kind);
       else if (ev.type === 'splash') audio.splash(ev.v);
+      else if (ev.type === 'swimIn') audio.slipIn(ev.v);
+      else if (ev.type === 'stroke') audio.stroke(ev.v, ev.left);
+      else if (ev.type === 'tread') audio.tread();
+      else if (ev.type === 'breath') audio.breath(ev.hard);
+      else if (ev.type === 'surface') audio.surface();
+      else if (ev.type === 'climb') audio.climbOut();
     }
   }
   chunks.update(player.x, player.z);
@@ -413,7 +419,7 @@ function frame(now) {
       exitPan: (dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / d,
       exitFront: (-dx * Math.sin(player.yaw) - dz * Math.cos(player.yaw)) / d,
       lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear,
-      under, fall: player.grounded ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
+      under, swim: player.swimming, fall: player.grounded ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
     });
   }
   {

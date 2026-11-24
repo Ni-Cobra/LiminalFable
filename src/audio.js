@@ -1,5 +1,5 @@
 // Everything you hear is synthesised: tube hum that follows the light, room tone, footsteps per
-// surface, water, far-off events, a faint tune from somewhere else, and the pull of the exit
+// surface, swimming, water, far-off events, a faint tune from somewhere else, and the pull of the exit
 // (a drone from the pit, a chord from the stair, a motor from the escalator, the tune from the house).
 // The thing that hunts you has its own voice (voice.js); what is here of it is your own pulse.
 
@@ -121,19 +121,24 @@ export class GameAudio {
       keep(this.osc('sine', 0.08, 70, howl.filter.frequency));
       keep(this.loop(this.brown, 'lowpass', 70, 0.5, 0.9, A.cue));
     } else if (level === 1) {
-      const tone = ctx.createGain(); tone.gain.value = 1; tone.connect(out); tone.connect(rs);
-      keep(this.loop(this.brown, 'lowpass', 240, 0.4, 0.22, tone));
-      keep(this.loop(this.white, 'bandpass', 1300, 0.3, 0.003, tone));
-      keep(this.osc('sine', 49, 0.03, out)); keep(this.osc('sine', 98.3, 0.008, out));
-      // water moving against tile
-      A.water = ctx.createGain(); A.water.gain.value = 0; A.water.connect(out);
-      const ws = ctx.createGain(); ws.gain.value = 0.8; A.water.connect(ws); ws.connect(rs);
+      // the room tone, as if heard through more tile and more water: low, soft and far off
+      const bed = ctx.createBiquadFilter(); bed.type = 'lowpass'; bed.frequency.value = 650; bed.Q.value = 0.3;
+      const bg = ctx.createGain(); bg.gain.value = 0.55; bed.connect(bg); bg.connect(out);
+      const bs = ctx.createGain(); bs.gain.value = 0.45; bed.connect(bs); bs.connect(rs);
+      keep(this.loop(this.brown, 'lowpass', 170, 0.4, 0.15, bed));
+      keep(this.loop(this.white, 'bandpass', 900, 0.4, 0.0012, bed));
+      keep(this.osc('sine', 49, 0.015, bed)); keep(this.osc('sine', 98.3, 0.003, bed));
+      // water moving against tile, round a corner or two
+      A.water = ctx.createGain(); A.water.gain.value = 0;
+      const wlp = ctx.createBiquadFilter(); wlp.type = 'lowpass'; wlp.frequency.value = 1500; wlp.Q.value = 0.4;
+      const wg = ctx.createGain(); wg.gain.value = 0.55; A.water.connect(wlp); wlp.connect(wg); wg.connect(out);
+      const ws = ctx.createGain(); ws.gain.value = 0.5; wlp.connect(ws); ws.connect(rs);
       const mk = (f, q, base, r1, r2) => {
         const h = keep(this.loop(this.white, 'bandpass', f, q, base, A.water));
         keep(this.osc('sine', r1, base * 0.7, h.gain.gain)); keep(this.osc('sine', r2, base * 0.5, h.gain.gain));
         keep(this.osc('sine', r1 * 0.37, f * 0.25, h.filter.frequency));
       };
-      mk(620, 0.9, 0.5, 0.17, 0.41); mk(1900, 1.4, 0.2, 0.29, 0.73); mk(3600, 2.0, 0.08, 0.53, 1.31);
+      mk(620, 0.9, 0.5, 0.17, 0.41); mk(1900, 1.4, 0.2, 0.29, 0.73);
       // the stair: a wide, bright, slowly breathing chord
       const hs = ctx.createBiquadFilter(); hs.type = 'lowpass'; hs.frequency.value = 3200; hs.connect(A.cue);
       [146.83, 220, 293.66, 369.99, 440, 659.25, 880].forEach((f, i) => {
@@ -271,6 +276,49 @@ export class GameAudio {
     this.tone({ f: 120, f2: 40, a: 0.01, d: 0.5, peak: 0.45 * k, send: 0.5 });
     for (let i = 0; i < 6; i++) this.tone({ f: 900 + Math.random() * 1600, f2: 500, a: 0.004, d: 0.07, peak: 0.03 * k, pan: Math.random() * 1.4 - 0.7, send: 1, delay: 0.5 + Math.random() * 1.4 });
   }
+  // ------------------------------------------------------------------ swimming (quiet, close, dry-ish)
+  // a stroke: an arm pulled through the water and the water pushed past you (v ~ 0.5 to 1.4)
+  stroke(v, left) {
+    const pan = left ? -0.25 : 0.25, k = Math.min(1.3, v);
+    this.burst({ type: 'bandpass', f: 380 + Math.random() * 120, f2: 900 + Math.random() * 300, q: 0.9, a: 0.12, d: 0.32, peak: 0.05 * k, pan, send: 0.45 });
+    this.tone({ f: 120 + Math.random() * 40, f2: 70, a: 0.03, d: 0.25, peak: 0.028 * k, pan, send: 0.3, delay: 0.05 });
+    this.burst({ type: 'highpass', f: 2200 + Math.random() * 800, a: 0.02, d: 0.12, peak: 0.01 * k, pan: pan * 0.5, send: 0.6, delay: 0.22 });   // the hand coming out
+    for (let i = 0; i < 2; i++) this.tone({ f: 900 + Math.random() * 900, f2: 600, ft: 0.05, a: 0.003, d: 0.05, peak: 0.006 * k, pan: Math.random() - 0.5, send: 0.8, delay: 0.25 + Math.random() * 0.2 });
+  }
+  // treading water: a slow lap of it round you
+  tread() {
+    const pan = Math.random() * 0.8 - 0.4;
+    this.burst({ type: 'bandpass', f: 300 + Math.random() * 150, f2: 520, q: 1.1, a: 0.25, d: 0.5, peak: 0.02, pan, send: 0.5 });
+    this.burst({ type: 'bandpass', f: 1400, q: 1.5, a: 0.08, d: 0.2, peak: 0.005, pan: -pan, send: 0.7, delay: 0.3 });
+  }
+  // a breath at the surface, in through the mouth and out; quick and hard when you hurry
+  breath(hard) {
+    const k = hard ? 1.7 : 1;
+    this.burst({ type: 'bandpass', f: 1500, f2: 1900, q: 1.4, a: hard ? 0.1 : 0.28, d: hard ? 0.16 : 0.35, peak: 0.008 * k, send: 0.08 });
+    this.burst({ type: 'bandpass', f: 800, f2: 600, q: 1.2, a: hard ? 0.05 : 0.15, d: hard ? 0.22 : 0.5, peak: 0.005 * k, send: 0.08, delay: hard ? 0.32 : 0.75 });
+  }
+  // stepping or slipping in where it is too deep to stand: the water closes round you
+  slipIn(v) {
+    const k = Math.min(1, 0.4 + v / 4);
+    this.burst({ type: 'bandpass', f: 280, f2: 1300, q: 0.7, a: 0.03, d: 0.6, peak: 0.11 * k, send: 0.8 });
+    this.tone({ f: 110, f2: 55, a: 0.02, d: 0.35, peak: 0.1 * k, send: 0.4 });
+    for (let i = 0; i < 4; i++) this.tone({ f: 700 + Math.random() * 1200, f2: 450, ft: 0.06, a: 0.003, d: 0.06, peak: 0.01 * k, pan: Math.random() - 0.5, send: 0.9, delay: 0.2 + Math.random() * 0.6 });
+  }
+  // hauling yourself out: a sheet of water runs off you, then it drips for a while
+  climbOut() {
+    this.burst({ type: 'bandpass', f: 700, f2: 1800, q: 0.6, a: 0.05, d: 0.9, peak: 0.065, send: 0.6 });
+    this.burst({ type: 'lowpass', f: 500, f2: 200, a: 0.02, d: 0.3, peak: 0.05, send: 0.3 });   // your weight on the edge
+    this.burst({ type: 'highpass', f: 2600, a: 0.1, d: 1.2, peak: 0.016, send: 0.7, delay: 0.2 });
+    for (let i = 0; i < 14; i++) {
+      const f = 1400 + Math.random() * 1800;
+      this.tone({ f, f2: f * 0.6, ft: 0.07, a: 0.002, d: 0.08, peak: 0.004 + Math.random() * 0.01, pan: Math.random() * 0.8 - 0.4, dry: 0.8, send: 0.9, delay: 0.4 + Math.pow(Math.random(), 1.6) * 3.5 });
+    }
+  }
+  // coming up after going under: water off your face, a gasp
+  surface() {
+    this.burst({ type: 'bandpass', f: 900, f2: 2200, q: 0.6, a: 0.02, d: 0.45, peak: 0.055, send: 0.5 });
+    this.burst({ type: 'bandpass', f: 1700, f2: 1300, q: 1.2, a: 0.04, d: 0.22, peak: 0.018, send: 0.1, delay: 0.12 });
+  }
   tick(near) {
     this.burst({ type: 'bandpass', f: 3800 + Math.random() * 2500, q: 2, a: 0.001, d: 0.03, peak: 0.07 * near, pan: Math.random() - 0.5, send: 0.2 });
     if (Math.random() < 0.4) this.tone({ f: 2400, a: 0.001, d: 0.012, peak: 0.02 * near, send: 0.2 });
@@ -347,9 +395,9 @@ export class GameAudio {
     }
   }
   drip() {
-    const f = 1300 + Math.random() * 1500, p = Math.random() * 1.6 - 0.8, v = 0.015 + Math.random() * 0.04;
-    this.tone({ f, f2: f * 0.55, ft: 0.08, a: 0.002, d: 0.11, peak: v, pan: p, dry: 0.3, send: 1.5 });
-    if (Math.random() < 0.35) this.tone({ f: f * 1.2, f2: f * 0.7, ft: 0.07, a: 0.002, d: 0.09, peak: v * 0.6, pan: p, dry: 0.3, send: 1.5, delay: 0.13 + Math.random() * 0.1 });
+    const f = 1300 + Math.random() * 1500, p = Math.random() * 1.6 - 0.8, v = 0.01 + Math.random() * 0.028;
+    this.tone({ f, f2: f * 0.55, ft: 0.08, a: 0.002, d: 0.11, peak: v, pan: p, dry: 0.3, send: 1.2 });
+    if (Math.random() < 0.35) this.tone({ f: f * 1.2, f2: f * 0.7, ft: 0.07, a: 0.002, d: 0.09, peak: v * 0.6, pan: p, dry: 0.3, send: 1.2, delay: 0.13 + Math.random() * 0.1 });
   }
   // A few bars of something cheerful. On level 0 it is heard through too many walls; on the last
   // level it is given a destination (the exit cue) and plays clearly: this is where it came from.
@@ -380,13 +428,14 @@ export class GameAudio {
     set(A.cue.gain, cg, 0.4);
     if (A.cuePan.pan) set(A.cuePan.pan, cp, 0.15);
     if (A.hum) set(A.hum.gain, 0.15 + 0.85 * s.lightAmt, 0.5);
-    if (A.water) set(A.water.gain, 0.05 + 0.4 * s.waterNear, 0.6);
+    if (A.water) set(A.water.gain, 0.05 + 0.4 * s.waterNear + (s.swim ? 0.2 : 0), 0.6);   // in it, it laps round you
     set(A.buzz.gain, s.flickNear * (s.flick > 0.5 ? 0.012 : 0.0), 0.01);
     if (s.flickNear > 0.05 && (s.flick > 0.5) !== (this.flickWas > 0.5)) this.tick(s.flickNear);
     this.flickWas = s.flick;
-    // under water everything is muffled; while your heart pounds, every beat closes the world down for a moment
+    // under water everything is muffled (a little, with your ears at the surface as you swim);
+    // while your heart pounds, every beat closes the world down for a moment
     const thump = this.pulse * Math.min(1, this.hbLevel * 1.4);
-    set(this.muffle.frequency, s.under ? 380 : 20000 * Math.pow(0.04, thump * 0.85), s.under ? 0.08 : 0.015);
+    set(this.muffle.frequency, s.under ? 380 : (s.swim ? 7000 : 20000) * Math.pow(0.04, thump * 0.85), s.under ? 0.08 : 0.015);
     set(this.rumble.gain.gain, s.under ? 0.5 : 0, 0.15);
     const fs = Math.max(0, s.fall - 5) / 25;
     set(this.wind.gain.gain, Math.min(1, fs * fs) * 0.5, 0.2);

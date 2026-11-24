@@ -13,6 +13,7 @@
 // are, and when it gives up it goes while nobody is looking.
 import * as THREE from 'three';
 import { CELL } from './worldgen.js';
+import { wade } from './genlib.js';
 import { Nav, RV } from './nav.js';
 
 export const TUNE = {
@@ -450,8 +451,9 @@ export class Monster {
       if (this.closing && (dist < TUNE.approach[0] || this.chaseT > TUNE.approach[2])) { this.closing = false; this.lostT = 0; }
       if (this.closing) sp = Math.max(sp, TUNE.approach[1]);
       if (this.chaseT < TUNE.rear) sp = 0;
-      const c = this.chunks.cell(Math.floor(this.x / CELL), Math.floor(this.z / CELL));
-      if (c) sp *= 1 - 0.5 * Math.min(1, Math.max(0, c.wat[this.chunks.ci] - this.fy) / 1.1);   // its feet wade as yours do
+      const c = this.chunks.cell(Math.floor(this.x / CELL), Math.floor(this.z / CELL)), ci = this.chunks.ci;
+      // it flies over water, but its feet wade (or swim) as yours do: water slows it as it slows you
+      if (c && c.wat[ci] > c.F[ci] && (!c.F2 || this.by < c.C[ci])) sp *= wade(c.wat[ci] - c.F[ci]);
       if (this.climb > 0) { this.climb -= dt; sp *= TUNE.climb[0]; }
       this.giveUp = this.stuckT > 4 || (!this.closing && (dist > this.loseAt || (this.lostT > TUNE.loseSight[0] && dist > TUNE.loseSight[1]) || (this.chaseT > TUNE.loseTime[0] && dist > TUNE.loseTime[1])));
       if (dist < TUNE.catchDist && Math.abs(this.by - (p.y + 1.3)) < TUNE.catchHigh && this.clear(cam.position.x, cam.position.y, cam.position.z, this.x, this.by, this.z)) {
@@ -563,11 +565,12 @@ export class Monster {
     this.cool = TUNE.again[0] + Math.random() * TUNE.again[1];
   }
   // the height it would like to be at when it reaches you: halfway up the air you are standing in,
-  // or, under a ceiling too high for that (HIGH), at your face
+  // or, under a ceiling too high for that (HIGH), at your face; just over the water if you swim
   chestY(p) {
     const n = this.nav, y = p.y + 1.4;
     if (!n.bandAt(p.x, y, p.z)) return y;
-    return n.hi - n.lo > HIGH ? clamp(y, n.lo + 0.5, n.hi - 0.55) : hover(n.lo, n.hi);
+    const h = n.hi - n.lo > HIGH ? clamp(y, n.lo + 0.5, n.hi - 0.55) : hover(n.lo, n.hi);
+    return p.swimming ? Math.min(h, p.y + 2.3) : h;
   }
 
   // keep a route to (tx, ty, tz) fresh; the search is spread over frames
