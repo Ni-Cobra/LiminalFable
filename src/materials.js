@@ -16,10 +16,10 @@ export const LOOK = [
     waterTint: [0.16, 0.62, 0.66], exposure: 1.05, grain: 0.03, tint: [0.97, 1.0, 1.03], bloom: 0.7,
     sky: [0, 0, 0], horizon: [0, 0, 0],
   },
-  { // the mall
-    fogCol: [0.8, 0.75, 0.66], fogDen: 0.015, clear: [0.03, 0.028, 0.025],
-    flickCol: [1.0, 0.95, 0.86], baseboard: 1, baseCol: [0.2, 0.19, 0.17], gloss: 0.3,
-    waterTint: [0.25, 0.75, 0.78], exposure: 1.0, grain: 0.035, tint: [1.03, 1.0, 0.95], bloom: 0.75,
+  { // the mall after hours
+    fogCol: [0.7, 0.67, 0.6], fogDen: 0.018, clear: [0.08, 0.076, 0.068],
+    flickCol: [1.0, 0.92, 0.8], baseboard: 1, baseCol: [0.1, 0.095, 0.09], gloss: 0.4,
+    waterTint: [0.25, 0.75, 0.78], exposure: 1.0, grain: 0.045, tint: [1.02, 1.0, 0.96], bloom: 0.8,
     sky: [0, 0, 0], horizon: [0, 0, 0],
   },
   { // the estate

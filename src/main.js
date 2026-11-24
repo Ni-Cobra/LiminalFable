@@ -48,7 +48,7 @@ const fear = { seedT: 0, fov: 72, jolt: 0, wave: 0, drop: 0, dropT: 3 };
 const texs = [];
 let logic = null;
 const exitCache = new Map();
-const sense = { lightAmt: 0, flickNear: 0, waterNear: 0, roomH: 2.6, timer: 0 };
+const sense = { lightAmt: 0, flickNear: 0, waterNear: 0, music: 0, roomH: 2.6, timer: 0 };
 const flick = { v: 1, burst: 0, next: 2, tog: 0 };
 
 function resize() {
@@ -177,15 +177,19 @@ function updateSense() {
   }
   sense.lightAmt = Math.min(1, amt * 0.8);
   sense.flickNear = fn;
-  let wet = 0, tot = 0;
+  // how much water, and how much of the floor the level's music plays over (the mall's hallways), is around
+  const mf = LEVELS[state.level].music;
+  let wet = 0, tot = 0, mus = 0;
   const gx = Math.floor(player.x / CELL), gz = Math.floor(player.z / CELL);
   for (let dz = -10; dz <= 10; dz += 2) for (let dx = -10; dx <= 10; dx += 2) {
     const c = chunks.cell(gx + dx, gz + dz);
     if (!c) continue;
     tot++;
     if (c.wat[chunks.ci] > c.F[chunks.ci] && c.F[chunks.ci] < 5000) wet++;
+    if (mf && c.F[chunks.ci] < 5000 && mf.includes(c.fm[chunks.ci])) mus++;
   }
   sense.waterNear = tot ? Math.min(1, (wet / tot) * 2.2) : 0;
+  sense.music = tot ? Math.min(1, (mus / tot) * 1.6) : 0;
   sense.roomH = Math.min(12, player.roomH);
 }
 
@@ -193,7 +197,7 @@ function updateSense() {
 const SURFACE = [
   { 0: 'carpet', 1: 'carpet', 10: 'carpet' },
   {},
-  { 6: 'carpet', 10: 'metal', 13: 'metal', 17: 'grass' },
+  { 6: 'carpet', 14: 'wood', 10: 'metal', 13: 'metal' },
   { 0: 'asphalt', 14: 'asphalt', 16: 'asphalt', 7: 'grass', 12: 'grass', 13: 'carpet', 19: 'wood', 6: 'wood' },
 ];
 function surfaceKind() {
@@ -412,7 +416,7 @@ function frame(now) {
       exitDist: Math.max(0, ex.d - depth * 0.5),
       exitPan: (dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / d,
       exitFront: (-dx * Math.sin(player.yaw) - dz * Math.cos(player.yaw)) / d,
-      lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear,
+      lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear, music: sense.music,
       under, fall: player.grounded ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
     });
   }

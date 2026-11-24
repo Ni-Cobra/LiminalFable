@@ -13,8 +13,8 @@ Read this before changing anything; most "obvious improvements" violate one of t
 1. **The game speaks for itself.** The only text is the controls screen, "not now" (a pause
    refused during a chase), the end-of-footage card and the final "thank you for playing". No title, HUD, markers, objectives, prompts, tutorials or pickups.
    The player is guided by light and sound alone (the pit sits in a dead-lit room and drones;
-   the stair glows and hums a chord; the escalator is the one thing still running; the house
-   is the one with every light on, and the tune is coming from it).
+   the stair glows and hums a chord; at the end of a hallway the escalator is the one thing still
+   running; the house is the one with every light on, and the tune is coming from it).
 2. **Nothing video-gamey.** Exits are places, not objects: a hole in the carpet, a stair into
    light. No glowing collectibles, no jump, no inventory, no health. Transitions are physical
    (you fall; you climb) and fade through black or white. There is exactly one creature (see
@@ -26,8 +26,9 @@ Read this before changing anything; most "obvious improvements" violate one of t
    basins, tall halls), per-zone palettes and lighting moods (some zones are failing or dark),
    and portals of very different widths. A new idea should add a *kind* of space, not a prop.
    Each level must also *generate* differently, not just look different: the baths have no
-   doors and round or curved plans, the mall is flat with two storeys, the estate has no zone
-   walls at all. A new level should bend the generator's rules, not re-skin the old ones.
+   doors and round or curved plans, the mall lays out its own hallways (which never meet) and
+   packs everything else with shops, the estate has no zone walls at all. A new level should bend
+   the generator's rules, not re-skin the old ones.
 5. **Mundane materials, wrong proportions.** Liminal means familiar finishes (carpet, wallpaper,
    ceiling tiles, pool tile) in spaces that are too big, too empty, too regular or pointless
    (stairs to the ceiling, doors that do not open, a room inside a dark hall, a street under a
@@ -37,9 +38,11 @@ Read this before changing anything; most "obvious improvements" violate one of t
    enforced by test, not by hope — see "Rules that keep it safe".
 7. **Atmosphere is half the game.** Sound is synthesised and reactive (hum follows nearby
    lights, reverb follows ceiling height, footsteps follow the surface). Keep it quiet, sparse
-   and slightly uneasy. No music beyond the faint far-away tune on level 0, and the same tune
-   heard clearly, coming from the exit house, on the last level. The creature's voice is the one
-   loud thing in the game, and only during a chase.
+   and slightly uneasy. No music beyond the faint far-away tune on level 0, the mall's slow muzak
+   coming down from its ceiling speakers (clear only out in the hallways, through the walls in the
+   shops, gone during a chase), and the level 0 tune heard clearly, coming from the exit house,
+   on the last level. The creature's voice is the one loud thing in the game, and only during a
+   chase.
 8. **Frightening, but fair.** The creature can be in any room ahead of you (the next room, round
    the next corner: you look in, widen your view, and it is there), but it never turns up behind
    you, never comes into view by itself, never comes closer before it is seen, is never first
@@ -91,7 +94,7 @@ Audio cannot be verified headlessly beyond "no errors"; say so rather than claim
 | `src/genlib.js` | Shared generator pieces: constants, `Ctx` (the per-zone drawing context), distance field, `walkable`, `fillTraps`. |
 | `src/worldgen.js` | Pure generator: `LEVELS` config, zones, portals, shared archetypes, exits and exit progress, start. No three.js. |
 | `src/arch-baths.js` | Level 1 archetypes: round baths, canals, curved halls, cistern. |
-| `src/arch-mall.js` | Level 2 archetypes: atrium, department store, the descending escalator. |
+| `src/arch-mall.js` | Level 2: the hallway plan (`hallPlan` / `hallAt`, one per exit region), the level's hooks (`mallForced`, `mallPortal`, `mallExit`, `mallStartable`, `mallPost`), shop zones (`units`, `stores`: an irregular grid of shops; `furnish` fits out a shop of each kind), hallway blocks (`hallway`), the way out (`escalator`), the start (`hallStart`). |
 | `src/arch-estate.js` | Level 3 archetypes: streets of houses, close, green, car park, hall, the lit house; `streets` post-pass. |
 | `src/chunkgen.js` | Per-block light baking (per storey) and meshing into typed arrays. Pure. |
 | `src/worker.js` | Thin worker shell around the two files above. |
@@ -103,7 +106,7 @@ Audio cannot be verified headlessly beyond "no errors"; say so rather than claim
 | `src/materials.js` | World and water shaders, per-level look (`LOOK`; `sky` makes the SKY layer self-lit), the darkness the creature carries (`uDark`, `uFeet`). |
 | `src/textures.js` | Paints the 20-layer array texture per level (only the current level's is kept alive). |
 | `src/post.js` | HDR target → bloom → grade, grain, vignette, tone map; fear (`uFear`: lens, fringe, the picture going dark in waves). |
-| `src/audio.js` | All ambient sound (WebAudio synthesis), the heartbeat, and the tape cut when you are caught. |
+| `src/audio.js` | All ambient sound (WebAudio synthesis), the mall's music (`muzak` / `mnote`), the heartbeat, and the tape cut when you are caught. |
 | `src/main.js` | Boot, input, pause rules, level switching, exit triggers, fades, chase effects (lights, lens, heartbeat), death and "next footage", per-frame glue. |
 | `test/gen.test.mjs` | Walkability analysis of generated zones, both storeys. |
 | `test/nav.test.mjs` | nav.js agrees with the generator: routes between all portals, only legal steps. |
@@ -116,13 +119,16 @@ Audio cannot be verified headlessly beyond "no errors"; say so rather than claim
 | --- | --- | --- | --- |
 | 0 | Carpet, wallpaper, tubes | Lattice of rooms behind doors | A pit in a dead-lit room (`pitroom`), you fall |
 | 1 | Tile, water, daylight wells | No doors: wide openings only; round, canal and curved archetypes (`baths`, `canals`, `meander`, `cistern`) | A stair climbing into white (`ascent`) |
-| 2 | Shopping mall after hours | Flat (`levelAmp` 0) with **two storeys**: the upper deck crosses zone walls where a portal has `up`; shops, voids, escalators | The one escalator that goes down (`descent`), fade to black |
+| 2 | Shopping mall after hours | One storey of **hallways and shops**, nothing else. The level lays out its own hallways (`forced`): one per exit region, straight, 8–13 m wide, up to 9.6 m tall, 2–5 blocks long, along x or z in a checkerboard of regions and never in a region's border row, so two never meet and the way between them is through the shops. It decides every block edge itself (`portal`: the hallway running on, or a door, opening or wide entrance). Each hallway block is a band with a row of shop units on each side, fronts open, glazed, grilled half down or shuttered; every other zone is packed with shops in an irregular grid (`units`, `stores`), a dozen kinds with their own fixtures, finishes and light, lit, dim or dark, joined by a spanning tree of doorways and the odd service passage | At one end of a hallway, its last block dark, an escalator still running down through the floor (`escalator`), fade to black |
 | 3 | Housing estate at night | **No zone walls** (`open`): a road on every zone edge; houses stand inside the hall under a painted sky. Instead the hall is partitioned every two blocks (`walls`): a wall on the street's centre line, painted as sky, plaster or brick, with one gate per block edge (`World.groupWall` / `edgeWall`, built in `streets`) | The one house with every light on (`home`), fade to white; last level, calls `finish()` |
 
 `LEVELS[n]` also carries the level's portal table, group-pattern weights, `start` mode
-(`floor`, `pool`, `road`), optional `archPal` (per-archetype palettes), `post` (a pass run after
-all portals are carved) and, for two-storey levels, `layers`, `upper` (deck height) and `upP`
-(chance a portal carries the deck).
+(`floor`, `pool`, `road`, `hall`), optional `archPal` (per-archetype palettes), `post` (a pass run
+after all portals are carved), `layers` for two-storey levels, `music` (the floor layers the
+level's music plays over; main.js measures how much of it is around you), and the hooks of a
+level that lays out its own plan: `forced` (the archetype of blocks it places itself, always 1×1
+zones), `portal` (decides every block edge, instead of the portal table), `exitAt` (the exit block
+of a region) and `startable` (where the start may be).
 
 ## World model (the one idea to understand)
 
@@ -157,14 +163,22 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
   within 7 blocks of the start have none (`START_CLEAR`; `exitBlock` / `exitInfo` return null
   there, so scan two regions around a point, as `nearestExit` does). The start is a block whose
   nearest remaining exit is 7–8.5 blocks (about 160–200 m) away (`_pickStart`). The exit block and the start block are
-  forced to be 1×1 zones with dedicated archetypes (`pitroom`/`ascent`/`descent`/`home` and
-  `maze`/`startpool`/`atrium`/`lots`). `exitSpot` / `exitInfo` are pure, so the main thread
+  forced to be 1×1 zones with dedicated archetypes (`pitroom`/`ascent`/`escalator`/`home` and
+  `maze`/`startpool`/`hallway`/`lots`). `exitSpot` / `exitInfo` are pure, so the main thread
   knows exit positions without generating, and `World.exitProgress(exit, x, y, z)` says how far
   through the exit a body is (fade amount, white or black, done) so `main.js` has no per-level
   exit code.
 - **Open levels** (`open: true`, the estate): there is no wall on zone edges. Instead the outer
   `road` cells of every zone are keep, so streets line up between neighbours, and archetypes
   build in the interior. Portals are still computed but only used by the test.
+- **Planned levels** (the mall): something bigger than a zone (a hallway several blocks long) is
+  a pure function of the region it lies in (`hallPlan`, hashed per region and cached), so every
+  block knows its share of it without generating its neighbours. Its blocks are `forced` 1×1
+  zones; the edge between two of them is a portal of kind `hall` as wide as the hallway, and the
+  test checks it like any other. The exit (`exitAt`) is at a hallway's end and the start
+  (`startable`) in a hallway. The mall's archetypes keep walls and fixtures out of the portal
+  mouths themselves and then clear the keep mask (so nothing is reset to the zone palette), and
+  `post` (`mallPost`) refinishes the doorways the generic carve cut.
 
 Per-cell data besides F/C: `fm/wm/cm` (texture layer for floor/wall/ceiling — wall faces use the
 layer of the *open cell that sees them*, so each room paints its own side), `wat` (water level),
@@ -243,9 +257,8 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
 `npm test` models the player as a 2×2-cell footprint (radius 0.28 m cannot pass a 1-cell gap) and
 checks, per zone: all portals mutually reachable, and every node reachable by generous moves can
 walk back. On two-storey levels a node is a footprint *on one storey*; you can only change
-storey where the two spaces are not both present in a shared cell (i.e. by stairs or escalator,
-never through a deck), and every upper landing (a portal with `up`) must have a way down.
-Things learned the hard way:
+storey where the two spaces are not both present in a shared cell (i.e. by stairs, never
+through a deck). Things learned the hard way:
 
 - Passages must be **≥ 2 cells wide**. Adjacent cells are climbable up to 0.3 m; generated steps
   are 0.2 (0.25 on the ascent stair).
@@ -258,6 +271,14 @@ Things learned the hard way:
   walkable by construction. Free-form water or sunken areas can use `fillTraps` to fill back
   anything a 2×2 footprint could not leave.
 - Anything with sheer sides (canals) needs a ford: a place where the bed rises in risers.
+- Fixtures (the mall's shelves, counters, tables): anything free-standing stands at least three
+  cells in from the walls with at least two cells between pieces, and shelving goes against a
+  wall only where the wall is solid two cells either side, so a clear aisle runs round every
+  room past every doorway (`furnish`).
+- A cell paints every wall face it sees with its own `wm`, and lights it with its own light,
+  taken near its floor. So paint a fixture's sides from the aisle cell in front of it (never
+  from a cell that also faces a room wall: it would paint the whole wall), and do not let a deep
+  cell face a tall wall (it draws all of it, dark): close a deep well with a parapet instead.
 - After touching `worldgen.js` or an `arch-*.js` file, run `npm test` (pass a larger radius, e.g. `node
   test/gen.test.mjs 14`, for more coverage) and dump a few zones to look at them.
 

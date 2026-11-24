@@ -1,315 +1,670 @@
-// Level 2 — the mall. Two storeys: a ground floor and, 4 m up, a gallery level that crosses zone
-// walls wherever a portal says so. Skylit voids, shop units behind shutters and glass, stopped
-// escalators, bridges; a department store with an escalator well; and, somewhere, one escalator
-// that goes down instead.
-import { B, STEP, SOLID, NOWATER, SLAB, LAYER } from './genlib.js';
+// Level 2 — the mall after hours. One storey, and a plan made of two things only: hallways and
+// shops.
+//
+// Hallways. Every exit region (RG x RG blocks) holds exactly one: a straight, wide, tall, empty
+// concourse two to five blocks long. It runs along x in regions where rx + rz is even and along z
+// where it is odd, and never in the region's border row of blocks, so any two hallways are at
+// least a whole block of shops apart: they never meet and never cross, and the way from one to
+// the next is through the shops. The level decides those blocks itself (`mallForced`): each is a
+// 1x1 zone (`hallway`) holding its stretch of the band down the middle and a row of shop units on
+// each side with their fronts onto it, and the edge between two of them is the hallway itself
+// (`mallPortal`). Lights, pillars and benches keep one rhythm along the whole length.
+//
+// Shops. Every other block belongs to a zone packed edge to edge with shops in an irregular grid
+// (`units`: many small ones, `stores`: a few big ones), cut by recursive splits, sometimes with a
+// service passage between the two halves; a random spanning tree of doors and openings joins
+// every shop to the others, so every portal of the zone is reachable from every other. Each shop
+// has a kind with its own fixtures (gondolas, racks, bookcases, benches, display islands, tables
+// and counters, room sets, pallet racking: all raised cells, never closer than two cells to
+// anything else and never touching the walls, so a clear aisle runs round every shop), its own
+// finishes and light colour, and is lit, dim or dark.
+//
+// The way out is at one end of the hallway of each region (`escalator`): its last block is dark,
+// and an escalator, still running, goes down through the floor into the dark.
+import { hash, makeRng } from './rng.js';
+import { B, CELL, RG, SOLID, LAYER } from './genlib.js';
 
 export const MALL = {};
 
-const METAL = 13, SHUTTER = 16, SOIL = 17, CARPET = 6, CONCRETE = 7;
-const RISE = 0.25, NSTEP = 16;   // an escalator: 16 risers of 0.25 m = one storey
+// texture layers (textures.js); 0 and 1 are only ever the hallways' floors (main.js plays the
+// music where it sees them)
+const TERRAZZO = 0, SLABS = 1, PANEL = 2, VINYL = 3, TILE = 4, CARPET = 6, CONCRETE = 7;
+const GOODS = 12, METAL = 13, WOOD = 14, SHUTTER = 16, TEAL = 17, CORAL = 18, CHECKER = 19;
+const PLASTER = LAYER.PLASTER, DARK = LAYER.DARK, TREAD = LAYER.SPECIAL;
+export const HALL_FLOORS = [TERRAZZO, SLABS];
+// light colours (LEVELS[2].lightCols)
+const WARM = 0, COOL = 1, PINK = 2, WHITE = 3, GREEN = 4, BLUE = 5, AMBER = 6;
+const RISE = 0.25;   // escalator step
+const md = (v, m) => ((v % m) + m) % m;
 
-// Lay a stopped escalator: `cell(n, j)` maps (distance along, lane) to a cell. Lanes 0 and 3 are
-// the balustrades, 1 and 2 the steps. Rises from `lo` (before n = 0) to lo + 4 m, then `land`
-// cells of landing, closed by a parapet at the far end.
-function escalator(c, cell, lo, top, land) {
-  for (let n = 0; n < NSTEP + land + 1; n++) for (let j = 0; j < 4; j++) {
-    const [x, z] = cell(n, j), i = c.i(x, z), edge = j === 0 || j === 3;
-    let f, m = METAL;
-    if (n < NSTEP) { f = lo + (n + 1) * RISE + (edge ? 0.9 : 0); if (!edge) m = LAYER.SPECIAL; }
-    else if (n < NSTEP + land) { f = lo + NSTEP * RISE + (j === 3 ? 1.0 : 0); if (j !== 3) m = c.pal.floor2; }
-    else f = lo + NSTEP * RISE + 1.0;
-    c.single(x, z, f, top);
-    c.fm[i] = m; c.wm[i] = METAL; c.cm[i] = c.pal.ceil; c.wat[i] = NOWATER;
+// ------------------------------------------------------------------------------------------
+// The plan: one hallway per region, a pure function of (seed, region)
+// ------------------------------------------------------------------------------------------
+const P = RG;
+const PLANS = new WeakMap();
+
+export function hallPlan(world, rx, rz) {
+  let m = PLANS.get(world);
+  if (!m) PLANS.set(world, (m = new Map()));
+  const key = rx + ',' + rz;
+  let h = m.get(key);
+  if (h) return h;
+  const r = makeRng(hash(world.seed, rx, rz, 611));
+  const ax = (rx + rz) & 1;                                    // 0: runs along x, 1: along z
+  const len = r.weighted([[5, 30], [4, 34], [3, 24], [2, 12]]);
+  const a0 = r.int(0, P - len), row = r.int(1, P - 2);         // never in the region's border row
+  const w = r.int(16, 26);
+  h = {
+    key, ax,
+    cross: (ax ? rx : rz) * P + row,                           // the block row (ax 0) or column (ax 1) it runs in
+    b0: (ax ? rz : rx) * P + a0, b1: (ax ? rz : rx) * P + a0 + len - 1,   // its first and last block along
+    w, off: r.int(10, 39 - w),                                 // the band: cross cells [off, off + w) of its blocks
+    H: r.pick([6.4, 7.2, 8.0, 8.8, 9.6]),
+    sd: r.pick([0, 2, 3, 3, 4]), sH: r.pick([3.4, 3.6, 3.8, 4.2]),   // a soffit along the shop fronts
+    slot: r() < 0.5 ? r.int(1, 3) : 0,                         // half-width of a dark rooflight down the middle
+    floor: r() < 0.6 ? TERRAZZO : SLABS, stripe: r() < 0.5, ceil: r() < 0.6 ? TILE : PLASTER,
+    col: r.pick([WARM, WARM, COOL, WHITE]),
+    lp: r.pick([8, 10, 12, 12, 16]), lrows: r() < 0.55 ? 1 : 2, llong: r() < 0.4,
+    dead: r.range(0.35, 0.7), flick: r.range(0, 0.12),
+    pill: r() < 0.35 ? r.pick([12, 16]) : 0,
+    bench: r() < 0.55 ? r.pick([24, 28, 32]) : 0,
+    ph: r.int(0, 31),                                          // phase of every rhythm along it
+    exitEnd: r.int(0, 1),                                      // the way out is at b1 (1) or b0 (0)
+  };
+  m.set(key, h);
+  return h;
+}
+
+// the hallway running through block (bi, bj), or null
+export function hallAt(world, bi, bj) {
+  const h = hallPlan(world, Math.floor(bi / P), Math.floor(bj / P));
+  const a = h.ax ? bj : bi, c = h.ax ? bi : bj;
+  return c === h.cross && a >= h.b0 && a <= h.b1 ? h : null;
+}
+
+// LEVELS[2] hooks (see World): which blocks the level lays out itself, where each region's exit
+// and the start may be, and what every edge between two blocks is
+export const mallForced = (world, bi, bj) => (hallAt(world, bi, bj) ? 'hallway' : null);
+export const mallStartable = (world, bi, bj) => !!hallAt(world, bi, bj);
+export function mallExit(world, rx, rz) {
+  const h = hallPlan(world, rx, rz), a = h.exitEnd ? h.b1 : h.b0;
+  return h.ax ? [h.cross, a] : [a, h.cross];
+}
+export function mallPortal(world, bi, bj, side, r) {
+  const g = hallAt(world, side === 0 ? bi - 1 : bi, side === 0 ? bj : bj - 1), h = hallAt(world, bi, bj);
+  // the hallway goes on through this edge (side 0 is crossed along x, side 1 along z)
+  if (h && h === g && h.ax === side) return { kind: 'hall', pos: h.off, w: h.w, gh: 0, up: false };
+  const end = h && h.ax === side ? h : g && g.ax === side ? g : null;
+  if (end) {
+    // a hallway ends here: a store across its end, a service door, or a blank wall (always behind
+    // the way out) with the edge crossed from a unit beside it
+    const atExit = (end === g) === !!end.exitEnd, x = r();
+    if (!atExit && x < 0.45) { const w = 2 * r.int(4, 7); return { kind: 'wide', pos: end.off + ((end.w - w) >> 1), w, gh: 2.8, up: false }; }
+    if (!atExit && x < 0.65) return { kind: 'door', pos: end.off + 2 * r.int(2, (end.w >> 1) - 3), w: 2, gh: 2.2, up: false };
+    const w = r() < 0.6 ? 2 : 4;
+    const pos = r() < 0.5 ? r.int(3, end.off - 3 - w) : r.int(end.off + end.w + 3, B - 2 - w);
+    return { kind: w === 2 ? 'door' : 'opening', pos, w, gh: w === 2 ? 2.2 : 2.6, up: false };
+  }
+  // shop to shop
+  const x = r();
+  const kind = x < 0.36 ? 'door' : x < 0.76 ? 'opening' : 'wide';
+  const w = kind === 'door' ? 2 : kind === 'opening' ? r.int(3, 6) : r.int(8, 14);
+  return { kind, pos: r.int(6, B - 6 - w), w, gh: kind === 'door' ? 2.2 : kind === 'opening' ? 2.6 : 2.8, up: false };
+}
+
+// The generic carve opens a doorway in a zone's own W / N wall with the zone palette and a header
+// from the zones' heights; here every doorway takes the finish of the space it leads into, the
+// hallway runs through at its own section, and shop doorways get the portal's own header (lower
+// than any ceiling on either side).
+export function mallPost(c) {
+  for (const p of c.ports) {
+    if (p.side !== 0 && p.side !== 2) continue;
+    for (let t = 0; t < p.w; t++) {
+      const i = p.side === 0 ? c.i(0, p.a + t) : c.i(p.a + t, 0), j = p.side === 0 ? c.i(1, p.a + t) : c.i(p.a + t, 1);
+      if (c.F[j] > 5000 || (p.kind !== 'hall' && c.F[i] > 5000)) continue;   // mullions stay
+      c.F[i] = c.F[j]; c.C[i] = p.kind === 'hall' ? c.C[j] : Math.min(c.C[j], c.base + p.gh);
+      c.fm[i] = c.fm[j]; c.wm[i] = c.wm[j]; c.cm[i] = c.cm[j];
+    }
   }
 }
 
-// Galleries on two levels around a void, shops behind them, escalators along the edges.
-MALL.atrium = {
-  H: (r) => r.pick([7.6, 8.0, 8.4]),
-  gen(c, r) {
-    const { W, D, base, pal } = c, top = base + c.H;
-    const U = base + c.cfg.upper, Cl = U - SLAB;
-    const small = Math.min(W, D) <= B;
-    const sd = small ? r.int(6, 7) : r.int(6, 9), gw = small ? r.int(4, 5) : r.int(4, 6);
-    const V0 = sd + gw;   // depth (from the zone wall) at which the void starts
-    const e = (x, z) => Math.min(x - 1, z - 1, W - 1 - x, D - 1 - z);
-    const at = (s, t, k) => (s === 0 ? [1 + k, t] : s === 1 ? [W - 1 - k, t] : s === 2 ? [t, 1 + k] : [t, D - 1 - k]);   // t along side s, k deep
-    const len = (s) => (s < 2 ? D : W);
+// Reserve the mouths of the zone's portals (as the generic keep does, but not for the hallway,
+// which is open anyway). Every archetype here keeps its walls and fixtures out of them, and
+// clears the mask when it is done, so nothing is reset to the zone's palette afterwards.
+function mouths(c) {
+  const { W, D } = c;
+  c.keep.fill(0);
+  for (const p of c.ports) {
+    if (p.kind === 'hall') continue;
+    if (p.side === 0) c.markKeep(1, p.a - 2, 4, p.a + p.w + 2);
+    else if (p.side === 1) c.markKeep(W - 3, p.a - 2, W, p.a + p.w + 2);
+    else if (p.side === 2) c.markKeep(p.a - 2, 1, p.a + p.w + 2, 4);
+    else c.markKeep(p.a - 2, D - 3, p.a + p.w + 2, D);
+  }
+}
 
-    // 1. the three rings: shops (solid until carved), gallery over arcade, void
-    for (let z = 1; z < D; z++) for (let x = 1; x < W; x++) {
-      const k = e(x, z), i = c.i(x, z);
-      if (k < sd) c.setSolid(x, z);
-      else if (k < V0) {
-        c.C[i] = Cl; c.F2[i] = U + (k === V0 - 1 ? 1.0 : 0); c.C2[i] = top;
-        c.fm2[i] = k === V0 - 1 ? METAL : k === V0 - 2 ? pal.floor2 : pal.floor;
-      } else if (k === V0) c.fm[i] = pal.floor2;
-    }
-
-    // 2. a passage from every portal through the shops (on both storeys where the portal has two)
-    const taken = [[], [], [], []];
-    const open = (x, z, up) => {
-      const i = c.i(x, z);
-      c.F[i] = base; c.C[i] = up ? Cl : top; c.F2[i] = up ? U : SOLID; c.C2[i] = up ? top : SOLID;
-      c.fm[i] = pal.floor; c.wm[i] = pal.wall; c.cm[i] = pal.ceil; c.fm2[i] = pal.floor; c.wm2[i] = pal.wall; c.cm2[i] = pal.ceil;
-    };
-    for (const p of c.ports) {
-      const s = p.side, L = len(s), t0 = p.a - 2, t1 = p.a + p.w + 2;
-      // rows that run straight into the gallery (not into a corner block)
-      const q1 = Math.min(t1, L - 1 - sd), q0 = Math.max(1 + sd, Math.min(t0, q1 - 4));
-      for (let t = q0; t < q1; t++) for (let k = 0; k < sd; k++) { const [x, z] = at(s, t, k); open(x, z, p.up); }
-      // and a lobby along the wall joining them to the doorway itself
-      for (let t = Math.min(t0, q0); t < Math.min(L, Math.max(t1, q1)); t++) for (let k = 0; k < 4; k++) { const [x, z] = at(s, t, k); open(x, z, p.up); }
-      taken[s].push([Math.min(t0, q0), Math.max(t1, q1)]);
-      const [lx, lz] = at(s, (q0 + q1) >> 1, sd >> 1);
-      c.light(lx - 1, lz - 1, 2, 2, { well: 0 });
-      if (p.up) c.light(lx - 1, lz - 1, 2, 2, { well: 0, up: true });
-    }
-
-    // 3. shop units in what is left of each side, one state per storey: open, glazed or shuttered
-    const shop = (s, u0, u1) => {
-      const st = [0, 1].map(() => r.weighted([['open', 38], ['glass', 27], ['shut', 35]]));
-      const mats = [0, 1].map(() => [r.pick([CARPET, CARPET, pal.floor2, CONCRETE]), r.pick([pal.wall2, LAYER.PLASTER, LAYER.PLASTER, pal.wall]), pal.ceil]);
-      const fl = [base, U], hh = [3.2, 3.0];
-      const door = r() < 0.5 ? u0 + 1 : u1 - 3;
-      const put = (x, z, lo, hi) => {
-        const i = c.i(x, z);
-        if (lo && hi) { c.F[i] = lo[0]; c.C[i] = lo[1]; c.F2[i] = hi[0]; c.C2[i] = hi[1]; }
-        else if (lo || hi) c.single(x, z, (lo || hi)[0], (lo || hi)[1]);
-        else return;
-        const a = lo ? mats[0] : mats[1];
-        c.fm[i] = a[0]; c.wm[i] = a[1]; c.cm[i] = a[2];
-        if (lo && hi) { c.fm2[i] = mats[1][0]; c.wm2[i] = mats[1][1]; c.cm2[i] = mats[1][2]; }
-      };
-      for (let t = u0; t < u1; t++) {
-        for (let k = 0; k < sd - 1; k++) {
-          const [x, z] = at(s, t, k);
-          put(x, z, st[0] !== 'shut' ? [fl[0], fl[0] + hh[0]] : null, st[1] !== 'shut' ? [fl[1], fl[1] + hh[1]] : null);
-        }
-        // the shop front
-        const [x, z] = at(s, t, sd - 1), iv = [null, null];
-        for (let f = 0; f < 2; f++) {
-          if (st[f] === 'open') { if (t > u0 && t < u1 - 1) iv[f] = [fl[f], fl[f] + 2.8 - f * 0.2]; }
-          else if (st[f] === 'glass') {
-            if (t === door || t === door + 1) iv[f] = [fl[f], fl[f] + 2.2];
-            else if (t > u0 && t < u1 - 1) iv[f] = [fl[f] + 0.5, fl[f] + 2.7 - f * 0.2];
-          }
-        }
-        put(x, z, iv[0], iv[1]);
-        // a shutter is painted by the walkway that faces it
-        const [gx, gz] = at(s, t, sd), gi = c.i(gx, gz);
-        if (st[0] === 'shut') c.wm[gi] = SHUTTER;
-        if (st[1] === 'shut') c.wm2[gi] = SHUTTER;
-      }
-      const [mx, mz] = at(s, (u0 + u1) >> 1, (sd - 1) >> 1);
-      const lamp = () => ({ well: 0, dead: r() < 0.5, col: r() < 0.16 ? 2 : undefined, E: 0.8 });
-      if (st[0] !== 'shut') c.light(mx - 1, mz - 1, 2, 2, lamp());
-      if (st[1] !== 'shut') c.light(mx - 1, mz - 1, 2, 2, { ...lamp(), up: st[0] !== 'shut' });
-    };
-    const units = (s, u0, u1) => {
-      while (u1 - u0 >= 6) {
-        let w = r.int(7, 13);
-        if (u1 - u0 - w < 7) w = u1 - u0;
-        shop(s, u0, u0 + w);
-        u0 += w + 1;
-      }
-    };
-    for (let s = 0; s < 4; s++) {
-      const end = len(s) - 1 - sd;
-      let t = 1 + sd;
-      for (const [a0, a1] of taken[s].sort((a, b) => a[0] - b[0])) { units(s, t, Math.min(a0 - 1, end)); t = Math.max(t, a1 + 1); }
-      units(s, t, end);
-    }
-
-    // 4. the void: escalators along its edges, bridges across, something in the middle
-    const vx0 = 1 + V0, vx1 = W - 1 - V0, vz0 = 1 + V0, vz1 = D - 1 - V0;   // inclusive
-    const used = new Uint8Array(W * D);
-    const mark = (x0, z0, x1, z1) => { for (let z = Math.max(vz0, z0); z <= Math.min(vz1, z1); z++) for (let x = Math.max(vx0, x0); x <= Math.min(vx1, x1); x++) used[x + z * W] = 1; };
-    const clear = (x0, z0, x1, z1) => { for (let z = Math.max(vz0, z0); z <= Math.min(vz1, z1); z++) for (let x = Math.max(vx0, x0); x <= Math.min(vx1, x1); x++) if (used[x + z * W]) return false; return true; };
-    const FL = NSTEP + 4;   // cells an escalator takes along the edge
-    let flights = 0;
-    const want = small ? r.int(1, 2) : r.int(2, 4);
-    for (let tries = 0; tries < 24 && flights < want; tries++) {
-      const s = (tries + r.int(0, 3)) & 3, v0 = s < 2 ? vz0 : vx0, v1 = s < 2 ? vz1 : vx1;
-      if (v1 - v0 + 1 < FL + 2) continue;
-      const t0 = r.int(v0 + 1, v1 - FL), dir = r() < 0.5 ? 1 : -1;
-      const cell = (n, j) => at(s, dir > 0 ? t0 + n : t0 + FL - 1 - n, V0 + j);
-      const [ax, az] = cell(-2, 0), [bx, bz] = cell(FL - 1, 4);
-      if (!clear(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz))) continue;
-      mark(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz));
-      escalator(c, cell, base, top, 3);
-      for (let n = NSTEP; n < NSTEP + 3; n++) {   // open the gallery parapet at the landing
-        const [x, z] = at(s, dir > 0 ? t0 + n : t0 + FL - 1 - n, V0 - 1), i = c.i(x, z);
-        c.F2[i] = U; c.fm2[i] = pal.floor2;
-      }
-      flights++;
-    }
-    if (!flights) for (let i = 0; i < W * D; i++) if (c.F2[i] < 5000 && c.F2[i] > U) c.F2[i] = U;   // no way up: at least a way down
-    // bridges across long voids
-    const bridge = (alongX) => {
-      const a0 = alongX ? vx0 : vz0, a1 = alongX ? vx1 : vz1, b0 = alongX ? vz0 : vx0, b1 = alongX ? vz1 : vx1;
-      if (a1 - a0 < 30) return;
-      for (let k = r.int(1, Math.max(1, Math.floor((a1 - a0) / 30))); k > 0; k--) {
-        const a = r.int(a0 + 6, a1 - 9);
-        const box = alongX ? [a - 1, b0, a + 4, b1] : [b0, a - 1, b1, a + 4];
-        if (!clear(...box)) continue;
-        for (let b = b0 - 1; b <= b1 + 1; b++) for (let j = 0; j < 4; j++) {
-          const x = alongX ? a + j : b, z = alongX ? b : a + j, i = c.i(x, z), rail = j === 0 || j === 3;
-          if (b < b0 || b > b1) { if (!rail) { c.F2[i] = U; c.fm2[i] = pal.floor2; } continue; }   // gap in the gallery parapet
-          c.C[i] = Cl; c.F2[i] = U + (rail ? 1.0 : 0); c.C2[i] = top; c.fm2[i] = rail ? METAL : pal.floor2;
-        }
-        // only the two ends are taken: the middle of the void stays free for whatever stands in it
-        if (alongX) { mark(a - 1, b0, a + 4, b0 + 4); mark(a - 1, b1 - 4, a + 4, b1); } else { mark(b0, a - 1, b0 + 4, a + 4); mark(b1 - 4, a - 1, b1, a + 4); }
-      }
-    };
-    bridge(true); bridge(false);
-    // the middle
-    const ix0 = vx0 + 6, ix1 = vx1 - 6, iz0 = vz0 + 6, iz1 = vz1 - 6;
-    const piece = r.pick(['plain', 'court', 'court', 'fountain', 'fountain', 'planters']);
-    if (ix1 - ix0 >= 7 && iz1 - iz0 >= 7) {
-      if (piece === 'court') {
-        const m = r.int(2, 5);
-        for (let z = iz0; z <= iz1; z++) for (let x = ix0; x <= ix1; x++) {
-          const L = Math.min(m, 1 + Math.min(x - ix0, ix1 - x, z - iz0, iz1 - z)), i = c.i(x, z);
-          c.F[i] = base - L * STEP; c.fm[i] = L === m ? pal.floor2 : pal.floor;
-        }
-      } else if (piece === 'fountain') {
-        // a pool behind a rim wide enough to sit on, lit from below
-        const alongX = ix1 - ix0 >= iz1 - iz0, span = alongX ? ix1 - ix0 : iz1 - iz0, n = Math.max(1, Math.round(span / 26));
-        const R = Math.min(6, ((alongX ? iz1 - iz0 : ix1 - ix0) + 1) / 2);
-        for (let k = 0; k < n; k++) {
-          const m = Math.round((alongX ? ix0 : iz0) + ((k + 0.5) * span) / n), o = ((alongX ? iz0 + iz1 : ix0 + ix1) + 1) >> 1;
-          const cx = alongX ? m : o, cz = alongX ? o : m, round = r() < 0.5;
-          for (let z = cz - 7; z < cz + 7; z++) for (let x = cx - 7; x < cx + 7; x++) {
-            if (x < ix0 || x > ix1 || z < iz0 || z > iz1) continue;
-            const dx = x + 0.5 - cx, dz = z + 0.5 - cz, d = round ? Math.hypot(dx, dz) : Math.max(Math.abs(dx), Math.abs(dz)), i = c.i(x, z);
-            if (d >= R) continue;
-            if (d >= R - 2) { c.F[i] = base + 0.4; c.fm[i] = pal.floor2; }
-            else { c.F[i] = base - 0.2; c.fm[i] = pal.basin; c.wat[i] = base + 0.3; }
-          }
-          c.light(cx - 1, cz - 1, 2, 2, { floor: true, col: 1, E: 1.2, well: 0, dead: false });
-        }
-      } else if (piece === 'planters') {
-        const alongX = ix1 - ix0 >= iz1 - iz0;
-        for (let a = alongX ? ix0 : iz0; a + 5 <= (alongX ? ix1 : iz1); a += 9) {
-          const o = ((alongX ? iz0 + iz1 : ix0 + ix1) >> 1) - 1;
-          for (let q = 0; q < 6; q++) for (let w = 0; w < 3; w++) {
-            const x = alongX ? a + q : o + w, z = alongX ? o + w : a + q, i = c.i(x, z);
-            if (c.F2[i] < 5000) continue;
-            c.F[i] = base + 0.6; c.fm[i] = SOIL;
-          }
-        }
-      }
-    }
-
-    // 5. light: milky skylights over the void, panels under and over the gallery
-    const P = r.pick([8, 10, 12]);
-    for (let z = vz0 + 2; z <= vz1 - 5; z += P) for (let x = vx0 + 2; x <= vx1 - 5; x += P) c.light(x, z, 4, 4, { well: 1.6, col: 1, E: 1.1 });
-    for (let s = 0; s < 4; s++) for (let t = 1 + sd + 2; t < len(s) - sd - 3; t += 6) {
-      const [x, z] = at(s, t, sd + 1);
-      if (r() < c.zd.lightP) c.light(x - (s < 2 ? 0 : 1), z - (s < 2 ? 1 : 0), s < 2 ? 1 : 2, s < 2 ? 2 : 1, { well: 0, E: 0.7 });
-      if (r() < c.zd.lightP) c.light(x - (s < 2 ? 0 : 1), z - (s < 2 ? 1 : 0), s < 2 ? 1 : 2, s < 2 ? 2 : 1, { well: 0, E: 0.7, up: true });
-    }
-  },
+// ------------------------------------------------------------------------------------------
+// Shops: kinds, finishes, fixtures
+// ------------------------------------------------------------------------------------------
+const KIND = {
+  market:    { fl: [VINYL], wl: [PLASTER, TEAL, PANEL], ce: [TILE], col: [COOL, COOL, WHITE], h: [3.6, 4.0, 4.4] },
+  clothes:   { fl: [WOOD, CARPET, CHECKER], wl: [CORAL, PLASTER, TEAL], ce: [TILE, DARK], col: [WARM, PINK, WARM], h: [3.0, 3.2, 3.6] },
+  books:     { fl: [CARPET, WOOD], wl: [PLASTER, PANEL, TEAL], ce: [TILE, PLASTER], col: [WARM], h: [3.0, 3.2, 3.6] },
+  shoes:     { fl: [CARPET, WOOD], wl: [CORAL, TEAL, PLASTER], ce: [TILE], col: [WARM, WHITE, PINK], h: [3.0, 3.2] },
+  tech:      { fl: [CARPET, VINYL], wl: [TEAL, PLASTER], ce: [DARK, TILE], col: [BLUE, COOL], h: [3.2, 3.6] },
+  cafe:      { fl: [CHECKER, WOOD, VINYL], wl: [CORAL, TEAL, PANEL], ce: [TILE, PLASTER], col: [AMBER, WARM], h: [3.0, 3.4] },
+  pharmacy:  { fl: [VINYL], wl: [PLASTER, TEAL], ce: [TILE], col: [GREEN, COOL], h: [3.0, 3.2] },
+  furniture: { fl: [CARPET, WOOD], wl: [PLASTER, CORAL, PANEL], ce: [TILE, PLASTER], col: [WARM, AMBER], h: [3.2, 3.6] },
+  court:     { fl: [CHECKER, VINYL], wl: [PANEL, CORAL, TEAL], ce: [TILE], col: [AMBER, WARM, WHITE], h: [4.0, 4.4] },
+  stock:     { fl: [CONCRETE], wl: [CONCRETE, PLASTER], ce: [PLASTER], col: [COOL, WARM], h: [3.6, 4.0] },
+  empty:     { fl: [CONCRETE], wl: [PLASTER], ce: [TILE, PLASTER], col: [COOL, WARM], h: [3.0, 3.4, 3.8] },
+  service:   { fl: [CONCRETE], wl: [CONCRETE, PLASTER], ce: [PLASTER], col: [COOL, WARM], h: [3.0] },
 };
+const UNIT_KINDS = [['clothes', 14], ['shoes', 12], ['books', 10], ['tech', 10], ['pharmacy', 9], ['cafe', 10], ['empty', 18]];
 
-// A department store: two open floors of columns and carpet, joined by one escalator well.
-MALL.anchor = {
-  H: () => 7.4,
-  gen(c, r) {
-    const { W, D, base, pal } = c, top = base + c.H;
-    const U = base + c.cfg.upper, Cl = U - SLAB;
-    const e = (x, z) => Math.min(x - 1, z - 1, W - 1 - x, D - 1 - z);
-    const aisle = r.int(4, 7);
-    for (let z = 1; z < D; z++) for (let x = 1; x < W; x++) {
-      const i = c.i(x, z), k = e(x, z), walk = k >= aisle && k < aisle + 3;   // a racetrack of hard floor through the carpet
-      c.C[i] = Cl; c.F2[i] = U; c.C2[i] = top;
-      c.fm[i] = walk ? pal.floor : CARPET; c.fm2[i] = walk ? pal.floor : CARPET;
-      // the deck stops at a parapet where a single-storey doorway cuts into it
-      if (!c.keep[i] && (c.keep[i - 1] === 1 || c.keep[i + 1] === 1 || c.keep[i - W] === 1 || (i + W < W * D && c.keep[i + W] === 1))) { c.F2[i] = U + 1.0; c.fm2[i] = METAL; }
-    }
-    // the well: void in the middle of each block's worth of floor, two flights side by side
-    const alongX = W > D ? true : D > W ? false : r() < 0.5;
-    const wl = NSTEP + 6, ww = 12;   // well length and width
-    const cx = W >> 1, cz = D >> 1;
-    const x0 = alongX ? cx - (wl >> 1) : cx - (ww >> 1), z0 = alongX ? cz - (ww >> 1) : cz - (wl >> 1);
-    const x1 = x0 + (alongX ? wl : ww), z1 = z0 + (alongX ? ww : wl);
-    for (let z = z0 - 1; z <= z1; z++) for (let x = x0 - 1; x <= x1; x++) {
-      const i = c.i(x, z);
-      if (x < x0 || x >= x1 || z < z0 || z >= z1) { c.F2[i] = U + 1.0; c.fm2[i] = METAL; continue; }   // parapet around the well
-      c.single(x, z, base, top); c.fm[i] = pal.floor;
-    }
-    // flight A climbs towards +, flight B towards -; each ends flush with the deck at its end of the well
-    for (let f = 0; f < 2; f++) {
-      const lane0 = 1 + f * 6;   // lanes across the well: 1..4 and 7..10
-      const cell = (n, j) => {
-        const a = f === 0 ? wl - NSTEP + n : NSTEP - 1 - n, b = lane0 + j;   // along, across (inside the well)
-        return alongX ? [x0 + a, z0 + b] : [x0 + b, z0 + a];
-      };
-      for (let n = 0; n < NSTEP; n++) for (let j = 0; j < 4; j++) {
-        const [x, z] = cell(n, j), i = c.i(x, z), edge = j === 0 || j === 3;
-        c.single(x, z, base + (n + 1) * RISE + (edge ? 0.9 : 0), top);
-        c.fm[i] = edge ? METAL : LAYER.SPECIAL; c.wm[i] = METAL;
-      }
-      for (let j = 1; j < 3; j++) {   // open the parapet at the top of the flight
-        const [x, z] = cell(NSTEP, j), i = c.i(x, z);
-        c.F2[i] = U; c.fm2[i] = pal.floor;
-      }
-    }
-    // columns on both floors
-    const P = r.pick([8, 10, 12]), ox = r.int(4, 3 + P), oz = r.int(4, 3 + P);
-    for (let z = oz; z < D - 3; z += P) for (let x = ox; x < W - 3; x += P) {
-      if (c.anyKeep(x - 2, z - 2, x + 4, z + 4)) continue;
-      if (x + 2 >= x0 - 3 && x <= x1 + 2 && z + 2 >= z0 - 3 && z <= z1 + 2) continue;
-      c.fillSolid(x, z, x + 2, z + 2);
-    }
-    // one floor is usually darker than the other
-    const dim = r() < 0.6 ? r.int(0, 1) : -1, h = P >> 1;
-    for (let z = oz - h; z < D - 3; z += h) for (let x = ox - h; x < W - 3; x += h) {
-      if (x < 3 || z < 3 || ((x - ox + h) / h + (z - oz + h) / h) % 2) continue;
-      for (let f = 0; f < 2; f++) if (r() < c.zd.lightP) c.light(x, z, 2, 2, { well: 0, up: f === 1, dead: dim === f ? r() < 0.8 : undefined });
-    }
-    for (let z = z0 + 2; z < z1 - 4; z += 6) for (let x = x0 + 2; x < x1 - 4; x += 6) c.light(x, z, 4, 4, { well: 1.2, col: 1, E: 1.0 });
-  },
-};
+function leafKind(r, L) {
+  const w = L.x1 - L.x0, d = L.z1 - L.z0, a = w * d, m = Math.min(w, d);
+  if (L.cor || m < 7) return 'service';
+  if (a >= 1100 && m >= 22) return r.weighted([['market', 30], ['furniture', 18], ['court', 16], ['stock', 12], ['clothes', 10], ['empty', 14]]);
+  if (a >= 450) return r.weighted([['clothes', 16], ['books', 12], ['tech', 12], ['market', 10], ['cafe', 10], ['shoes', 8], ['pharmacy', 8], ['stock', 8], ['furniture', 6], ['empty', 14]]);
+  return r.weighted([['shoes', 14], ['cafe', 12], ['pharmacy', 12], ['tech', 10], ['books', 10], ['clothes', 12], ['empty', 22], ['service', 6]]);
+}
 
-// Level 2 exit: a court where nothing is lit, and one escalator that goes down.
-MALL.descent = {
-  H: () => 7.6,
-  gen(c, r) {
-    const { W, D, base } = c, top = base + c.H;
-    const cells = c.world.ascentCells(c.zd.bx, c.zd.bz);
-    const inTrench = new Uint8Array(W * D);
-    for (const [x, z] of cells) inTrench[c.i(x, z)] = 1;
-    // a parapet around the opening, except where you step on
-    const [hx, hz] = cells[1], [h2x, h2z] = cells[5];
-    const ux = h2x - hx, uz = h2z - hz;   // direction of travel
-    for (const [x, z, k] of cells) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-      const i = c.i(x + dx, z + dz);
-      if (inTrench[i] || (k === 1 && dx === -ux && dz === -uz)) continue;
-      if (k === 1 && (dx * ux + dz * uz) < 0) continue;
-      c.F[i] = base + 0.9; c.fm[i] = METAL;
+// finishes, light and mood of one shop: after hours, about a third are lit, a third dim, a third dark
+function style(r, kind) {
+  const k = KIND[kind];
+  const mood = r.weighted(kind === 'empty' || kind === 'service' ? [['lit', 10], ['dim', 40], ['dark', 50]] : [['lit', 32], ['dim', 34], ['dark', 34]]);
+  return {
+    kind, fl: r.pick(k.fl), wl: r.pick(k.wl), ce: r.pick(k.ce), col: r.pick(k.col), h: r.pick(k.h),
+    dead: mood === 'lit' ? 0.06 : mood === 'dim' ? 0.5 : 1, flick: mood === 'dark' ? 0 : r() < 0.3 ? 0.25 : 0.04,
+  };
+}
+
+function paint(c, st, x0, z0, x1, z1) {
+  const top = c.base + st.h;
+  for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
+    const i = c.i(x, z);
+    c.F[i] = c.base; c.C[i] = top; c.fm[i] = st.fl; c.wm[i] = st.wl; c.cm[i] = st.ce;
+  }
+}
+
+// Fit out one shop: the open rectangle [x0, x1) x [z0, z1) inside its walls, whose doorways and
+// fronts are already cut. `back` is the side (0 W, 1 E, 2 N, 3 S) a counter goes along, if any.
+// Everything stands either against a solid stretch of wall (ring 0, never within two cells of an
+// opening or a portal's mouth) or at least three cells in from the walls with at least two cells
+// between pieces, so a clear aisle runs round the shop past every way in.
+function furnish(c, r, S) {
+  const { base } = c, st = S.style, { x0, z0, x1, z1 } = S;
+  const inS = (x, z) => x >= x0 && x < x1 && z >= z0 && z < z1;
+  const floor = (x, z) => inS(x, z) && c.F[c.i(x, z)] === base;
+  const wallish = (x, z) => !c.inb(x, z) || c.F[c.i(x, z)] > 5000;
+  const kept = (x, z) => c.inb(x, z) && !!c.keep[c.i(x, z)];
+  // a fixture: floor raised to h, its top `top`, its sides painted `side` by the aisle cells that see them
+  const fix = (ax, az, bx, bz, h, top, side) => {
+    ax = Math.max(ax, x0); az = Math.max(az, z0); bx = Math.min(bx, x1); bz = Math.min(bz, z1);
+    if (bx <= ax || bz <= az || c.anyKeep(ax - 2, az - 2, bx + 2, bz + 2)) return false;
+    for (let z = az; z < bz; z++) for (let x = ax; x < bx; x++) { const i = c.i(x, z); c.F[i] = base + h; c.fm[i] = top; }
+    if (side !== undefined) for (let z = az - 1; z <= bz; z++) for (let x = ax - 1; x <= bx; x++) if (floor(x, z)) c.wm[c.i(x, z)] = side;
+    return true;
+  };
+  // shelving against the walls, on the sides that get it
+  const shelves = (h, top, face, p = 1) => {
+    const on = [0, 1, 2, 3].map(() => r() < p);
+    const ring = (x, z) => !inS(x, z) && x >= x0 - 1 && x <= x1 && z >= z0 - 1 && z <= z1;
+    const ok = (x, z) => {
+      for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) {
+        const qx = x + a, qz = z + b;
+        if (ring(qx, qz) && !wallish(qx, qz)) return false;
+        if (inS(qx, qz) && kept(qx, qz)) return false;
+      }
+      return true;
+    };
+    const put = [];
+    for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
+      const sW = x === x0 && on[0], sE = x === x1 - 1 && on[1], sN = z === z0 && on[2], sS = z === z1 - 1 && on[3];
+      if ((sW || sE || sN || sS) && floor(x, z) && ok(x, z)) put.push([x, z]);
     }
-    for (const [x, z, k] of cells) {
-      const i = c.i(x, z), kk = Math.min(k, 23);
-      c.F[i] = base - kk * RISE; c.C[i] = top;
-      c.fm[i] = kk > 15 ? LAYER.DARK : LAYER.SPECIAL; c.wm[i] = kk > 5 ? LAYER.DARK : METAL;
+    for (const [x, z] of put) { const i = c.i(x, z); c.F[i] = base + h; c.fm[i] = top; }
+    // the faces are painted by the aisle in front of them (never by a cell against the wall, which
+    // would paint the whole wall)
+    const inner = (x, z) => x > x0 && x < x1 - 1 && z > z0 && z < z1 - 1 && floor(x, z);
+    for (const [x, z] of put) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (inner(x + dx, z + dz)) c.wm[c.i(x + dx, z + dz)] = face;
+  };
+  // the inner rectangle where free-standing pieces go
+  let ix0 = x0 + 3, iz0 = z0 + 3, ix1 = x1 - 3, iz1 = z1 - 3;
+  const alongX = () => ix1 - ix0 >= iz1 - iz0;
+  // a counter along the inner edge on side s, `dp` deep, with room at both ends; the rest of the
+  // inner rectangle keeps two more cells clear of it
+  const counter = (s, dp, h, top, side) => {
+    const vert = s < 2, len = vert ? iz1 - iz0 : ix1 - ix0;
+    if (len < 6 || (vert ? ix1 - ix0 : iz1 - iz0) < dp + 3) return;
+    const a0 = (vert ? iz0 : ix0) + 1, a1 = (vert ? iz1 : ix1) - 1;
+    if (s === 0) { fix(ix0, a0, ix0 + dp, a1, h, top, side); ix0 += dp + 3; }
+    else if (s === 1) { fix(ix1 - dp, a0, ix1, a1, h, top, side); ix1 -= dp + 3; }
+    else if (s === 2) { fix(a0, iz0, a1, iz0 + dp, h, top, side); iz0 += dp + 3; }
+    else { fix(a0, iz1 - dp, a1, iz1, h, top, side); iz1 -= dp + 3; }
+  };
+  // parallel runs `t` thick with `gap` between, along the longer side, broken by a cross aisle every `brk`
+  const runs = (t, gap, h, top, side, brk = 0, ax = alongX()) => {
+    const A0 = ax ? ix0 : iz0, A1 = ax ? ix1 : iz1, C0 = ax ? iz0 : ix0, C1 = ax ? iz1 : ix1;
+    const n = Math.floor((C1 - C0 + gap) / (t + gap));
+    if (n < 1 || A1 - A0 < 3) return;
+    const o = C0 + ((C1 - C0 - (n * t + (n - 1) * gap)) >> 1);
+    for (let k = 0; k < n; k++) {
+      const q = o + k * (t + gap);
+      for (let a = A0; a < A1;) {
+        const e = brk ? Math.min(A1, a + brk) : A1;
+        if (e - a >= 2) (ax ? fix(a, q, e, q + t, h, top, side) : fix(q, a, q + t, e, h, top, side));
+        a = e + 3;
+      }
     }
-    // the comb lights at the head are the only thing still on
-    const side = (t) => { const [x, z] = cells[t]; return [x - (uz ? (t % 4 === 0 ? 1 : -1) : 0) * 1, z - (ux ? (t % 4 === 0 ? 1 : -1) : 0) * 1]; };
-    for (const t of [0, 3, 8, 11, 16, 19, 24, 27]) {
-      const [x, z] = side(t);
-      c.light(x, z, 1, 1, { floor: true, col: 3, E: t < 4 ? 0.5 : 0.3, well: 0, dead: false, flick: false });
+  };
+  // a centred grid of bw x bd blocks with gx, gz between
+  const grid = (bw, bd, gx, gz, h, top, side, each) => {
+    const nx = Math.floor((ix1 - ix0 + gx) / (bw + gx)), nz = Math.floor((iz1 - iz0 + gz) / (bd + gz));
+    if (nx < 1 || nz < 1) return;
+    const ox = ix0 + ((ix1 - ix0 - (nx * bw + (nx - 1) * gx)) >> 1), oz = iz0 + ((iz1 - iz0 - (nz * bd + (nz - 1) * gz)) >> 1);
+    for (let b = 0; b < nz; b++) for (let a = 0; a < nx; a++) {
+      const x = ox + a * (bw + gx), z = oz + b * (bd + gz);
+      if (fix(x, z, x + bw, z + bd, h, top, side) && each) each(x, z, a, b);
     }
-    const P = 12, ox = r.int(5, 10), oz = r.int(5, 10);
-    for (let z = oz; z < D - 3; z += P) for (let x = ox; x < W - 3; x += P) {
-      let near = false;
-      for (const [qx, qz] of cells) if (Math.abs(qx - x) < 5 && Math.abs(qz - z) < 5) { near = true; break; }
-      if (!near && !c.anyKeep(x - 1, z - 1, x + 3, z + 3)) c.fillSolid(x, z, x + 2, z + 2);
+  };
+  // ceiling lights over clear floor, about `sp` apart
+  const lamps = (sp, lw = 2, ld = 2, E = 0.75) => {
+    const nx = Math.max(1, Math.round((x1 - x0) / sp)), nz = Math.max(1, Math.round((z1 - z0) / sp));
+    const clear = (x, z) => { for (let b = 0; b < ld; b++) for (let a = 0; a < lw; a++) if (!floor(x + a, z + b)) return false; return true; };
+    for (let b = 0; b < nz; b++) for (let a = 0; a < nx; a++) {
+      const cx = x0 + Math.floor(((a + 0.5) * (x1 - x0)) / nx) - (lw >> 1), cz = z0 + Math.floor(((b + 0.5) * (z1 - z0)) / nz) - (ld >> 1);
+      for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2], [1, 1], [-1, -1]]) {
+        if (!clear(cx + dx, cz + dz)) continue;
+        c.light(cx + dx, cz + dz, lw, ld, { well: 0, col: st.col, dead: r() < st.dead, flick: r() < st.flick, E });
+        break;
+      }
     }
-    for (let z = 6; z < D - 3; z += 8) for (let x = 6; x < W - 3; x += 8) c.panel(x, z, { dead: true, well: 0, size: [4, 4] });
-    const ang = r() * 6.283;
-    c.panel(hx + Math.round(Math.cos(ang) * 9), hz + Math.round(Math.sin(ang) * 9), { dead: false, flick: true, E: 0.7, well: 0, size: [2, 2] });
-  },
-};
+  };
+  const back = S.back ?? r.int(0, 3);
+  const ax = alongX();
+
+  switch (st.kind) {
+    case 'market': {   // gondolas down the long way, a row of checkouts across one end
+      shelves(2.0, METAL, GOODS, 0.9);
+      const ends = ax ? [0, 1] : [2, 3], e = r.pick(ends);
+      if ((ax ? ix1 - ix0 : iz1 - iz0) >= 16) {
+        // checkouts: short counters across the end, three cells apart, then an aisle
+        const C0 = ax ? iz0 : ix0, C1 = ax ? iz1 : ix1, a = e === 0 ? ix0 : e === 1 ? ix1 - 1 : e === 2 ? iz0 : iz1 - 1;
+        for (let q = C0 + 1; q + 3 <= C1 - 1; q += 6) (ax ? fix(a, q, a + 1, q + 3, 1.0, METAL, METAL) : fix(q, a, q + 3, a + 1, 1.0, METAL, METAL));
+        if (e === 0) ix0 += 4; else if (e === 1) ix1 -= 4; else if (e === 2) iz0 += 4; else iz1 -= 4;
+      }
+      runs(2, 3, 1.7, METAL, GOODS, (ax ? ix1 - ix0 : iz1 - iz0) > 30 ? r.int(12, 18) : 0, ax);
+      lamps(6, ax ? 4 : 1, ax ? 1 : 4, 0.8);
+      break;
+    }
+    case 'clothes': {  // rails in a grid, cubbies on the walls
+      shelves(2.2, WOOD, GOODS, 0.7);
+      if (r() < 0.6) grid(ax ? 4 : 1, ax ? 1 : 4, 3, 3, 1.3, METAL, GOODS);
+      else grid(2, 2, 3, 3, 1.3, METAL, GOODS);   // round rails
+      lamps(6, 2, 2, 0.7);
+      break;
+    }
+    case 'books': {    // shelves all round, bookcases in rows or tables
+      shelves(2.2, WOOD, GOODS, 1);
+      if (Math.min(ix1 - ix0, iz1 - iz0) >= 6 && r() < 0.65) runs(1, 3, 1.6, WOOD, GOODS, 10);
+      else grid(ax ? 3 : 2, ax ? 2 : 3, 3, 3, 0.8, WOOD, WOOD);
+      lamps(6, 2, 2, 0.65);
+      break;
+    }
+    case 'shoes': {    // benches down the middle, low plinths, shelves on the walls
+      shelves(2.0, METAL, GOODS, 0.9);
+      if (r() < 0.5) runs(1, 4, 0.45, CARPET, METAL, 4);
+      else grid(2, 2, 4, 4, 0.9, WOOD, WOOD);
+      lamps(6, 2, 2, 0.7);
+      break;
+    }
+    case 'tech': {     // islands with screens glowing on them, in the dark
+      shelves(1.8, METAL, GOODS, 0.5);
+      grid(ax ? 5 : 3, ax ? 3 : 5, 3, 3, 0.9, DARK, METAL, (x, z) => {
+        if (r() < 0.8) c.light(x, z, ax ? 5 : 3, ax ? 3 : 5, { floor: true, well: 0, col: BLUE, E: 0.22, emi: 0.45, dead: false, flick: r() < 0.15 });
+      });
+      lamps(7, 2, 2, 0.55);
+      break;
+    }
+    case 'cafe': {     // a counter at the back, tables in rows
+      counter(back, 2, 1.05, METAL, r() < 0.5 ? WOOD : st.wl);
+      grid(2, 2, 3, 3, 0.75, WOOD, METAL);
+      lamps(5, 2, 2, 0.6);
+      break;
+    }
+    case 'pharmacy': { // a counter at the back, short gondolas in front of it
+      shelves(2.0, METAL, GOODS, 1);
+      counter(back, 2, 1.05, METAL, st.wl);
+      grid(ax ? 5 : 2, ax ? 2 : 5, 3, 3, 1.5, METAL, GOODS);
+      lamps(5, 2, 2, 0.85);
+      break;
+    }
+    case 'furniture': { // little rooms with nobody in them: a sofa, a bed, a wardrobe, a table
+      for (let z = iz0; z + 5 <= iz1; z += 9) for (let x = ix0; x + 5 <= ix1; x += 9) {
+        const pick = r.int(0, 3);
+        if (pick === 0) fix(x, z, x + 5, z + 2, 0.5, CARPET, r.pick([CORAL, TEAL]));
+        else if (pick === 1) fix(x, z, x + 4, z + 5, 0.55, PLASTER, WOOD);
+        else if (pick === 2) fix(x, z, x + 4, z + 2, 2.0, WOOD, WOOD);
+        else fix(x + 1, z + 1, x + 4, z + 4, 0.75, WOOD, WOOD);
+      }
+      lamps(7, 2, 2, 0.7);
+      break;
+    }
+    case 'court': {    // a food court: kiosk counters round the walls, tables everywhere
+      shelves(1.05, METAL, METAL, 0.8);
+      grid(2, 2, 3, 3, 0.75, r() < 0.5 ? WOOD : PLASTER, METAL);
+      lamps(7, 2, 2, 0.8);
+      break;
+    }
+    case 'stock': {    // pallet racking to the ceiling, almost
+      shelves(st.h - 1.0, METAL, GOODS, 1);
+      runs(2, 3, st.h - 1.0, METAL, GOODS, r.int(12, 16), ax);
+      lamps(7, ax ? 4 : 1, ax ? 1 : 4, 0.6);
+      break;
+    }
+    case 'empty': {    // to let: bare, a ladder left behind, tiles missing from the ceiling
+      if (ix1 - ix0 >= 2 && iz1 - iz0 >= 2 && r() < 0.6) { const x = r.int(ix0, ix1 - 1), z = r.int(iz0, iz1 - 1); fix(x, z, x + 1, z + 1, 1.5, METAL, METAL); }
+      for (let k = Math.floor(((x1 - x0) * (z1 - z0)) / 40); k > 0; k--) {
+        const x = r.int(x0, x1 - 1), z = r.int(z0, z1 - 1), i = c.i(x, z);
+        if (floor(x, z)) { c.C[i] = c.base + st.h + 0.5; c.cm[i] = DARK; }
+      }
+      lamps(7, 2, 2, 0.6);
+      break;
+    }
+    default:           // service passage: bare, a light now and then
+      lamps(8, 2, 2, 0.5);
+  }
+}
+
+// ------------------------------------------------------------------------------------------
+// Shop zones: an irregular grid of shops
+// ------------------------------------------------------------------------------------------
+function shops(c, r, o) {
+  const { W, D, base } = c;
+  mouths(c);
+  for (let z = 0; z < D; z++) c.setSolid(0, z);
+  for (let x = 0; x < W; x++) c.setSolid(x, 0);
+  const leaves = [];
+  // would a wall at x = s (vert) or z = s, from b0 to b1, run into a portal's mouth?
+  const hits = (vert, s, b0, b1) => c.ports.some((p) => {
+    const at = vert ? (p.side === 2 && b0 <= 1) || (p.side === 3 && b1 >= D) : (p.side === 0 && b0 <= 1) || (p.side === 1 && b1 >= W);
+    return at && s >= p.a - 3 && s <= p.a + p.w + 2;
+  });
+  const wall = (vert, s, b0, b1) => { for (let b = b0; b < b1; b++) (vert ? c.setSolid(s, b) : c.setSolid(b, s)); };
+  const split = (x0, z0, x1, z1) => {
+    const w = x1 - x0, d = z1 - z0, m = o.min;
+    const canV = w >= 2 * m + 1, canH = d >= 2 * m + 1;
+    if ((!canV && !canH) || (w * d <= o.area && r() < 0.7)) { leaves.push({ x0, z0, x1, z1 }); return; }
+    const vert = canV && (!canH || (w > d ? r() < 0.8 : w === d ? r() < 0.5 : r() < 0.2));
+    const a0 = vert ? x0 : z0, a1 = vert ? x1 : z1, b0 = vert ? z0 : x0, b1 = vert ? z1 : x1;
+    const sub = (lo, hi) => (vert ? split(lo, z0, hi, z1) : split(x0, lo, x1, hi));
+    // now and then a service passage between the two halves
+    if (a1 - a0 >= 2 * m + 6 && r() < o.cor) {
+      for (let k = 0; k < 6; k++) {
+        const s = r.int(a0 + m, a1 - m - 6);
+        if (hits(vert, s, b0, b1) || hits(vert, s + 5, b0, b1)) continue;
+        wall(vert, s, b0, b1); wall(vert, s + 5, b0, b1);
+        leaves.push(vert ? { x0: s + 1, z0, x1: s + 5, z1, cor: true } : { x0, z0: s + 1, x1, z1: s + 5, cor: true });
+        sub(a0, s); sub(s + 6, a1);
+        return;
+      }
+    }
+    for (let k = 0; k < 8; k++) {
+      const s = r.int(a0 + m, a1 - m - 1);
+      if (hits(vert, s, b0, b1)) continue;
+      wall(vert, s, b0, b1);
+      sub(a0, s); sub(s + 1, a1);
+      return;
+    }
+    leaves.push({ x0, z0, x1, z1 });
+  };
+  split(1, 1, W, D);
+
+  const id = new Int16Array(W * D).fill(-1);
+  leaves.forEach((L, k) => {
+    L.style = style(r, leafKind(r, L));
+    paint(c, L.style, L.x0, L.z0, L.x1, L.z1);
+    for (let z = L.z0; z < L.z1; z++) for (let x = L.x0; x < L.x1; x++) id[x + z * W] = k;
+  });
+  // where two shops share a stretch of wall
+  const shared = new Map();
+  for (let z = 1; z < D - 1; z++) for (let x = 1; x < W - 1; x++) {
+    const i = x + z * W;
+    if (id[i] >= 0) continue;
+    for (const [a, b, vert] of [[id[i - 1], id[i + 1], true], [id[i - W], id[i + W], false]]) {
+      if (a < 0 || b < 0 || a === b) continue;
+      const key = Math.min(a, b) + ',' + Math.max(a, b) + (vert ? 'v' : 'h');
+      let s = shared.get(key);
+      if (!s) shared.set(key, (s = { a, b, cells: [] }));
+      s.cells.push([x, z]);
+    }
+  }
+  // a random spanning tree of doorways, and a few more; windows in some of the walls left
+  const uf = leaves.map((_, k) => k);
+  const find = (a) => { while (uf[a] !== a) a = uf[a] = uf[uf[a]]; return a; };
+  const list = r.shuffle([...shared.values()]).sort((p, q) => (q.cells.length >= 4) - (p.cells.length >= 4));
+  const cut = (s, kind) => {
+    const L = s.cells.length, A = leaves[s.a].style, Bs = leaves[s.b].style, lo = Math.min(A.h, Bs.h);
+    let w, t0, hdr;
+    if (kind === 'wide' && L >= 10) { const pier = r.int(1, 2); w = L - 2 * pier; t0 = pier; hdr = Math.max(2.8, lo - 0.2); }
+    else if (kind === 'opening' && L >= 6) { w = Math.min(L - 2, r.int(3, 5)); t0 = r.int(1, L - 1 - w); hdr = 2.6; }
+    else { w = 2; t0 = L >= 4 ? r.int(1, L - 3) : 0; hdr = 2.2; }
+    for (let t = t0; t < t0 + w; t++) {
+      const [x, z] = s.cells[t], i = c.i(x, z);
+      c.F[i] = base; c.C[i] = base + hdr; c.fm[i] = A.fl; c.wm[i] = A.wl; c.cm[i] = A.ce;
+    }
+  };
+  for (const s of list) {
+    if (s.cells.length < 2) continue;
+    const fa = find(s.a), fb = find(s.b), tree = fa !== fb;
+    if (tree) uf[fa] = fb;
+    if (tree || (s.cells.length >= 4 && r() < 0.22)) cut(s, r.weighted([['door', 40], ['opening', 35], ['wide', leaves[s.a].cor || leaves[s.b].cor ? 0 : 25]]));
+    else if (s.cells.length >= 9 && r() < 0.12 && !leaves[s.a].cor && !leaves[s.b].cor) {
+      const n = r.int(3, Math.min(6, s.cells.length - 4)), t0 = r.int(2, s.cells.length - 2 - n);
+      for (let t = t0; t < t0 + n; t++) { const [x, z] = s.cells[t], i = c.i(x, z); c.F[i] = base + 1.0; c.C[i] = base + 2.2; c.fm[i] = METAL; c.wm[i] = leaves[s.a].style.wl; c.cm[i] = PLASTER; }
+    }
+  }
+  for (const L of leaves) furnish(c, r, { x0: L.x0, z0: L.z0, x1: L.x1, z1: L.z1, style: L.style });
+  c.keep.fill(0);
+}
+
+MALL.units = { H: () => 4.4, gen(c, r) { shops(c, r, { min: r.int(9, 11), area: r.int(260, 700), cor: 0.16 }); } };
+MALL.stores = { H: () => 4.4, gen(c, r) { shops(c, r, { min: r.int(13, 18), area: r.int(1100, 2600), cor: 0.1 }); } };
+
+// ------------------------------------------------------------------------------------------
+// Hallway blocks
+// ------------------------------------------------------------------------------------------
+// The escalator of the way out, in the (u along, v across) frame of its hallway block: 25 steps
+// of RISE, four lanes (two of steps between two balustrades), going down towards the end of the
+// hallway in a well with a parapet round it. (It cannot run on under the end wall: a cell has one
+// open interval, and the wall above the mouth would be drawn, and lit, from the bottom of the well.)
+function escalator(h) {
+  const dir = h.exitEnd ? 1 : -1, vc = h.off + (h.w >> 1) - 2;
+  return { dir, vc, u: (k) => (dir > 0 ? 18 + k : 29 - k) };
+}
+// where you step on, in world metres (for World.exitInfo)
+export function escalatorHead(world, bi, bj) {
+  const h = hallAt(world, bi, bj), e = escalator(h), u = e.u(1) + 0.5, v = e.vc + 2;
+  const [lx, lz] = h.ax ? [v, u] : [u, v];
+  return { x: (bi * B + lx) * CELL, z: (bj * B + lz) * CELL };
+}
+
+function hallway(c, r, exit) {
+  const { base } = c, zd = c.zd, h = hallAt(c.world, zd.bx, zd.bz);
+  const { ax, off, w, sd } = h, a = ax ? zd.bz : zd.bx, g0 = ax ? c.gz0 : c.gx0, gv0 = ax ? c.gx0 : c.gz0;
+  const I = (u, v) => (ax ? c.i(v, u) : c.i(u, v));
+  const XZ = (u, v) => (ax ? [v, u] : [u, v]);
+  const vbit = (s) => (ax ? (s < 0 ? 1 : 2) : (s < 0 ? 4 : 8));   // fake-door flag for the face toward -v (s < 0) or +v
+  const ubit = (s) => (ax ? (s < 0 ? 4 : 8) : (s < 0 ? 1 : 2));
+  const top = base + h.H, dead = exit ? 1 : zd.isStart ? 0.1 : h.dead;
+  c.H = h.H;
+  mouths(c);
+  c.F.fill(SOLID); c.C.fill(SOLID);
+
+  // ---- the band: soffits along both rows of fronts, the full height between them, and maybe a
+  // dark rooflight down the middle; the same section all the way along
+  const mid = (w - 1) / 2;
+  const sect = (t) => (t < sd || t >= w - sd ? [base + h.sH, PLASTER] : h.slot && Math.abs(t - mid) < h.slot ? [top + 1.2, DARK] : [top, h.ceil]);
+  const other = h.floor === TERRAZZO ? SLABS : TERRAZZO, se = Math.max(1, sd);
+  for (let t = 0; t < w; t++) {
+    const [C, cm] = sect(t), fm = h.stripe && (t === se || t === w - 1 - se) ? other : h.floor;
+    for (let u = 0; u < B; u++) { const i = I(u, off + t); c.F[i] = base; c.C[i] = C; c.fm[i] = fm; c.wm[i] = PANEL; c.cm[i] = cm; }
+  }
+
+  // ---- the units along both sides. `dir` points from a row's back to its front.
+  const rows = [
+    { lo: 1, hi: off - 1, front: off - 1, dir: 1, back: ax ? 0 : 2 },
+    { lo: off + w + 1, hi: B, front: off + w, dir: -1, back: ax ? 1 : 3 },
+  ];
+  const mouthIn = (row, ua, ub) => {
+    const v0 = Math.min(row.lo, row.front), v1 = Math.max(row.hi, row.front + 1);
+    for (let v = v0; v < v1; v++) for (let u = ua; u < ub; u++) if (c.keep[I(u, v)]) return true;
+    return false;
+  };
+  const shopsHere = [];
+  for (const row of rows) {
+    const bad = (s) => c.ports.some((p) => p.side === row.back && s >= p.a - 3 && s <= p.a + p.w + 2);
+    const units = [];
+    for (let u0 = 1; u0 < B;) {
+      // now and then a door for staff only, which is only painted on
+      if (r() < 0.1 && !((g0 + u0) & 1) && u0 + 2 <= B - 10 && !bad(u0 + 2) && !mouthIn(row, u0, u0 + 3)) { units.push({ ua: u0, ub: u0 + 2, staff: true }); u0 += 3; continue; }
+      const lo = u0 + 8, hi = Math.min(u0 + 20, B - 9);
+      let s = -1;
+      for (let k = 0; k < 8 && s < 0 && lo <= hi; k++) { const q = r.int(lo, hi); if (!bad(q)) s = q; }
+      if (s < 0) { units.push({ ua: u0, ub: B }); break; }
+      units.push({ ua: u0, ub: s });
+      u0 = s + 1;
+    }
+    for (const U of units) {
+      const { ua, ub } = U, fv = row.front, inv = row.front + row.dir;   // the front line, and the hallway cells before it
+      if (U.staff) { for (let k = 0; k < 2; k++) c.dd[I(ua + k, inv)] |= vbit(-row.dir); continue; }
+      const st = style(r, r.weighted(UNIT_KINDS));
+      if (exit) st.dead = 1;
+      const mouth = mouthIn(row, ua, ub);
+      const front = r.weighted(mouth ? [['open', 45], ['grille', 25], ['glass', 30]] : [['open', 30], ['grille', 18], ['glass', 24], ['shut', 28]]);
+      if (front === 'shut') {
+        // a shutter down, at the back of a shallow recess under the bulkhead; the unit behind is solid
+        for (let u = ua; u < ub; u++) { const i = I(u, fv); c.F[i] = base; c.C[i] = base + 2.9; c.fm[i] = CONCRETE; c.wm[i] = SHUTTER; c.cm[i] = PLASTER; }
+        if (r() < 0.3) {   // with a door in it that does not open
+          const d0 = ua + 1 + r.int(0, Math.max(0, ub - ua - 4)), dd = d0 + ((g0 + d0) & 1);
+          if (dd + 2 <= ub) for (let k = 0; k < 2; k++) c.dd[I(dd + k, fv)] |= vbit(-row.dir);
+        }
+        continue;
+      }
+      let v0 = row.lo, v1 = row.hi;
+      if (front === 'grille') { if (row.dir > 0) v1--; else v0++; }   // a grille half down, just inside the front
+      for (let v = v0; v < v1; v++) for (let u = ua; u < ub; u++) {
+        const i = I(u, v);
+        c.F[i] = base; c.C[i] = base + st.h; c.fm[i] = st.fl; c.wm[i] = st.wl; c.cm[i] = st.ce;
+      }
+      const gd = ua + 1 + r.int(0, Math.max(0, ub - ua - 4));
+      for (let u = ua; u < ub; u++) {
+        const i = I(u, fv);
+        if (u === ua || u === ub - 1) continue;   // the piers
+        c.fm[i] = st.fl; c.wm[i] = st.wl; c.cm[i] = st.ce;
+        if (front === 'glass' && u !== gd && u !== gd + 1) { c.F[i] = base + 0.5; c.C[i] = base + 2.7; c.fm[i] = METAL; }
+        else { c.F[i] = base; c.C[i] = base + (front === 'glass' ? 2.2 : 3.0); }
+        if (front === 'grille') {
+          c.wm[i] = SHUTTER;
+          const j = I(u, row.dir > 0 ? row.hi - 1 : row.lo);
+          c.F[j] = base; c.C[j] = base + 1.9; c.fm[j] = st.fl; c.wm[j] = st.wl; c.cm[j] = st.ce;
+        }
+      }
+      if (front === 'grille') for (const u of [ua, ub - 1]) {   // beside the opening the shop goes on under its own ceiling
+        const j = I(u, row.dir > 0 ? row.hi - 1 : row.lo);
+        c.F[j] = base; c.C[j] = base + st.h; c.fm[j] = st.fl; c.wm[j] = st.wl; c.cm[j] = st.ce;
+      }
+      const [xa, za] = XZ(ua, v0), [xb, zb] = XZ(ub - 1, v1 - 1);
+      // the counter, if any, goes along the back wall
+      const backSide = ax ? (row.dir > 0 ? 0 : 1) : (row.dir > 0 ? 2 : 3);
+      shopsHere.push({ x0: Math.min(xa, xb), z0: Math.min(za, zb), x1: Math.max(xa, xb) + 1, z1: Math.max(za, zb) + 1, style: st, back: backSide });
+    }
+  }
+
+  // ---- the way out
+  if (exit) {
+    const e = escalator(h);
+    for (let k = 1; k <= 26; k++) {
+      const u = e.u(k), step = base - Math.min(k, 24) * RISE;
+      for (let j = -1; j <= 4; j++) {
+        const i = I(u, e.vc + j), edge = j === 0 || j === 3;
+        if (k === 26 || j < 0 || j > 3) {   // the parapet round the well, its sides painted by the floor beside it
+          c.F[i] = base + 1.0; c.fm[i] = METAL; c.wm[i] = PANEL;
+          const t = e.vc + (j < 0 ? -2 : 5) - off;   // (not if it is the edge of a soffit: it would paint that too)
+          if (k < 26 && t > sd && t < w - 1 - sd) c.wm[I(u, off + t)] = METAL;
+          continue;
+        }
+        c.F[i] = step + (edge ? 1.0 : 0);
+        c.fm[i] = edge ? METAL : TREAD; c.wm[i] = k > 4 ? DARK : METAL;
+      }
+    }
+    // the only lights on: the comb at the head, the balustrade tops beside it, and something lit far below
+    for (const j of [1, 2]) { const [x, z] = XZ(e.u(0), e.vc + j); c.light(x, z, 1, 1, { floor: true, col: WHITE, E: 0.35, well: 0, dead: false, flick: false, emi: 2.4 }); }
+    for (let k = 1; k <= 4; k++) for (const j of [-1, 4]) { const [x, z] = XZ(e.u(k), e.vc + j); c.light(x, z, 1, 1, { floor: true, col: WHITE, E: 0.22, well: 0, dead: false, flick: false, emi: 1.2 }); }
+    { const [x, z] = XZ(Math.min(e.u(24), e.u(25)), e.vc + 1); c.light(x, z, 2, 2, { floor: true, col: COOL, E: 0.5, well: 0, dead: false, flick: false, emi: 1.6 }); }
+  }
+
+  // ---- pillars in two long rows, benches and planters down the middle (sparingly)
+  if (h.pill && w - 2 * sd >= 16 && !exit) for (let u = 5; u < B - 6; u++) if (md(g0 + u - h.ph, h.pill) === 0)
+    for (const t of [sd + 2, w - sd - 4]) for (let b = 0; b < 2; b++) for (let q = 0; q < 2; q++) { const [x, z] = XZ(u + q, off + t + b); c.setSolid(x, z); }
+  if (h.bench && !exit) for (let u = 5; u < B - 10; u++) {
+    const q = g0 + u - h.ph - 7;
+    if (md(q, h.bench) !== 0) continue;
+    const planter = Math.round(q / h.bench) & 1, t0 = (w >> 1) - (planter ? 2 : 1);
+    for (let b = 0; b < (planter ? 4 : 2); b++) for (let k = 0; k < (planter ? 4 : 6); k++) {
+      const i = I(u + k, off + t0 + b);
+      c.F[i] = base + (planter ? 0.7 : 0.45); c.fm[i] = planter ? DARK : WOOD;
+    }
+  }
+
+  // ---- lights: one rhythm all along the hallway, many of them out
+  const lrow = h.slot ? [Math.floor(mid - h.slot) - 2, Math.ceil(mid + h.slot) + 1]
+    : h.lrows === 1 ? [(w >> 1) - 1] : [Math.round(w / 3) - 1, Math.round((2 * w) / 3) - 1];
+  const lu = h.llong ? 4 : 2;
+  for (let u = 1; u + lu <= B; u++) if (md(g0 + u - h.ph, h.lp) === 0) for (const t of lrow) {
+    if (t < sd || t + 2 > w - sd) continue;
+    const [x, z] = XZ(u, off + t);
+    c.light(x, z, ax ? 2 : lu, ax ? lu : 2, { well: 0, col: h.col, dead: r() < dead, flick: r() < h.flick, E: 1.1 });
+  }
+  let spare = exit;   // in the last block, one of them is still on, just
+  if (sd >= 2) for (let u = 2; u < B - 1; u++) if (md(g0 + u - h.ph - 3, 6) === 0) for (const t of [sd >> 1, w - 1 - (sd >> 1)]) {
+    const [x, z] = XZ(u, off + t), on = spare && u > 12 && u < 36;
+    if (on) spare = false;
+    c.light(x, z, 1, 1, { well: 0, col: h.col, dead: exit ? !on : r() < dead, flick: on || r() < h.flick, E: 0.3 });
+  }
+
+  // ---- the end of the hallway, where nothing leads on: a pair of doors that do not open
+  const endIn = (side) => c.ports.some((p) => p.side === side && p.kind !== 'hall' && p.a < off + w && p.a + p.w > off);
+  if (!exit) for (const [isEnd, side, u, s] of [[a === h.b0, ax ? 2 : 0, 1, -1], [a === h.b1, ax ? 3 : 1, B - 1, 1]]) {
+    if (!isEnd || endIn(side)) continue;
+    let v0 = off + (w >> 1) - 2;
+    if ((gv0 + v0) & 1) v0--;
+    for (let v = v0; v < v0 + 4; v++) { const i = I(u, v); if (c.F[i] === base) c.dd[i] |= ubit(s); }
+  }
+
+  for (const S of shopsHere) furnish(c, r, S);
+  c.keep.fill(0);
+}
+
+MALL.hallway = { H: () => 8, gen(c, r) { hallway(c, r, false); } };
+MALL.escalator = { H: () => 8, gen(c, r) { hallway(c, r, true); } };
+
+// Where you wake: in the middle of a hallway, facing the longer way down it.
+export function hallStart(world, bi, bj, d) {
+  const h = hallAt(world, bi, bj), a = h.ax ? bj : bi, fwd = h.b1 - a >= a - h.b0 ? 1 : -1;
+  const free = (x, z) => x > 0 && z > 0 && x < d.W && z < d.D && Math.abs(d.F[x + z * d.W] - d.zd.base) < 0.01 && d.C[x + z * d.W] - d.zd.base >= 2.2;
+  const yaw = h.ax ? (fwd > 0 ? Math.PI : 0) : (fwd > 0 ? -Math.PI / 2 : Math.PI / 2);
+  const vm = h.off + (h.w >> 1);
+  for (const dv of [0, -3, 3, -5, 5]) for (const du of [0, 4, -4, 8, -8, 12, -12]) {
+    const u = 24 + du, v = vm + dv;
+    let ok = true;
+    for (let q = -2; q <= 2 && ok; q++) for (let p = -2; p <= 2; p++) { const [x, z] = h.ax ? [v + q, u + p] : [u + p, v + q]; if (!free(x, z)) { ok = false; break; } }
+    if (!ok) continue;
+    const [x, z] = h.ax ? [v, u] : [u, v];
+    return { x: (d.gx0 + x + 0.5) * CELL, z: (d.gz0 + z + 0.5) * CELL, y: d.zd.base, yaw, falling: false };
+  }
+  const [x, z] = h.ax ? [vm, 24] : [24, vm];
+  return { x: (d.gx0 + x + 0.5) * CELL, z: (d.gz0 + z + 0.5) * CELL, y: d.zd.base, yaw, falling: false };
+}
