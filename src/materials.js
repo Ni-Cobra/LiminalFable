@@ -11,7 +11,7 @@ export const LOOK = [
     sky: [0, 0, 0], horizon: [0, 0, 0],
   },
   { // tile level
-    fogCol: [0.62, 0.78, 0.82], fogDen: 0.023, clear: [0.02, 0.03, 0.035],
+    fogCol: [0.62, 0.78, 0.82], fogDen: 0.023, clear: [0.06, 0.075, 0.08],
     flickCol: [0.9, 1.0, 1.1], baseboard: 0, baseCol: [0, 0, 0], gloss: 0.3,
     waterTint: [0.16, 0.62, 0.66], exposure: 1.05, grain: 0.03, tint: [0.97, 1.0, 1.03], bloom: 0.7,
     sky: [0, 0, 0], horizon: [0, 0, 0],

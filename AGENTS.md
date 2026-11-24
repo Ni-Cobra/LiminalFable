@@ -16,7 +16,8 @@ Read this before changing anything; most "obvious improvements" violate one of t
    the stair glows and hums a chord; the escalator is the one thing still running; the house
    is the one with every light on, and the tune is coming from it).
 2. **Nothing video-gamey.** Exits are places, not objects: a hole in the carpet, a stair into
-   light. No glowing collectibles, no jump, no inventory, no health. Transitions are physical
+   light. No glowing collectibles, no jump, no inventory, no health. Swimming is not a mode
+   either: water too deep to stand in simply carries you. Transitions are physical
    (you fall; you climb) and fade through black or white. There is exactly one creature (see
    "The thing"); it is never explained, never shown on a HUD, and being caught simply ends the
    footage.
@@ -25,9 +26,9 @@ Read this before changing anything; most "obvious improvements" violate one of t
 4. **Not boring, not repetitive.** Variety comes from zone archetypes, height (stairs, terraces,
    basins, tall halls), per-zone palettes and lighting moods (some zones are failing or dark),
    and portals of very different widths. A new idea should add a *kind* of space, not a prop.
-   Each level must also *generate* differently, not just look different: the baths have no
-   doors and round or curved plans, the mall is flat with two storeys, the estate has no zone
-   walls at all. A new level should bend the generator's rules, not re-skin the old ones.
+   Each level must also *generate* differently, not just look different: the baths are carved
+   out of solid as corridors, rings and long halls, with no doors and most of the water over
+   your head; the mall is flat with two storeys; the estate has no zone walls at all. A new level should bend the generator's rules, not re-skin the old ones.
 5. **Mundane materials, wrong proportions.** Liminal means familiar finishes (carpet, wallpaper,
    ceiling tiles, pool tile) in spaces that are too big, too empty, too regular or pointless
    (stairs to the ceiling, doors that do not open, a room inside a dark hall, a street under a
@@ -56,7 +57,9 @@ npm test                  # generator, route finder and encounter-fairness check
 npm run dist              # copies the game into dist/
 node test/gen.test.mjs 14 2,3                           # larger radius, only levels 2 and 3
 node test/gen.test.mjs dump <level> <bi> <bj> [seed]    # ASCII map of the zone at a block
-                                                        # (two-storey levels also print the upper floor)
+                                                        # (two-storey levels also print the upper floor;
+                                                        # ~ wading water, % water to swim in; NOW=1 shows
+                                                        # floor depths instead, TRAPS=1 marks trap footprints)
 node test/gen.test.mjs find <level> <archetype> [seed]  # blocks where an archetype occurs
 node test/nav.test.mjs [radius]                         # nav.js finds a route between every pair of portals
 node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels]   # simulated encounters
@@ -88,22 +91,22 @@ Audio cannot be verified headlessly beyond "no errors"; say so rather than claim
 | File | Role |
 | --- | --- |
 | `src/rng.js` | Integer hash, seeded RNG, value noise. Everything deterministic comes from here. |
-| `src/genlib.js` | Shared generator pieces: constants, `Ctx` (the per-zone drawing context), distance field, `walkable`, `fillTraps`. |
+| `src/genlib.js` | Shared generator pieces: constants, the swimming rule (`SWIM`, `CLIMB`, `SWIM_SPEED`, `support`, `wade`), `Ctx` (the per-zone drawing context), distance field, `walkable`, `fillTraps` (swim-aware). |
 | `src/worldgen.js` | Pure generator: `LEVELS` config, zones, portals, shared archetypes, exits and exit progress, start. No three.js. |
-| `src/arch-baths.js` | Level 1 archetypes: round baths, canals, curved halls, cistern. |
+| `src/arch-baths.js` | Level 1 archetypes: corridors, lanes, rings, cubicles, cascade (carved out of solid on a `Plan`, then `ensure` / `build` / `seal`), the rarer big rooms (baths, canals, meander, cistern), and the level's start (`startpool`) and exit (`ascent`). |
 | `src/arch-mall.js` | Level 2 archetypes: atrium, department store, the descending escalator. |
 | `src/arch-estate.js` | Level 3 archetypes: streets of houses, close, green, car park, hall, the lit house; `streets` post-pass. |
 | `src/chunkgen.js` | Per-block light baking (per storey) and meshing into typed arrays. Pure. |
 | `src/worker.js` | Thin worker shell around the two files above. |
 | `src/chunks.js` | Main-thread streaming of blocks (radius 3), mesh creation, cell lookup for collision. Falls back to main-thread generation if the worker fails. |
-| `src/player.js` | Circle-vs-cells walker: slide, step up ≤ 0.32 m, fall, water, footstep events; picks the storey it has room in. `boost` scales speed (fear, during a chase). |
-| `src/nav.js` | Time-sliced A* over 2×2 footprints. Walking (default): either storey, the same walk model as the generator test, plus straight-line walkability (the test's scripted players use it). Flying (`{ fly: true }`, the creature): bands of air at least `GAP` tall, plus `bandAt` / `fits` / `flyLine`, which judge a body by the cells it really overlaps. |
+| `src/player.js` | Circle-vs-cells walker: slide, step up ≤ 0.32 m, fall, wade, swim (floats in deep water, hauls itself out onto an edge it swims into), footstep / stroke / breath / splash / climb events; picks the storey it has room in. `boost` scales speed (fear, during a chase). |
+| `src/nav.js` | Time-sliced A* over 2×2 footprints. Walking (default): either storey, the same walk (and swim) model as the generator test, swum steps costing 1/`SWIM_SPEED`, plus straight-line walkability (the test's scripted players use it). Flying (`{ fly: true }`, the creature): bands of air at least `GAP` tall, starting at the water surface where there is water, plus `bandAt` / `fits` / `flyLine`, which judge a body by the cells it really overlaps. |
 | `src/monster.js` | The creature: spawning, stalk / chase state machine (`TUNE` holds every number), floating body and the darkness around it, 12 procedural legs up to 7 m (foot placement by ray casts onto floor, wall or ceiling, three-bone IK), sight tests for every part of it, the catch lunge. |
 | `src/voice.js` | The creature's voice: three synthesised throats (one far below) fed random gestures (never a fixed pattern), overdrive, delay-line pitch shifters, a comb and a long reverb of its own; rattle / croak / skitter cues, leg ticks, the dry last scream (`kill`). |
 | `src/materials.js` | World and water shaders, per-level look (`LOOK`; `sky` makes the SKY layer self-lit), the darkness the creature carries (`uDark`, `uFeet`). |
 | `src/textures.js` | Paints the 20-layer array texture per level (only the current level's is kept alive). |
 | `src/post.js` | HDR target → bloom → grade, grain, vignette, tone map; fear (`uFear`: lens, fringe, the picture going dark in waves). |
-| `src/audio.js` | All ambient sound (WebAudio synthesis), the heartbeat, and the tape cut when you are caught. |
+| `src/audio.js` | All ambient sound (WebAudio synthesis), footsteps and swimming, the heartbeat, and the tape cut when you are caught. |
 | `src/main.js` | Boot, input, pause rules, level switching, exit triggers, fades, chase effects (lights, lens, heartbeat), death and "next footage", per-frame glue. |
 | `test/gen.test.mjs` | Walkability analysis of generated zones, both storeys. |
 | `test/nav.test.mjs` | nav.js agrees with the generator: routes between all portals, only legal steps. |
@@ -115,7 +118,7 @@ Audio cannot be verified headlessly beyond "no errors"; say so rather than claim
 | # | Place | Generator rules it bends | Exit |
 | --- | --- | --- | --- |
 | 0 | Carpet, wallpaper, tubes | Lattice of rooms behind doors | A pit in a dead-lit room (`pitroom`), you fall |
-| 1 | Tile, water, daylight wells | No doors: wide openings only; round, canal and curved archetypes (`baths`, `canals`, `meander`, `cistern`) | A stair climbing into white (`ascent`) |
+| 1 | Tile, water, daylight wells | No doors, narrow openings; carved out of solid, mostly small zones: bending corridors with flooded runs and round rooms (`corridors`), lap pools in long halls (`lanes`), ring corridors round a plunge pool (`rings`), changing cubicles (`cubicles`), pools stepping down weir by weir (`cascade`); rarer big rooms (`baths`, `canals`, `meander`, `cistern`). Most water is deep enough to swim, and about a quarter of zones can only be crossed by swimming. You arrive by falling into a deep pool (`startpool`) | A stair climbing into white (`ascent`) |
 | 2 | Shopping mall after hours | Flat (`levelAmp` 0) with **two storeys**: the upper deck crosses zone walls where a portal has `up`; shops, voids, escalators | The one escalator that goes down (`descent`), fade to black |
 | 3 | Housing estate at night | **No zone walls** (`open`): a road on every zone edge; houses stand inside the hall under a painted sky. Instead the hall is partitioned every two blocks (`walls`): a wall on the street's centre line, painted as sky, plaster or brick, with one gate per block edge (`World.groupWall` / `edgeWall`, built in `streets`) | The one house with every light on (`home`), fade to white; last level, calls `finish()` |
 
@@ -198,12 +201,14 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   within 6.5 m of you) to the nearest place where its body is well inside your view: a
   breadth-first search through the air around it, any way including up and down, round a door
   jamb if it must (`reframe` / `findFrame`).
-- **Moving**: the body floats halfway between floor and ceiling (`hover`; under a ceiling higher
-  than 5.8 m it keeps to 2.9 m up) and flies:
+- **Moving**: the body floats halfway between floor (or the surface of any water) and ceiling
+  (`hover`; under a ceiling higher than 5.8 m it keeps to 2.9 m up) and flies:
   routes are A* over bands of air (nav.js, fly mode), so it crosses pits, water, railings and the
   voids between storeys, but never walls, windows or slabs. Climbing costs it speed, and hauling
   itself over an edge you would have had to walk round slows it to 55% for half a second; water
-  still slows it as it slows you. That is what keeps runners able to escape.
+  under it slows it exactly as it slows you (`wade`: down to `SWIM_SPEED` over deep water, while
+  you swim). That is what keeps runners able to escape. It never goes under water; over a
+  swimmer it comes in low, no more than 2.3 m above your feet.
 - **Chase**: it screams, then lunges at 9 m/s, but only while you keep looking at it and never
   inside 7 m (longer when first seen from far off). Seen from further than 25 m, it then comes at
   8 m/s until it is within 25 m (at most 12 s; it does not give up meanwhile). After that it
@@ -242,7 +247,16 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
 
 `npm test` models the player as a 2×2-cell footprint (radius 0.28 m cannot pass a 1-cell gap) and
 checks, per zone: all portals mutually reachable, and every node reachable by generous moves can
-walk back. On two-storey levels a node is a footprint *on one storey*; you can only change
+walk (or swim) back.
+
+**Swimming** (`genlib.js`; the same rule in the test, `nav.js` and `player.js`). Water more than
+`SWIM` (1.3 m) deep over the floor carries you: a footprint stands on `support(F, wat)`, the floor
+or the water surface minus `SWIM`, so you float with your eyes about 0.3 m above the surface and
+need 0.45 m of headroom over it. You swim at `SWIM_SPEED` (75%) of your pace on land (running and
+fear still count); wading slows you down to that and no further (`wade`). You get out of deep
+water by swimming into an edge whose floor is at most `CLIMB` (0.3 m, a riser) above the surface:
+in the model, a swim node may step to a valid node two cells off (or one) whose floor is no
+higher than that. Getting in is a drop, as anywhere. On two-storey levels a node is a footprint *on one storey*; you can only change
 storey where the two spaces are not both present in a shared cell (i.e. by stairs or escalator,
 never through a deck), and every upper landing (a portal with `up`) must have a way down.
 Things learned the hard way:
@@ -257,9 +271,22 @@ Things learned the hard way:
 - Round shapes: give each ring of a dome or pool one riser (`ceil(R - dist)`), which is
   walkable by construction. Free-form water or sunken areas can use `fillTraps` to fill back
   anything a 2×2 footprint could not leave.
-- Anything with sheer sides (canals) needs a ford: a place where the bed rises in risers.
+- Deep water (over `SWIM`) may have sheer sides, since you can climb out onto any floor up to
+  `CLIMB` above it; but the model only climbs out across a *straight* edge (a 2×2 swim footprint
+  and a 2×2 dry one side by side), so cut flooded runs square across a straight stretch, keep any
+  floor you climb onto at least two cells deep, and put openings into round pools or moats due
+  north, south, east or west of their centre, where a round edge runs straight for a few cells.
+- Water you can stand in (wading) is reached by risers, or lies next to deep water at the same
+  level: a sheer-sided wading pit is a trap. So is a one-cell sliver of dry floor between two
+  flooded stretches; flood it.
+- Carved archetypes keep clear of vestibules (`interior` in arch-baths.js), and every doorway's
+  way in must meet the network squarely, at least two cells wide: a one-cell contact is pruned.
+  `build` ends with `seal`, the test's own model run on the zone alone, which fills back pockets a
+  body could get into but not out of; it should find nothing (`SEALED` counts), so treat a fill
+  as a bug to fix at the source.
 - After touching `worldgen.js` or an `arch-*.js` file, run `npm test` (pass a larger radius, e.g. `node
-  test/gen.test.mjs 14`, for more coverage) and dump a few zones to look at them.
+  test/gen.test.mjs 14`, for more coverage) and dump a few zones to look at them (`TRAPS=1` shows
+  where the trap footprints are).
 
 ## Adding things
 
@@ -267,7 +294,8 @@ Things learned the hard way:
   file (or `ARCH` in worldgen for shared ones), give it a weight in `LEVELS[n].arch` (and an
   entry in `SIZEW` if it should prefer big or small zones). Use `c.keep`/`c.anyKeep` to stay out
   of vestibules, `c.panel`/`c.lightGrid` for fixtures (validated later), `addWater` where there
-  is water.
+  is water. On the baths, an archetype carved out of solid draws on a `Plan` and finishes with
+  `ensure` (prune, reconnect stray doorways) and `build` (cells, then `seal`).
 - **Level**: add an entry to `LEVELS` (worldgen), `LOOK` and a `UV_SCALE` row plus a `paint`
   branch (materials, textures), `AMBIENT`/`BOUNCE`/`GAIN` entries in chunkgen, an ambience
   branch and event set in `audio` (plus its per-level arrays in `update`: cue gain, reverb, event timing), a `SURFACE` row in `main.js`,

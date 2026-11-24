@@ -1,7 +1,10 @@
 // Headless checks for the generator: every portal of every zone must be mutually reachable on
 // foot, and nowhere you can fall into may be impossible to walk back out of (pits excepted).
 // On two-storey levels every landing of the upper storey must also have a way down.
-import { World, LEVELS, B, STEP, PIT_DEPTH } from '../src/worldgen.js';
+// Water too deep to stand in is swum (src/genlib.js): a body rests on it SWIM under the surface,
+// and may climb out onto any floor at most CLIMB above the surface.
+import { World, LEVELS, B, STEP, PIT_DEPTH, NOWATER } from '../src/worldgen.js';
+import { SWIM, CLIMB, support } from '../src/genlib.js';
 
 const EYE = 1.75, UP = 0.3 + 1e-4;
 
@@ -9,7 +12,7 @@ function analyze(world, zd) {
   const d = world.getData(zd);
   const M = 3, W = d.W + 2 * M, D = d.D + 2 * M, N = W * D;
   const reg = world.fillRegion(d.gx0 - M, d.gz0 - M, W, D);
-  const F = reg.F, C = reg.C, two = !!reg.F2, F2 = reg.F2, C2 = reg.C2, NL = two ? 2 : 1;
+  const F = reg.F, C = reg.C, wat = reg.wat, two = !!reg.F2, F2 = reg.F2, C2 = reg.C2, NL = two ? 2 : 1;
   const allow = new Uint8Array(N);
   for (let z = 0; z < d.D; z++) for (let x = 0; x < d.W; x++) allow[x + M + (z + M) * W] = 1;
   const anchors = [], upper = [];
@@ -28,14 +31,18 @@ function analyze(world, zd) {
   }
   for (let i = 0; i < N; i++) if (!allow[i]) { F[i] = C[i] = 1e4; if (two) F2[i] = C2[i] = 1e4; }
   // a node is a 2x2-cell footprint on one storey: index = position + storey * N. Where a cell
-  // has no second storey its single space serves both.
-  const valid = new Uint8Array(N * 2), stand = new Float32Array(N * 2), head = new Float32Array(N * 2);
+  // has no second storey its single space serves both. A body stands on the highest thing under
+  // it (floor, or deep water: then it swims). The water is in the lower space only.
+  const valid = new Uint8Array(N * 2), stand = new Float32Array(N * 2), head = new Float32Array(N * 2), swim = new Uint8Array(N * 2);
   const dbl = (i) => two && F2[i] < 5000;
   for (let l = 0; l < NL; l++) for (let z = 0; z < D - 1; z++) for (let x = 0; x < W - 1; x++) {
     const i = x + z * W, f = [], c = [];
-    let any2 = false;
+    let any2 = false, floor = -1e9;
     for (const j of [i, i + 1, i + W, i + W + 1]) {
-      if (dbl(j)) { any2 = true; f.push(l ? F2[j] : F[j]); c.push(l ? C2[j] : C[j]); } else { f.push(F[j]); c.push(C[j]); }
+      const up = l && dbl(j), fj = up ? F2[j] : F[j];
+      if (dbl(j)) any2 = true;
+      f.push(support(fj, up ? NOWATER : wat[j])); c.push(up ? C2[j] : C[j]);
+      floor = Math.max(floor, fj);
     }
     if (l && !any2) continue;
     const fmax = Math.max(...f), cmin = Math.min(...c);
@@ -44,13 +51,14 @@ function analyze(world, zd) {
     // every side-by-side pair must be a climbable step (diagonals may differ by two steps)
     if (Math.abs(f[0] - f[1]) > UP || Math.abs(f[2] - f[3]) > UP || Math.abs(f[0] - f[2]) > UP || Math.abs(f[1] - f[3]) > UP) continue;
     if (cmin - fmax < EYE) continue;
-    valid[i + l * N] = 1; stand[i + l * N] = fmax; head[i + l * N] = cmin;
+    valid[i + l * N] = 1; stand[i + l * N] = fmax; head[i + l * N] = cmin; swim[i + l * N] = fmax > floor + 1e-3 ? 1 : 0;
   }
   const edge = (a, b, dist, generous) => {
     if (!valid[a] || !valid[b]) return false;
-    if (dist === 1) return generous || head[b] >= stand[a] + EYE - 1e-3;
-    if (generous) return stand[b] <= stand[a] + UP && (!two || head[b] > stand[a]);   // never through a deck
-    return stand[b] < stand[a] && head[b] >= stand[a] + EYE;
+    const out = swim[a] && stand[b] <= stand[a] + SWIM + CLIMB;   // climbing out of the water onto a ledge
+    if (dist === 1) return generous || out || head[b] >= stand[a] + EYE - 1e-3;
+    if (generous) return (out || stand[b] <= stand[a] + UP) && (!two || head[b] > stand[a]);   // never through a deck
+    return out || (stand[b] < stand[a] && head[b] >= stand[a] + EYE);
   };
   // do the footprints at position a and at a + (dx, dz) share a cell that has two storeys?
   const sharedDouble = (a, dx, dz) => {
@@ -93,20 +101,22 @@ function analyze(world, zd) {
   A.forEach((a, k) => { if (!R[a] || !Bk[a]) errs.push(`portal ${k} (side ${d.ports[k].side}, ${d.ports[k].kind}) not connected fwd=${R[a]} back=${Bk[a]}`); });
   AU.forEach((a, k) => { if (!Bk[a]) errs.push(`upper landing ${k} has no way down`); });
   let traps = 0, first = null;
-  for (let i = 0; i < N * 2; i++) if (G[i] && !Bk[i]) { traps++; if (first === null) first = i; }
+  const trap = new Uint8Array(N);
+  for (let i = 0; i < N * 2; i++) if (G[i] && !Bk[i]) { traps++; if (first === null) first = i; trap[i % N] = 1; }
   if (traps) { const fp = first % N; errs.push(`${traps} trap nodes, first at local (${(fp % W) - M}, ${((fp / W) | 0) - M}) storey ${first >= N ? 2 : 1} stand=${stand[first].toFixed(2)} base=${zd.base.toFixed(2)}`); }
   let reach = 0, open = 0, reach2 = 0;
   for (let i = 0; i < N * 2; i++) { if (valid[i]) open++; if (R[i]) { reach++; if (i >= N) reach2++; } }
-  return { errs, reach, open, reach2, reg, W, D, M };
+  return { errs, reach, open, reach2, reg, W, D, M, trap };
 }
 
-export function dump(world, zd, up = false) {
+export function dump(world, zd, up = false, res = null) {
   const d = world.getData(zd);
   const rows = [];
   for (let z = 0; z < d.D; z++) {
     let s = '';
     for (let x = 0; x < d.W; x++) {
       const i = x + z * d.W, f = d.F[i];
+      if (res && res.trap && res.trap[x + res.M + (z + res.M) * res.W]) { s += 'T'; continue; }   // a trap footprint starts here
       if (up) {   // second storey: floor height above base in half metres (base 36), lights as * / o
         if (f > 5000) s += '#';
         else if (!d.F2 || d.F2[i] > 5000) s += d.C[i] - f < 1.5 ? '=' : ' ';
@@ -118,7 +128,7 @@ export function dump(world, zd, up = false) {
       else if (d.emi[i] > 0) s += d.emi[i] < 0.1 ? 'o' : '*';
       else if (d.dd[i]) s += 'D';
       else if (d.C[i] - f < 1.5) s += '=';
-      else if (d.wat[i] > f && !process.env.NOW) s += '~';
+      else if (d.wat[i] > f && !process.env.NOW) s += d.wat[i] - f > SWIM ? '%' : '~';   // deep enough to swim in, or wading
       else {
         const k = Math.round((f - zd.base) / STEP);
         s += k === 0 ? (d.C[i] - f < 2.3 ? ':' : d.F2 && d.F2[i] < 5000 ? ',' : '.') : k > 0 ? (k < 10 ? String(k) : '^') : (k > -27 ? String.fromCharCode(96 - k) : ' ');
@@ -133,10 +143,11 @@ const args = process.argv.slice(2);
 if (args[0] === 'dump') {
   const w = new World(+args[1], +(args[4] ?? 1234));
   const zd = w.zoneAt(+args[2], +args[3]);
-  console.log(zd.arch, 'base', zd.base.toFixed(2), 'H', zd.H, 'size', zd.bw, zd.bh, 'flood', zd.flood);
-  console.log(dump(w, zd));
+  console.log(zd.arch, 'base', zd.base.toFixed(2), 'H', zd.H, 'size', zd.bw, zd.bh);
+  const res = analyze(w, zd);
+  console.log(dump(w, zd, false, process.env.TRAPS ? res : null));
   if (w.cfg.layers) console.log('\nsecond storey:\n' + dump(w, zd, true));
-  console.log(analyze(w, zd).errs);
+  console.log(res.errs);
 } else if (args[0] === 'find') {
   const w = new World(+args[1], +(args[3] ?? 1234));
   for (let bj = -12; bj < 12; bj++) for (let bi = -12; bi < 12; bi++) { const zd = w.zoneAt(bi, bj); if (zd.arch === args[2]) console.log(bi, bj, zd.bw, zd.bh); }

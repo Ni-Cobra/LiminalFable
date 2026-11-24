@@ -14,6 +14,16 @@ export const SLAB = 0.4;      // thickness of the deck between two storeys
 // texture layers shared by convention between levels
 export const LAYER = { PLASTER: 5, DOOR: 8, DARK: 9, SPECIAL: 10, SKY: 11, LIGHT: 15 };
 
+// Swimming (the same rules in player.js, nav.js and test/gen.test.mjs). Water more than SWIM deep
+// over the floor carries a body: it swims with its feet SWIM under the surface (its head clear of
+// it), at SWIM_SPEED of its pace on land, and can climb out onto any floor at most CLIMB above the
+// surface (as high as a stair riser). Wading never slows you down more than swimming does.
+export const SWIM = 1.3, CLIMB = 0.3, SWIM_SPEED = 0.75;
+// what a body rests on in a cell with floor f and water w: the floor, or the water if it is too deep
+export const support = (f, w) => (w - SWIM > f ? w - SWIM : f);
+// your pace in water this deep, as a share of your pace on land
+export const wade = (depth) => Math.max(SWIM_SPEED, 1 - 0.5 * Math.min(1, depth / 1.1));
+
 // ------------------------------------------------------------------------------------------
 // Zone generation context
 // ------------------------------------------------------------------------------------------
@@ -148,27 +158,33 @@ export function walkable(h, W, D) {
   return h;
 }
 
-// Fill back any sunken cell that a 2x2 footprint could not walk out of one riser at a time
-// (the same model as test/gen.test.mjs, without ceilings).
+// Fill back any sunken cell that a 2x2 footprint could not walk (or swim and climb) out of one
+// riser at a time (the same model as test/gen.test.mjs, without ceilings).
 export function fillTraps(c, fm) {
-  const { W, D, F, base } = c, n = W * D, UP = STEP + 0.06;
+  const { W, D, F, wat, base } = c, n = W * D, UP = STEP + 0.06;
+  const E = new Float32Array(n);   // what a body rests on: the floor, or water too deep to stand in
+  for (let i = 0; i < n; i++) E[i] = support(F[i], wat[i]);
   const fits = (i) => {
-    const a = F[i], b = F[i + 1], d = F[i + W], e = F[i + W + 1];
+    const a = E[i], b = E[i + 1], d = E[i + W], e = E[i + W + 1];
     return a < 5000 && b < 5000 && d < 5000 && e < 5000 && Math.abs(a - b) <= UP && Math.abs(d - e) <= UP && Math.abs(a - d) <= UP && Math.abs(b - e) <= UP;
   };
+  const top = (i) => Math.max(E[i], E[i + 1], E[i + W], E[i + W + 1]);
+  const swims = (i) => top(i) > Math.max(F[i], F[i + 1], F[i + W], F[i + W + 1]) + 1e-3;
   const ok = new Uint8Array(n), seen = new Uint8Array(n), q = [];
   for (let z = 0; z < D - 1; z++) for (let x = 0; x < W - 1; x++) {
     const i = x + z * W;
-    if (fits(i) && Math.min(F[i], F[i + 1], F[i + W], F[i + W + 1]) >= base - 0.01) { seen[i] = 1; q.push(i); }
+    if (fits(i) && Math.min(E[i], E[i + 1], E[i + W], E[i + W + 1]) >= base - 0.01) { seen[i] = 1; q.push(i); }
   }
   while (q.length) {
     const i = q.pop(), x = i % W, z = (i / W) | 0;
     ok[i] = ok[i + 1] = ok[i + W] = ok[i + W + 1] = 1;
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]]) {
       const nx = x + dx, nz = z + dz;
       if (nx < 0 || nz < 0 || nx >= W - 1 || nz >= D - 1) continue;
       const j = nx + nz * W;
-      if (!seen[j] && fits(j)) { seen[j] = 1; q.push(j); }
+      if (seen[j] || !fits(j)) continue;
+      // next door it is a riser; two cells off, a swimmer in j climbing out onto i
+      if (Math.abs(dx + dz) === 1 || (swims(j) && top(i) <= top(j) + SWIM + CLIMB)) { seen[j] = 1; q.push(j); }
     }
   }
   for (let i = 0; i < n; i++) if (!ok[i] && F[i] < base - 0.01) { F[i] = base; c.wat[i] = NOWATER; if (fm !== undefined) c.fm[i] = fm; }

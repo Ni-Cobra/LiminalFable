@@ -38,8 +38,9 @@ Each level hides a rare way out. Listen for it. Pausing works, mostly.
   a door/opening/grand portal derived from a hash of the edge, with a stair vestibule when the
   two sides sit at different heights.
 - Each level generates differently, not just looks different (`src/arch-*.js`): the offices are a
-  lattice of rooms; the baths have no doors, with round pools under domes, canals, curved halls
-  and a flooded cistern; the mall is flat with two storeys around skylit voids and escalators;
+  lattice of rooms; the baths are carved out of solid, with no doors: bending tiled corridors,
+  lap pools, ring corridors, changing cubicles, pools stepping down weir by weir, and water
+  deep enough that you have to swim; the mall is flat with two storeys around skylit voids and escalators;
   the estate has no zone walls, just streets, and houses standing inside the hall under a painted
   sky.
 - `src/chunkgen.js` — bakes lighting per block (each fixture is ray-tested through the cells, per

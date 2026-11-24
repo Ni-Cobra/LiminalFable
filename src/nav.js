@@ -4,13 +4,17 @@
 // Walking (the default) is the model test/gen.test.mjs checks the generator against: a body is a
 // 2x2-cell footprint standing on one storey; it may step to the next footprint if the floors are
 // within a riser of each other and there is headroom, and may drop off an edge it could not
-// climb. So anything the player can walk to, this can route to — and nothing else.
+// climb. In water too deep to stand in it swims (genlib.js: it rests SWIM under the surface, goes
+// at SWIM_SPEED, so routes count those steps as longer) and may climb out onto any floor at most
+// CLIMB above the surface. So anything the player can walk or swim to, this can route to — and
+// nothing else.
 //
 // Flying (`{ fly: true }`) is for a body that is carried through the air: a node is a 2x2
 // footprint with an open band at least GAP tall (on either storey), and it may move to the next
-// footprint if the two bands overlap by GAP. Pits, water, railings, stairs and the voids between
-// storeys are all just air; walls, windows and floor slabs are not.
-import { CELL } from './genlib.js';
+// footprint if the two bands overlap by GAP. Pits, railings, stairs and the voids between storeys
+// are all just air; walls, windows and floor slabs are not, and the band starts at the surface of
+// any water (it flies over water, never through it).
+import { CELL, SWIM, CLIMB, SWIM_SPEED, support } from './genlib.js';
 
 const WS = 256, WN = WS * WS;          // the search window, in cells (128 m square)
 const BODY = 1.75, UP = 0.3 + 1e-4;
@@ -27,7 +31,7 @@ export class Nav {
     this.stamp = 1;
     // per node (footprint position x storey): validity cache and search state
     this.vs = new Uint32Array(WN * 2); this.ok = new Uint8Array(WN * 2);
-    this.stand = new Float32Array(WN * 2); this.head = new Float32Array(WN * 2); this.dbl = new Uint8Array(WN * 2);
+    this.stand = new Float32Array(WN * 2); this.head = new Float32Array(WN * 2); this.dbl = new Uint8Array(WN * 2); this.swim = new Uint8Array(WN * 2);
     this.gs = new Uint32Array(WN * 2); this.g = new Float32Array(WN * 2); this.f = new Float32Array(WN * 2);
     this.from = new Int32Array(WN * 2); this.closed = new Uint8Array(WN * 2);
     this.heap = new Int32Array(WN * 2); this.hn = 0;
@@ -61,6 +65,7 @@ export class Nav {
         const i = cs.ci;
         let f = c.F[i], h = c.C[i];
         if (f > 5000) return false;
+        if (c.wat[i] > f) f = c.wat[i];
         if (c.F2 && c.F2[i] < 5000) { any2 |= 1 << k; if (l) { f = c.F2[i]; h = c.C2[i]; } }
         if (f > lo) lo = f;
         if (h < hi) hi = h;
@@ -69,31 +74,33 @@ export class Nav {
       this.ok[id] = 1; this.stand[id] = lo; this.head[id] = hi; this.dbl[id] = any2;
       return true;
     }
-    let fmax = -1e9, fmin = 1e9, cmin = 1e9, any2 = 0, pit = 0;
+    let fmax = -1e9, floor = -1e9, cmin = 1e9, any2 = 0, pit = 0;
     const fl = [0, 0, 0, 0];
     for (let k = 0; k < 4; k++) {
       const c = cs.cell(this.ox + x + (k & 1), this.oz + z + (k >> 1));
       if (!c) return false;
       const i = cs.ci;
-      let f = c.F[i], h = c.C[i];
+      let f = c.F[i], h = c.C[i], w = c.wat[i];
       if (f > 5000) return false;
-      if (c.F2 && c.F2[i] < 5000) { any2 |= 1 << k; if (l) { f = c.F2[i]; h = c.C2[i]; } }
+      if (c.F2 && c.F2[i] < 5000) { any2 |= 1 << k; if (l) { f = c.F2[i]; h = c.C2[i]; w = -1e4; } }
       if (c.zone && f < c.zone.base - 40) pit = 1;
+      if (f > floor) floor = f;
+      f = support(f, w);   // the floor, or the water if it is too deep to stand in
       fl[k] = f;
       if (f > fmax) fmax = f;
-      if (f < fmin) fmin = f;
       if (h < cmin) cmin = h;
     }
     if ((l && !any2) || pit) return false;
     if (Math.abs(fl[0] - fl[1]) > UP || Math.abs(fl[2] - fl[3]) > UP || Math.abs(fl[0] - fl[2]) > UP || Math.abs(fl[1] - fl[3]) > UP) return false;
     if (cmin - fmax < BODY) return false;
-    this.ok[id] = 1; this.stand[id] = fmax; this.head[id] = cmin; this.dbl[id] = any2;
+    this.ok[id] = 1; this.stand[id] = fmax; this.head[id] = cmin; this.dbl[id] = any2; this.swim[id] = fmax > floor + 1e-3 ? 1 : 0;
     return true;
   }
   // may a body on node a move to node b = a + (dx, dz)? (b must be valid)
   edge(a, b, dx, dz, dist) {
     if (this.fly) return Math.min(this.head[a], this.head[b]) - Math.max(this.stand[a], this.stand[b]) >= GAP;
     if (((a ^ b) & 1) && this.shared(a, dx, dz)) return false;       // never change storey inside a cell
+    if (this.swim[a] && this.stand[b] <= this.stand[a] + SWIM + CLIMB) return true;   // climbing out of the water
     if (dist === 1) return this.head[b] >= this.stand[a] + BODY - 1e-3 && this.stand[b] <= this.stand[a] + 0.45;
     return this.stand[b] < this.stand[a] - 0.01 && this.head[b] >= this.stand[a] + BODY;   // a drop
   }
@@ -182,7 +189,7 @@ export class Nav {
           const b = (bx + bz * WS) * 2 + l;
           if (this.gs[b] === st && this.closed[b]) continue;
           if (!this.edge(a, b, dx, dz, dist)) continue;
-          const g = this.g[a] + dist;
+          const g = this.g[a] + (!this.fly && this.swim[b] ? dist / SWIM_SPEED : dist);   // swimming is slower
           if (this.gs[b] === st && this.g[b] <= g) continue;
           this.gs[b] = st; this.closed[b] = 0; this.g[b] = g; this.from[b] = a; this.f[b] = g + this.h(b);
           this.push(b);
@@ -193,7 +200,7 @@ export class Nav {
   }
   finish() {
     const out = [];
-    for (let id = this.goal; id >= 0; id = this.from[id]) out.push({ x: this.wx(id), z: this.wz(id), y: this.stand[id], h: this.head[id] });
+    for (let id = this.goal; id >= 0; id = this.from[id]) out.push({ x: this.wx(id), z: this.wz(id), y: this.stand[id], h: this.head[id], swim: !this.fly && this.swim[id] === 1 });
     out.reverse();
     this.path = out;
     this.state = 'done';
@@ -240,6 +247,7 @@ export class Nav {
         if (!c) return false;
         const i = cs.ci;
         let f = c.F[i], h = c.C[i];
+        if (c.wat[i] > f) f = c.wat[i];   // it flies over water, never in it
         if (c.F2 && c.F2[i] < 5000 && (f > 5000 || y > h)) {
           const f2 = c.F2[i], h2 = c.C2[i];
           if (f > 5000 || y >= f2 || y - h > f2 - y) { f = f2; h = h2; }   // the upper space is the one y is in, or nearer
@@ -262,7 +270,7 @@ export class Nav {
       const c = cs.cell(gx, gz);
       if (!c) return false;
       const i = cs.ci;
-      if (ylo >= c.F[i] && yhi <= c.C[i]) continue;
+      if (ylo >= c.F[i] && ylo >= c.wat[i] && yhi <= c.C[i]) continue;
       if (c.F2 && ylo >= c.F2[i] && yhi <= c.C2[i]) continue;
       return false;
     }

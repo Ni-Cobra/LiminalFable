@@ -45,9 +45,11 @@ export const LEVELS = [
     portals: [['door', 30, 2, 2], ['opening', 32, 3, 6], ['wide', 24, 8, 16], ['grand', 14, 20, 30]],
     patterns: [34, 18, 24, 24],
   },
-  { // 1 — tile, water, daylight wells: round pools, canals, curved halls; no doors anywhere
+  { // 1 — tile, water, daylight wells: corridors carved out of solid, lap pools, ring corridors,
+    // cubicles, cascades; rarer big rooms (round pools, canals, cisterns); no doors anywhere, and
+    // most of the water is over your head
     water: true, levelAmp: 1.4,
-    arch: [['baths', 18], ['canals', 15], ['meander', 16], ['cistern', 8], ['plinths', 11], ['terrace', 12], ['hills', 10], ['arcade', 8]],
+    arch: [['corridors', 24], ['lanes', 13], ['rings', 11], ['cubicles', 11], ['cascade', 9], ['meander', 9], ['canals', 8], ['baths', 6], ['cistern', 4]],
     startArch: 'startpool', exitArch: 'ascent', start: 'pool',
     palettes: [
       [{ floor: 0, floor2: 7, basin: 1, wall: 2, wall2: 3, ceil: 4 }, 42],
@@ -58,8 +60,8 @@ export const LEVELS = [
     lightCols: [[0.9, 1.0, 1.1], [0.25, 0.95, 0.85], [1.0, 0.8, 0.55], [1, 1, 1]],
     lightColW: [[0, 70], [2, 18], [1, 12]],
     fakeDoors: {},
-    portals: [['opening', 28, 4, 6], ['wide', 44, 8, 16], ['grand', 28, 18, 30]],
-    patterns: [26, 22, 26, 26],
+    portals: [['opening', 52, 3, 5], ['wide', 36, 6, 10], ['grand', 12, 14, 20]],
+    patterns: [46, 6, 24, 24],
   },
   { // 2 — a shopping mall after hours: flat, two storeys, galleries around skylit voids
     water: true, levelAmp: 0, layers: true, upper: 4.0, upP: 0.65, plinthUp: 0.5,
@@ -99,6 +101,7 @@ export const LEVELS = [
 const SIZEW = {
   void: [0.25, 1, 4], cistern: [0.25, 1, 4], pillars: [1, 1.6, 1.6], hills: [1, 1.6, 1.6],
   anchor: [0.5, 1.2, 2], close: [0, 0, 6], hall: [1, 1.5, 0.5], park: [0.6, 1, 2.5], carpark: [1, 1, 0.4],
+  baths: [1, 0.7, 0.5], lanes: [1, 1.4, 0.8], rings: [1.3, 0.8, 0.5], cascade: [0.3, 1.6, 1.2],
 };
 
 const stairsCount = (delta) => Math.max(0, Math.ceil(Math.abs(delta) / STEP - 1e-6) - 1);
@@ -527,59 +530,6 @@ ARCH.pitroom = {
   },
 };
 
-// Level 1 arrival: a pool under the dark shaft you fell from.
-ARCH.startpool = {
-  H: () => 4.6,
-  gen(c, r) {
-    const { base } = c;
-    const x0 = 19, z0 = 20, w = 24, d = 20, mag = 6, wl = base - 0.05;
-    for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) {
-      const i = c.i(x, z);
-      c.F[i] = base - mag * STEP; c.fm[i] = c.pal.basin;
-    }
-    for (let k = 1; k <= mag; k++) for (let t = 0; t < 6; t++) { const i = c.i(x0 + k - 1, z0 + 7 + t); c.F[i] = base - k * STEP; }
-    for (let k = 1; k <= mag; k++) for (let t = 0; t < 5; t++) { const i = c.i(x0 + 12 + t, z0 + d - k); c.F[i] = Math.max(c.F[i], base - k * STEP); }
-    addWater(c, wl);
-    const sx = x0 + (w >> 1) - 2, sz = z0 + (d >> 1) - 2;
-    for (let z = sz; z < sz + 4; z++) for (let x = sx; x < sx + 4; x++) { const i = c.i(x, z); c.C[i] = base + 60; c.wm[i] = LAYER.DARK; c.cm[i] = LAYER.DARK; }
-    for (const [x, z] of [[8, 8], [40, 8], [8, 40], [40, 40], [24, 8], [8, 26], [42, 28], [26, 44]])
-      c.light(x - 2, z - 2, 4, 4, { dead: false, well: 1.2, E: 1.25 });
-    for (const [x, z] of [[14, 14], [36, 14], [14, 40], [36, 42]]) if (!c.anyKeep(x - 1, z - 1, x + 3, z + 3)) c.fillSolid(x, z, x + 2, z + 2);
-  },
-};
-
-// Level 1 exit: a dark, ankle-deep hall and a stair climbing into white.
-ARCH.ascent = {
-  H: () => 3.6,
-  gen(c, r) {
-    const { W, D, base } = c;
-    for (let i = 0; i < W * D; i++) if (!c.keep[i]) { c.F[i] = base - STEP; c.wat[i] = base - 0.05; c.fm[i] = c.pal.basin; }
-    for (const [x, z, k] of c.world.ascentCells(c.zd.bx, c.zd.bz)) {
-      const i = c.i(x, z), kk = Math.min(k, 22);
-      c.F[i] = base - STEP + kk * 0.25; c.C[i] = Math.max(base + c.H, c.F[i] + 3.0);
-      c.wat[i] = NOWATER; c.fm[i] = kk > 9 ? LAYER.SPECIAL : c.pal.floor;
-      if (kk > 9) { c.wm[i] = LAYER.SPECIAL; c.cm[i] = LAYER.SPECIAL; }
-    }
-    const cells = c.world.ascentCells(c.zd.bx, c.zd.bz);
-    for (let k = 9; k <= 25; k += 4) {
-      const [x, z] = cells[(k - 1) * 4 + 1];
-      const [x2, z2] = cells[(k - 1) * 4 + 2];
-      c.light(Math.min(x, x2), Math.min(z, z2), x === x2 ? 1 : 2, x === x2 ? 2 : 1, { dead: false, col: 3, E: 0.4 + (k - 9) * 0.3, well: 0, emi: 2 + k * 0.5 });
-    }
-    for (let k = 0; k < 3; k++) c.panel(r.int(6, W - 6), r.int(6, D - 6), { dead: false, col: 1, E: 0.35, floor: true, well: 0, size: [2, 2] });
-  },
-};
-
-// Sink the plain floor a step and cover it with a film of water (tile level only).
-function flood(c) {
-  const n = c.W * c.D, wl = c.base - 0.05;
-  for (let i = 0; i < n; i++) {
-    if (c.keep[i] || c.F[i] > 5000) continue;
-    if (Math.abs(c.F[i] - c.base) < 0.01) { c.F[i] = c.base - STEP; c.fm[i] = c.pal.basin; }
-    if (c.F[i] < wl - 0.04) c.wat[i] = wl;
-  }
-}
-
 // Doors that lead nowhere: a door leaf painted on a straight piece of wall.
 function fakeDoors(c, r, p) {
   const { W, D, F, C, base } = c;
@@ -766,7 +716,6 @@ export class World {
       deadP: mood < 0.2 ? r.range(0.3, 0.6) : mood < 0.5 ? r.range(0.05, 0.2) : 0.03,
       flickP: mood < 0.3 ? r.range(0.08, 0.25) : r() < 0.25 ? 0.05 : 0,
       lsize: [2, 2], lwell: 0,
-      flood: false,
       two: !!cfg.upper && H >= cfg.upper + 2.4,   // tall enough to carry the level's second storey
     };
     if (lv === 0) zd.lsize = r.pick([[2, 2], [2, 2], [1, 4], [4, 1], [2, 4]]);
@@ -774,7 +723,6 @@ export class World {
       const wells = r() < 0.6;
       zd.lsize = wells ? r.pick([[4, 4], [4, 4], [2, 6], [6, 6]]) : [2, 2];
       zd.lwell = wells ? r.pick([0.8, 1.2, 1.6]) : 0;
-      zd.flood = !isExit && !isStart && ['pillars', 'arcade'].includes(arch) && r() < 0.55;
       if (pal.floor === 6) { zd.lightP *= 0.5; zd.lightCol = r.pick([1, 1, 2]); }
     } else if (lv === 2) zd.lsize = r.pick([[2, 2], [2, 2], [2, 4], [4, 2]]);
     if (arch === 'void') { zd.deadP = 0; }
@@ -881,7 +829,6 @@ export class World {
       else c.markKeep(p.a - 2, D - 3, p.a + p.w + 2, D, v);
     }
     ARCH[zd.arch].gen(c, r);
-    if (zd.flood) flood(c);
     // vestibules stay clear and level
     const U = cfg.upper ? base + cfg.upper : 0;
     for (let i = 0; i < W * D; i++) if (c.keep[i]) {

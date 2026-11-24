@@ -1,8 +1,9 @@
 // Headless check for src/nav.js: the route finder must agree with the generator's own
-// guarantee. In every zone tested, each portal has to be reachable on foot from the first one,
-// and the returned route may only take steps a body could take.
+// guarantee. In every zone tested, each portal has to be reachable on foot (or swimming) from the
+// first one, and the returned route may only take steps a body could take.
 import { World, LEVELS, B, CELL } from '../src/worldgen.js';
 import { Nav } from '../src/nav.js';
+import { SWIM, CLIMB } from '../src/genlib.js';
 import { Cells } from './lib/cells.mjs';
 
 let bad = 0, total = 0, steps = 0, worst = 0;
@@ -32,7 +33,8 @@ for (const seed of [1234, 99, 4242]) for (let level = 0; level < LEVELS.length; 
       const P = nav.path;
       for (let i = 1; i < P.length; i++) {
         const hop = Math.abs(P[i].x - P[i - 1].x) + Math.abs(P[i].z - P[i - 1].z), rise = P[i].y - P[i - 1].y;
-        if (hop > 2 * CELL + 1e-6 || rise > 0.46 || (hop > CELL + 1e-6 && rise >= 0)) { bad++; console.log(`seed ${seed} L${level} zone ${zd.key}: impossible step in route`, P[i - 1], P[i]); break; }
+        const out = P[i - 1].swim && rise <= SWIM + CLIMB + 1e-4;   // a swimmer climbing out onto a ledge
+        if (hop > 2 * CELL + 1e-6 || (!out && (rise > 0.46 || (hop > CELL + 1e-6 && rise >= 0)))) { bad++; console.log(`seed ${seed} L${level} zone ${zd.key}: impossible step in route`, P[i - 1], P[i]); break; }
       }
     }
   }
