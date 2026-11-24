@@ -1,7 +1,19 @@
 // Everything you hear is synthesised: tube hum that follows the light, room tone, footsteps per
-// surface, swimming, water, far-off events, a faint tune from somewhere else, and the pull of the exit
-// (a drone from the pit, a chord from the stair, a motor from the escalator, the tune from the house).
+// surface, swimming, water, far-off events, a faint tune from somewhere else, the mall's music
+// coming down from its ceiling speakers, and the pull of the exit (a drone from the pit, a chord
+// from the stair, a motor from the escalator, the tune from the house).
 // The thing that hunts you has its own voice (voice.js); what is here of it is your own pulse.
+
+// The mall's PA, somewhere far above: a slow, soft progression on an electric piano over a pad
+// (F major, with the minor iv where it should resolve), now and then a few notes of a tune. MIDI
+// notes: [bass, chord]. It is never quite in tune with itself.
+const CHORDS = [
+  [41, [53, 57, 60, 64]], [38, [53, 57, 60, 64]], [46, [53, 57, 58, 62]], [36, [53, 55, 58, 62]],
+  [41, [53, 57, 60, 64]], [45, [52, 55, 60, 64]], [46, [53, 57, 58, 62]], [46, [53, 55, 58, 61]],
+];
+const MELODY = [65, 67, 69, 72, 74, 77];
+const BEAT = 0.95;   // seconds; a chord lasts eight
+const midi = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
 export class GameAudio {
   constructor() {
@@ -156,14 +168,21 @@ export class GameAudio {
       // the lights: a thin mains hum
       A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
       keep(this.osc('sine', 100, 0.02, A.hum)); keep(this.osc('sine', 200.3, 0.005, A.hum)); keep(this.osc('sine', 50, 0.028, A.hum));
-      // fountains
-      A.water = ctx.createGain(); A.water.gain.value = 0; A.water.connect(out);
-      const ws = ctx.createGain(); ws.gain.value = 0.9; A.water.connect(ws); ws.connect(rs);
-      const mk = (f, q, base, r1, r2) => {
-        const h = keep(this.loop(this.white, 'bandpass', f, q, base, A.water));
-        keep(this.osc('sine', r1, base * 0.6, h.gain.gain)); keep(this.osc('sine', r2, base * 0.4, h.gain.gain));
-      };
-      mk(900, 0.8, 0.3, 0.23, 0.61); mk(2600, 1.2, 0.16, 0.37, 0.89); mk(5200, 1.5, 0.06, 0.71, 1.43);
+      // the music: through a cheap ceiling speaker (no bass, a honk in the middle), muffled by
+      // walls in the shops (update() sets both), and a long reverb of its own: it is far off
+      const M = (A.music = { t: ctx.currentTime + 4, n: Math.floor(Math.random() * CHORDS.length) });
+      M.bus = ctx.createGain(); M.bus.gain.value = 1;
+      const spk = ctx.createBiquadFilter(); spk.type = 'highpass'; spk.frequency.value = 340; spk.Q.value = 0.8;
+      const cone = ctx.createBiquadFilter(); cone.type = 'peaking'; cone.frequency.value = 1400; cone.Q.value = 1.1; cone.gain.value = 6;
+      M.lp = ctx.createBiquadFilter(); M.lp.type = 'lowpass'; M.lp.frequency.value = 900; M.lp.Q.value = 0.6;
+      M.out = ctx.createGain(); M.out.gain.value = 0;
+      M.bus.connect(spk); spk.connect(cone); cone.connect(M.lp); M.lp.connect(M.out);
+      const near = ctx.createGain(); near.gain.value = 0.25; M.out.connect(near); near.connect(out);
+      const hall = ctx.createConvolver(); hall.buffer = this.makeIR(5.5, 1.5, 0.45);
+      const far = ctx.createGain(); far.gain.value = 1.1; M.out.connect(hall); hall.connect(far); far.connect(out);
+      // a tape played too often: the pitch wanders, slowly and not quite evenly
+      M.wow = ctx.createGain(); M.wow.gain.value = 1;
+      keep(this.osc('sine', 0.29, 7, M.wow)); keep(this.osc('sine', 0.067, 13, M.wow));
       // the one escalator still running: motor and belt (update() adds the steps passing the comb)
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 190; lp.connect(A.cue);
       keep(this.osc('sawtooth', 49.6, 0.42, lp)); keep(this.osc('sawtooth', 99.5, 0.2, lp)); keep(this.osc('sine', 24.8, 0.3, A.cue));
@@ -460,6 +479,66 @@ export class GameAudio {
       }
     }
     if (lv === 3) { this.nextHome -= dt; if (this.nextHome <= 0) this.nextHome = this.tune(A.cue) + 1.5 + Math.random() * 3; }
+    if (A.music) {   // clear only out in the hallways; in a shop it comes through the wall; it stops for a chase
+      const m = s.music || 0, calm = Math.max(0, 1 - this.hbLevel * 1.6);
+      set(A.music.out.gain, (0.035 + 0.2 * Math.pow(m, 1.3)) * calm, 0.9);
+      set(A.music.lp.frequency, 420 + 2700 * Math.pow(m, 1.5), 0.7);
+      this.muzak(A.music, now);
+    }
+  }
+  // schedule the music a little ahead: a chord every eight beats
+  muzak(M, now) {
+    if (M.t < now - 1) M.t = now + 0.5;   // the page was asleep
+    while (M.t < now + 0.8) {
+      const [bass, chord] = CHORDS[M.n % CHORDS.length], t = M.t;
+      M.n++; M.t += BEAT * 8;
+      if (Math.random() < 0.06) continue;   // a bar where the tape drops out
+      for (const m of chord) this.mnote(M, 'pad', midi(m), t, BEAT * 8, 0.035);
+      chord.forEach((m, k) => this.mnote(M, 'ep', midi(m), t + k * 0.03, BEAT * 3.2, 0.05));
+      chord.forEach((m, k) => this.mnote(M, 'ep', midi(m), t + BEAT * 3.5 + k * 0.02, BEAT * 2.6, 0.03));
+      this.mnote(M, 'bass', midi(bass + 12), t, BEAT * 3, 0.09);
+      this.mnote(M, 'bass', midi(bass + 12), t + BEAT * 4, BEAT * 3, 0.07);
+      if (Math.random() < 0.45) {   // a few notes of a tune
+        let i = Math.floor(Math.random() * MELODY.length), tt = t + BEAT * (1 + Math.floor(Math.random() * 3));
+        for (let k = 2 + Math.floor(Math.random() * 4); k > 0 && tt < t + BEAT * 7.5; k--) {
+          this.mnote(M, 'mel', midi(MELODY[i]), tt, BEAT * 2, 0.045);
+          i = Math.max(0, Math.min(MELODY.length - 1, i + Math.floor(Math.random() * 5) - 2));
+          tt += BEAT * [1, 1, 1.5, 2][Math.floor(Math.random() * 4)];
+        }
+      }
+    }
+  }
+  // one note of it: 'ep' (a bell-ish FM piano), 'pad' (two detuned triangles, slow), 'bass', 'mel'
+  mnote(M, kind, f, t, dur, v) {
+    const ctx = this.ctx, g = ctx.createGain(), oscs = [];
+    const osc = (type, fr) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = fr; M.wow.connect(o.detune); oscs.push(o); return o; };
+    g.gain.setValueAtTime(0.0001, t);
+    let end = t + dur;
+    if (kind === 'pad') {
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1100; lp.connect(g);
+      osc('triangle', f).connect(lp); osc('triangle', f * 1.004).connect(lp);
+      g.gain.exponentialRampToValueAtTime(v, t + 1.8); g.gain.setValueAtTime(v, t + dur - 0.4);
+      end = t + dur + 1.6; g.gain.exponentialRampToValueAtTime(0.0001, end);
+    } else if (kind === 'ep') {
+      const c = osc('sine', f), mo = osc('sine', f), md = ctx.createGain();
+      md.gain.setValueAtTime(f * 1.6, t); md.gain.exponentialRampToValueAtTime(f * 0.08, t + 0.9);
+      mo.connect(md); md.connect(c.frequency); c.connect(g);
+      g.gain.exponentialRampToValueAtTime(v, t + 0.01); g.gain.exponentialRampToValueAtTime(v * 0.35, t + 0.7);
+      g.gain.exponentialRampToValueAtTime(0.0001, end);
+    } else if (kind === 'bass') {
+      osc('sine', f).connect(g);
+      g.gain.exponentialRampToValueAtTime(v, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, end);
+    } else {
+      const o2 = ctx.createGain(); o2.gain.value = 0.25; o2.connect(g);
+      osc('sine', f).connect(g); osc('triangle', f * 2).connect(o2);
+      g.gain.exponentialRampToValueAtTime(v, t + 0.04); g.gain.exponentialRampToValueAtTime(v * 0.5, t + 0.5);
+      g.gain.exponentialRampToValueAtTime(0.0001, end);
+    }
+    g.connect(M.bus);
+    for (const o of oscs) {
+      o.start(t); o.stop(end + 0.05);
+      o.onended = () => { try { M.wow.disconnect(o.detune); } catch (e) { /* already gone */ } g.disconnect(); };
+    }
   }
   // Your pulse: nothing until something is after you, then faster the closer it gets; it takes a
   // while to settle afterwards. level 0..1 (how frightened), near 0..1 (how close it is).

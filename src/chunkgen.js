@@ -9,9 +9,9 @@ import { B, CELL, LAYER, DOOR_H, NOWATER } from './genlib.js';
 const PAD = 36;   // context cells around the block
 const BM = 8;     // bounce margin (= diffusion iterations)
 const LR = 27;    // light reach in cells
-const AMBIENT = [[0.016, 0.014, 0.009], [0.022, 0.03, 0.034], [0.03, 0.029, 0.027], [0.011, 0.014, 0.026]];
-const BOUNCE = [0.42, 0.6, 0.55, 0.34];
-const GAIN = [0.5, 0.6, 0.55, 0.62];     // overall fixture output per level
+const AMBIENT = [[0.016, 0.014, 0.009], [0.022, 0.03, 0.034], [0.015, 0.014, 0.013], [0.011, 0.014, 0.026]];
+const BOUNCE = [0.42, 0.6, 0.5, 0.34];
+const GAIN = [0.5, 0.6, 0.47, 0.62];     // overall fixture output per level
 
 class Buf {
   constructor(n, T = Float32Array) { this.a = new T(n); this.n = 0; this.T = T; }

@@ -31,21 +31,23 @@ Each level hides a rare way out. Listen for it. Pausing works, mostly.
 ## How the world is built
 
 - `src/worldgen.js` — the world is an infinite field of 0.5 m cells, each with a floor and a
-  ceiling height (and, on the mall and estate, a second open interval above it for galleries,
-  bridges and roofs). Walls, stairs, pits, windows, door headers, pools and light wells are all
-  just floor/ceiling patterns. Space is cut into 24 m blocks, merged into zones of 1–4 blocks;
+  ceiling height (and, on the estate, a second open interval above it, for the air over a roof).
+  Walls, stairs, pits, windows, door headers, pools and light wells are all just floor/ceiling
+  patterns. Space is cut into 24 m blocks, merged into zones of 1–4 blocks;
   each zone gets a base level from low-frequency noise and an archetype. Every zone boundary owns
   a door/opening/grand portal derived from a hash of the edge, with a stair vestibule when the
   two sides sit at different heights.
 - Each level generates differently, not just looks different (`src/arch-*.js`): the offices are a
   lattice of rooms; the baths are carved out of solid, with no doors: bending tiled corridors,
   lap pools, ring corridors, changing cubicles, pools stepping down weir by weir, and water
-  deep enough that you have to swim; the mall is flat with two storeys around skylit voids and escalators;
-  the estate has no zone walls, just streets, and houses standing inside the hall under a painted
+  deep enough that you have to swim; the mall is nothing but long, empty hallways that never
+  meet and an irregular grid of shops between them, each its own kind with its own fixtures and
+  light; the estate has no zone walls, just streets, and houses standing inside the hall under a painted
   sky.
 - `src/chunkgen.js` — bakes lighting per block (each fixture is ray-tested through the cells, per
   storey, then diffused for bounce) and meshes it. Runs in a worker (`src/worker.js`).
-- `src/audio.js` — synthesised ambience, footsteps per surface, distant events and the exit cue.
+- `src/audio.js` — synthesised ambience, footsteps per surface, distant events, the mall's music
+  and the exit cue.
 - `src/monster.js`, `src/nav.js`, `src/voice.js` — the creature: a floating body that carries a
   darkness with it, whose twelve legs (up to 7 m) find their own footing on floors, walls and
   ceilings (procedural foot placement and IK), route finding through the air it can fly in, and

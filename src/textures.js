@@ -157,18 +157,22 @@ function paint(level) {
     L[7] = tiles(4, [0.86, 0.87, 0.85], [0.5, 0.55, 0.56], 0.05, 108, [0.3, 0.58, 0.66]);
     L[9] = plaster([0.03, 0.035, 0.04], 109, 0.5);
     L[10] = () => [0.97, 0.97, 0.97];
-  } else if (level === 2) {   // the mall
-    L[0] = terrazzo([0.74, 0.69, 0.6], [[0.4, 0.32, 0.26], [0.86, 0.84, 0.78], [0.55, 0.36, 0.28], [0.3, 0.3, 0.3]], 201);
-    L[1] = terrazzo([0.66, 0.44, 0.4], [[0.8, 0.7, 0.66], [0.42, 0.24, 0.22], [0.3, 0.3, 0.32]], 202);
+  } else if (level === 2) {   // the mall after hours (0 and 1 are only ever the hallways' floors)
+    L[0] = terrazzo([0.76, 0.72, 0.64], [[0.42, 0.34, 0.28], [0.88, 0.86, 0.8], [0.56, 0.4, 0.3], [0.3, 0.3, 0.31]], 201);
+    L[1] = (x, y) => {   // big polished slabs, 1 m, hairline joints, a faint vein
+      const q = S / 2, tx = Math.floor(x / q), ty = Math.floor(y / q), fx = x - tx * q, fy = y - ty * q;
+      if (Math.min(fx, q - fx, fy, q - fy) < 1) return [0.3, 0.29, 0.27];
+      const vein = Math.pow(1 - Math.abs(tn(x + tx * 97, y + ty * 61, 6, 6, 231) - 0.5) * 2, 18) * 0.12;
+      return mul([0.66, 0.64, 0.6], (0.93 + 0.1 * rnd(tx, ty, 232)) * (0.96 + 0.06 * fbm(x, y, 4, 233)) - vein);
+    };
     L[2] = (x, y) => {   // cream wall panels, a joint every metre and a rail line
       const edge = Math.min(x, S - x), k = edge < 2 ? 0.8 : 1, v = y / S;
       const rail = v > 0.46 && v < 0.5 ? 0.86 : 1;
       return mul([0.8, 0.76, 0.67], k * rail * (0.95 + 0.1 * fbm(x, y, 3, 203)));
     };
-    L[3] = (x, y) => {   // teal laminate in tall strips
-      const pw = S / 4, p = Math.floor(x / pw), fx = x - p * pw;
-      if (fx < 2) return [0.05, 0.1, 0.1];
-      return mul([0.13, 0.42, 0.42], (0.9 + 0.2 * rnd(p, 0, 204)) * (0.93 + 0.14 * tn(x, y, 3, 30, 205)));
+    L[3] = (x, y) => {   // supermarket vinyl, 50 cm squares, speckled
+      const c = tiles(2, [0.74, 0.74, 0.71], [0.56, 0.56, 0.53], 0.05, 234)(x, y);
+      return rnd(x, y, 235) > 0.96 ? mul(c, 0.8) : rnd(x >> 1, y >> 1, 236) > 0.992 ? mul(c, 0.55) : c;
     };
     L[4] = (x, y) => {   // lay-in ceiling tiles, 0.5 m
       const px = S / 2, fx = x % px, fy = y % px, edge = Math.min(fx, px - fx, fy, px - fy);
@@ -186,18 +190,58 @@ function paint(level) {
       }
       return c;
     };
-    L[7] = speckle([0.36, 0.36, 0.34], 0.12, 213, 0.997);
+    L[7] = speckle([0.36, 0.36, 0.34], 0.12, 213, 0.997);   // concrete
     L[8] = door([0.3, 0.31, 0.32], [0.46, 0.48, 0.5], [0.7, 0.7, 0.72], 214);
     L[9] = plaster([0.025, 0.025, 0.028], 215, 0.5);
     L[10] = (x, y) => {  // escalator tread: ribbed steel
       const rib = ((x >> 2) & 1) ^ ((y >> 5) & 1) ? 1 : 0.62;
       return mul([0.34, 0.35, 0.37], rib * (0.9 + 0.2 * rnd(x >> 2, y >> 2, 216)));
     };
-    L[12] = bond(2.5, 5, [0.6, 0.63, 0.58], [0.4, 0.42, 0.4], 0.07, 217);
+    // goods on shelves: four shelves to a texture, packs of every colour, gaps where nobody restocked
+    const packs = [[0.7, 0.16, 0.12], [0.85, 0.7, 0.2], [0.18, 0.3, 0.6], [0.86, 0.84, 0.8], [0.2, 0.5, 0.26], [0.85, 0.42, 0.12], [0.5, 0.2, 0.45], [0.3, 0.6, 0.7]];
+    const shelf = [];
+    for (let k = 0; k < 4; k++) {
+      const row = [];
+      for (let x = 0; x < S;) {
+        const w = 10 + Math.floor(rnd(k, x, 241) * 34), gap = rnd(k, x, 242) < 0.2;
+        row.push({ x0: x, x1: Math.min(S, x + w), gap, h: 40 + Math.floor(rnd(k, x, 243) * 70), c: packs[Math.floor(rnd(k, x, 244) * packs.length)], n: 1 + Math.floor(rnd(k, x, 245) * 4) });
+        x += w;
+      }
+      shelf.push(row);
+    }
+    L[12] = (x, y) => {
+      const k = Math.floor(y / (S / 4)), fy = y - k * (S / 4);
+      if (fy < 9) return mul([0.62, 0.63, 0.64], fy < 2 ? 0.4 : 0.9 + 0.1 * rnd(x, k, 246));   // the shelf edge
+      const p = shelf[k].find((q) => x >= q.x0 && x < q.x1);
+      const back = mul([0.16, 0.16, 0.17], (((x >> 3) + (y >> 3)) & 1 ? 1 : 0.8) * (0.9 + 0.2 * rnd(x >> 3, y >> 3, 247)));
+      if (!p || p.gap || fy - 9 > p.h) return back;
+      const fx = (x - p.x0) % Math.max(4, Math.floor((p.x1 - p.x0) / p.n));
+      if (fx < 1) return mul(p.c, 0.45);
+      const label = fy - 9 > p.h * 0.35 && fy - 9 < p.h * 0.6 ? 1.35 : 1;
+      return mul(p.c, label * (0.85 + 0.15 * (1 - (fy - 9) / p.h)) * (0.92 + 0.16 * rnd(x >> 2, y >> 2, 248)));
+    };
     L[13] = (x, y) => mul([0.56, 0.57, 0.59], 0.85 + 0.3 * tn(x, y, 3, 96, 218));   // brushed metal
-    L[14] = tiles(16, [0.2, 0.62, 0.66], [0.75, 0.84, 0.84], 0.2, 219);
-    L[16] = boards(12, [0.47, 0.48, 0.5], 220, 0.5);
-    L[17] = (x, y) => mul([0.16, 0.11, 0.07], (0.6 + 0.8 * fbm(x, y, 24, 221)) * (rnd(x >> 2, y >> 2, 222) > 0.9 ? 1.6 : 1));
+    L[14] = (x, y) => {  // strip floor, pale and varnished
+      const pw = S / 10, p = Math.floor(x / pw), fx = x - p * pw, yy = (y + Math.floor(rnd(p, 0, 251) * S)) % S;
+      if (fx < 1.2 || yy < 2) return [0.2, 0.14, 0.08];
+      return mul([0.62, 0.46, 0.27], (0.85 + 0.3 * rnd(p, 0, 252)) * (0.9 + 0.2 * tn(x + p * 31, y, 48, 2, 253)));
+    };
+    L[16] = boards(12, [0.47, 0.48, 0.5], 220, 0.5);        // roller shutter
+    L[17] = (x, y) => {  // teal laminate in tall strips
+      const pw = S / 4, p = Math.floor(x / pw), fx = x - p * pw;
+      if (fx < 2) return [0.05, 0.1, 0.1];
+      return mul([0.13, 0.42, 0.42], (0.9 + 0.2 * rnd(p, 0, 204)) * (0.93 + 0.14 * tn(x, y, 3, 30, 205)));
+    };
+    L[18] = (x, y) => {  // coral gloss panels, 50 cm
+      const pw = S / 2, fx = x % pw;
+      if (fx < 2) return [0.2, 0.07, 0.06];
+      return mul([0.74, 0.3, 0.25], (0.9 + 0.12 * (1 - fx / pw)) * (0.95 + 0.08 * fbm(x, y, 3, 254)));
+    };
+    L[19] = (x, y) => {  // black and white checker, 25 cm, worn
+      const q = S / 4, a = (Math.floor(x / q) + Math.floor(y / q)) & 1;
+      const fx = x % q, fy = y % q, edge = Math.min(fx, q - fx, fy, q - fy);
+      return mul(a ? [0.78, 0.77, 0.72] : [0.08, 0.08, 0.09], (edge < 1.5 ? 0.8 : 1) * (0.9 + 0.2 * fbm(x, y, 5, 255)));
+    };
   } else {   // the estate
     const asphalt = speckle([0.085, 0.085, 0.09], 0.5, 301);
     const line = (x, y, d) => (d < 0.065 * S ? mix(asphalt(x, y), [0.62, 0.6, 0.5], 0.75 * (0.6 + 0.4 * fbm(x, y, 10, 302))) : asphalt(x, y));
@@ -267,7 +311,7 @@ const pad = (a) => a.concat(new Array(NL - a.length).fill(1));
 export const UV_SCALE = [
   pad([0.6, 0.6, 1, 1, 1, 0.5, 1, 1, 1, 0.5, 0.6]),
   pad([1.25, 1.25, 1.25, 1.25, 0.5, 0.5, 1.25, 1.25, 1, 0.5, 0.5]),
-  pad([1, 1, 1, 1, 1, 0.5, 0.8, 0.5, 1, 0.5, 2, 1, 1, 0.5, 1.25, 1, 1, 0.5]),
+  pad([0.5, 0.5, 0.8, 1, 1, 0.5, 0.8, 0.5, 1, 0.5, 2, 1, 0.8, 1, 1, 1, 1, 1, 1, 1]),
   pad([1, 1, 1, 1, 0.5, 0.5, 1, 0.5, 1, 0.5, 0.5, 0.25, 0.5, 0.6, 1, 1, 1, 1, 1, 1]),
 ];
 
