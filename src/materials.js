@@ -5,25 +5,25 @@ import { UV_SCALE, NL } from './textures.js';
 // horizon: what that sky fades to with distance
 export const LOOK = [
   { // carpet level
-    fogCol: [0.5, 0.44, 0.26], fogDen: 0.026, clear: [0.05, 0.043, 0.026],
+    fogCol: [0.5, 0.44, 0.26], fogDen: 0.0156, clear: [0.05, 0.043, 0.026],
     flickCol: [1.0, 0.93, 0.72], baseboard: 1, baseCol: [0.07, 0.05, 0.03], gloss: 0.03,
     waterTint: [0.3, 0.7, 0.7], exposure: 1.0, grain: 0.06, tint: [1.02, 1.0, 0.92], bloom: 0.6,
     sky: [0, 0, 0], horizon: [0, 0, 0],
   },
   { // tile level
-    fogCol: [0.62, 0.78, 0.82], fogDen: 0.023, clear: [0.06, 0.075, 0.08],
+    fogCol: [0.62, 0.78, 0.82], fogDen: 0.0138, clear: [0.06, 0.075, 0.08],
     flickCol: [0.9, 1.0, 1.1], baseboard: 0, baseCol: [0, 0, 0], gloss: 0.3,
     waterTint: [0.16, 0.62, 0.66], exposure: 1.05, grain: 0.03, tint: [0.97, 1.0, 1.03], bloom: 0.7,
     sky: [0, 0, 0], horizon: [0, 0, 0],
   },
   { // the mall after hours
-    fogCol: [0.7, 0.67, 0.6], fogDen: 0.018, clear: [0.08, 0.076, 0.068],
+    fogCol: [0.7, 0.67, 0.6], fogDen: 0.0108, clear: [0.08, 0.076, 0.068],
     flickCol: [1.0, 0.92, 0.8], baseboard: 1, baseCol: [0.1, 0.095, 0.09], gloss: 0.4,
     waterTint: [0.25, 0.75, 0.78], exposure: 1.0, grain: 0.045, tint: [1.02, 1.0, 0.96], bloom: 0.8,
     sky: [0, 0, 0], horizon: [0, 0, 0],
   },
   { // the estate
-    fogCol: [0.5, 0.55, 0.78], fogDen: 0.017, clear: [0.03, 0.04, 0.085],
+    fogCol: [0.5, 0.55, 0.78], fogDen: 0.0102, clear: [0.03, 0.04, 0.085],
     flickCol: [0.75, 0.85, 1.0], baseboard: 0, baseCol: [0, 0, 0], gloss: 0.08,
     waterTint: [0.2, 0.5, 0.6], exposure: 1.1, grain: 0.07, tint: [0.97, 0.99, 1.05], bloom: 0.9,
     sky: [0.2, 0.24, 0.44], horizon: [0.03, 0.04, 0.085],
@@ -31,10 +31,10 @@ export const LOOK = [
 ];
 
 // Distance: whatever the level's own fog leaves, the world melts into the background colour
-// (`clear`) between these two distances (m). Blocks stream in 3 around yours, so the loaded
-// world reaches at least 72 m along an axis; past FAR[1] nothing is drawn but that colour, and its
+// (`clear`) between these two distances (m). Blocks stream in 5 around yours, so the loaded
+// world reaches at least 120 m along an axis; past FAR[1] nothing is drawn but that colour, and its
 // edge (blocks still arriving, the void beyond) is never seen.
-export const FAR = [40, 66];
+export const FAR = [66, 110];
 const FARFOG = /* glsl */ `
 uniform vec3 uFarCol; uniform vec2 uFar;
 float farFog(float dist){ return smoothstep(uFar.x, uFar.y, dist); }
@@ -120,6 +120,10 @@ export function makeWorldMaterial() {
           light *= mix(1.0, mix(0.22, 1.0, cut), uPanic.x);
         }
         if (uDark.w > 0.0) light *= dark(vW, true);
+        // deep under water the light from above gives out, a little more every metre past the
+        // first few (a lamp down there still glows, dimmed by the water it shines through)
+        float wdep = vInfo.w - vW.y;
+        if (wdep > 2.5) light *= exp(-(wdep - 2.5) * (li == 15 ? 0.035 : 0.2));
         float ao = 1.0;
         if (wallish > 0.5) ao = mix(0.66, 1.0, smoothstep(0.0, 0.5, vInfo.y)) * mix(0.72, 1.0, smoothstep(0.0, 0.4, vInfo.z));
         bool sky = li == 11 && uSky.r + uSky.g + uSky.b > 0.0;   // a ceiling that passes for a sky gives its own light

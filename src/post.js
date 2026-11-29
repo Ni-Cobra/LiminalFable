@@ -50,11 +50,13 @@ export class Post {
         uGrain: { value: 0.05 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uBloom: { value: 0.6 },
         uUnder: { value: 0 }, uUnderCol: { value: new THREE.Vector3(0.35, 0.8, 0.85) }, uAspect: { value: 1 },
         uFear: { value: new THREE.Vector3(0, 0, 0) },   // x: being chased, y: the pulse, z: how dark the picture goes right now
+        uBreath: { value: 0 },   // out of breath under water: how dark the picture goes right now (1 and over: black)
       },
       vertexShader: VS, depthTest: false, depthWrite: false,
       fragmentShader: /* glsl */ `
         uniform sampler2D tMap; uniform sampler2D tBloom; uniform float uTime; uniform float uExposure;
         uniform float uGrain; uniform vec3 uTint; uniform float uBloom; uniform float uUnder; uniform vec3 uUnderCol; uniform float uAspect; uniform vec3 uFear;
+        uniform float uBreath;
         varying vec2 vUv;
         float h(vec2 p){ p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
         vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
@@ -74,6 +76,8 @@ export class Post {
           c *= 1.0 - smoothstep(0.18 - 0.08 * uFear.y, 0.95 - 0.15 * uFear.x, r2 * 1.5) * (0.55 + 0.15 * uFear.x);
           // running for your life, the picture goes in and out: dark from the edges in, with every beat
           c *= 1.0 - uFear.z * mix(0.45, 1.0, smoothstep(0.0, 0.42, r2 * 1.6));
+          // holding your breath too long: it closes in from the edges with every pulse, and at the end it is all black
+          c *= 1.0 - min(1.0, uBreath * mix(0.7, 1.35, smoothstep(0.0, 0.5, r2 * 1.8)));
           c = aces(c);
           c = pow(c, vec3(1.0 / 2.2));
           float n = h(vUv * vec2(uAspect, 1.0) * 613.0 + fract(uTime * 7.13) * 91.7) - 0.5;

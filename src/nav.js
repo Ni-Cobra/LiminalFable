@@ -26,7 +26,7 @@ export class Nav {
   constructor(cells, opts = {}) {
     this.cells = cells;
     this.fly = !!opts.fly;
-    this.lo = 0; this.hi = 0;          // the band bandAt() found
+    this.lo = 0; this.hi = 0; this.wet = false;   // the band bandAt() found (wet: it starts at a water surface)
     this.ox = 0; this.oz = 0;
     this.stamp = 1;
     // per node (footprint position x storey): validity cache and search state
@@ -237,27 +237,27 @@ export class Nav {
   // ---- flying bodies: these look at the cells themselves (a box RH either side of the body),
   // not at footprints, so a body between two route nodes is judged by what it really overlaps
   // the band of air around a world position at height y (each cell's space that y is in, or
-  // nearest): fills lo / hi; false if there is nothing there
+  // nearest): fills lo / hi (and wet: lo is the surface of water); false if there is nothing there
   bandAt(x, y, z, rh = RH) {
     const cs = this.cells;
-    let lo = -1e9, hi = 1e9;
+    let lo = -1e9, hi = 1e9, wet = false;
     for (let gz = Math.floor((z - rh) / CELL), gz1 = Math.floor((z + rh) / CELL); gz <= gz1; gz++) {
       for (let gx = Math.floor((x - rh) / CELL), gx1 = Math.floor((x + rh) / CELL); gx <= gx1; gx++) {
         const c = cs.cell(gx, gz);
         if (!c) return false;
         const i = cs.ci;
-        let f = c.F[i], h = c.C[i];
-        if (c.wat[i] > f) f = c.wat[i];   // it flies over water, never in it
+        let f = c.F[i], h = c.C[i], w = false;
+        if (c.wat[i] > f) { f = c.wat[i]; w = true; }   // it flies over water, never in it
         if (c.F2 && c.F2[i] < 5000 && (f > 5000 || y > h)) {
           const f2 = c.F2[i], h2 = c.C2[i];
-          if (f > 5000 || y >= f2 || y - h > f2 - y) { f = f2; h = h2; }   // the upper space is the one y is in, or nearer
+          if (f > 5000 || y >= f2 || y - h > f2 - y) { f = f2; h = h2; w = false; }   // the upper space is the one y is in, or nearer
         }
         if (f > 5000) return false;
-        if (f > lo) lo = f;
+        if (f > lo) { lo = f; wet = w; } else if (f === lo && w) wet = true;
         if (h < hi) hi = h;
       }
     }
-    this.lo = lo; this.hi = hi;
+    this.lo = lo; this.hi = hi; this.wet = wet;
     return true;
   }
   // is there air between heights ylo and yhi over everything a body sweeps moving (straight)

@@ -1,10 +1,34 @@
 // Headless checks for the generator: every portal of every zone must be mutually reachable on
 // foot, and nowhere you can fall into may be impossible to walk back out of (pits excepted).
 // On two-storey levels every landing of the upper storey must also have a way down.
-// Water too deep to stand in is swum (src/genlib.js): a body rests on it SWIM under the surface,
-// and may climb out onto any floor at most CLIMB above the surface.
+// Water too deep to stand in is swum (src/genlib.js): a body rests on it SWIM under the surface
+// (holding Space), and may climb out onto any floor at most CLIMB above the surface. It may also
+// let itself sink, as deep as the water goes; so nothing may come lower over deep water than a
+// swimmer's head, or a body swimming back up could be held under.
 import { World, LEVELS, B, STEP, PIT_DEPTH, NOWATER } from '../src/worldgen.js';
 import { SWIM, CLIMB, support } from '../src/genlib.js';
+import { Player, BREATH } from '../src/player.js';
+import { Cells } from './lib/cells.mjs';
+
+// The level 1 exit is a pool with the light at the bottom: someone who lets go of Space at its
+// surface and just sinks must get to the end of it (World.exitProgress done) on one breath, before
+// the picture even starts to go (BREATH[0]). Returns the breath it took, or an error.
+function diveExit(w, e) {
+  const p = new Player(new Cells(w)), DT = 1 / 60;
+  p.spawn({ x: e.x + 0.1, z: e.z + 0.1, y: e.y - SWIM, yaw: 0, falling: false });
+  const keys = { Space: true };
+  for (let k = 0; k < 30; k++) p.update(DT, keys);
+  keys.Space = false;
+  let fade = 0;
+  for (let t = 0; t < 40; t += DT) {
+    p.update(DT, keys);
+    const pr = w.exitProgress(e, p.x, p.y, p.z);
+    fade = Math.max(fade, pr.fade);
+    if (pr.done) return p.held < BREATH[0] ? { held: p.held } : { err: `took ${p.held.toFixed(1)} s of breath` };
+    if (p.held >= BREATH[1]) return { err: 'drowned on the way down' };
+  }
+  return { err: `never got there (fade ${fade.toFixed(2)}, stopped at ${(e.y - p.y).toFixed(1)} m under)` };
+}
 
 const EYE = 1.75, UP = 0.3 + 1e-4;
 
@@ -94,6 +118,11 @@ function analyze(world, zd) {
   };
   const A = anchors.map(([x, z]) => x + z * W), AU = upper.map(([x, z]) => x + z * W + N);
   const errs = [];
+  for (let i = 0; i < N; i++) {
+    if (!allow[i] || F[i] > 5000 || !(wat[i] - F[i] > SWIM) || C[i] - wat[i] >= EYE - SWIM - 1e-3) continue;
+    errs.push(`ceiling ${(C[i] - wat[i]).toFixed(2)} m over deep water at local (${(i % W) - M}, ${((i / W) | 0) - M})`);
+    break;
+  }
   A.forEach((a, k) => { if (!valid[a]) errs.push(`anchor ${k} (side ${d.ports[k].side}) invalid`); });
   AU.forEach((a, k) => { if (!valid[a]) errs.push(`upper anchor ${k} invalid`); });
   if (errs.length) return { errs, reg, W, D, M };
@@ -128,7 +157,7 @@ export function dump(world, zd, up = false, res = null) {
       else if (d.emi[i] > 0) s += d.emi[i] < 0.1 ? 'o' : '*';
       else if (d.dd[i]) s += 'D';
       else if (d.C[i] - f < 1.5) s += '=';
-      else if (d.wat[i] > f && !process.env.NOW) s += d.wat[i] - f > SWIM ? '%' : '~';   // deep enough to swim in, or wading
+      else if (d.wat[i] > f && !process.env.NOW) s += d.wat[i] - f > 10 ? '@' : d.wat[i] - f > SWIM ? '%' : '~';   // over 10 m deep, deep enough to swim in, or wading
       else {
         const k = Math.round((f - zd.base) / STEP);
         s += k === 0 ? (d.C[i] - f < 2.3 ? ':' : d.F2 && d.F2[i] < 5000 ? ',' : '.') : k > 0 ? (k < 10 ? String(k) : '^') : (k > -27 ? String.fromCharCode(96 - k) : ' ');
@@ -172,7 +201,19 @@ if (args[0] === 'dump') {
     }
     const s = w.findStart(), e = [];
     for (let rz = -3; rz <= 3; rz++) for (let rx = -3; rx <= 3; rx++) { const x = w.exitInfo(rx, rz); if (x) e.push(Math.hypot(x.x - s.x, x.z - s.z)); }
-    console.log(`seed ${seed} L${level}: ${seen.size} zones in ${(performance.now() - t0).toFixed(0)}ms, reachable ${(100 * reach / open).toFixed(1)}%${w.cfg.layers ? ` (${(100 * reach2 / reach).toFixed(0)}% of it upstairs)` : ''}, start->nearest exit ${Math.min(...e).toFixed(0)}m`, JSON.stringify(counts));
+    let dive = '';
+    if (level === 1) {
+      let worst = 0, n = 0;
+      for (let rz = -2; rz <= 2; rz++) for (let rx = -2; rx <= 2; rx++) {
+        const x = w.exitInfo(rx, rz);
+        if (!x) continue;
+        const d = diveExit(w, x);
+        n++;
+        if (d.err) { bad++; console.log(`seed ${seed} L1 exit ${x.bi},${x.bj}: ${d.err}`); } else worst = Math.max(worst, d.held);
+      }
+      dive = `, ${n} exit pools dived, worst ${worst.toFixed(1)} s of breath`;
+    }
+    console.log(`seed ${seed} L${level}: ${seen.size} zones in ${(performance.now() - t0).toFixed(0)}ms, reachable ${(100 * reach / open).toFixed(1)}%${w.cfg.layers ? ` (${(100 * reach2 / reach).toFixed(0)}% of it upstairs)` : ''}, start->nearest exit ${Math.min(...e).toFixed(0)}m${dive}`, JSON.stringify(counts));
   }
   console.log(bad ? `FAILED: ${bad}/${total} zones with problems` : `OK: ${total} zones, all portals connected, no traps`);
   process.exit(bad ? 1 : 0);

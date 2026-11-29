@@ -14,10 +14,12 @@ export const SLAB = 0.4;      // thickness of the deck between two storeys
 // texture layers shared by convention between levels
 export const LAYER = { PLASTER: 5, DOOR: 8, DARK: 9, SPECIAL: 10, SKY: 11, LIGHT: 15 };
 
-// Swimming (the same rules in player.js, nav.js and test/gen.test.mjs). Water more than SWIM deep
-// over the floor carries a body: it swims with its feet SWIM under the surface (its head clear of
-// it), at SWIM_SPEED of its pace on land, and can climb out onto any floor at most CLIMB above the
-// surface (as high as a stair riser). Wading never slows you down more than swimming does.
+// Swimming (the same rules in player.js, nav.js and test/gen.test.mjs). In water more than SWIM
+// deep over the floor, a body holding Space swims with its feet SWIM under the surface (its head
+// clear of it), at SWIM_SPEED of its pace on land, and can climb out onto any floor at most CLIMB
+// above the surface (as high as a stair riser): that surface swimmer is what the walkability model
+// checks. (Let go and it sinks, as deep as the water goes, and can always swim straight back up:
+// see player.js.) Wading never slows you down more than swimming does.
 export const SWIM = 1.3, CLIMB = 0.3, SWIM_SPEED = 0.75;
 // what a body rests on in a cell with floor f and water w: the floor, or the water if it is too deep
 export const support = (f, w) => (w - SWIM > f ? w - SWIM : f);

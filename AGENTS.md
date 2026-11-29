@@ -13,11 +13,14 @@ Read this before changing anything; most "obvious improvements" violate one of t
 1. **The game speaks for itself.** The only text is the controls screen, "not now" (a pause
    refused during a chase), the end-of-footage card and the final "thank you for playing". No title, HUD, markers, objectives, prompts, tutorials or pickups.
    The player is guided by light and sound alone (the pit sits in a dead-lit room and drones;
-   the stair glows and hums a chord; at the end of a hallway the escalator is the one thing still
+   a pool in a dead hall glows from the bottom and a chord rises out of it; at the end of a hallway the escalator is the one thing still
    running; the house is the one with every light on, and the tune is coming from it).
-2. **Nothing video-gamey.** Exits are places, not objects: a hole in the carpet, a stair into
-   light. No glowing collectibles, no jump, no inventory, no health. Swimming is not a mode
-   either: water too deep to stand in simply carries you. Transitions are physical
+2. **Nothing video-gamey.** Exits are places, not objects: a hole in the carpet, a pool with
+   light at the bottom. No glowing collectibles, no jump, no inventory, no health. Swimming is not a mode
+   either, and nothing holds you up: in water too deep to stand in you go under and sink, and
+   holding Space (the one control besides moving, looking and running) swims you up and keeps
+   your head out; stay under 20 s and you drown. There is no meter for it, only the picture going
+   dark in pulses after 10 s and your own body in your ears. Transitions are physical
    (you fall; you climb) and fade through black or white. There is exactly one creature (see
    "The thing"); it is never explained, never shown on a HUD, and being caught simply ends the
    footage.
@@ -29,7 +32,8 @@ Read this before changing anything; most "obvious improvements" violate one of t
    Each level must also *generate* differently, not just look different: the baths are carved
    out of solid as corridors, rings and long halls, with no doors and most of the water over
    your head; the mall lays out its own hallways (which never meet) and packs everything else
-   with shops; the estate has no zone walls at all. A new level should bend the generator's
+   with shops; the estate has no zone walls at all, and rings every 2×2 group of blocks with
+   ranges of two-storey flats you cross through, under or over. A new level should bend the generator's
    rules, not re-skin the old ones.
 5. **Mundane materials, wrong proportions.** Liminal means familiar finishes (carpet, wallpaper,
    ceiling tiles, pool tile) in spaces that are too big, too empty, too regular or pointless
@@ -50,25 +54,35 @@ Read this before changing anything; most "obvious improvements" violate one of t
    you, never comes into view by itself, never comes closer before it is seen, is never first
    seen up close, does nothing until you have looked at it
    (any of it: one leg is enough), is (after one short lunge) always slower than you, and when it
-   gives up it is gone while nothing of it is on screen. Fairness is enforced by test
-   (`test/monster.test.mjs`), like walkability.
+   gives up it is gone while nothing of it is on screen. One deliberate exception: if you go
+   under water while it hunts you, it cannot follow you in, so it camps over you, and while it
+   camps it does not give up at all (you come up into it, or you drown: a trap, by design; see
+   "The thing"). Fairness is enforced by test (`test/monster.test.mjs`), like walkability.
 
 ## Run, test, look
 
 ```
 node serve.mjs            # http://localhost:5173 (ES modules + worker need http, not file://)
+node serve.mjs --debug    # ... with the debug tools in the page (M x-ray, C noclip, ←/→ level)
 npm test                  # generator, route finder and encounter-fairness checks (must stay green)
 npm run dist              # copies the game into dist/
 node test/gen.test.mjs 14 2,3                           # larger radius, only levels 2 and 3
 node test/gen.test.mjs dump <level> <bi> <bj> [seed]    # ASCII map of the zone at a block
                                                         # (two-storey levels also print the upper floor;
-                                                        # ~ wading water, % water to swim in; NOW=1 shows
+                                                        # ~ wading water, % water to swim in, @ over 10 m deep; NOW=1 shows
                                                         # floor depths instead, TRAPS=1 marks trap footprints)
 node test/gen.test.mjs find <level> <archetype> [seed]  # blocks where an archetype occurs
 node test/nav.test.mjs [radius]                         # nav.js finds a route between every pair of portals
 node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels]   # simulated encounters
 VERBOSE=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 4 0  # ... one line per encounter
 ```
+
+Debug tools (`src/devtools.js`, only when the server runs with `--debug`, which sets
+`window.__DEVTOOLS` in the page): **M** draws the creature (body and every leg bone) and the exits
+through walls, with a status line in the corner; **C** toggles noclip (move keys along the view,
+Space up, X down, Shift fast; no fog, the creature waits); **←/→** load the previous / next level.
+M and C go by the letter typed, so they work on AZERTY too. They are not part of the game: keep
+them out of it (and `--debug` is not the same thing as `?debug=1`, which is for automation).
 
 URL params: `?seed=N` fixes the world (and every "next footage" after a death; without it each
 tape is a new world), `?level=0..3` picks the level, `?monster=0` keeps the creature away,
@@ -97,24 +111,25 @@ Audio cannot be verified headlessly beyond "no errors"; say so rather than claim
 | `src/rng.js` | Integer hash, seeded RNG, value noise. Everything deterministic comes from here. |
 | `src/genlib.js` | Shared generator pieces: constants, the swimming rule (`SWIM`, `CLIMB`, `SWIM_SPEED`, `support`, `wade`), `Ctx` (the per-zone drawing context), distance field, `walkable`, `fillTraps` (swim-aware). |
 | `src/worldgen.js` | Pure generator: `LEVELS` config, zones, portals, shared archetypes, exits and exit progress, start. No three.js. |
-| `src/arch-baths.js` | Level 1 archetypes: corridors, lanes, rings, cubicles, cascade (carved out of solid on a `Plan`, then `ensure` / `build` / `seal`), the rarer big rooms (baths, canals, meander, cistern), and the level's start (`startpool`) and exit (`ascent`). |
+| `src/arch-baths.js` | Level 1 archetypes: corridors, lanes, rings (whose core may be a sump), cubicles, cascade, well (carved out of solid on a `Plan`, then `ensure` / `build` / `seal`), the rarer big rooms (baths, canals, meander, cistern), and the level's start (`startpool`) and exit (`descent`, with `EXIT_DEPTH` / `EXIT_HALF`, which `World.exitInfo` reads). `deepN` sets how deep ordinary deep water is. |
 | `src/arch-mall.js` | Level 2: the hallway plan (`hallPlan` / `hallAt`, one per exit region), the level's hooks (`mallForced`, `mallPortal`, `mallExit`, `mallStartable`, `mallPost`), shop zones (`units`, `stores`: an irregular grid of shops; `furnish` fits out a shop of each kind), hallway blocks (`hallway`), the way out (`escalator`), the start (`hallStart`). |
-| `src/arch-estate.js` | Level 3 archetypes: streets of houses, close, green, car park, hall, the lit house; `streets` post-pass. |
+| `src/arch-estate.js` | Level 3: the ranges of flats on the group edges (`rangePlan` per edge, `cornerPlan` where four meet, `courtStyle` per courtyard, all pure and cached; the level's hooks `estatePortal`, `estateBand`), archetypes (streets of houses, close, green, car park, hall, the lit house), and the `streets` post-pass that draws road markings, street lights and each zone's halves of the ranges. |
 | `src/chunkgen.js` | Per-block light baking (per storey) and meshing into typed arrays. Pure. |
 | `src/worker.js` | Thin worker shell around the two files above. |
-| `src/chunks.js` | Main-thread streaming of blocks (radius 3), mesh creation, cell lookup for collision. Falls back to main-thread generation if the worker fails. |
-| `src/player.js` | Circle-vs-cells walker: slide, step up ≤ 0.32 m, fall, wade, swim (floats in deep water, hauls itself out onto an edge it swims into), footstep / stroke / breath / splash / climb events; picks the storey it has room in. `boost` scales speed (fear, during a chase). |
+| `src/chunks.js` | Main-thread streaming of blocks (radius 5), mesh creation, cell lookup for collision. Falls back to main-thread generation if the worker fails. |
+| `src/player.js` | Circle-vs-cells walker: slide, step up ≤ 0.32 m, fall, wade, swim (in deep water it sinks unless Space is held, which swims it up and keeps it at the surface; hauls itself out onto an edge it swims into; never rises into a ceiling), the breath clock (`held`, `BREATH`), footstep / stroke / breath / splash / climb / dive / bubbles / surface events; picks the storey it has room in. `boost` scales speed (fear, during a chase). |
 | `src/nav.js` | Time-sliced A* over 2×2 footprints. Walking (default): either storey, the same walk (and swim) model as the generator test, swum steps costing 1/`SWIM_SPEED`, plus straight-line walkability (the test's scripted players use it). Flying (`{ fly: true }`, the creature): bands of air at least `GAP` tall, starting at the water surface where there is water, plus `bandAt` / `fits` / `flyLine`, which judge a body by the cells it really overlaps. |
-| `src/monster.js` | The creature: spawning, stalk / chase state machine (`TUNE` holds every number), floating body and the darkness around it, 12 procedural legs up to 7 m (foot placement by ray casts onto floor, wall or ceiling, three-bone IK), sight tests for every part of it, the catch lunge. |
-| `src/voice.js` | The creature's voice: three synthesised throats (one far below) fed random gestures (never a fixed pattern), overdrive, delay-line pitch shifters, a comb and a long reverb of its own; rattle / croak / skitter cues, leg ticks, the dry last scream (`kill`). |
+| `src/monster.js` | The creature: spawning, stalk / chase state machine (`TUNE` holds every number), camping over a diver (`camp`, inside the chase), floating body and the darkness around it, 12 procedural legs up to 7 m (foot placement by ray casts onto floor, wall, ceiling or the water surface, three-bone IK), sight tests for every part of it, the catch lunge. |
+| `src/voice.js` | The creature's voice: three synthesised throats (one far below) fed random gestures (never a fixed pattern), overdrive, delay-line pitch shifters, a comb and a long reverb of its own; rattle / croak / skitter cues, leg ticks (a plop on water), the dry last scream (`kill`); while it camps, a quieter register (`wait`: moan, murmur, coo, whine, hum, long inhale, wet clicks and taps). |
 | `src/materials.js` | World and water shaders, per-level look (`LOOK`; `sky` makes the SKY layer self-lit; `clear` is also the far fog), the fade to it with distance (`FAR`), the darkness the creature carries (`uDark`, `uFeet`). |
 | `src/textures.js` | Paints the 20-layer array texture per level (only the current level's is kept alive). |
-| `src/post.js` | HDR target → bloom → grade, grain, vignette, tone map; fear (`uFear`: lens, fringe, the picture going dark in waves). |
-| `src/audio.js` | All ambient sound (WebAudio synthesis), footsteps and swimming, the mall's music (`muzak` / `mnote`), the heartbeat, and the tape cut when you are caught. |
-| `src/main.js` | Boot, input, pause rules, level switching, exit triggers, fades, chase effects (lights, lens, heartbeat), death and "next footage", per-frame glue. |
-| `test/gen.test.mjs` | Walkability analysis of generated zones, both storeys. |
+| `src/post.js` | HDR target → bloom → grade, grain, vignette, tone map; fear (`uFear`: lens, fringe, the picture going dark in waves); out of breath (`uBreath`: dark pulses closing in from the edges). |
+| `src/audio.js` | All ambient sound (WebAudio synthesis), footsteps and swimming, the mall's music (`muzak` / `mnote`), the heartbeat, and the tape cut when you are caught. Under water the master is low-passed; your own body (dive, bubbles, `strain`, `drown`) goes round that on the `body` bus. |
+| `src/devtools.js` | Debug tools (`serve.mjs --debug` only): x-ray of the creature and exits, noclip, level skipping. |
+| `src/main.js` | Boot, input, pause rules, level switching (you arrive looking the way you were), exit triggers, fades, chase effects (lights, lens, heartbeat), breath (pulses, drowning), death and "next footage", per-frame glue. |
+| `test/gen.test.mjs` | Walkability analysis of generated zones, both storeys; no ceiling over deep water lower than a swimmer's head; on level 1, a real Player sinking into every exit pool nearby must get out before `BREATH[0]`. |
 | `test/nav.test.mjs` | nav.js agrees with the generator: routes between all portals, only legal steps. |
-| `test/monster.test.mjs` | Simulated encounters with scripted players (ignore / freeze / walk / flee; all but ignore wander, mostly onward, until they see something of it; walkers turn their back the moment it is spotted) against the real Player and Monster; checks the fairness rules. |
+| `test/monster.test.mjs` | Simulated encounters with scripted players (ignore / freeze / walk / flee, and on level 1 dive; all but ignore wander, mostly onward, until they see something of it; walkers turn their back the moment it is spotted; all hold Space in deep water, except a diver going under) against the real Player and Monster; checks the fairness rules, and that it camps over divers (who drown if they stay down, and are caught if they come up under it; `plunge` makes sure of those cases with a diver already in deep water when the chase starts), and that diving into the level 1 exit pool with it after you still gets you out. |
 | `test/lib/` | `three-loader.mjs` (lets Node import `three` from vendor/), `cells.mjs` (Chunks-style cell lookup straight from the generator). |
 
 ## The four levels
@@ -122,9 +137,9 @@ Audio cannot be verified headlessly beyond "no errors"; say so rather than claim
 | # | Place | Generator rules it bends | Exit |
 | --- | --- | --- | --- |
 | 0 | Carpet, wallpaper, tubes | Lattice of rooms behind doors | A pit in a dead-lit room (`pitroom`), you fall |
-| 1 | Tile, water, daylight wells | No doors, narrow openings; carved out of solid, mostly small zones: bending corridors with flooded runs and round rooms (`corridors`), lap pools in long halls (`lanes`), ring corridors round a plunge pool (`rings`), changing cubicles (`cubicles`), pools stepping down weir by weir (`cascade`); rarer big rooms (`baths`, `canals`, `meander`, `cistern`). Most water is deep enough to swim, and about a quarter of zones can only be crossed by swimming. You arrive by falling into a deep pool (`startpool`) | A stair climbing into white (`ascent`) |
+| 1 | Tile, water, daylight wells | No doors, narrow openings; carved out of solid, mostly small zones: bending corridors with flooded runs and round rooms (`corridors`), lap pools in long halls (`lanes`), ring corridors round a plunge pool or a sump 12–22 m deep (`rings`), changing cubicles (`cubicles`), pools stepping down weir by weir (`cascade`), square halls round a diving well whose sides step in a ledge or two under the water before the middle drops 12–30 m into the dark (`well`); rarer big rooms (`baths`, `canals`, `meander`, `cistern`). Most water is deep enough to swim (2.2–6 m, most of it over 3 m), and about a quarter of zones can only be crossed by swimming. You arrive by falling into a deep pool (`startpool`, 3.6 m: you go right under and come up holding Space) | A square pool 8 m deep in a dead hall, its whole floor lamps, so the light wells up out of it and the chord rises from it (`descent`); you leave by sinking to the light, fading to white from 2 m down (about 7 s of breath, well inside one; it cannot reach you down there, so diving in with it after you still gets you out) |
 | 2 | Shopping mall after hours | One storey of **hallways and shops**, nothing else. The level lays out its own hallways (`forced`): one per exit region, straight, 8–13 m wide, up to 9.6 m tall, 2–5 blocks long, along x or z in a checkerboard of regions and never in a region's border row, so two never meet and the way between them is through the shops. It decides every block edge itself (`portal`: the hallway running on, or a door, opening or wide entrance). Each hallway block is a band with a row of shop units on each side, fronts open, glazed, grilled half down or shuttered; every other zone is packed with shops in an irregular grid (`units`, `stores`), a dozen kinds with their own fixtures, finishes and light, lit, dim or dark, joined by a spanning tree of doorways and the odd service passage | At one end of a hallway, its last block dark, an escalator still running down through the floor (`escalator`), fade to black |
-| 3 | Housing estate at night | **No zone walls** (`open`): a road on every zone edge; houses stand inside the hall under a painted sky. Instead the hall is partitioned every two blocks (`walls`): a wall on the street's centre line, painted as sky, plaster or brick, with one gate per block edge (`World.groupWall` / `edgeWall`, built in `streets`) | The one house with every light on (`home`), fade to white; last level, calls `finish()` |
+| 3 | Housing estate at night | **No zone walls** (`open`): streets between the zones of a 2×2 group; houses stand inside the hall under a painted sky. Every group is a courtyard ringed on all four sides by **ranges of flats** (`rangePlan`): 10 m deep and centred on the group edge (so each faces two courtyards), two storeys (ground 0.2–3.0 m, upper 3.4–6.4 m, the upper one as the second interval or as a single interval over solid), a cornice at 7.6 m and the wall above it painted as sky. Facades of brick, render or pebbledash (one per courtyard), windows in one rhythm, painted front doors, a few real ones; inside, a corridor the length of the upper storey (it crosses round a solid core where four ranges meet, `cornerPlan`, and so rings every courtyard) with flats off it, some open, most behind painted doors. Each block edge of a range is crossed by its portal: a pend, or a street arch where the street between the blocks would go on (`estatePortal`); stair halls (at least one per range, never across a block edge) are halls through the range with a dog-leg stair up to the corridor. A lane runs round the inside of every ring (`estateBand`: the keep band is 17 cells on a group side, 5 elsewhere) | The one house with every light on (`home`), fade to white; last level, calls `finish()` |
 
 `LEVELS[n]` also carries the level's portal table, group-pattern weights, `start` mode
 (`floor`, `pool`, `road`, `hall`), optional `archPal` (per-archetype palettes), `post` (a pass run
@@ -162,19 +177,27 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
   inward. Portal spans start at ≥ 16 cells along the edge so vestibules never collide.
 - The **keep mask** reserves vestibules and mouths. Archetypes may write anywhere; keep cells are
   reset to flat base floor afterwards. Anything an archetype builds must be reachable from keep.
-- Cells `[18, 44)²` of a single-block zone are always keep-free — exits live there.
+- Cells `[18, 44)²` of a single-block zone are always keep-free — exits live there (not on the
+  estate, whose group sides keep 17 cells; its exit house plans itself from `groupSides`).
 - **Exits**: one per 5×5-block region (`exitBlock`), except that regions whose exit would lie
   within 7 blocks of the start have none (`START_CLEAR`; `exitBlock` / `exitInfo` return null
   there, so scan two regions around a point, as `nearestExit` does). The start is a block whose
   nearest remaining exit is 7–8.5 blocks (about 160–200 m) away (`_pickStart`). The exit block and the start block are
-  forced to be 1×1 zones with dedicated archetypes (`pitroom`/`ascent`/`escalator`/`home` and
+  forced to be 1×1 zones with dedicated archetypes (`pitroom`/`descent`/`escalator`/`home` and
   `maze`/`startpool`/`hallway`/`lots`). `exitSpot` / `exitInfo` are pure, so the main thread
   knows exit positions without generating, and `World.exitProgress(exit, x, y, z)` says how far
   through the exit a body is (fade amount, white or black, done) so `main.js` has no per-level
   exit code.
 - **Open levels** (`open: true`, the estate): there is no wall on zone edges. Instead the outer
-  `road` cells of every zone are keep, so streets line up between neighbours, and archetypes
-  build in the interior. Portals are still computed but only used by the test.
+  cells of every zone are keep (`road` of them, or per side from the level's `band` hook), so
+  streets line up between neighbours, and archetypes build in the interior. On the estate the
+  keep band of a group edge holds the zone's half of a range of flats, the pavement in front of
+  it and a lane; `streets` (the `post` pass) draws them after the keep reset. Everything that
+  crosses the edge line (the corridor, pends, arches, stair halls, party walls) comes from
+  `rangePlan(world, kind, gi, gj)`, a pure function of the edge, so both zones draw their own
+  halves and agree. Portals on internal edges are open street and only used by the test; on group
+  edges they are the range's pends and arches, and every zone's half of the range is checked like
+  any other zone (the stairs are never split between zones, so the upper storey is covered).
 - **Planned levels** (the mall): something bigger than a zone (a hallway several blocks long) is
   a pure function of the region it lies in (`hallPlan`, hashed per region and cached), so every
   block knows its share of it without generating its neighbours. Its blocks are `forced` 1×1
@@ -189,7 +212,8 @@ layer of the *open cell that sees them*, so each room paints its own side), `wat
 `emi/emc` (light panel emission, colour index, flags 64 = on the floor, 128 = flickers),
 `dd` (fake-door faces). Texture layer numbers are shared by convention across levels
 (`LAYER` in genlib; 5 plaster, 8 door, 9 dark, 10 special, 11 sky, 15 light panel); the rest are
-per level (see `paint` in textures.js).
+per level (see `paint` in textures.js). The estate uses all 20 and paints 9 as pebbledash, since it
+has no use for the dark layer.
 
 ## The thing
 
@@ -222,8 +246,10 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   voids between storeys, but never walls, windows or slabs. Climbing costs it speed, and hauling
   itself over an edge you would have had to walk round slows it to 55% for half a second; water
   under it slows it exactly as it slows you (`wade`: down to `SWIM_SPEED` over deep water, while
-  you swim). That is what keeps runners able to escape. It never goes under water; over a
-  swimmer it comes in low, no more than 2.3 m above your feet.
+  you swim). That is what keeps runners able to escape. It never goes into water: over it its
+  body keeps at least 0.8 m above the surface (`dry`) and its feet stand on the surface (foot rays
+  treat water as solid; a foot coming down on it is a plop). Over a swimmer it comes in low, no
+  more than 2.3 m above your feet.
 - **Chase**: it screams, then lunges at 9 m/s, but only while you keep looking at it and never
   inside 7 m (longer when first seen from far off). Seen from further than 25 m, it then comes at
   8 m/s until it is within 25 m (at most 12 s; it does not give up meanwhile). After that it
@@ -233,7 +259,19 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   would give up if you are 38 m away (or 5 m further than where the chase began), out of sight
   for 10 s and 20 m off, or after 26 s and 15 m off — but it only goes while nothing of it is on
   screen, and then it is simply not there (no sound; the darkness it carried lifts slowly).
-- **Caught** (within 1.5 m across, no more than 1.8 m above or below your chest, nothing between): the camera is wrenched to face it for 0.3 s with a last
+- **Camping**: if your eyes go under water while it chases you (or you are under when the chase
+  starts), it cannot reach you (a head whose eyes are more than `safe` 0.2 m under is out of reach,
+  so the catch never passes through the surface). It comes over the water above you and hovers
+  there, low (`campY` 0.9 m over the surface), following you wherever you swim under it at its full
+  chase speed (no tiring, no slowing over water: swimming the length of a canal under water does not
+  shake it). Its screams stop; instead it waits in a quieter register (voice.js `wait`), its feet
+  tapping restlessly on the water. While it camps the chase's give-up rules are suspended (it does
+  not tire, lose sight, get stuck or leave), and the chase goes on: no pausing, the heartbeat, the
+  failing lights. It ends one of three ways: your head comes up within its reach (caught, as
+  usual); you stay down until you drown (`BREATH`); or you come up out of its reach (rare: it keeps
+  up), and `campHold` 0.6 s later the ordinary chase resumes where it left off.
+- **Caught** (within 1.5 m across, no more than 1.8 m above or below your chest, nothing between,
+  and your head out of the water): the camera is wrenched to face it for 0.3 s with a last
   scream of its own (`voice.kill`: a shriek choked into a gargle, close and almost dry, both
   reverbs pulled out from under it), the audio cuts to hiss and the end-of-footage card offers "next footage" (a new world,
   from `?level`).
@@ -253,8 +291,15 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   for floor, wall or ceiling and steps there (the hip must reach it in a clear line), never with
   both neighbours in the air. Knees bend toward open air (a few candidate planes are tested
   against the cells).
+- **Drowning** is not the creature's doing: 20 s with your eyes under water (`BREATH`, player.js;
+  coming up resets it) and the footage ends the same way, without the scream: a last breath that
+  is water (`audio.drown`), then the audio cut and the end-of-footage card. From 10 s the picture
+  goes dark in pulses from the edges in (`uBreath`), each a thud in your ears (`audio.strain`),
+  faster and darker until it is black at 20 s.
 - Change `TUNE`, then run the encounter test: it fails if a frozen or walking player escapes, if
-  runners mostly do not, if the spotted delay is off, if it is in reach and does not catch, or if
+  runners mostly do not, if the spotted delay is off, if it is in reach and does not catch, if it
+  ever has someone whose head is under water, if it does not camp over a diver or gives up over
+  one, if a diver who stays down does not drown or one who comes up under it is not caught, or if
   any fairness rule breaks. It also reports how often a creature seen only by a leg got its body
   on screen before it came.
 
@@ -264,21 +309,36 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
 checks, per zone: all portals mutually reachable, and every node reachable by generous moves can
 walk (or swim) back.
 
-**Swimming** (`genlib.js`; the same rule in the test, `nav.js` and `player.js`). Water more than
-`SWIM` (1.3 m) deep over the floor carries you: a footprint stands on `support(F, wat)`, the floor
-or the water surface minus `SWIM`, so you float with your eyes about 0.3 m above the surface and
-need 0.45 m of headroom over it. You swim at `SWIM_SPEED` (75%) of your pace on land (running and
-fear still count); wading slows you down to that and no further (`wade`). You get out of deep
-water by swimming into an edge whose floor is at most `CLIMB` (0.3 m, a riser) above the surface:
-in the model, a swim node may step to a valid node two cells off (or one) whose floor is no
-higher than that. Getting in is a drop, as anywhere.
+**Swimming** (`genlib.js`; the same rule in the test, `nav.js` and `player.js`). In water more
+than `SWIM` (1.3 m) deep over the floor, holding Space keeps you at the surface: a footprint
+stands on `support(F, wat)`, the floor or the water surface minus `SWIM`, so you float with your
+eyes about 0.3 m above the surface and need 0.45 m of headroom over it. That surface swimmer is
+what the model checks (nav.js routes it, and the scripted players in the encounter test hold
+Space). You swim at `SWIM_SPEED` (75%) of your pace on land (running and fear still count);
+wading slows you down to that and no further (`wade`). You get out of deep water by swimming
+into an edge whose floor is at most `CLIMB` (0.3 m, a riser) above the surface: in the model, a
+swim node may step to a valid node two cells off (or one) whose floor is no higher than that.
+Getting in is a drop, as anywhere.
+
+Let go of Space and you sink (player.js: `SINK` 0.75 m/s, plus `SINK_K` 0.03 m/s for every metre
+under, at most 1.6), as far as the water goes; under water you move at `UNDER` (85%) of your
+swimming pace, and Space swims you back up at `RISE` 1.5 m/s. Your eyes can be under for
+`BREATH` 10 s before the picture starts to go and 20 s before you drown. So a 3–6 m pool can be
+seen to the bottom and back on one breath (about 9 s for 6 m), 12 m is about all of it (18-19 s), and
+letting yourself sink much past 13 m is not coming back (most wells go deeper than that). The
+freedom to sink never traps anyone, because every cell column is one open interval (nothing
+overhangs on the baths): straight up is always the way back to the surface node you came down
+from, provided nothing comes lower over deep water than a swimmer's head. `test/gen.test.mjs`
+checks that (`C - wat >= 0.45` over all water deeper than `SWIM`), and player.js stops a rising
+body under any ceiling rather than pushing it sideways. How deep water is does not matter to the
+model; only the surface does.
 
 On two-storey levels a node is a footprint *on one storey*; you can only change storey where the
 two spaces are not both present in a shared cell (i.e. by stairs, never through a deck).
 Things learned the hard way:
 
 - Passages must be **≥ 2 cells wide**. Adjacent cells are climbable up to 0.3 m; generated steps
-  are 0.2 (0.25 on the ascent stair).
+  are 0.2.
 - Stairs cut into a platform or basin need two cells of untouched floor around them, or two
   flights can wall off a pocket (see `ARCH.plinths`).
 - For free-form height, make the field 1-step Lipschitz (see the min-plus envelope in
@@ -336,8 +396,8 @@ Things learned the hard way:
   is tuned by `GAIN`/`AMBIENT`/`BOUNCE` in chunkgen and `exposure` in `LOOK`. Level 0 is meant to
   be dingy, not bright.
 - Distance: on top of each level's own fog, everything (world, water, the creature) fades into
-  the level's background colour `LOOK[n].clear` between `FAR` (40 and 66 m, materials.js), short
-  of the 72 m the streamed blocks always reach, so the edge of the loaded world is never seen.
+  the level's background colour `LOOK[n].clear` between `FAR` (66 and 110 m, materials.js), short
+  of the 120 m the streamed blocks always reach, so the edge of the loaded world is never seen.
   Keep `clear` a dim version of the level's haze (about a tenth of it), not black, or a long
   view ends in a hole.
 - Keys use `event.code` (physical position), so WASD and ZQSD both work unchanged.

@@ -57,12 +57,15 @@ export function buildChunk(world, bi, bj) {
         const f = k ? F2[i] : F[i];
         if (f > 5000) continue;
         if (!l.omni && l.y < f) continue;    // a ceiling panel lights nothing above itself
+        // deep water is lit where the light from above still reaches (the shader takes it away with
+        // depth below that); and on a level with water, a lamp down in it lights less of what is
+        // far above it
+        const ty = !k && cfg.water && wat[i] > f ? Math.max(f, wat[i] - 2.5) + 0.3 : f + 0.3;
         let E;
-        if (l.omni) E = l.pow / (dm2 + 2.5);
+        if (l.omni) E = l.pow / (dm2 + (cfg.water ? (l.y - ty) * (l.y - ty) : 0) + 2.5);
         else { const h = Math.max(0.8, l.y - f); E = (l.pow * h) / Math.pow(dm2 + h * h, 1.5); }
         E *= wnd * wnd;
         if (E < 0.004) continue;
-        const ty = f + 0.3;
         let vis = true;
         for (let s = 1; s < steps; s++) {
           const t = s / steps;
@@ -236,8 +239,8 @@ export function buildChunk(world, bi, bj) {
       else if (ck === 0 && (dd[cri] >> cd) & 1 && hgt > DOOR_H + 0.05) {
         strip(cx, cz, cd, s, s + DOOR_H, LAYER.DOOR, 0, DOOR_H, 100, 100, 1, 1, cwl);
         strip(cx, cz, cd, s + DOOR_H, t, cwm, DOOR_H, hgt, hgt - DOOR_H, 0, 1, 1, cwl);
-      } else if (hgt > DEEP && !csolid) {
-        // deep shaft: light dies with depth
+      } else if (hgt > DEEP && !csolid && !(cwl > ca + 0.02)) {
+        // deep shaft: light dies with depth (under water the shader does that)
         strip(cx, cz, cd, t - 3, t, cwm, 100, 100, 100, 100, 0.22, 1, cwl);
         if (hgt > 9) { strip(cx, cz, cd, t - 9, t - 3, cwm, 100, 100, 100, 100, 0.015, 0.22, cwl); strip(cx, cz, cd, s, t - 9, cwm, 100, 100, 100, 100, 0, 0.015, cwl); }
         else strip(cx, cz, cd, s, t - 3, cwm, 0, hgt - 3, 100, 100, 0.08, 0.22, cwl);

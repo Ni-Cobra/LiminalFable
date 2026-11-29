@@ -9,6 +9,10 @@
 // through a dark comb, and sent into a long, black reverb of its own as well as the room's.
 // Before it has been seen it only clicks, rattles and croaks, from wherever it is. When it has
 // you, the last scream is a different one, and dry: it is not across a room any more.
+// Waiting over the water for someone who went under (camping), it does not scream at all: it is
+// close, quiet and wrong, one sound at a time with long silences between — moans, a murmur like
+// something trying to talk, soft coos, a thin whine, a hum with its mouth shut, a long inhale,
+// wet clicks, a tap on the surface — all of it drawn at random as it goes, never a pattern.
 
 const R = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -22,9 +26,10 @@ function weighted(pairs) {
 const HIGH = [['shriek', 30], ['wail', 18], ['screech', 16], ['garble', 14], ['chatter', 10], ['inhale', 6], ['roar', 6]];
 const LOW = [['roar', 40], ['chatter', 18], ['garble', 14], ['inhale', 10], ['wail', 8], ['shriek', 6], ['screech', 4]];
 const DEEP = [['roar', 46], ['wail', 16], ['garble', 12], ['inhale', 10], ['chatter', 8], ['shriek', 8]];
+const CAMP = [['murmur', 24], ['moan', 20], ['coo', 12], ['whine', 10], ['inhale', 10], ['hum', 10]];
 
 export class MonsterVoice {
-  constructor(audio) { this.au = audio; this.ctx = null; this.keep = 0; this.close = 0; }
+  constructor(audio) { this.au = audio; this.ctx = null; this.keep = 0; this.close = 0; this.camping = false; this.campNext = 0; this.wetNext = 0; this.campLast = null; }
   ensure() {
     if (this.ctx) return true;
     const ctx = this.au.ctx;
@@ -239,6 +244,68 @@ export class MonsterVoice {
       const n = Math.max(4, Math.floor(D * R(14, 22)));   // and it shakes, faster than any of its other noises
       for (let k = 1; k < n; k++) lin(env, loud * (k % 2 ? R(0.35, 0.6) : R(0.85, 1)), (D * 0.9 * k) / n);
       lin(env, 0.0001, D);
+    } else if (kind === 'moan') {   // slow, breathy and low; it sags, and comes back, and sags
+      D = len || R(1.4, 3.4);
+      T.ratio = pick([1.003, 0.5, 1.498]);
+      const a = R(70, 150), n = 2 + Math.floor(Math.random() * 3);
+      pitch(set, a);
+      for (let k = 1; k <= n; k++) pitch(exp, a * R(0.72, 1.12), (D * k) / n);
+      rough(R(3, 6), R(2, 8), R(20, 40), R(0, 0.25));
+      const fa = R(380, 650);
+      formants(fa, R(800, 1150), R(2200, 2800), R(3, 6));
+      fexp(0, fa * R(0.6, 0.85), D);
+      voice(0.55, R(0.1, 0.4), R(700, 1400), R(0.5, 0.9));   // more breath than voice
+      set(env, 0.0001); exp(env, loud * 0.8, D * R(0.25, 0.45)); lin(env, loud * R(0.4, 0.7), D * 0.8); lin(env, 0.0001, D);
+    } else if (kind === 'murmur') {   // as if it were trying to say something: syllables, nearly
+      const n = 3 + Math.floor(Math.random() * 7), f0 = R(95, 190), fall = R(0.72, 1.12);
+      T.ratio = pick([1.003, 1.5, 0.5]);
+      rough(R(4, 8), R(2, 10), R(20, 60), R(0, 0.3));
+      formants(500, 1500, R(2500, 3000), R(5, 9));
+      voice(0.9, R(0.2, 0.5), R(1800, 3200), R(0.15, 0.35));
+      set(env, 0.0001); pitch(set, f0);
+      let t = 0;
+      for (let k = 0; k < n; k++) {
+        const syl = R(0.09, 0.26), gap = Math.random() < 0.25 ? R(0.12, 0.35) : R(0.01, 0.06);
+        at(T.F[0].frequency, R(280, 800) * FM, t); at(T.F[1].frequency, R(850, 2300) * FM, t);   // a vowel a mouth could make
+        pitch(at, f0 * Math.pow(fall, k / n) * R(0.9, 1.12), t);
+        at(env, 0.0001, t); lin(env, loud * R(0.45, 1), t + syl * 0.3); lin(env, loud * R(0.2, 0.5), t + syl * 0.8); lin(env, 0.0001, t + syl);
+        t += syl + gap;
+      }
+      D = t;
+    } else if (kind === 'coo') {   // soft and round, up and down, once or twice or three times, never the same
+      const a = R(260, 520), n = Math.random() < 0.6 ? 2 : Math.random() < 0.5 ? 1 : 3;
+      T.ratio = pick([1.003, 2.0]);
+      rough(R(5, 7), R(3, 12), 30, 0);
+      formants(R(300, 420), R(700, 900), R(2400, 2800), R(7, 12));   // an "oo"
+      voice(0.6, 0.05, 1200, R(0.03, 0.1));
+      set(env, 0.0001); pitch(set, a);
+      let t = 0;
+      for (let k = 0; k < n; k++) {
+        const d = R(0.25, 0.55);
+        pitch(at, a * R(0.92, 1.06), t); pitch(exp, a * R(1.08, 1.35), t + d * 0.4); pitch(exp, a * R(0.75, 0.95), t + d);
+        at(env, 0.0001, t); lin(env, loud * 0.7, t + d * 0.3); lin(env, 0.0001, t + d);
+        t += d + R(0.08, 0.3);
+      }
+      D = t;
+    } else if (kind === 'whine') {   // thin, high, through the nose, wavering
+      D = len || R(0.9, 2.4);
+      T.ratio = pick([1.003, 1.5]);
+      const a = R(520, 1000), n = 3 + Math.floor(Math.random() * 4);
+      pitch(set, a);
+      for (let k = 1; k <= n; k++) pitch(lin, a * R(0.88, 1.12), (D * k) / n);
+      rough(R(5, 9), R(10, 40), R(80, 200), R(0, 0.2));
+      formants(R(900, 1300), R(2300, 2900), R(3400, 4200), R(8, 14));
+      voice(0.7, R(0.05, 0.3), 3000, R(0.05, 0.15));
+      set(env, 0.0001); lin(env, loud * 0.5, D * R(0.15, 0.4)); lin(env, loud * R(0.25, 0.5), D * 0.85); lin(env, 0.0001, D);
+    } else if (kind === 'hum') {   // with its mouth shut: low, nearly steady, beating against itself
+      D = len || R(1.5, 3.5);
+      T.ratio = pick([1.006, 0.5]);
+      const a = R(55, 95);
+      pitch(set, a); pitch(lin, a * R(0.94, 1.06), D);
+      rough(R(0.5, 2), R(1, 4), R(6, 14), R(0.1, 0.4));
+      formants(R(220, 320), R(600, 800), R(1800, 2400), R(4, 8));
+      voice(1, 0.4, 500, 0.05);
+      set(env, 0.0001); lin(env, loud * 0.7, D * 0.3); lin(env, loud * 0.6, D * 0.75); lin(env, 0.0001, D);
     } else {   // screech: two tones that do not belong together, torn up
       D = len || R(0.15, 0.6);
       T.ratio = pick([1.4142, 2.76, 1.19, 0.63]);
@@ -254,20 +321,26 @@ export class MonsterVoice {
     return D;
   }
 
-  // called every frame. s: { on, dist, pan, front, los }
+  // called every frame. s: { on, camp, dist, pan, front, los }
   update(dt, s) {
     if (!this.ensure()) return;
     const ctx = this.ctx, now = ctx.currentTime;
-    const sounding = s.on || now < this.keep;
+    const sounding = s.on || s.camp || now < this.keep;
     if (now < this.close) return;   // the last scream is in your face: it holds its own levels
-    // loud up close, never far enough away to stop hearing it while it hunts
-    const g = sounding ? Math.max(0.22, Math.min(1, 1.3 / (1 + s.dist / 8))) * 0.85 : 0;
+    if (s.camp && !this.camping) {   // you went under: whatever it was screaming stops
+      for (const T of this.throats) { T.env.gain.cancelScheduledValues(now); T.env.gain.setTargetAtTime(0.0001, now, 0.06); T.next = now + 0.25; T.after = null; }
+      this.campNext = now + R(0.8, 2.2); this.wetNext = now + R(0.4, 2);
+    }
+    this.camping = !!s.camp;
+    // loud up close, never far enough away to stop hearing it while it hunts; quieter while it waits
+    const g = sounding ? (s.camp ? 0.6 : Math.max(0.22, Math.min(1, 1.3 / (1 + s.dist / 8))) * 0.85) : 0;
     this.bus.gain.setTargetAtTime(g, now, sounding ? 0.06 : 0.25);
     this.lp.frequency.setTargetAtTime(Math.max(900, (s.los ? 12000 : 2400) - s.dist * (s.los ? 160 : 30)) * (s.front < -0.3 ? 0.7 : 1), now, 0.1);
     if (this.pan.pan) this.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, s.pan * Math.min(1, s.dist / 3))), now, 0.08);
     // further off, more of it is the halls ringing with it
     this.wet.gain.setTargetAtTime(Math.min(1.4, 0.5 + s.dist * 0.035), now, 0.2);
     this.verb.gain.setTargetAtTime(Math.min(1.3, 0.55 + s.dist * 0.03), now, 0.2);
+    if (s.camp) { this.wait(now, s.pan); return; }
     if (!s.on) return;
     for (const T of this.throats) {
       let guard = 0;
@@ -280,6 +353,44 @@ export class MonsterVoice {
         T.next = t0 + D + (kind === 'inhale' ? 0 : Math.random() < 0.3 ? R(0.15, T.table === HIGH ? 0.4 : 0.9) : R(0, 0.08));
       }
     }
+  }
+  // waiting over the water: one sound at a time from one throat, long silences between, and now
+  // and then (on a clock of their own) a few wet clicks or a tap on the surface
+  wait(now, pan) {
+    if (now >= this.campNext) {
+      let kind = weighted(CAMP);
+      if (kind === this.campLast && Math.random() < 0.7) kind = weighted(CAMP);
+      this.campLast = kind;
+      const [A, B, C] = this.throats;
+      const T = kind === 'hum' || kind === 'moan' ? pick([B, C]) : kind === 'whine' || kind === 'coo' ? A : pick([A, B]);
+      const t0 = now + 0.05;
+      let D = 1;
+      try { D = this.gesture(T, kind, t0, R(0.28, 0.6) * (T === C ? 1.2 : 1), kind === 'inhale' ? R(1.2, 2.6) : 0); } catch (e) { /* an automation clash: skip it */ }
+      T.next = t0 + D; T.after = null;
+      this.campNext = t0 + D + (Math.random() < 0.25 ? R(0.15, 0.7) : R(1.4, 5));
+    }
+    if (now >= this.wetNext) this.wetNext = now + this.wetCue(Math.random() < 0.7 ? 'clicks' : 'tap', pan) + R(1.5, 7);
+  }
+  // small wet sounds, close: clicks in a throat (or something like one), or something touching the
+  // water just over you; returns how long it lasts
+  wetCue(kind, pan) {
+    const au = this.au, o = { pan: Math.max(-1, Math.min(1, pan + R(-0.3, 0.3))), dry: 0.9, send: 0.5 };
+    let t = 0;
+    if (kind === 'clicks') {
+      for (let k = 2 + Math.floor(Math.random() * 7); k > 0; k--) {
+        au.burst({ ...o, type: 'bandpass', f: R(500, 1400), q: R(4, 10), a: 0.001, d: R(0.01, 0.03), peak: R(0.05, 0.14), delay: t });
+        au.tone({ ...o, f: R(180, 320), f2: R(90, 140), a: 0.001, d: 0.03, peak: R(0.03, 0.07), delay: t });
+        t += Math.random() < 0.2 ? R(0.25, 0.6) : R(0.05, 0.16);
+      }
+    } else {
+      for (let k = 1 + Math.floor(Math.random() * 4); k > 0; k--) {
+        const f = R(500, 1100);
+        au.tone({ ...o, f, f2: f * R(0.35, 0.55), ft: 0.04, a: 0.002, d: 0.07, peak: R(0.04, 0.09), delay: t });
+        au.burst({ ...o, type: 'highpass', f: 2500, a: 0.002, d: 0.05, peak: 0.02, delay: t });
+        t += R(0.12, 0.7);
+      }
+    }
+    return t;
   }
   // one scream, now, whatever it was doing (seen for the first time; "not now")
   scream(strength = 1, len = 1) {
@@ -352,10 +463,17 @@ export class MonsterVoice {
       }
     }
   }
-  // one foot coming down; heavy: how long the leg is (0..1); the long ones land like a weight
-  tick(pan, near, v, heavy = 0.5) {
+  // one foot coming down; heavy: how long the leg is (0..1); the long ones land like a weight.
+  // wet: it came down on water (it stands on it): a soft plop instead
+  tick(pan, near, v, heavy = 0.5, wet = false) {
     const au = this.au;
     if (!au.ctx || near <= 0.02) return;
+    if (wet) {
+      const f = R(380, 900);
+      au.tone({ f, f2: f * 0.45, ft: 0.05, a: 0.002, d: 0.08, peak: 0.08 * near * v, pan, send: 0.6 });
+      au.burst({ type: 'bandpass', f: R(900, 1800), q: 1.5, a: 0.003, d: 0.12, peak: 0.04 * near * v, pan, send: 0.6 });
+      return;
+    }
     au.burst({ type: 'bandpass', f: R(1600, 3200), q: 3, a: 0.001, d: 0.018, peak: 0.1 * near * v, pan, send: 0.5 });
     au.tone({ f: R(70, 120) * (1.25 - heavy * 0.5), f2: 45, a: 0.002, d: 0.05 + heavy * 0.06, peak: (0.1 + 0.08 * heavy) * near * v, pan, send: 0.5 });
     if (heavy > 0.75) au.burst({ brown: true, f: 220, a: 0.003, d: 0.09, peak: 0.12 * near * v, pan, send: 0.6 });

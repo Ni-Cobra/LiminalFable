@@ -1,88 +1,377 @@
 // Level 3 — the estate. A housing estate at night under a ceiling painted as sky. There are no
 // walls between zones: a road runs along every zone edge and each zone is a street block. Every
-// two blocks the hall itself is partitioned: a wall on the centre line of the street, painted
-// like the sky it holds up, with gates in it (see `streets`). Houses
+// 2x2-block group is a courtyard ringed on all four sides by ranges of two-storey flats standing
+// on the group's edges (see `rangePlan`): ten metres deep, centred on the edge, so each range
+// faces two courtyards and the only ways from one courtyard to the next are through them. Houses
 // are real buildings standing in the hall (rooms under a roof, with the hall's air above it):
 // most are dark, many are sealed, and one, somewhere, has every light on.
-import { makeRng, vnoise } from './rng.js';
-import { B, STEP, LAYER, distField, walkable } from './genlib.js';
+import { hash, makeRng, vnoise } from './rng.js';
+import { B, STEP, SOLID, LAYER, distField, walkable } from './genlib.js';
 
 export const ESTATE = {};
 
 const SKY_H = 9.6;
-const ASPHALT = 0, PAVE = 1, CLAP = 2, BRICK = 3, SOFFIT = 4, ROOF = 6, GRASS = 7, HEDGE = 12, CARPET = 13;
-const LINE_V = 14, LINE_H = 16, GARAGE = 17, CLAP2 = 18, WOOD = 19;
+const ASPHALT = 0, PAVE = 1, CLAP = 2, BRICK = 3, SOFFIT = 4, ROOF = 6, GRASS = 7, PEBBLE = 9, HEDGE = 12, CARPET = 13;
+const LINE_V = 14, LINE_H = 16, GARAGE = 17, CLAP2 = 18, WOOD = 19, RENDER = LAYER.PLASTER;
 const ROAD = 5, WALK = 2;            // half road and pavement, in cells
-const IN = ROAD + WALK;              // where the plots start
+const IN = ROAD + WALK;              // where the plots start, from a street between two zones
+
+// ------------------------------------------------------------------------------------------
+// The ranges. Group edges (every second block edge) carry a building RH cells deep on either side
+// of the edge line: a corridor along the upper storey down the middle, flats either side of it on
+// both storeys, facades onto both courtyards, pends and street arches through it at ground level
+// (the portals), stair halls you can walk through or climb, and where four ranges meet a solid
+// core with the upper corridors crossing round it. In front of each facade a strip of pavement
+// (the cornice overhangs its first cell) and a lane: a courtyard's plots start BAND + WALK in.
+// Everything that crosses the edge line is a pure function of the edge (rangePlan) or the corner
+// (cornerPlan), so the zones on both sides draw their own halves without generating each other.
+// ------------------------------------------------------------------------------------------
+export const RH = 10;                       // half the depth of a range: it is 10 m deep
+const FRONT = 2, LANE = 5;                   // pavement in front of a facade, then a lane
+export const BAND = RH + FRONT + LANE;       // the keep band along a group edge
+const L2 = 2 * B;                            // a range runs the length of a group edge
+// heights above base: ground floor (the pavement's), its ceiling, the upper floor and its
+// ceiling, the cornice; windows are 1.2 m tall (lower than anything with legs can fly through)
+const FL = STEP, C1 = 3.0, UF = 3.4, UC = 6.4, CORN = 7.6, CORN2 = 8.0, SILL = 0.9, HEAD = 2.1, DOOR = 2.1;
+const FLIGHT = 8, HALF = FLIGHT * STEP;     // two flights of eight risers: FL + 16 * 0.2 = UF
+const STAIR = 14;                            // a stair hall's length along the range (4 of it the hall)
+
+// which sides of a zone (W, E, N, S) stand on a group edge
+export const groupSides = (zd) => [!(zd.bx & 1), !((zd.bx + zd.bw) & 1), !(zd.bz & 1), !((zd.bz + zd.bh) & 1)];
+// keep widths per side (World._generate, `band` in LEVELS[3])
+export const estateBand = (world, zd) => groupSides(zd).map((g) => (g ? BAND : ROAD));
+// the rectangle of a zone (or block) the plots stand in, in its local cells
+function frameOf(g, W, D) {
+  const k = (s) => (g[s] ? BAND + WALK : IN);
+  return { x0: k(0), z0: k(2), x1: W - k(1), z1: D - k(3) };
+}
+const frame = (c) => frameOf(groupSides(c.zd), c.W, c.D);
+
+const PLANS = new WeakMap();
+function memo(world) {
+  let m = PLANS.get(world);
+  if (!m) PLANS.set(world, (m = new Map()));
+  return m;
+}
+
+// split [s0, s1) of a range side into flats of 9-13 cells with a party wall between each
+function flats(r, bays, s0, s1) {
+  const n = s1 - s0;
+  if (n <= 0) return;
+  if (n < 5) { bays.push({ a0: s0, a1: s1, t: 'solid' }); return; }
+  const k = Math.max(1, Math.round((n + 1) / (r.int(9, 13) + 1)));
+  let a = s0;
+  for (let q = 0; q < k; q++) {
+    const e = q === k - 1 ? s1 : s0 + Math.round(((q + 1) * (n + 1)) / k) - 1;
+    bays.push({ a0: a, a1: e, t: 'flat' });
+    a = e + 1;
+  }
+}
+
+// The range on a group edge. kind 0: the line x = 2B gi, running along z through group row gj;
+// kind 1: the line z = 2B gj, running along x through group column gi. Offsets along it count
+// from the group corner it starts at (0..2B); side 0 is the -x / -z face, side 1 the +x / +z face.
+export function rangePlan(world, kind, gi, gj) {
+  const m = memo(world), key = kind + ':' + gi + ',' + gj;
+  let pl = m.get(key);
+  if (pl) return pl;
+  const r = makeRng(hash(world.seed, gi, gj, 431 + kind));
+  // the ways through, one portal per block edge: a street arch where the street between the
+  // two blocks would carry on, or a pend in each block
+  const ports = [], cuts = [];
+  if (r() < 0.45) {
+    const w = r.int(4, 5);
+    ports.push({ kind: 'arch', pos: B - w, w }, { kind: 'arch', pos: 0, w });
+    cuts.push({ a0: B - w, a1: B + w, t: 'arch' });
+  } else for (let k = 0; k < 2; k++) {
+    const w = r.int(4, 6), pos = k ? r.int(2, B - RH - 2 - w) : r.int(RH + 1, B - 2 - w);
+    ports.push({ kind: 'pend', pos, w });
+    cuts.push({ a0: k * B + pos, a1: k * B + pos + w, t: 'pend' });
+  }
+  const segs = [];
+  let s = RH;
+  for (const k of cuts) { segs.push([s, k.a0 - 1]); s = k.a1 + 1; }
+  segs.push([s, L2 - RH]);
+  // stair halls: one at least (it always fits in the longest stretch), now and then a second;
+  // never across a block edge, so each stair is all in one zone
+  const stairs = [];
+  const order = segs.map((_, k) => k).sort((a, b) => segs[b][1] - segs[b][0] - (segs[a][1] - segs[a][0]));
+  for (const k of order) {
+    if (stairs.length && (stairs.length > 1 || r() > 0.35)) break;
+    const [s0, s1] = segs[k], cand = [];
+    for (let h = s0; h + STAIR <= s1; h++) if (h + STAIR <= B || h >= B) cand.push(h);
+    if (!cand.length) continue;
+    const h0 = r.pick(cand), flip = r() < 0.5;
+    stairs.push({ h0, sd: r.int(0, 1), flip, p0: flip ? h0 + STAIR - 4 : h0 });
+  }
+  const side = [0, 1].map((sd) => {
+    const fixed = cuts.map((k) => ({ ...k }));
+    for (const st of stairs) fixed.push(st.sd === sd ? { a0: st.h0, a1: st.h0 + STAIR, t: 'stair', flip: st.flip } : { a0: st.p0, a1: st.p0 + 4, t: 'hall' });
+    fixed.sort((a, b) => a.a0 - b.a0);
+    const bays = [];
+    let a = RH;
+    for (const f of fixed) { flats(r, bays, a, f.a0 - 1); bays.push(f); a = f.a1 + 1; }
+    flats(r, bays, a, L2 - RH);
+    const at = new Int16Array(L2).fill(-1);
+    bays.forEach((b, k) => { if (b.t !== 'solid') for (let q = b.a0; q < b.a1; q++) at[q] = k; });
+    // the windows keep one rhythm down the whole face
+    const P = r.pick([4, 5, 5, 6, 6, 7]), ww = Math.min(P - 2, r.pick([2, 2, 3])), ph = r.int(0, P - 1);
+    const lights = [];
+    for (const b of bays) {
+      const n = b.a1 - b.a0;
+      if (b.t === 'solid' || b.t === 'stair') continue;
+      // the upper flat: a door off the corridor (open, or a painted leaf; over a passage the
+      // corridor is a deck and cannot carry a painted door, so it is open or there is none)
+      b.upDoor = n >= 4 ? b.a0 + 1 + r.int(0, n - 4) : -1;
+      if (b.upDoor >= 0) b.upDoor -= b.upDoor & 1;                 // a door leaf starts on an even cell
+      if (b.upDoor < b.a0 + 1) b.upDoor += 2;
+      if (b.upDoor + 2 > b.a1 - 1) b.upDoor = -1;
+      b.upOpen = r() < (b.t === 'flat' ? 0.45 : 0.6);
+      b.fm = r.pick([CARPET, CARPET, WOOD, PAVE]); b.wm = r.pick([SOFFIT, SOFFIT, RENDER]);
+      if (b.t === 'flat') {
+        // the ground floor flat: a front door (painted, or now and then real) and its windows
+        b.door = n >= 5 ? b.a0 + 1 + r.int(0, n - 4) : -1;
+        if (b.door >= 0) { b.door -= b.door & 1; if (b.door < b.a0 + 1) b.door += 2; if (b.door + 2 > b.a1 - 1) b.door = -1; }
+        b.enter = b.door >= 0 && r() < 0.22;
+        b.fmG = r.pick([CARPET, WOOD, PAVE]);
+        if (n >= 6 && r() < 0.07) lights.push({ a: b.a0 + (n >> 1) - 1, e: 5, up: false, o: { E: 0.45, col: 0, dead: false, flick: false } });
+      }
+      // almost nobody is home upstairs either
+      const x = r();
+      if (n >= 4 && x < 0.1) lights.push({ a: b.a0 + (n >> 1) - 1, e: 5, up: true, o: x < 0.025 ? { E: 0.4, col: 1, dead: false, flick: true } : { E: 0.5, col: 0, dead: false, flick: false } });
+      else if (n >= 4 && x < 0.4) lights.push({ a: b.a0 + (n >> 1) - 1, e: 5, up: true, o: { dead: true } });
+      if (b.t === 'pend' || b.t === 'arch') lights.push({ a: b.a0 + (n >> 1) - 1, e: 4, up: false, o: { E: 0.7, col: 2, dead: r() < 0.5, flick: r() < 0.2 } });
+    }
+    for (const b of bays) if (b.t === 'stair') {
+      const at2 = (q) => (b.flip ? b.a1 - 1 - q - 1 : b.a0 + q);   // the lower offset of a 2-cell fixture at a' = q, q + 1
+      lights.push({ a: at2(12), e: 4, up: false, o: { E: 0.8, col: 3, dead: r() < 0.25, flick: r() < 0.15 } });
+      lights.push({ a: at2(1), e: 5, up: false, o: { E: 0.6, col: 3, dead: r() < 0.4, flick: r() < 0.1 } });
+      lights.push({ a: at2(0), e: 6, up: true, o: { E: 0.6, col: 3, dead: r() < 0.4, flick: r() < 0.1 } });
+    }
+    return { at, bays, P, ww, ph, lights };
+  });
+  // the corridor lights hang on side 0's half (side 1's would touch its zone's edge line)
+  const lp = r.pick([14, 16, 18]), lph = r.int(0, lp - 1), dead = r.range(0.3, 0.6);
+  const passage = (q) => { const b = side[0].bays[side[0].at[q]]; return !!b && (b.t !== 'flat' && b.t !== 'stair' ? true : b.t === 'stair' && (b.flip ? b.a1 - 1 - q : q - b.a0) < 4); };
+  for (let q = RH + lph; q + 1 < L2 - RH; q += lp) {
+    if (passage(q) !== passage(q + 1)) continue;
+    side[0].lights.push({ a: q, e: 0, up: passage(q), o: { E: 0.5, col: 3, dead: r() < dead, flick: r() < 0.12 } });
+  }
+  pl = {
+    kind, gi, gj, A0: 2 * B * (kind ? gi : gj), ports, side,
+    cf: r.pick([CARPET, PAVE, PAVE]), cw: r.pick([SOFFIT, SOFFIT, RENDER]), pw: r.pick([BRICK, BRICK, SOFFIT, PEBBLE]),
+  };
+  m.set(key, pl);
+  return pl;
+}
+
+// where four ranges meet: the corridors cross round four solid cores; now and then a lift door
+// on a core that no lift will ever come to
+function cornerPlan(world, gi, gj) {
+  const m = memo(world), key = 'c' + gi + ',' + gj;
+  let cp = m.get(key);
+  if (cp) return cp;
+  const r = makeRng(hash(world.seed, gi, gj, 441));
+  const lifts = new Int8Array(8).fill(-1);    // per quadrant and arm: cell of a door pair, or -1
+  for (let k = r.int(0, 2); k > 0; k--) lifts[r.int(0, 7)] = r.pick([4, 6]);
+  cp = { lifts, lamp: { E: 0.6, col: 3, dead: r() < 0.3, flick: r() < 0.15 }, cf: r.pick([CARPET, PAVE, PAVE]), cw: r.pick([SOFFIT, SOFFIT, RENDER]) };
+  m.set(key, cp);
+  return cp;
+}
+
+// what the people of a courtyard face: one finish for every facade round it, one trim
+function courtStyle(world, gi, gj) {
+  const m = memo(world), key = 'g' + gi + ',' + gj;
+  let st = m.get(key);
+  if (st) return st;
+  const r = makeRng(hash(world.seed, gi, gj, 451));
+  st = { finish: r.weighted([[BRICK, 40], [PEBBLE, 35], [RENDER, 25]]), trim: r.pick([SOFFIT, SOFFIT, ROOF]) };
+  m.set(key, st);
+  return st;
+}
+
+// LEVELS[3] `portal`: a group edge is crossed through its range (the plan's pend or arch),
+// any other block edge is open street
+export function estatePortal(world, bi, bj, side, r) {
+  if (side === 0 ? !(bi & 1) : !(bj & 1)) {
+    const pl = rangePlan(world, side, bi >> 1, bj >> 1);
+    return { ...pl.ports[(side === 0 ? bj : bi) & 1] };
+  }
+  const w = r.int(6, 10);
+  return { kind: 'open', pos: r.int(10, B - 10 - w), w };
+}
+
+// Draw this zone's halves of the ranges on its group sides, the corners, and the pavements in
+// front of the facades (all of it is keep, so it is drawn after the keep reset)
+function ranges(c, r, g) {
+  const { W, D, base, zd, world } = c, top = base + c.H;
+  const { F, C, F2, C2, fm, wm, cm, fm2, wm2, cm2, dd } = c;
+  const gi0 = zd.bx >> 1, gj0 = zd.bz >> 1, style = courtStyle(world, gi0, gj0), fin = style.finish;
+  const fl = base + FL, c1 = base + C1, uf = base + UF, uc = base + UC;
+  // per side of the zone: the plan of the range on it, which face of it is ours, and the dd bits
+  // for a wall towards increasing / decreasing depth
+  const sides = [
+    g[0] && { pl: rangePlan(world, 0, gi0, gj0), sd: 1, inc: 2, dec: 1 },
+    g[1] && { pl: rangePlan(world, 0, gi0 + 1, gj0), sd: 0, inc: 1, dec: 2 },
+    g[2] && { pl: rangePlan(world, 1, gi0, gj0), sd: 1, inc: 8, dec: 4 },
+    g[3] && { pl: rangePlan(world, 1, gi0, gj0 + 1), sd: 0, inc: 4, dec: 8 },
+  ];
+  const offZ = (z) => c.gz0 + z - 2 * B * gj0, offX = (x) => c.gx0 + x - 2 * B * gi0;
+  let i = 0;
+  const put = (f, cc, f2 = SOLID, c2 = SOLID) => { F[i] = f; C[i] = cc; F2[i] = f2; C2[i] = c2; };
+  const mat = (a, b, d, a2 = a, b2 = b, d2 = d) => { fm[i] = a; wm[i] = b; cm[i] = d; fm2[i] = a2; wm2[i] = b2; cm2[i] = d2; };
+  const solid = () => put(SOLID, SOLID);
+  const corridor = (pl) => { put(uf, uc); mat(pl.cf, pl.cw, SOFFIT); };
+  const winAt = (S, b, o) => o > b.a0 && o < b.a1 - 1 && ((((o - S.ph) % S.P) + S.P) % S.P) < S.ww;
+  // one cell of a range, `e` cells in from the edge line on our face, `o` along it
+  const cell = (sp, o, e) => {
+    const pl = sp.pl, S = pl.side[sp.sd], k = S.at[o], b = k >= 0 ? S.bays[k] : null;
+    dd[i] = 0;
+    if (!b) { if (e <= 1) corridor(pl); else solid(); return; }   // a party wall
+    const t = b.t;
+    if (t === 'flat') {
+      const upDoor = o >= b.upDoor && o < b.upDoor + 2 && b.upDoor >= 0;
+      if (e <= 1) { corridor(pl); if (e === 1 && upDoor && !b.upOpen) dd[i] = sp.inc; }
+      else if (e === 2) { if (upDoor && b.upOpen) { put(uf, uf + DOOR); mat(b.fm, pl.cw, SOFFIT); } else solid(); }
+      else if (e < RH - 1) { put(fl, c1, uf, uc); mat(b.fmG, SOFFIT, SOFFIT, b.fm, b.wm, SOFFIT); }
+      else {   // the facade: a door or a window below, a window above
+        const door = b.door >= 0 && o >= b.door && o < b.door + 2;
+        const gw = door ? (b.enter ? 2 : 0) : winAt(S, b, o) && !(b.door >= 0 && o >= b.door - 1 && o <= b.door + 2) ? 1 : 0;
+        const uw = winAt(S, b, o);
+        const g0 = gw === 2 ? fl : fl + SILL, g1 = fl + (gw === 2 ? DOOR : HEAD);
+        if (gw && uw) put(g0, g1, uf + SILL, uf + HEAD); else if (gw) put(g0, g1); else if (uw) put(uf + SILL, uf + HEAD); else solid();
+        mat(SOFFIT, fin, fin);   // a pale sill; the reveals are the facade's own
+      }
+      return;
+    }
+    if (t === 'pend' || t === 'arch' || t === 'hall') {
+      const pf = t === 'arch' ? base : fl, pm = t === 'arch' ? ASPHALT : PAVE, pw = t === 'hall' ? SOFFIT : pl.pw;
+      const upDoor = b.upDoor >= 0 && b.upOpen && o >= b.upDoor && o < b.upDoor + 2;
+      if (e <= 1) { put(pf, c1, uf, uc); mat(pm, pw, SOFFIT, pl.cf, pl.cw, SOFFIT); }
+      else if (e === 2) { if (upDoor) put(pf, c1, uf, uf + DOOR); else put(pf, c1); mat(pm, pw, SOFFIT, b.fm, pl.cw, SOFFIT); }
+      else if (e < RH - 1) { put(pf, c1, uf, uc); mat(pm, pw, SOFFIT, b.fm, b.wm, SOFFIT); }
+      else {
+        const uw = winAt(S, b, o);
+        if (t === 'hall') {   // a doorway in the middle of the hall's front, a window over it
+          const q = o - b.a0;
+          if (q === 1 || q === 2) put(fl, fl + DOOR, uf + SILL, uf + HEAD); else if (uw) put(uf + SILL, uf + HEAD); else solid();
+          mat(PAVE, fin, fin, SOFFIT, fin, fin);
+        } else { if (uw) put(pf, c1, uf + SILL, uf + HEAD); else put(pf, c1); mat(pm, pw, SOFFIT, SOFFIT, fin, fin); }
+      }
+      return;
+    }
+    // a stair hall: a hall through the range (a' 0-3) with the landing over it, then two flights
+    // of eight either side of a spine wall, a half landing at the far end and a window on it
+    const q = b.flip ? b.a1 - 1 - o : o - b.a0;
+    if (q < 4) {
+      if (e <= 1) { put(fl, c1, uf, uc); mat(PAVE, SOFFIT, SOFFIT, pl.cf, pl.cw, SOFFIT); }
+      else if (e === 2) { if (q === 1 || q === 2) put(fl, c1, uf, uf + DOOR); else put(fl, c1); mat(PAVE, SOFFIT, SOFFIT, PAVE, SOFFIT, SOFFIT); }
+      else if (e < RH - 1) {
+        if (q === 3 && e <= 5) put(fl, c1, uf + 1.0, uc);   // the balustrade over the foot of the first flight
+        else put(fl, c1, uf, uc);
+        mat(PAVE, SOFFIT, SOFFIT, PAVE, SOFFIT, SOFFIT);
+      } else {
+        if (q === 1 || q === 2) put(fl, fl + DOOR, uf + SILL, uf + HEAD); else solid();
+        mat(PAVE, fin, fin, SOFFIT, fin, fin);
+      }
+      return;
+    }
+    if (e <= 1) { corridor(pl); return; }
+    if (e === 2) { solid(); return; }
+    mat(PAVE, SOFFIT, SOFFIT);
+    if (q >= 4 + FLIGHT) { if (e < RH - 1) put(fl + HALF, uc); else { put(fl + HALF + SILL, fl + HALF + HEAD); mat(SOFFIT, fin, fin); } return; }
+    if (e <= 5) put(fl + STEP * (q - 3), uc);                    // up, away from the hall
+    else if (e === 6 || e === RH - 1) solid();
+    else put(fl + STEP * (2 * FLIGHT + 4 - q), uc);              // and back
+  };
+  // a cell of the pavement in front of a facade (`e` = RH or RH + 1 from the edge line); the
+  // cornice overhangs every cell that touches a facade
+  const front = (sp, o, e, corn) => {
+    const S = sp.pl.side[sp.sd], k = S.at[o], b = k >= 0 ? S.bays[k] : null;
+    const arch = !!b && b.t === 'arch';
+    dd[i] = 0;
+    if (corn) { put(arch ? base : fl, base + CORN, base + CORN2, top); mat(arch ? ASPHALT : PAVE, style.finish, SOFFIT, ROOF, LAYER.SKY, LAYER.SKY); }
+    else { put(arch ? base : fl, top); mat(arch ? ASPHALT : PAVE, style.trim, LAYER.SKY); }
+    if (e === RH && b && b.t === 'flat' && b.door >= 0 && !b.enter && o >= b.door && o < b.door + 2) dd[i] |= sp.dec;
+  };
+  for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+    const dW = g[0] ? x : 99, dE = g[1] ? W - 1 - x : 99, dN = g[2] ? z : 99, dS = g[3] ? D - 1 - z : 99;
+    const ex = Math.min(dW, dE), ez = Math.min(dN, dS);
+    if (ex >= RH + FRONT && ez >= RH + FRONT) continue;
+    i = x + z * W;
+    const sx = sides[dW <= dE ? 0 : 1], sz = sides[dN <= dS ? 2 : 3];
+    if (ex < RH && ez < RH) {   // the corner: corridors crossing round a solid core
+      dd[i] = 0;
+      if (ex > 1 && ez > 1) { solid(); continue; }
+      const cp = cornerPlan(world, dW <= dE ? gi0 : gi0 + 1, dN <= dS ? gj0 : gj0 + 1), qd = (dW <= dE ? 1 : 0) + (dN <= dS ? 2 : 0);
+      put(uf, uc); mat(cp.cf, cp.cw, SOFFIT);
+      const lx = cp.lifts[qd * 2], lz = cp.lifts[qd * 2 + 1];
+      if (ex === 1 && lx >= 0 && (ez === lx || ez === lx + 1)) dd[i] |= sx.inc;
+      if (ez === 1 && lz >= 0 && (ex === lz || ex === lz + 1)) dd[i] |= sz.inc;
+      continue;
+    }
+    if (ex < RH) { cell(sx, offZ(z), ex); continue; }
+    if (ez < RH) { cell(sz, offX(x), ez); continue; }
+    // in front of a facade facing x, or z (or both, in a courtyard's inner corner)
+    const ax = ex < RH + FRONT, az = ez < RH + FRONT, corn = (ax && ex === RH) || (az && ez === RH);
+    if (ax && (ex === RH || !az)) front(sx, offZ(z), ex, corn);
+    else front(sz, offX(x), ez, corn);
+  }
+  // fixtures: lights in the plan on our faces, the lamp where the corridors cross (the NW zone
+  // of the corner has the cells for it)
+  const place = (sp, side, l) => {
+    const A0 = side < 2 ? 2 * B * gj0 : 2 * B * gi0, along = (side < 2 ? c.gz0 : c.gx0) - A0, len = side < 2 ? D : W;
+    const a = l.a - along;
+    if (a < 1 || a + 2 > len) return;
+    const e0 = l.e, x0 = side === 0 ? e0 : side === 1 ? W - 2 - e0 : a, z0 = side === 2 ? e0 : side === 3 ? D - 2 - e0 : a;
+    c.light(x0, z0, 2, 2, { well: 0, up: l.up, ...l.o });
+  };
+  sides.forEach((sp, s) => { if (sp) for (const l of sp.pl.side[sp.sd].lights) place(sp, s, l); });
+  if (g[1] && g[3]) c.light(W - 2, D - 2, 2, 2, { well: 0, ...cornerPlan(world, gi0 + 1, gj0 + 1).lamp });
+}
+
+// Road markings and street lights on every zone, and the ranges on its group sides; runs after
+// the roads are final.
+export function streets(c, r) {
+  const { W, D } = c;
+  const g = groupSides(c.zd);
+  const dash = (v) => (((v % 12) + 12) % 12) < 6;
+  // the dashed centre line of a street between two zones of a group, from lane to lane
+  const z0 = g[2] ? BAND + 1 : 8, z1 = D - (g[3] ? BAND + 1 : 8), x0 = g[0] ? BAND + 1 : 8, x1 = W - (g[1] ? BAND + 1 : 8);
+  for (let z = z0; z < z1; z++) if (dash(c.gz0 + z)) {
+    if (!g[0]) c.fm[c.i(0, z)] = LINE_V;
+    if (!g[1]) c.fm[c.i(W - 1, z)] = LINE_V;
+  }
+  for (let x = x0; x < x1; x++) if (dash(c.gx0 + x)) {
+    if (!g[2]) c.fm[c.i(x, 0)] = LINE_H;
+    if (!g[3]) c.fm[c.i(x, D - 1)] = LINE_H;
+  }
+  ranges(c, r, g);
+  // the street lights are panels in the sky: one per block edge over each lane, and one over each
+  // street between zones on the two edges this zone owns
+  const lamp = () => ({ col: 2, E: 1.5, well: 0, dead: r() < 0.22, flick: r() < 0.12, size: [2, 2] });
+  const mid = RH + FRONT + (LANE >> 1);
+  for (let j = 0; j < c.zd.bh; j++) {
+    if (!g[0]) c.panel(3, j * B + r.int(14, 34), lamp());
+    else c.panel(mid, j * B + r.int(14, 34), lamp());
+    if (g[1]) c.panel(W - 1 - mid, j * B + r.int(14, 34), lamp());
+  }
+  for (let k = 0; k < c.zd.bw; k++) {
+    if (!g[2]) c.panel(k * B + r.int(14, 34), 3, lamp());
+    else c.panel(k * B + r.int(14, 34), mid, lamp());
+    if (g[3]) c.panel(k * B + r.int(14, 34), D - 1 - mid, lamp());
+  }
+}
 
 // kerb, pavement and lawn over everything that is not road
 function yard(c) {
-  const { W, D, base } = c;
+  const { W, D, base } = c, f = frame(c);
   for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
     const i = x + z * W;
     if (c.keep[i]) continue;
     c.F[i] = base + STEP;
-    c.fm[i] = Math.min(x, z, W - 1 - x, D - 1 - z) < IN ? PAVE : GRASS;
+    c.fm[i] = x < f.x0 || z < f.z0 || x >= f.x1 || z >= f.z1 ? PAVE : GRASS;
   }
-}
-
-// Road markings, street lights and the hall's partition walls; runs on every zone of the level
-// after the roads are final.
-export function streets(c, r) {
-  const { W, D, base } = c, top = base + c.H;
-  // which block edges of this zone stand on a partition wall (see World.groupWall)
-  const walled = [[], [], [], []];
-  for (const p of c.ports) walled[p.side][p.blk] = p.wall ? p : null;
-  const dash = (g) => (((g % 12) + 12) % 12) < 6;
-  for (let z = 8; z < D - 8; z++) if (dash(c.gz0 + z)) {
-    if (!walled[0][Math.floor(z / B)]) c.fm[c.i(0, z)] = LINE_V;
-    if (!walled[1][Math.floor(z / B)]) c.fm[c.i(W - 1, z)] = LINE_V;
-  }
-  for (let x = 8; x < W - 8; x++) if (dash(c.gx0 + x)) {
-    if (!walled[2][Math.floor(x / B)]) c.fm[c.i(x, 0)] = LINE_H;
-    if (!walled[3][Math.floor(x / B)]) c.fm[c.i(x, D - 1)] = LINE_H;
-  }
-  // The partitions: a wall one cell thick on each side of the zone edge, floor to sky, finished
-  // the same on both faces. Each block edge has one gate (its portal); the wall runs straight
-  // through the crossroads, so a street that meets one ends there.
-  for (const p of c.ports) {
-    if (!p.wall) continue;
-    const vert = p.side < 2, far = p.side & 1;
-    const P = (a, d) => (vert ? [far ? W - 1 - d : d, a] : [a, far ? D - 1 - d : d]);   // a along the edge, d cells in from it
-    const a0 = p.blk * B, g0 = (vert ? c.gz0 : c.gx0) + a0;
-    const mat = [LAYER.SKY, LAYER.PLASTER, BRICK][p.style.finish];
-    const gate = (a) => a >= p.a && a < p.a + p.w;
-    for (let a = a0; a < a0 + B; a++) {
-      const [x, z] = P(a, 0);
-      if (gate(a)) {
-        const i = c.i(x, z);
-        c.single(x, z, base, Math.min(top, base + p.gh)); c.fm[i] = ASPHALT; c.wm[i] = mat; c.cm[i] = SOFFIT; c.emi[i] = 0;
-      } else c.setSolid(x, z);
-      for (let d = 1; d <= 2; d++) { const [u, v] = P(a, d); c.wm[c.i(u, v)] = mat; }   // the lane sees the wall in its own finish
-    }
-    // piers at a regular spacing, the same on both faces
-    const sp = p.style.piers;
-    if (sp) for (let a = a0 + 2; a < a0 + B - 2; a++) {
-      if ((((g0 + a - a0) % sp) + sp) % sp !== 0 || (a >= p.a - 2 && a < p.a + p.w + 2)) continue;
-      const [x, z] = P(a, 1);
-      c.setSolid(x, z);
-    }
-    // a door or two that was never a door
-    if (r() < p.style.doorP) for (let k = r.int(1, 2); k > 0; k--) {
-      const a = a0 + 8 + 2 * r.int(0, (B - 18) >> 1) - (g0 & 1);
-      let ok = a > a0 + 7 && a + 1 < a0 + B - 7 && !(a + 1 >= p.a - 1 && a < p.a + p.w + 1);
-      for (let t = -1; t <= 2 && ok; t++) { const [x, z] = P(a + t, 1); if (c.sol(x, z)) ok = false; }
-      if (!ok) continue;
-      for (let t = 0; t < 2; t++) { const [x, z] = P(a + t, 1); c.dd[c.i(x, z)] |= vert ? (far ? 2 : 1) : (far ? 8 : 4); }
-    }
-  }
-  // the street lights are panels in the sky: one per block edge, on the two edges this zone owns
-  // (and on the other two where a wall hides the neighbour's)
-  const lamp = () => ({ col: 2, E: 1.5, well: 0, dead: r() < 0.22, flick: r() < 0.12, size: [2, 2] });
-  for (let j = 0; j < c.zd.bh; j++) c.panel(3, j * B + r.int(14, 34), lamp());
-  for (let k = 0; k < c.zd.bw; k++) c.panel(k * B + r.int(14, 34), 3, lamp());
-  for (let j = 0; j < c.zd.bh; j++) if (walled[1][j]) c.panel(W - 4, j * B + r.int(14, 34), lamp());
-  for (let k = 0; k < c.zd.bw; k++) if (walled[3][k]) c.panel(k * B + r.int(14, 34), D - 4, lamp());
 }
 
 // A building shell in a (u, v) frame mapped to cells by P: outer walls, rooms under a roof slab,
@@ -247,20 +536,20 @@ ESTATE.lots = {
   gen(c, r) {
     const { W, D } = c;
     yard(c);
-    const x0 = IN, z0 = IN, x1 = W - IN, z1 = D - IN;
+    const { x0, z0, x1, z1 } = frame(c);
     const seedT = r() < 0.5 ? r.int(1, 1e9) : 0;   // half the blocks are one house, repeated
     if (W === B && D === B) {
       const face = r.int(0, 3);
       if (r() < 0.5) house(c, r, r, { x0, z0, x1, z1 }, face, false);
       else terrace(c, r, x0, z0, x1, z1, face, seedT);
-    } else if (W > D) {
-      if (r() < 0.45) terrace(c, r, x0, z0, x1, z1, r() < 0.5 ? 2 : 3, seedT);
+    } else if (W > D) {   // back to back only where both rows have room for a house
+      if (r() < 0.45 || z1 - z0 < 34) terrace(c, r, x0, z0, x1, z1, r() < 0.5 ? 2 : 3, seedT);
       else { const m = (z0 + z1) >> 1; terrace(c, r, x0, z0, x1, m, 2, seedT); terrace(c, r, x0, m, x1, z1, 3, seedT); }
     } else if (D > W) {
-      if (r() < 0.45) terrace(c, r, x0, z0, x1, z1, r() < 0.5 ? 0 : 1, seedT);
+      if (r() < 0.45 || x1 - x0 < 34) terrace(c, r, x0, z0, x1, z1, r() < 0.5 ? 0 : 1, seedT);
       else { const m = (x0 + x1) >> 1; terrace(c, r, x0, z0, m, z1, 0, seedT); terrace(c, r, m, z0, x1, z1, 1, seedT); }
     } else {
-      const dp = 26, m = (x0 + x1) >> 1;
+      const dp = Math.min(26, ((z1 - z0) / 3) | 0), m = (x0 + x1) >> 1;
       terrace(c, r, x0, z0, x1, z0 + dp, 2, seedT);
       terrace(c, r, x0, z1 - dp, x1, z1, 3, seedT);
       terrace(c, r, x0, z0 + dp, m, z1 - dp, 0, seedT);
@@ -276,17 +565,18 @@ ESTATE.close = {
     const { W, D, base } = c;
     yard(c);
     if (W < 2 * B || D < 2 * B) return ESTATE.lots.gen(c, r);
+    const f = frame(c);
     const seedT = r() < 0.6 ? r.int(1, 1e9) : 0;
-    const cx = W >> 1, cz = 58, R = 9;
-    for (let z = ROAD; z < cz + R + WALK + 1; z++) for (let x = cx - R - WALK - 1; x <= cx + R + WALK; x++) {
+    const cx = W >> 1, R = 9, cz = f.z0 + 26;
+    for (let z = f.z0 - WALK; z < cz + R + WALK + 1; z++) for (let x = cx - R - WALK - 1; x <= cx + R + WALK; x++) {
       const dc = Math.hypot(x + 0.5 - cx, z + 0.5 - cz), inStub = z < cz && Math.abs(x + 0.5 - cx) < 5, i = c.i(x, z);
       if (inStub || dc < R) { c.F[i] = base; c.fm[i] = ASPHALT; }
       else if ((z < cz && Math.abs(x + 0.5 - cx) < 5 + WALK) || dc < R + WALK) c.fm[i] = PAVE;
     }
     const xa = cx - 5 - WALK, xb = cx + 5 + WALK, zs = cz + R + WALK + 1;
-    terrace(c, r, IN, IN, xa, cz - R, 1, seedT);         // west of the stub, facing it
-    terrace(c, r, xb, IN, W - IN, cz - R, 0, seedT);     // east of it
-    terrace(c, r, IN, zs, W - IN, D - IN, 3, seedT);     // the far side keeps to its own street
+    terrace(c, r, f.x0, f.z0, xa, cz - R, 1, seedT);       // west of the stub, facing it
+    terrace(c, r, xb, f.z0, f.x1, cz - R, 0, seedT);       // east of it
+    terrace(c, r, f.x0, zs, f.x1, f.z1, 3, seedT);         // the far side keeps to its own street
     c.panel(cx, cz, { col: 2, E: 1.4, well: 0, dead: false, flick: r() < 0.3, size: [2, 2] });
   },
 };
@@ -295,9 +585,9 @@ ESTATE.close = {
 ESTATE.park = {
   H: () => SKY_H,
   gen(c, r) {
-    const { W, D, base } = c, n = W * D, lawn = base + STEP, top = base + c.H;
+    const { W, D, base } = c, n = W * D, lawn = base + STEP, top = base + c.H, f = frame(c);
     yard(c);
-    const cx = (W >> 1) + r.int(-4, 4), cz = (D >> 1) + r.int(-4, 4);
+    const cx = ((f.x0 + f.x1) >> 1) + r.int(-3, 3), cz = ((f.z0 + f.z1) >> 1) + r.int(-3, 3);
     const dk = distField(W, D, c.keep, false);
     const amp = r.int(3, 8) * STEP, fq = 1 / r.range(8, 14), sd = r.int(0, 1e6);
     const h = new Float32Array(n);
@@ -325,11 +615,11 @@ ESTATE.park = {
 ESTATE.carpark = {
   H: () => SKY_H,
   gen(c, r) {
-    const { W, D, base } = c;
+    const { base } = c, f = frame(c);
     yard(c);
     const side = r.int(0, 3);   // where the lock-ups stand
-    const P = (u, v) => (side === 2 ? [IN + u, IN + v] : side === 3 ? [IN + u, D - IN - 1 - v] : side === 0 ? [IN + v, IN + u] : [W - IN - 1 - v, IN + u]);
-    const LW = (side < 2 ? D : W) - 2 * IN, LD = (side < 2 ? W : D) - 2 * IN;
+    const P = (u, v) => (side === 2 ? [f.x0 + u, f.z0 + v] : side === 3 ? [f.x0 + u, f.z1 - 1 - v] : side === 0 ? [f.x0 + v, f.z0 + u] : [f.x1 - 1 - v, f.z0 + u]);
+    const LW = side < 2 ? f.z1 - f.z0 : f.x1 - f.x0, LD = side < 2 ? f.x1 - f.x0 : f.z1 - f.z0;
     for (let v = 0; v < LD; v++) for (let u = 0; u < LW; u++) { const [x, z] = P(u, v), i = c.i(x, z); c.F[i] = base; c.fm[i] = ASPHALT; }
     // the way in: a dropped kerb on the side opposite the lock-ups
     for (let u = (LW >> 1) - 5; u < (LW >> 1) + 5; u++) for (let v = LD; v < LD + WALK; v++) { const [x, z] = P(u, v), i = c.i(x, z); c.F[i] = base; c.fm[i] = ASPHALT; }
@@ -356,7 +646,7 @@ ESTATE.hall = {
     const { W, D, base } = c, lawn = base + STEP;
     yard(c);
     const face = W > D ? r.pick([2, 3]) : D > W ? r.pick([0, 1]) : r.int(0, 3);
-    const x0 = IN, z0 = IN, x1 = W - IN, z1 = D - IN;
+    const { x0, z0, x1, z1 } = frame(c);
     const P = (u, v) => (face === 2 ? [x0 + u, z0 + v] : face === 3 ? [x0 + u, z1 - 1 - v] : face === 0 ? [x0 + v, z0 + u] : [x1 - 1 - v, z0 + u]);
     const LW = face < 2 ? z1 - z0 : x1 - x0, LD = face < 2 ? x1 - x0 : z1 - z0;
     const hw = Math.min(LW - 8, r.int(20, 28)), hd = Math.min(LD - 9, r.int(22, 30));
@@ -369,8 +659,8 @@ ESTATE.hall = {
     for (let k = 0; k < 4; k++) { S.room(du + k, hv0, fl, fl + 2.3); const [x, z] = P(du + k, hv0 - 1), i = c.i(x, z); c.F[i] = fl; c.fm[i] = PAVE; }
     // high windows down both sides
     for (let v = hv0 + 3; v + 3 < hv0 + hd - 2; v += 6) for (let k = 0; k < 3; k++) { S.room(hu0, v + k, fl + 2.2, fl + 3.6); S.room(hu0 + hw - 1, v + k, fl + 2.2, fl + 3.6); }
-    // the stage: four risers across the full width, at the far end
-    const sv = hv0 + hd - 1 - r.int(5, 8);
+    // the stage: four risers across the full width, at the far end (a shallow one in a small hall)
+    const sv = hv0 + hd - 1 - Math.min(r.int(5, 8), hd >> 2);
     for (let v = sv - 3; v < hv0 + hd - 1; v++) for (let u = hu0 + 1; u < hu0 + hw - 1; u++) {
       const [x, z] = P(u, v), i = c.i(x, z);
       c.F[i] = fl + Math.min(4, v - sv + 4) * STEP; c.fm[i] = CARPET;
@@ -384,13 +674,17 @@ ESTATE.hall = {
 
 // The way out: the one house where somebody left everything on. Fixed plan, so the main thread
 // knows where the light is without generating anything.
-const HOME = { hu0: 8, hv0: 5, hw: 18, hd: 20, du: 16, hall: 13, len: 6 };
+const HOME = { hu0: 3, hv0: 3, hw: 16, hd: 17, du: 10, hall: 9, len: 5 };
+// the house's frame for a house facing side `dir` of block (bi, bj): its plot is the block's
+const homeMap = (dir, bi, bj) => {
+  const f = frameOf(groupSides({ bx: bi, bz: bj, bw: 1, bh: 1 }), B, B);
+  return (u, v) => (dir === 2 ? [f.x0 + u, f.z0 + v] : dir === 3 ? [f.x0 + u, f.z1 - 1 - v] : dir === 0 ? [f.x0 + v, f.z0 + u] : [f.x1 - 1 - v, f.z0 + u]);
+};
 ESTATE.home = {
   H: () => SKY_H,
-  // geometry of the bright room in block-local cells, for a house facing side `dir`
-  plan(dir) {
-    const lo = IN, hi = B - IN, h = HOME;
-    const map = (u, v) => (dir === 2 ? [lo + u, lo + v] : dir === 3 ? [lo + u, hi - v] : dir === 0 ? [lo + v, lo + u] : [hi - v, lo + u]);
+  // geometry of the bright room in block-local cells
+  plan(dir, bi, bj) {
+    const h = HOME, map = homeMap(dir, bi, bj);
     const [ax0, az0] = map(h.hu0 + 1, h.hall), [ax1, az1] = map(h.hu0 + h.hw - 1, h.hv0 + h.hd - 1);
     const [cx, cz] = map(h.hu0 + h.hw / 2, h.hall + 5);
     const [lx, lz] = map(0, h.hall + 1);
@@ -400,12 +694,12 @@ ESTATE.home = {
     };
   },
   gen(c, r) {
-    const { W, D, base } = c, lawn = base + STEP, h = HOME;
+    const { base } = c, lawn = base + STEP, h = HOME, f = frame(c);
     yard(c);
     const face = c.world.exitSpot(c.zd.bx, c.zd.bz).dir;
-    const lot = { x0: IN, z0: IN, x1: W - IN, z1: D - IN };
-    const P = (u, v) => (face === 2 ? [lot.x0 + u, lot.z0 + v] : face === 3 ? [lot.x0 + u, lot.z1 - 1 - v] : face === 0 ? [lot.x0 + v, lot.z0 + u] : [lot.x1 - 1 - v, lot.z0 + u]);
+    const P = homeMap(face, c.zd.bx, c.zd.bz);
     const I = (u, v) => { const [x, z] = P(u, v); return c.i(x, z); };
+    const LW = face < 2 ? f.z1 - f.z0 : f.x1 - f.x0, LD = face < 2 ? f.x1 - f.x0 : f.z1 - f.z0;
     const fl = lawn + STEP;
     const S = shell(c, P, { hu0: h.hu0, hv0: h.hv0, hw: h.hw, hd: h.hd, fl, roof: 'gu', siding: CLAP, floor: CARPET });
     const u1 = h.hu0 + h.hw - 1, v1 = h.hv0 + h.hd - 1;
@@ -431,6 +725,6 @@ ESTATE.home = {
     S.lamp(h.du, h.hv0 + 3, { ...warm, E: 0.6 });
     S.strip(h.du, h.hv0 - 1, { ...warm, E: 0.6 });
     for (let u = h.hu0 + 3; u < u1 - 2; u += 5) for (const v of [h.hall + 2, h.hall + 6]) S.lamp(u, v, { E: 1.3, dead: false, flick: false, col: 3, emi: 7 });
-    for (let u = 0; u < lot.x1 - lot.x0; u++) { const [x, z] = P(u, lot.z1 - lot.z0 - 1), i = c.i(x, z); c.single(x, z, lawn + 1.2, base + c.H); c.fm[i] = HEDGE; }
+    for (let u = 0; u < LW; u++) { const [x, z] = P(u, LD - 1), i = c.i(x, z); c.single(x, z, lawn + 1.2, base + c.H); c.fm[i] = HEDGE; }
   },
 };

@@ -266,7 +266,10 @@ function paint(level) {
       return mul([0.11, 0.22, 0.08], band * (0.7 + 0.6 * rnd(x, y >> 2, 312)) * (0.85 + 0.3 * fbm(x, y, 8, 313)));
     };
     L[8] = door([0.74, 0.74, 0.7], [0.36, 0.1, 0.09], [0.72, 0.6, 0.3], 314);
-    L[9] = plaster([0.02, 0.022, 0.03], 315, 0.5);
+    L[9] = (x, y) => {   // pebbledash (the estate has no use for the dark layer)
+      const p = rnd(x >> 1, y >> 1, 315), k = p > 0.8 ? 1.2 : p < 0.2 ? 0.74 : 0.9 + 0.2 * rnd(x, y, 328);
+      return mul([0.52, 0.5, 0.45], k * (0.86 + 0.28 * fbm(x, y, 6, 329)));
+    };
     L[10] = () => [1.0, 0.98, 0.93];
     L[11] = (x, y) => {  // the sky: paint on panels, 4 m to a panel
       const edge = Math.min(x, S - x, y, S - y);

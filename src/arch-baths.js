@@ -1,19 +1,24 @@
 // Level 1 — the baths. Archetypes that only exist on the tile level. Most of it is carved out of
 // solid: tiled corridors that bend round and dip under water, lap pools in long narrow halls, ring
-// corridors round a plunge pool, rows of changing cubicles, channels stepping down weir by weir.
-// Rarer, the big rooms: round pools under domes, canals, curved halls, a flooded cistern. And the
-// level's own arrival (a deep pool under the shaft you fell down) and exit (a stair into white).
+// corridors round a plunge pool (or a sump), rows of changing cubicles, channels stepping down weir
+// by weir, halls round a diving well that goes down further than the light does. Rarer, the big
+// rooms: round pools under domes, canals, curved halls, a flooded cistern. And the level's own
+// arrival (a deep pool under the shaft you fell down) and exit (a stair into white).
 //
-// Most of the water is too deep to stand in (genlib.js SWIM): you swim it, and climb out wherever
-// the edge is low enough. So deep water may have sheer sides, while water you can stand in is
-// reached by risers (or lies next to deep water), and nothing you can drop into is a trap.
+// Most of the water is too deep to stand in (genlib.js SWIM): you swim it (holding Space keeps you
+// at the surface; let go and you sink), and climb out wherever the edge is low enough. So deep
+// water may have sheer sides, while water you can stand in is reached by risers (or lies next to
+// deep water), and nothing you can drop into is a trap. How deep it goes under that does not
+// matter to the walkability model (you can always swim straight back up: nothing overhangs, and
+// no ceiling comes lower than a swimmer's head), only to your breath (player.js BREATH).
 import { vnoise } from './rng.js';
 import { B, STEP, NOWATER, LAYER, SWIM, CLIMB, support, distField, fillTraps, addWater } from './genlib.js';
 
 export const BATHS = {};
 
 const WL = 0.05;                        // the water stands this far below the floor around it
-const deepN = (r) => r.int(11, 15);     // deep water, in risers: 2.2 to 3 m, well over your head
+// deep water, in risers: a third of it 2.2 to 3 m, the rest 3 to 6 m; well over your head either way
+const deepN = (r) => (r() < 0.35 ? r.int(11, 15) : r.int(15, 30));
 const SHELF = 6;                        // a shelving floor goes down this many risers, then drops away
 const DARK = 6;                         // dark blue tile: lane lines on a pool floor
 
@@ -471,7 +476,8 @@ BATHS.rings = {
     let core = r.int(4, 7), nr = r.int(2, 3);
     while (nr > 1 && core + nr * (cw + wt) + wt > 20) nr--;
     while (core + nr * (cw + wt) + wt > 20) core--;
-    const kind = r.pick(['pool', 'pool', 'dome', 'solid']), moat = nr > 1 && r() < 0.7 ? r.int(0, nr - 2) : -1;   // never the outer ring: the ways in meet it at any angle
+    const kind = r.pick(['pool', 'pool', 'dome', 'solid', 'sump']), moat = nr > 1 && r() < 0.7 ? r.int(0, nr - 2) : -1;   // never the outer ring: the ways in meet it at any angle
+    const dS = r.int(60, 110);   // a sump: the plunge pool in the core goes on down, 12 to 22 m
     const ringIn = (k) => core + wt + k * (cw + wt), outer = ringIn(nr - 1) + cw / 2;
     const dN = deepN(r), dome = new Float32Array(n);
     const sys = hubs(c, r, 2);
@@ -490,7 +496,7 @@ BATHS.rings = {
         const d = Math.hypot(x + 0.5 - cx, z + 0.5 - cz), a = Math.atan2(z + 0.5 - cz, x + 0.5 - cx);
         if (d >= R0 - wt) continue;   // the outer wall, and solid beyond it
         let v = 0;
-        if (d < core) v = kind === 'solid' ? 0 : kind === 'pool' ? 5 : 4;
+        if (d < core) v = kind === 'solid' ? 0 : kind === 'pool' ? 5 : kind === 'sump' ? 6 : 4;
         else for (let k = 0; k < nr; k++) {
           const a0 = ringIn(k);
           if (d >= a0 && d < a0 + cw) { v = k === moat ? 2 : 1; break; }
@@ -525,6 +531,7 @@ BATHS.rings = {
     build(c, P, (i, v) => {
       c.F[i] = base; c.C[i] = base + c.H + dome[i]; c.fm[i] = v === 4 ? c.pal.floor2 : c.pal.floor;
       if (v === 2 || v === 5) pool(c, i, dN);
+      else if (v === 6) pool(c, i, dS);
     });
     // lamps round each ring, a well over the core
     for (const h of sys) {
@@ -537,6 +544,7 @@ BATHS.rings = {
         }
       }
       if (kind === 'pool') c.light(Math.floor(h.cx) - 1, Math.floor(h.cz) - 1, 2, 2, r() < 0.5 ? { floor: true, col: 1, E: 1.5, well: 0, dead: false } : { well: 1.6, E: 1.3, dead: false });
+      else if (kind === 'sump') c.light(Math.floor(h.cx) - 1, Math.floor(h.cz) - 1, 2, 2, r() < 0.4 ? { floor: true, col: r.pick([1, 2]), E: 0.8, well: 0, dead: false } : { well: 1.2, E: 1.0 });
       else if (kind === 'dome') c.light(Math.floor(h.cx) - 1, Math.floor(h.cz) - 1, 2, 2, { well: 1.2, E: 1.2 });
     }
   },
@@ -680,6 +688,83 @@ BATHS.cascade = {
       if (r() < c.zd.lightP * 0.6) alongX ? lamp(c, u + 2, h.v0 + h.ww / 2) : lamp(c, h.v0 + h.ww / 2, u + 2);
     }
     for (let u = ua - 2; u < ub + 2; u += r.int(8, 14)) if (r() < c.zd.lightP * 0.7) alongX ? lamp(c, u, va - 2.5) : lamp(c, va - 2.5, u);
+  },
+};
+
+// ------------------------------------------------------------------------------------------
+// Wells: a square hall round a diving well that goes down further than the light does. A deck
+// runs all round it, three or four cells wide (so the water only ever meets the deck's straight
+// edge, and no deep cell faces a wall). Under the surface the sides step in a ledge or two, a lamp
+// on each, dimmer every time; then the middle goes straight on down into the dark, 12 to 30 m.
+// There is nothing down there, and it is a long way back up. Passages come in from the doorways;
+// the hall stands taller than they do.
+// ------------------------------------------------------------------------------------------
+BATHS.well = {
+  H: (r) => r.pick([2.8, 3.0, 3.2, 3.4]),
+  gen(c, r) {
+    const { W, D, base } = c, P = new Plan(c), zd = c.zd;
+    const cw = r.pick([3, 3, 4]), tall = r.pick([1.6, 2.4, 3.6, 4.8]);   // passage width; how much higher the halls are
+    const sys = hubs(c, r, 3);
+    // the passages first (1): from every doorway, and from hall to hall; the halls go over them
+    for (const p of c.ports) {
+      const m = mouth(c, p), h = sys.find((q) => q.bi === m.bi && q.bj === m.bj) || sys[0];
+      P.stroke(bend(m.x + 0.5, m.z + 0.5, h.x + 0.5, h.z + 0.5, r.pick([0, 3, 6]), p.side < 2), cw / 2 + 0.01);
+    }
+    for (let k = 1; k < sys.length; k++) P.stroke(bend(sys[k - 1].x + 0.5, sys[k - 1].z + 0.5, sys[k].x + 0.5, sys[k].z + 0.5, 4, r() < 0.5), cw / 2 + 0.01);
+    // a hall per block (2), its well (3), clear of that block's vestibules
+    for (const h of sys) {
+      let x0 = h.bi * B + 4, x1 = h.bi * B + B - 4, z0 = h.bj * B + 4, z1 = h.bj * B + B - 4;
+      for (const p of c.ports) {
+        const dep = p.n + 7;
+        if (p.side === 0 && h.bi === 0 && p.blk === h.bj) x0 = Math.max(x0, dep);
+        else if (p.side === 1 && h.bi === zd.bw - 1 && p.blk === h.bj) x1 = Math.min(x1, W - 6);
+        else if (p.side === 2 && h.bj === 0 && p.blk === h.bi) z0 = Math.max(z0, dep);
+        else if (p.side === 3 && h.bj === zd.bh - 1 && p.blk === h.bi) z1 = Math.min(z1, D - 6);
+      }
+      const S = Math.min(r.int(9, 12), (x1 - x0) >> 1, (z1 - z0) >> 1), dk = r.int(3, 4), w = S - dk;
+      h.cx = Math.max(x0 + S, Math.min(x1 - S, h.x)); h.cz = Math.max(z0 + S, Math.min(z1 - S, h.z));
+      h.S = S; h.w = w;
+      // ledges under the water, each tw cells wide, and the shaft in the middle (at least 4 across)
+      h.nT = w >= 8 ? r.int(1, 2) : w >= 6 ? r.int(0, 1) : 0;
+      h.tw = h.nT ? Math.min(3, Math.floor((w - 2) / h.nT)) : 0;
+      h.L = [r.int(18, 25)];                                    // the first ledge 3.6 to 5 m down
+      h.L.push(h.L[0] + r.int(20, 32));                          // the second another 4 to 6.4 m
+      h.bottom = Math.max(r.int(60, 150), (h.nT ? h.L[h.nT - 1] : 0) + 15);   // the bottom: 12 to 30 m
+      P.rect(h.cx - S, h.cz - S, h.cx + S, h.cz + S, 2);
+      P.rect(h.cx - w, h.cz - w, h.cx + w, h.cz + w, 3);
+    }
+    approach(c, P, cw);
+    ensure(c, P, 3);
+    // how deep the well is at (x, z): which ledge, or the shaft
+    const depth = (h, x, z) => {
+      const e = Math.min(x - (h.cx - h.w), h.cx + h.w - 1 - x, z - (h.cz - h.w), h.cz + h.w - 1 - z);
+      const k = h.tw ? Math.floor(e / h.tw) : 99;
+      return k < h.nT ? h.L[k] : h.bottom;
+    };
+    const hallOf = (x, z) => sys.find((h) => Math.abs(x + 0.5 - h.cx) <= h.S && Math.abs(z + 0.5 - h.cz) <= h.S);
+    build(c, P, (i, v, x, z) => {
+      c.F[i] = base; c.C[i] = base + c.H; c.fm[i] = c.pal.floor;
+      if (v === 1) return;
+      c.C[i] += tall; c.fm[i] = c.pal.floor2;
+      if (v === 3) { const h = hallOf(x, z); pool(c, i, h ? depth(h, x, z) : deepN(r)); }
+    });
+    // light: lamps on the deck, now and then one over the water, a lamp on every ledge (dimmer each
+    // time down) and sometimes one at the very bottom; a few in the passages
+    for (const h of sys) {
+      const m = h.w + (h.S - h.w) / 2;   // the middle of the deck
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) if (r() < zd.lightP * 0.75) lamp(c, h.cx + sx * m, h.cz + sz * m);
+      if (r() < 0.45) c.light(h.cx - 2, h.cz - 2, 4, 4, { well: r.pick([1.2, 1.6]), E: 1.1, dead: r() < 0.35 });
+      for (let k = 0; k < h.nT; k++) {
+        const side = r.int(0, 3), o = h.w - k * h.tw, a = r.int(-2, 1);   // the outer edge of ledge k, and where along it
+        const [x, z] = side === 0 ? [h.cx + a, h.cz - o] : side === 1 ? [h.cx + a, h.cz + o - 2] : side === 2 ? [h.cx - o, h.cz + a] : [h.cx + o - 2, h.cz + a];
+        if (h.tw >= 2) c.light(x, z, 2, 2, { floor: true, col: 1, E: 0.9 - 0.3 * k, well: 0, dead: r() < 0.25, flick: r() < 0.15 });
+      }
+      if (r() < 0.4) c.light(h.cx - 1, h.cz - 1, 2, 2, { floor: true, col: r.pick([1, 1, 2]), E: 0.7, well: 0, dead: false, flick: false });
+    }
+    for (let k = 0; k < 4 * zd.bw * zd.bh; k++) {
+      const x = r.int(4, W - 5), z = r.int(4, D - 5), i = c.i(x, z);
+      if (P.m[i] === 1 && !hallOf(x, z) && r() < zd.lightP * 0.6) lamp(c, x, z);
+    }
   },
 };
 
@@ -895,7 +980,7 @@ BATHS.startpool = {
   H: () => 4.6,
   gen(c) {
     const { base } = c;
-    const x0 = 19, z0 = 20, w = 24, d = 20, dN = 12;
+    const x0 = 19, z0 = 20, w = 24, d = 20, dN = 18;   // 3.6 m: you go right under, and come up holding Space
     for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) pool(c, c.i(x, z), dN);
     // two flights of steps into it, each going down until the water is over your head
     for (let k = 1; k <= SHELF; k++) for (let t = 0; t < 6; t++) c.F[c.i(x0 + k - 1, z0 + 7 + t)] = base - k * STEP;
@@ -909,24 +994,28 @@ BATHS.startpool = {
   },
 };
 
-// Level 1 exit: a dark, ankle-deep hall and a stair climbing into white.
-BATHS.ascent = {
-  H: () => 3.6,
+// Level 1 exit: a hall gone dark round a deep square pool, and at the bottom of the pool, light.
+// The whole floor of it is lamps, so the light wells up through the water, lights the surface and
+// the ceiling over it, and is the one bright thing in the place (the chord comes up out of it too).
+// You leave by going down to it: let go and sink (it is EXIT_DEPTH deep, well inside one breath),
+// and the picture goes white on the way (World.exitProgress).
+export const EXIT_DEPTH = 40, EXIT_HALF = 5;   // risers (8 m); half the pool's width, in cells
+BATHS.descent = {
+  H: () => 5.0,
   gen(c, r) {
     const { W, D, base } = c;
-    for (let i = 0; i < W * D; i++) if (!c.keep[i]) { c.F[i] = base - STEP; c.wat[i] = base - WL; c.fm[i] = c.pal.basin; }
-    const cells = c.world.ascentCells(c.zd.bx, c.zd.bz);
-    for (const [x, z, k] of cells) {
-      const i = c.i(x, z), kk = Math.min(k, 22);
-      c.F[i] = base - STEP + kk * 0.25; c.C[i] = Math.max(base + c.H, c.F[i] + 3.0);
-      c.wat[i] = NOWATER; c.fm[i] = kk > 9 ? LAYER.SPECIAL : c.pal.floor;
-      if (kk > 9) { c.wm[i] = LAYER.SPECIAL; c.cm[i] = LAYER.SPECIAL; }
+    const { px, pz } = c.world.exitSpot(c.zd.bx, c.zd.bz);
+    // the pool: sheer, straight-sided (you climb out across any of its edges)
+    for (let z = pz - EXIT_HALF; z < pz + EXIT_HALF; z++) for (let x = px - EXIT_HALF; x < px + EXIT_HALF; x++) pool(c, c.i(x, z), EXIT_DEPTH);
+    // the light at the bottom: lamps over all of it, a dark grout of tile between them
+    for (let z = pz - EXIT_HALF + 1; z < pz + EXIT_HALF - 1; z += 3) for (let x = px - EXIT_HALF + 1; x < px + EXIT_HALF - 1; x += 3)
+      c.light(x, z, 2, 2, { floor: true, col: 3, E: 3.2, well: 0, dead: false, flick: false, emi: 5 });
+    // a lip of dark tile round it, and a hall where nothing much works any more
+    for (let z = pz - EXIT_HALF - 1; z < pz + EXIT_HALF + 1; z++) for (let x = px - EXIT_HALF - 1; x < px + EXIT_HALF + 1; x++) {
+      const i = c.i(x, z);
+      if (c.wat[i] < c.F[i]) c.fm[i] = DARK;
     }
-    for (let k = 9; k <= 25; k += 4) {
-      const [x, z] = cells[(k - 1) * 4 + 1];
-      const [x2, z2] = cells[(k - 1) * 4 + 2];
-      c.light(Math.min(x, x2), Math.min(z, z2), x === x2 ? 1 : 2, x === x2 ? 2 : 1, { dead: false, col: 3, E: 0.4 + (k - 9) * 0.3, well: 0, emi: 2 + k * 0.5 });
-    }
-    for (let k = 0; k < 3; k++) c.panel(r.int(6, W - 6), r.int(6, D - 6), { dead: false, col: 1, E: 0.35, floor: true, well: 0, size: [2, 2] });
+    for (let k = 0; k < 6; k++) c.panel(r.int(6, W - 6), r.int(6, D - 6), { dead: r() < 0.8, flick: r() < 0.5, E: 0.5, well: 0, size: [2, 2] });
+    for (const [x, z] of [[10, 10], [38, 10], [10, 38], [38, 38]]) if (r() < 0.6 && !c.anyKeep(x - 2, z - 2, x + 4, z + 4)) c.fillSolid(x, z, x + 2, z + 2);
   },
 };

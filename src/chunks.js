@@ -3,7 +3,12 @@
 import * as THREE from 'three';
 import { B, CELL } from './worldgen.js';
 
-const RADIUS = 3;
+// once a buffer is on the GPU, the main-thread copy is never read again (collision and the
+// creature use the cell arrays, not the meshes): let it go, so each block is held once, not twice
+function release() { this.array = null; }
+const attr = (a, n) => new THREE.BufferAttribute(a, n).onUpload(release);
+
+const RADIUS = 5;   // blocks streamed in around yours: the world reaches at least 120 m along an axis
 
 export class Chunks {
   constructor(scene, worldMat, waterMat) {
@@ -62,10 +67,10 @@ export class Chunks {
     this.inflight = Math.max(0, this.inflight - 1);
     if (!c || c.F) return;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3));
-    g.setAttribute('aLight', new THREE.BufferAttribute(m.light, 4));
-    g.setAttribute('aInfo', new THREE.BufferAttribute(m.info, 4));
-    g.setIndex(new THREE.BufferAttribute(m.index, 1));
+    g.setAttribute('position', attr(m.pos, 3));
+    g.setAttribute('aLight', attr(m.light, 4));
+    g.setAttribute('aInfo', attr(m.info, 4));
+    g.setIndex(attr(m.index, 1));
     const half = (B * CELL) / 2, cx = m.bi * B * CELL + half, cz = m.bj * B * CELL + half;
     const cy = (m.yMin + m.yMax) / 2, hy = (m.yMax - m.yMin) / 2 + 0.5;
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), Math.hypot(half, half, hy));
@@ -74,9 +79,9 @@ export class Chunks {
     this.scene.add(c.mesh);
     if (m.windex.length) {
       const w = new THREE.BufferGeometry();
-      w.setAttribute('position', new THREE.BufferAttribute(m.wpos, 3));
-      w.setAttribute('aLight', new THREE.BufferAttribute(m.wlight, 3));
-      w.setIndex(new THREE.BufferAttribute(m.windex, 1));
+      w.setAttribute('position', attr(m.wpos, 3));
+      w.setAttribute('aLight', attr(m.wlight, 3));
+      w.setIndex(attr(m.windex, 1));
       w.boundingSphere = g.boundingSphere;
       c.water = new THREE.Mesh(w, this.waterMat);
       c.water.matrixAutoUpdate = false; c.water.renderOrder = 2;

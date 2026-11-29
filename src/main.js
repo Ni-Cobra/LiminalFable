@@ -1,18 +1,20 @@
 import * as THREE from 'three';
 import { World, LEVELS, B, CELL, RG } from './worldgen.js';
 import { buildTextureArray } from './textures.js';
-import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK } from './materials.js';
+import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR } from './materials.js';
 import { Post } from './post.js';
 import { Chunks } from './chunks.js';
-import { Player } from './player.js';
+import { Player, BREATH } from './player.js';
 import { GameAudio } from './audio.js';
 import { Monster, TUNE } from './monster.js';
 import { MonsterVoice } from './voice.js';
+import { DevTools } from './devtools.js';
 
 const params = new URLSearchParams(location.search);
 const newSeed = () => (Math.random() * 0x7fffffff) | 0;
 let SEED = params.has('seed') ? +params.get('seed') | 0 : newSeed();
 const DEBUG = params.has('debug');
+let dev = null;   // debug tools (devtools.js), only when the server runs with --debug
 const START = Math.max(0, Math.min(LEVELS.length - 1, +(params.get('level') || 0) | 0));
 
 const canvas = document.getElementById('c');
@@ -34,7 +36,8 @@ const monster = new Monster(scene, chunks, worldMat.uniforms);
 monster.enabled = params.get('monster') !== '0';
 const voice = new MonsterVoice(audio);
 
-// mode: boot, menu (paused), play, caught (the last moment: CAUGHT seconds), dead (the tape ran out), ending
+// mode: boot, menu (paused), play, caught (the last moment: CAUGHT seconds, or DROWN if it was the
+// water and not the thing), dead (the tape ran out), ending
 const state = {
   mode: 'boot', level: 0, loading: true, switching: false, arriving: false, fade: 1, fadeTo: 1, fadeRate: 0.6, white: 0, time: 0,
   played: 0,          // seconds of footage on this tape
@@ -42,8 +45,11 @@ const state = {
   denied: false,      // ... and there is only one of those per chase
   loose: false,       // playing without the mouse captured (a pause that was refused)
   caughtT: 0,
+  drowned: false,     // the last moment was your breath running out
 };
 const CAUGHT = 0.3;   // how long the last scream in your face lasts before the tape stops
+const DROWN = 0.45;   // ... or the last breath that was water
+const breath = { t: 0, beat: 0, dark: 0 };   // out of breath under water: the pulses, and how dark the picture is
 const fear = { seedT: 0, fov: 72, jolt: 0, wave: 0, drop: 0, dropT: 3 };
 const texs = [];
 let logic = null;
@@ -64,6 +70,7 @@ resize();
 // ---------------------------------------------------------------- input
 const keys = {};
 window.addEventListener('keydown', (e) => {
+  if (dev && dev.key(e)) return;
   keys[e.code] = true;
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
   if (state.loose && e.code !== 'Escape') enter();
@@ -116,7 +123,7 @@ function unpause() {
 }
 
 // ---------------------------------------------------------------- levels
-async function loadLevel(level) {
+async function loadLevel(level, view = null) {   // view: { yaw, pitch } to keep looking the way you were
   state.loading = true; state.level = level;
   for (let k = 0; k < texs.length; k++) if (k !== level && texs[k]) { texs[k].dispose(); texs[k] = null; }   // there is no going back
   if (!texs[level]) texs[level] = buildTextureArray(level, renderer);
@@ -132,6 +139,7 @@ async function loadLevel(level) {
   if (DEBUG && params.has('x')) { start.x = +params.get('x'); start.z = +params.get('z'); start.y = +(params.get('y') ?? start.y); start.falling = true; }
   if (DEBUG && params.has('yaw')) start.yaw = +params.get('yaw');
   player.spawn(start);
+  if (view) { player.yaw = view.yaw; player.pitch = view.pitch; }
   if (DEBUG && params.has('pitch')) player.pitch = +params.get('pitch');
   await new Promise((res) => {
     const iv = setInterval(() => { if (chunks.readyAround(player.x, player.z, 1)) { clearInterval(iv); res(); } }, 40);
@@ -151,6 +159,13 @@ function nearestExit() {
     if (d < bd) { bd = d; best = e; }
   }
   return { e: best, d: bd };
+}
+
+// every known exit within two regions, nearest first (for the debug tools)
+function exitsAround() {
+  const out = [];
+  for (const e of exitCache.values()) if (e) out.push(e);
+  return out.sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z));
 }
 
 function updateFlicker(dt) {
@@ -224,7 +239,7 @@ function monsterEvents() {
   for (const ev of monster.events) {
     if (ev.type === 'catch') { caught(); continue; }
     const r = rel(ev.x, ev.z), pan = r.pan * Math.min(1, r.d / 3);
-    if (ev.type === 'tick') voice.tick(pan, Math.max(0, 1 - r.d / 24), ev.v, ev.heavy);
+    if (ev.type === 'tick') voice.tick(pan, Math.max(0, 1 - r.d / 24), ev.v, ev.heavy, ev.wet);
     else if (ev.type === 'cue') voice.cue(ev.kind, pan, r.front, Math.max(0, 1 - r.d / 45));
     else if (ev.type === 'vanish') voice.cue('skitter', pan, r.front, Math.max(0, 0.8 - r.d / 40));
     else if (ev.type === 'seen') { voice.scream(1, 1.2); flick.burst = 1.2; flick.next = 1.3; }
@@ -234,6 +249,7 @@ function monsterEvents() {
 // It has you: the camera is wrenched round to it, it screams, and CAUGHT seconds later
 // there is no more footage.
 function caught() {
+  if (state.mode !== 'play') return;   // (the water had you first)
   state.mode = 'caught'; state.caughtT = 0;
   const dx = monster.x - player.x, dz = monster.z - player.z;
   player.yaw = Math.atan2(-dx, -dz);
@@ -252,11 +268,17 @@ function die() {
   menuEl.classList.add('hidden'); menuEl.classList.remove('chase');
   if (document.exitPointerLock) document.exitPointerLock();
 }
+// You held your breath too long: you breathe in, and it is water. The footage ends as it does
+// when it has you, only without it (no scream: the tape just stops)
+function drown() {
+  state.mode = 'caught'; state.caughtT = 0; state.drowned = true;
+  audio.drown();
+}
 // the next tape: another world, from the beginning
 function restart() {
   if (state.mode !== 'dead') return;
   if (!params.has('seed')) SEED = newSeed();
-  Object.assign(state, { mode: DEBUG ? 'play' : 'menu', white: 0, fade: 1, fadeTo: 1, played: 0, notNow: 0, denied: false, loose: false, switching: false, arriving: false });
+  Object.assign(state, { mode: DEBUG ? 'play' : 'menu', white: 0, fade: 1, fadeTo: 1, played: 0, notNow: 0, denied: false, loose: false, switching: false, arriving: false, drowned: false });
   for (const k in keys) keys[k] = false;
   deadEl.classList.remove('show');
   audio.restore();
@@ -311,7 +333,7 @@ function frame(now) {
   if (playing) {
     state.played += dt;
     player.boost += ((monster.chasing ? TUNE.playerBoost : 1) - player.boost) * Math.min(1, dt * 4);   // fear is fast
-    player.update(dt, keys);
+    if (dev && dev.noclip) dev.fly(dt, keys); else player.update(dt, keys);
     const kind = surfaceKind();
     for (const ev of player.events) {
       if (ev.type === 'step') audio.step(kind, ev.run, ev.left, player.waterDepth);
@@ -321,9 +343,12 @@ function frame(now) {
       else if (ev.type === 'stroke') audio.stroke(ev.v, ev.left);
       else if (ev.type === 'tread') audio.tread();
       else if (ev.type === 'breath') audio.breath(ev.hard);
-      else if (ev.type === 'surface') audio.surface();
+      else if (ev.type === 'surface') audio.surface(ev.held);
       else if (ev.type === 'climb') audio.climbOut();
+      else if (ev.type === 'dive') audio.dive(ev.v);
+      else if (ev.type === 'bubbles') audio.bubbles(ev.n, ev.deep);
     }
+    if (player.held >= BREATH[1] && state.mode === 'play') drown();
   }
   chunks.update(player.x, player.z);
 
@@ -340,15 +365,16 @@ function frame(now) {
       else {
         const white = pr.white;
         state.switching = true; state.fade = 1; state.fadeTo = 1; state.white = white ? 1 : 0; state.arriving = white;
-        loadLevel(state.level + 1).then(() => { state.switching = false; state.fadeTo = 0; state.fadeRate = state.level === 1 ? 1.6 : 0.45; });
+        loadLevel(state.level + 1, { yaw: player.yaw, pitch: player.pitch }).then(() => { state.switching = false; state.fadeTo = 0; state.fadeRate = state.level === 1 ? 1.6 : 0.45; });
       }
     }
   }
 
   // the thing: it is not there while a level is changing, and does not turn up beside the way out
-  if (playing && logic) {
+  if (playing && logic && !(dev && dev.noclip)) {   // (it waits while a debugger flies about)
     const quiet = state.switching || state.arriving || state.fade > 0.3 || extraFade > 0 || player.frozen;
-    monster.update(dt, { player, camera, quiet, noSpawn: ex.d < 30, fogDen: LOOK[state.level].fogDen });
+    // (it can only be seen as far as you can see: not far, under water)
+    monster.update(dt, { player, camera, quiet, noSpawn: ex.d < 30, fogDen: Math.max(LOOK[state.level].fogDen, worldMat.uniforms.uFogDen.value) });
     monsterEvents();
     if (!monster.chasing && state.denied && state.mode === 'play') {
       // the chase is over: pausing works again (and a pause that was refused happens now)
@@ -358,8 +384,8 @@ function frame(now) {
   }
   if (state.mode === 'caught') {
     state.caughtT += raw;
-    monster.lunge(dt, camera);
-    if (state.caughtT >= CAUGHT) { die(); return; }
+    if (!state.drowned) monster.lunge(dt, camera);
+    if (state.caughtT >= (state.drowned ? DROWN : CAUGHT)) { die(); return; }
   }
 
   sense.timer -= dt;
@@ -392,8 +418,11 @@ function frame(now) {
   const fd = under ? 0.16 : look.fogDen;
   worldMat.uniforms.uFogDen.value += (fd - worldMat.uniforms.uFogDen.value) * Math.min(1, dt * 10);
   waterMat.uniforms.uFogDen.value = worldMat.uniforms.uFogDen.value;
-  const fc = under ? [0.12, 0.5, 0.55] : look.fogCol;
+  // under water the murk is lit from above: the deeper you are, the darker it is
+  const murk = under ? Math.exp(-Math.max(0, player.waterLevel - player.eyeY() - 2) * 0.13) : 1;
+  const fc = under ? [0.12 * murk, 0.5 * murk, 0.55 * murk] : look.fogCol;
   worldMat.uniforms.uFogCol.value.set(...fc); waterMat.uniforms.uFogCol.value.set(...fc);
+  if (dev) dev.fog(worldMat, waterMat, FAR);
   const pu = post.final.uniforms;
   pu.uUnder.value += ((under ? 1 : 0) - pu.uUnder.value) * Math.min(1, dt * 12);
   // the picture goes in and out while it hunts: slow uneven waves, a dip on every heartbeat, and
@@ -405,6 +434,19 @@ function frame(now) {
   const wave = 0.5 + 0.5 * Math.sin(fear.wave * 2.1 + Math.sin(fear.wave * 0.77) * 2.0) * Math.sin(fear.wave * 0.53 + 1.3);
   const dim = Math.min(0.9, monster.panic * (0.12 + 0.38 * wave * wave + 0.35 * audio.pulse) + fear.drop * monster.panic);
   pu.uFear.value.set(monster.panic, audio.pulse * monster.panic, state.mode === 'caught' ? 0.3 : dim);
+  // out of breath under water: from BREATH[0] s the picture goes dark in pulses, closing in from the
+  // edges, each one darker and the next one sooner, black by BREATH[1]; each is a thud in your ears
+  {
+    const held = player.held, k = Math.max(0, Math.min(1, (held - BREATH[0]) / (BREATH[1] - BREATH[0])));
+    if (playing && k > 0) {
+      breath.t -= dt;
+      if (breath.t <= 0) { breath.t = 1.15 - 0.6 * k; breath.beat = 1; audio.strain(k); }
+    } else breath.t = 0;
+    breath.beat *= Math.exp(-dt * 3.5);
+    const want = state.drowned ? 1.5 : k > 0 ? Math.pow(k, 1.2) * (0.3 + 0.7 * breath.beat) + (Math.max(0, held - BREATH[1] + 1.5) / 1.5) * 0.8 : 0;
+    breath.dark += (want - breath.dark) * Math.min(1, dt * (want > breath.dark ? 14 : 3));
+    pu.uBreath.value = breath.dark;
+  }
   // the darkness the thing carries (it outlasts the body for a moment)
   {
     const dk = worldMat.uniforms.uDark.value, a = monster.aura;
@@ -417,7 +459,7 @@ function frame(now) {
 
   if (audio.ctx && logic && !state.loading) {
     const e = ex.e, dx = e.x - player.x, dz = e.z - player.z, d = Math.hypot(dx, dz) || 1;
-    const depth = state.level === 0 ? Math.max(0, e.base - player.y) : 0;
+    const depth = state.level <= 1 ? Math.max(0, e.base - player.y) : 0;   // (down the pit, down to the light)
     audio.update(dt, {
       exitDist: Math.max(0, ex.d - depth * 0.5),
       exitPan: (dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / d,
@@ -428,7 +470,7 @@ function frame(now) {
   }
   {
     const r = monster.active ? rel(monster.x, monster.z) : { d: 99, pan: 0, front: 1 };
-    voice.update(dt, { on: monster.chasing && playing, dist: r.d, pan: r.pan, front: r.front, los: monster.los });
+    voice.update(dt, { on: monster.chasing && !monster.camping && playing, camp: monster.camping && playing, dist: r.d, pan: r.pan, front: r.front, los: monster.los });
     audio.heartbeat(dt, monster.panic, monster.threat);
   }
 
@@ -440,6 +482,7 @@ function frame(now) {
   fadeEl.style.background = state.white ? '#f4f4f1' : '#000';
 
   post.render(scene, camera, tsec);
+  if (dev && logic && !state.loading) dev.render(exitsAround());
 }
 
 // ---------------------------------------------------------------- boot
@@ -468,6 +511,7 @@ function tp(x, z, yaw, pitch = 0) {
   }
   return false;
 }
+if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, state, levels: LEVELS.length, loadLevel, tp, seed: () => SEED });
 window.__game = {
   state, player, chunks, audio, keys, sense, monster, voice, TUNE, camera, renderer, scene, post, canvas,
   get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,

@@ -5,18 +5,24 @@
 //   freeze  looks at it and stands there             -> must be caught (it is a threat)
 //   walk    looks, turns its back, then walks away   -> must be caught (you have to run)
 //   flee    looks, then runs along sensible routes   -> must nearly always get away
-// (the three that look wander about until they see something of it, as people exploring do)
+//   dive    (level 1) waits in deep water, looks, and goes under when it comes: it must camp over
+//           the diver without giving up; a diver who stays down drowns at BREATH[1] s, one who
+//           comes up under it is caught
+// (the ones that look wander about until they see something of it, as people exploring do, and
+// all of them hold Space in deep water, as anyone would who did not mean to go under)
 // and for every encounter: it arrives out of sight (legs included), far off and ahead (in the
 // way the player has been going and looking, never behind them), waits there without coming
 // closer, is never first seen at arm's length, comes TUNE.spot seconds after it is seen (whether
 // you look away or not), after its opening lunge never outruns you, catches at TUNE.catchDist,
-// and when it gives up it is gone while nothing of it is on screen.
+// and when it gives up it is gone while nothing of it is on screen (unless it is camping over a
+// diver: then it does not give up at all), and it never has anyone whose head is under water.
 //
 //   node --import ./test/lib/three-loader.mjs test/monster.test.mjs [encounters per level and policy] [levels]
 import * as THREE from 'three';
 import { World, LEVELS } from '../src/worldgen.js';
 import { LOOK } from '../src/materials.js';
-import { Player } from '../src/player.js';
+import { Player, BREATH } from '../src/player.js';
+import { CELL, SWIM } from '../src/genlib.js';
 import { Monster, TUNE } from '../src/monster.js';
 import { Nav } from '../src/nav.js';
 import { Cells } from './lib/cells.mjs';
@@ -44,12 +50,14 @@ class Sim {
     this.nav = new Nav(this.cells);           // the scripted player's own sense of direction
     this.player.spawn(this.world.findStart());
     this.t = 0; this.route = null; this.ri = 0; this.stuck = 0; this.replan = 0; this.tag = '';
+    this.diving = false;   // let go of Space in deep water
     this.range = Math.min(45, 1.1 / LOOK[level].fogDen);
     for (let k = 0; k < 240; k++) this.step();   // land, on the level that starts with a fall
   }
   step() {
     const p = this.player, m = this.monster;
     p.boost += ((m.chasing ? TUNE.playerBoost : 1) - p.boost) * Math.min(1, DT * 4);
+    this.keys.Space = !this.diving;
     p.update(DT, this.keys);
     this.cam.position.set(p.x, p.eyeY(), p.z); this.cam.rotation.set(p.pitch, p.yaw, 0); this.cam.updateMatrixWorld();
     const was = m.state, onScreen = was === 'chase' && m.visible(this.cam, this.range);
@@ -59,6 +67,30 @@ class Sim {
     return m.events;
   }
   dist() { return Math.hypot(this.monster.x - this.player.x, this.monster.z - this.player.z); }
+  // how far the player's eyes are under the water (negative: above it)
+  sub() { const p = this.player; return p.swimming ? p.waterLevel - p.eyeY() : -1; }
+  // a route to the nearest water deep enough to go right under in (some 30 m round at most)
+  toWater() {
+    const p = this.player, cs = this.cells, nav = this.nav, gx = Math.floor(p.x / CELL), gz = Math.floor(p.z / CELL);
+    const cand = [];
+    for (let dz = -60; dz <= 60; dz += 2) for (let dx = -60; dx <= 60; dx += 2) {
+      let ok = true;
+      for (let b = -2; b <= 2 && ok; b++) for (let a = -2; a <= 2; a++) { const c = cs.cell(gx + dx + a, gz + dz + b), i = cs.ci; if (!(c.wat[i] - c.F[i] > 2.4)) { ok = false; break; } }
+      if (ok) cand.push([dx * dx + dz * dz, gx + dx, gz + dz]);
+    }
+    cand.sort((a, b) => a[0] - b[0]);
+    for (const [, x, z] of cand.slice(0, 10)) {
+      nav.recentre(p.x, p.z);
+      const c = cs.cell(x, z), w = c.wat[cs.ci], id = nav.nodeAt((x + 0.5) * CELL, w - SWIM, (z + 0.5) * CELL, 2, 0.5);
+      if (id < 0 || !nav.swim[id]) continue;
+      nav.begin(p.x, p.y, p.z, nav.wx(id), nav.stand[id], nav.wz(id));
+      while (nav.step(5000) === 'busy');
+      if (nav.state !== 'done') continue;
+      this.route = nav.path; this.ri = 0;
+      return true;
+    }
+    return false;
+  }
   face(x, z) { this.player.yaw = Math.atan2(-(x - this.player.x), -(z - this.player.z)); this.player.pitch = 0; }
   // is there anything of it the player could see right now, if they faced it (the body, or a knee
   // or a foot)? returns that point
@@ -121,10 +153,11 @@ class Sim {
 const fails = [];
 const fail = (msg) => { fails.push(msg); if (fails.length <= 30) console.log('  FAIL ' + msg); };
 
-function encounter(level, seed, policy) {
+function encounter(level, seed, policy, k = 0) {
   seedRandom(seed * 7919 + level * 131 + policy.length);
   const sim = new Sim(level, seed), m = sim.monster, p = sim.player;
-  const tag = `L${level} seed ${seed} ${policy}`;
+  const dive = policy === 'dive', comeUp = dive && k % 2 === 1;   // divers: half of them stay down, half come back up
+  const tag = `L${level} seed ${seed} ${policy}${dive ? (comeUp ? ' (comes up)' : ' (stays down)') : ''}`;
   sim.tag = tag;
   sim.travel(8 + Math.random() * 20, false, false);        // wander off somewhere first
   sim.keys.KeyW = false; sim.keys.ShiftLeft = false;
@@ -169,14 +202,40 @@ function encounter(level, seed, policy) {
   if (res.seenAt < 6) fail(`${tag}: first seen at ${res.seenAt.toFixed(1)} m`);
   // ---- the chase
   let t = 0, calm = 0, px = m.x, pz = m.z, late = 0;
+  // a diver runs for the nearest water deep enough to go right under, lets go of Space there and
+  // swims on under the surface for a few seconds; then it waits. One that comes back up does so
+  // a few seconds later, once the thing is over it
+  const dv = dive ? { phase: sim.toWater() ? 'run' : 'stand', underT: 0, upAt: 4 + Math.random() * 3, upT: null, above: 0, campMin: 1e9, lost: false } : null;
   for (; t < 150 && m.state === 'chase'; t += DT) {
-    if (policy === 'freeze' || t < 0.45) { sim.keys.KeyW = false; sim.face(m.x, m.z); sim.step(); }   // nobody turns round instantly
+    if (dive) {
+      if (t < 0.45 || dv.phase === 'stand') { sim.keys.KeyW = false; sim.face(m.x, m.z); }
+      else if (dv.phase === 'run') {
+        // in water deep enough to go right under: duck straight away, and swim on under the surface
+        let deep = p.swimming;
+        for (let b = -2; b <= 2 && deep; b++) for (let a = -2; a <= 2; a++) { const c = sim.cells.cell(Math.floor(p.x / CELL) + a, Math.floor(p.z / CELL) + b); if (!(c.wat[sim.cells.ci] - c.F[sim.cells.ci] > 2.4)) { deep = false; break; } }
+        if (!sim.follow(true) || deep) { dv.phase = 'under'; sim.diving = true; }
+      }
+      else {
+        // still until it is well under (swimming on at the surface would haul it out at the far edge)
+        sim.keys.ShiftLeft = false; sim.keys.KeyW = sim.sub() > 0.5 && dv.underT < 3;
+        if (comeUp && dv.upT === null && dv.underT > dv.upAt && (dv.above > 1 || dv.underT > dv.upAt + 8)) { sim.diving = false; dv.upT = t; }
+      }
+      sim.step();
+      if (p.under) dv.underT += DT;
+      if (sim.sub() > TUNE.safe + 0.05) dv.safe = true;   // its head out of reach (caught on the way under does not count)
+      if (m.camping) { const d = sim.dist(); dv.above = d < 1.2 ? dv.above + DT : 0; dv.campMin = Math.min(dv.campMin, d); }
+      if (!dv.lost && m.state === 'chase' && p.under && dv.underT > 2 && !m.camping) { dv.lost = true; fail(`${tag}: not camping over a diver ${dv.underT.toFixed(1)} s under`); }
+      if (m.state === 'none' && p.under) fail(`${tag}: gave up over a diver`);
+      if (m.state === 'catch' && sim.sub() >= TUNE.safe) fail(`${tag}: caught a diver ${sim.sub().toFixed(2)} m under water`);
+      if (p.held >= BREATH[1]) { res.drowned = true; res.campingAtEnd = m.camping; break; }
+    }
+    else if (policy === 'freeze' || t < 0.45) { sim.keys.KeyW = false; sim.face(m.x, m.z); sim.step(); }   // nobody turns round instantly
     else sim.travel(DT, policy !== 'walk', true);
     const d = sim.dist(), v = Math.hypot(m.x - px, m.z - pz) / DT;   // how fast it really moved
     px = m.x; pz = m.z;
     if (d < res.minDist) res.minDist = d;
-    // in reach, at your height and in plain view: it must have you (a frame or two of slack)
-    const c = sim.cam.position, reach = m.state === 'chase' && d < TUNE.catchDist - 0.15 && Math.abs(m.by - (p.y + 1.3)) < TUNE.catchHigh - 0.05 && m.clear(c.x, c.y, c.z, m.x, m.by, m.z);
+    // in reach, at your height, in plain view and your head out of the water: it must have you (a frame or two of slack)
+    const c = sim.cam.position, reach = m.state === 'chase' && sim.sub() < TUNE.safe - 0.05 && d < TUNE.catchDist - 0.15 && Math.abs(m.by - (p.y + 1.3)) < TUNE.catchHigh - 0.05 && m.clear(c.x, c.y, c.z, m.x, m.by, m.z);
     late = reach ? late + 1 : 0;
     if (late === 3) fail(`${tag}: ${d.toFixed(2)} m away and at hand, but did not catch`);
     calm = m.boost > 0 || m.closing ? 0 : calm + DT;   // the lunge, and the approach from far off, are allowed to be fast
@@ -184,32 +243,125 @@ function encounter(level, seed, policy) {
     if (m.boost > 0 && !m.closing && d < TUNE.boostStop - 0.3 && v > TUNE.chaseSpeed + 0.2) fail(`${tag}: still lunging ${d.toFixed(1)} m away`);
   }
   res.chase = t;
-  res.outcome = m.state === 'catch' ? 'caught' : m.state === 'chase' ? 'still' : 'escaped';
+  res.outcome = res.drowned ? 'drowned' : m.state === 'catch' ? 'caught' : m.state === 'chase' ? 'still' : 'escaped';
+  if (dive && dv.safe) {
+    res.under = true; res.comeUp = comeUp; res.campMin = dv.campMin;
+    if (dv.campMin > 2) fail(`${tag}: never came over the diver (closest ${dv.campMin.toFixed(1)} m)`);
+    if (!comeUp && res.outcome !== 'drowned') fail(`${tag}: a diver who stayed down did not drown (${res.outcome})`);
+    if (!comeUp && res.drowned && !res.campingAtEnd) fail(`${tag}: was not camping over the diver when it drowned`);
+    if (comeUp && dv.upT !== null && dv.above > 1) {
+      res.upUnder = true;
+      if (res.outcome !== 'caught') fail(`${tag}: came up under it and was not caught (${res.outcome})`);
+      else if (t - dv.upT > 3) fail(`${tag}: came up under it and was only caught ${(t - dv.upT).toFixed(1)} s later`);
+    }
+  }
   if (res.over > TUNE.chaseSpeed + 0.05) fail(`${tag}: ran at ${res.over.toFixed(2)} m/s after the lunge was over`);
   if (res.over >= 5.0 * TUNE.playerBoost) fail(`${tag}: it is not slower than a running player`);
-  if (VERBOSE) console.log(`  ${tag}: arrived ${d0.toFixed(0)} m, ${(res.off * 180 / Math.PI).toFixed(0)} deg off the way, seen at ${res.seenAt.toFixed(1)} m, ${res.outcome} after ${t.toFixed(1)} s, closest ${res.minDist.toFixed(1)} m`);
+  if (VERBOSE) console.log(`  ${tag}: arrived ${d0.toFixed(0)} m, ${(res.off * 180 / Math.PI).toFixed(0)} deg off the way, seen at ${res.seenAt.toFixed(1)} m, ${res.outcome} after ${t.toFixed(1)} s, closest ${res.minDist.toFixed(1)} m`
+    + (dive ? (dv.underT > 0 ? `, ${dv.underT.toFixed(1)} s under, it came within ${dv.campMin.toFixed(1)} m of the diver` : `, never got under (${dv.phase})`) + (dv.underT > 0 && !dv.safe ? ' (caught going under)' : '') : ''));
   return res;
 }
 
 const t0 = performance.now();
 const realRandom = Math.random;
 for (const level of LVS) {
-  for (const policy of ['ignore', 'freeze', 'walk', 'flee']) {
-    const R = [];
-    for (let k = 0; k < N; k++) R.push(encounter(level, 1000 + k * 37, policy));
+  for (const policy of level === 1 ? ['ignore', 'freeze', 'walk', 'flee', 'dive'] : ['ignore', 'freeze', 'walk', 'flee']) {
+    const R = [], n = policy === 'dive' ? 3 * N : N;   // (not every diver gets to water in time: give them more goes)
+    for (let k = 0; k < n; k++) R.push(encounter(level, 1000 + k * 37, policy, k));
     const met = R.filter((r) => r.arrived), saw = met.filter((r) => r.seenAt !== null);
     const count = (o) => saw.filter((r) => r.outcome === o).length;
     const avg = (a, f) => (a.length ? (a.reduce((s, r) => s + f(r), 0) / a.length).toFixed(1) : '-');
-    console.log(`L${level} ${policy.padEnd(6)}: ${met.length}/${N} arrived (${avg(met, (r) => r.arriveDist)} m, ${avg(met, (r) => (r.off * 180) / Math.PI)} deg off the way), ${saw.length} seen at ${avg(saw, (r) => r.seenAt)} m`
-      + (saw.length ? ` -> caught ${count('caught')}, escaped ${count('escaped')}${count('still') ? ', unresolved ' + count('still') : ''}; chase ${avg(saw, (r) => r.chase)} s, closest ${avg(saw, (r) => r.minDist)} m` : ''));
+    console.log(`L${level} ${policy.padEnd(6)}: ${met.length}/${n} arrived (${avg(met, (r) => r.arriveDist)} m, ${avg(met, (r) => (r.off * 180) / Math.PI)} deg off the way), ${saw.length} seen at ${avg(saw, (r) => r.seenAt)} m`
+      + (saw.length ? ` -> caught ${count('caught')}, escaped ${count('escaped')}${count('drowned') ? ', drowned ' + count('drowned') : ''}${count('still') ? ', unresolved ' + count('still') : ''}; chase ${avg(saw, (r) => r.chase)} s, closest ${avg(saw, (r) => r.minDist)} m` : ''));
+    if (policy === 'dive') {
+      const went = saw.filter((r) => r.under), stay = went.filter((r) => !r.comeUp), up = went.filter((r) => r.upUnder);
+      console.log(`         ${went.length} got under: it camped over every one (within ${avg(went, (r) => r.campMin)} m); stayed down ${stay.length}, drowned ${stay.filter((r) => r.outcome === 'drowned').length}; came up under it ${up.length}, caught ${up.filter((r) => r.outcome === 'caught').length}`);
+    }
     if (policy !== 'walk') {   // seen by a leg only, does it show itself before it comes?
       const legs = saw.filter((r) => !r.headFirst);
       if (legs.length) console.log(`         seen by a leg first ${legs.length}x: body on screen as it came ${legs.filter((r) => r.bodyAtChase).length}x`);
     }
     if (policy === 'freeze' || policy === 'walk') for (const r of saw) if (r.outcome !== 'caught') fail(`L${level} ${policy}: got away without running (${r.outcome})`);
     if (policy === 'flee' && saw.length >= 4 && count('escaped') < saw.length * 0.7) fail(`L${level} flee: only ${count('escaped')}/${saw.length} runners got away`);
-    if (policy === 'flee' && met.length < N * 0.5) fail(`L${level}: it only found a place to arrive ${met.length}/${N} times`);
+    if (policy === 'flee' && met.length < n * 0.5) fail(`L${level}: it only found a place to arrive ${met.length}/${N} times`);
   }
+}
+// The same three things, made sure of: a diver already in deep water when the chase starts (the
+// thing put 14 m off and set going), who ducks at once. Half stay down, half come up under it.
+function plunge(seed, comeUp) {
+  seedRandom(seed);
+  const sim = new Sim(1, seed), m = sim.monster, p = sim.player;
+  const tag = `L1 seed ${seed} chased in the water (${comeUp ? 'comes up' : 'stays down'})`;
+  if (!sim.toWater()) return null;
+  for (let t = 0; t < 60 && sim.follow(false); t += DT) sim.step();
+  sim.keys.KeyW = false; sim.keys.ShiftLeft = false;
+  for (let t = 0; t < 1; t += DT) sim.step();
+  if (!p.swimming) return null;
+  let ok = false;
+  for (let a = 0; a < 8 && !ok; a++) { p.yaw = (a / 8) * Math.PI * 2; sim.step(); ok = m.summon({ player: p, camera: sim.cam }, 14); }
+  if (!ok) return null;
+  m.startChase(false);
+  sim.diving = true;
+  const r = { comeUp, outcome: 'still', safe: false, camped: false, campMin: 1e9, upT: null };
+  let underT = 0, above = 0;
+  for (let t = 0; t < 40; t += DT) {
+    if (comeUp && r.upT === null && underT > 5 && (above > 1 || underT > 13)) { sim.diving = false; r.upT = t; r.upAbove = above > 1; }
+    sim.step();
+    if (p.under) underT += DT;
+    const sub = sim.sub();
+    if (sub > TUNE.safe + 0.05) r.safe = true;
+    if (m.camping) { r.camped = true; const d = sim.dist(); above = d < 1.2 ? above + DT : 0; r.campMin = Math.min(r.campMin, d); }
+    if (m.state === 'chase' && r.safe && sub > TUNE.safe && !m.camping) { fail(`${tag}: not camping over a diver ${underT.toFixed(1)} s under`); break; }
+    if (m.state === 'catch') { if (sub >= TUNE.safe) fail(`${tag}: caught a diver ${sub.toFixed(2)} m under water`); r.outcome = 'caught'; r.caughtAfter = r.upT === null ? null : t - r.upT; break; }
+    if (m.state !== 'chase') { if (r.safe) fail(`${tag}: gave up over a diver`); r.outcome = 'gone'; break; }
+    if (p.held >= BREATH[1]) { r.outcome = 'drowned'; r.campingAtEnd = m.camping; break; }
+  }
+  if (!r.safe) return r;   // caught going under: nothing to say about camping
+  if (r.campMin > 2) fail(`${tag}: never came over the diver (closest ${r.campMin.toFixed(1)} m)`);
+  if (!comeUp && r.outcome !== 'drowned') fail(`${tag}: a diver who stayed down did not drown (${r.outcome})`);
+  if (!comeUp && r.outcome === 'drowned' && !r.campingAtEnd) fail(`${tag}: was not camping over the diver when it drowned`);
+  if (comeUp && r.upAbove && (r.outcome !== 'caught' || r.caughtAfter > 3)) fail(`${tag}: came up under it and was not caught (${r.outcome})`);
+  if (VERBOSE) console.log(`  ${tag}: ${r.outcome}, it came within ${r.campMin.toFixed(1)} m of the diver`);
+  return r;
+}
+if (LVS.includes(1)) {
+  const R = [];
+  for (let k = 0; k < Math.max(4, N); k++) { const r = plunge(3000 + k * 41, k % 2 === 1); if (r) R.push(r); }
+  const under = R.filter((r) => r.safe), stay = under.filter((r) => !r.comeUp), up = under.filter((r) => r.comeUp && r.upAbove);
+  console.log(`L1 plunge: chased in deep water ${R.length}x, got under ${under.length}x, it camped over ${under.filter((r) => r.camped).length}; stayed down ${stay.length}, drowned ${stay.filter((r) => r.outcome === 'drowned').length}; came up under it ${up.length}, caught ${up.filter((r) => r.outcome === 'caught').length}`);
+  if (!stay.length || !up.length) fail(`L1 plunge: not enough divers got under (${stay.length} stayed down, ${up.length} came up under it)`);
+}
+// Level 1's way out is a pool with the light at the bottom. Diving into it with the thing already
+// after you must still get you out: it camps over you, cannot reach you, and you sink to the light.
+if (LVS.includes(1)) {
+  let tried = 0, out = 0;
+  for (let k = 0; k < Math.max(2, N >> 1); k++) {
+    const seed = 2000 + k * 53;
+    seedRandom(seed);
+    const sim = new Sim(1, seed), m = sim.monster, p = sim.player, w = sim.world;
+    let e = null, bd = 1e9;
+    for (let rz = -2; rz <= 2; rz++) for (let rx = -2; rx <= 2; rx++) { const x = w.exitInfo(rx, rz); if (x && Math.hypot(x.x - p.x, x.z - p.z) < bd) { bd = Math.hypot(x.x - p.x, x.z - p.z); e = x; } }
+    p.spawn({ x: e.x + 0.1, z: e.z + 0.1, y: e.y - SWIM, yaw: 0, falling: false });
+    for (let t = 0; t < 1; t += DT) sim.step();
+    let ok = false;
+    for (let a = 0; a < 8 && !ok; a++) { p.yaw = (a / 8) * Math.PI * 2; sim.step(); ok = m.summon({ player: p, camera: sim.cam }, 9); }
+    if (!ok) continue;
+    tried++;
+    m.startChase(false);
+    sim.diving = true;
+    const tag = `L1 seed ${seed} exit`;
+    let res = null, camped = false;
+    for (let t = 0; t < 25 && !res; t += DT) {
+      sim.step();
+      if (m.camping) camped = true;
+      if (m.state === 'catch') res = 'caught';
+      else if (w.exitProgress(e, p.x, p.y, p.z).done) res = 'out';
+      else if (p.held >= BREATH[1]) res = 'drowned';
+    }
+    if (res !== 'out') fail(`${tag}: dived for the light with it after them and did not get out (${res || 'still going'})`);
+    else { out++; if (!camped) fail(`${tag}: did not camp over a diver in the exit pool`); }
+  }
+  console.log(`L1 exit  : dived into the way out with it after them ${tried}x, got out ${out}x`);
 }
 Math.random = realRandom;
 console.log(fails.length ? `FAILED: ${fails.length} problems` : `OK: every encounter was fair (${((performance.now() - t0) / 1000).toFixed(0)} s)`);

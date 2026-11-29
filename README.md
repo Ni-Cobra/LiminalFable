@@ -24,7 +24,8 @@ There is no bundling step; `dist/` is just the files the browser needs, without 
 
 ## Controls
 
-`WASD` / `ZQSD` (or arrows) move · mouse look · `Shift` run · click to enter, `Esc` to release the mouse.
+`WASD` / `ZQSD` (or arrows) move · mouse look · `Shift` run · `Space` swim (hold it in deep water,
+or you sink) · click to enter, `Esc` to release the mouse.
 
 Each level hides a rare way out. Listen for it. Pausing works, mostly.
 
@@ -43,7 +44,8 @@ Each level hides a rare way out. Listen for it. Pausing works, mostly.
   deep enough that you have to swim; the mall is nothing but long, empty hallways that never
   meet and an irregular grid of shops between them, each its own kind with its own fixtures and
   light; the estate has no zone walls, just streets, and houses standing inside the hall under a painted
-  sky.
+  sky, every two blocks of it ringed by ranges of two-storey flats you go through by pends, arches
+  and stair halls (and along an upper corridor that goes all the way round).
 - `src/chunkgen.js` — bakes lighting per block (each fixture is ray-tested through the cells, per
   storey, then diffused for bounce) and meshes it. Runs in a worker (`src/worker.js`).
 - `src/audio.js` — synthesised ambience, footsteps per surface, distant events, the mall's music

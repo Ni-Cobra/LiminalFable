@@ -14,15 +14,15 @@
 //     walkable back to the keep area (checked by test/gen.test.mjs)
 //   * each level bends these rules its own way (see LEVELS): the baths have no doors, the mall lays
 //     out its own hallways across blocks and fills the rest with a grid of shops, the estate has no
-//     zone walls at all, only the hall's own partitions every two blocks
+//     zone walls at all: streets between zones, and two-storey ranges of flats round every 2x2 group
 //
 // Archetypes live here (the shared, older ones) and in arch-baths.js / arch-mall.js / arch-estate.js.
 
 import { hash, frand, makeRng, vnoise } from './rng.js';
 import { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER, Ctx, distField, lines, addWater } from './genlib.js';
-import { BATHS } from './arch-baths.js';
+import { BATHS, EXIT_DEPTH, EXIT_HALF } from './arch-baths.js';
 import { MALL, HALL_FLOORS, mallForced, mallPortal, mallExit, mallStartable, mallPost, escalatorHead, hallStart } from './arch-mall.js';
-import { ESTATE, streets } from './arch-estate.js';
+import { ESTATE, streets, estatePortal, estateBand } from './arch-estate.js';
 
 const START_CLEAR = 7, START_FAR = 8.5;   // blocks (24 m): 1.7x the old 4-5
 export { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER };
@@ -46,11 +46,11 @@ export const LEVELS = [
     patterns: [34, 18, 24, 24],
   },
   { // 1 — tile, water, daylight wells: corridors carved out of solid, lap pools, ring corridors,
-    // cubicles, cascades; rarer big rooms (round pools, canals, cisterns); no doors anywhere, and
-    // most of the water is over your head
+    // cubicles, cascades, diving wells; rarer big rooms (round pools, canals, cisterns); no doors
+    // anywhere, and most of the water is over your head (some of it a very long way over it)
     water: true, levelAmp: 1.4,
-    arch: [['corridors', 24], ['lanes', 13], ['rings', 11], ['cubicles', 11], ['cascade', 9], ['meander', 9], ['canals', 8], ['baths', 6], ['cistern', 4]],
-    startArch: 'startpool', exitArch: 'ascent', start: 'pool',
+    arch: [['corridors', 24], ['lanes', 13], ['rings', 11], ['cubicles', 11], ['cascade', 9], ['meander', 9], ['canals', 8], ['well', 7], ['baths', 6], ['cistern', 4]],
+    startArch: 'startpool', exitArch: 'descent', start: 'pool',
     palettes: [
       [{ floor: 0, floor2: 7, basin: 1, wall: 2, wall2: 3, ceil: 4 }, 42],
       [{ floor: 7, floor2: 0, basin: 1, wall: 3, wall2: 2, ceil: 4 }, 18],
@@ -78,9 +78,10 @@ export const LEVELS = [
     fakeDoors: { units: 0.03, stores: 0.02 },
     patterns: [30, 20, 25, 25],
   },
-  { // 3 — a housing estate at night, under a ceiling: no zone walls, streets on every block edge;
-    // every two blocks the hall itself is partitioned by a wall with gates in it (`walls`)
-    water: false, levelAmp: 0, layers: true, open: true, road: 5, post: streets, walls: { open: 0.3 },
+  { // 3 — a housing estate at night, under a ceiling: no zone walls, streets between zones; every
+    // 2x2 group is a courtyard ringed by two-storey ranges of flats on its edges, crossed through
+    // pends and arches (`portal`), with a lane inside them (`band`: keep widths per side)
+    water: false, levelAmp: 0, layers: true, open: true, road: 5, band: estateBand, portal: estatePortal, post: streets,
     arch: [['lots', 66], ['park', 10], ['carpark', 10], ['hall', 8], ['close', 6]],
     startArch: 'lots', exitArch: 'home', start: 'road',
     palettes: [[{ floor: 0, floor2: 1, basin: 7, wall: 12, wall2: 2, ceil: 11 }, 1]],
@@ -96,7 +97,7 @@ export const LEVELS = [
 const SIZEW = {
   void: [0.25, 1, 4], cistern: [0.25, 1, 4], pillars: [1, 1.6, 1.6], hills: [1, 1.6, 1.6],
   stores: [0.35, 1.2, 2.4], close: [0, 0, 6], hall: [1, 1.5, 0.5], park: [0.6, 1, 2.5], carpark: [1, 1, 0.4],
-  baths: [1, 0.7, 0.5], lanes: [1, 1.4, 0.8], rings: [1.3, 0.8, 0.5], cascade: [0.3, 1.6, 1.2],
+  baths: [1, 0.7, 0.5], lanes: [1, 1.4, 0.8], rings: [1.3, 0.8, 0.5], cascade: [0.3, 1.6, 1.2], well: [1.3, 0.8, 0.5],
 };
 
 const stairsCount = (delta) => Math.max(0, Math.ceil(Math.abs(delta) / STEP - 1e-6) - 1);
@@ -603,19 +604,8 @@ export class World {
   exitSpot(bi, bj) {
     const h = hash(this.seed, bi, bj, 202);
     if (this.level === 0) return { px: 22 + (h % 13), pz: 22 + ((h >>> 8) % 13) };
+    if (this.level === 1) return { px: 26 + (h % 11), pz: 26 + ((h >>> 8) % 11) };   // the centre of the pool
     return { dir: (h >>> 4) % 4, lat: 19 + ((h >>> 8) % 20) };
-  }
-  // the 25-step, 4-wide flight of the stair (level 1, up)
-  ascentCells(bi, bj) {
-    const { dir, lat } = this.exitSpot(bi, bj);
-    const out = [];
-    for (let k = 1; k <= 25; k++) for (let t = 0; t < 4; t++) {
-      if (dir === 0) out.push([lat + t, 17 + k, k]);
-      else if (dir === 1) out.push([lat + t, 44 - k, k]);
-      else if (dir === 2) out.push([17 + k, lat + t, k]);
-      else out.push([44 - k, lat + t, k]);
-    }
-    return out;
   }
   // world-space description of the exit of region (rx, rz)
   exitInfo(rx, rz) {
@@ -633,7 +623,7 @@ export class World {
       return { bi, bj, x: q.x, z: q.z, y: zd.base, base: zd.base };
     }
     if (lv === 3) {
-      const p = ARCH.home.plan(this.exitSpot(bi, bj).dir);
+      const p = ARCH.home.plan(this.exitSpot(bi, bj).dir, bi, bj);
       const wx = (v) => (bi * B + v) * CELL, wz = (v) => (bj * B + v) * CELL;
       return {
         bi, bj, x: wx(p.cx), z: wz(p.cz), y: zd.base + 1, base: zd.base,
@@ -641,10 +631,9 @@ export class World {
         ax: p.ax, sg: p.sg, line: p.ax ? wz(p.line) : wx(p.line), len: p.len * CELL,
       };
     }
-    const cells = this.ascentCells(bi, bj);
-    const k = lv === 1 ? 6 : 0;
-    const a = cells[4 * k + 1], b = cells[4 * k + 2];
-    return { bi, bj, x: (bi * B + (a[0] + b[0]) / 2 + 0.5) * CELL, z: (bj * B + (a[1] + b[1]) / 2 + 0.5) * CELL, y: zd.base + (lv === 1 ? 3 : 0), base: zd.base };
+    // level 1: the pool with the light at the bottom (y: its surface, floor: the light)
+    const { px, pz } = this.exitSpot(bi, bj);
+    return { bi, bj, x: (bi * B + px) * CELL, z: (bj * B + pz) * CELL, y: zd.base - 0.05, floor: zd.base - EXIT_DEPTH * STEP, half: EXIT_HALF * CELL, base: zd.base };
   }
   // how far through its exit a body at (x, y, z) is: the screen fades with it, then the level ends
   exitProgress(e, x, y, z) {
@@ -655,9 +644,10 @@ export class World {
       return { fade: Math.min(1, (depth - 3) / 20), white: false, done: depth > 30 };
     }
     if (Math.abs(x - (e.bi + 0.5) * B * CELL) >= half || Math.abs(z - (e.bj + 0.5) * B * CELL) >= half) return NONE;
-    if (lv === 1) {
-      const p = clamp01((y - (e.base + 1.2)) / 3.3);
-      return { fade: Math.pow(p, 1.6), white: p > 0, done: p >= 1 };
+    if (lv === 1) {   // going down to the light: white from 2 m under the surface, gone just over the bottom
+      if (Math.abs(x - e.x) > e.half || Math.abs(z - e.z) > e.half) return NONE;
+      const p = clamp01((e.y - 2 - y) / (e.y - 2 - (e.floor + 0.3)));
+      return { fade: Math.pow(p, 1.3), white: p > 0, done: p >= 1 };
     }
     if (lv === 2) {
       const p = clamp01((e.base - y - 1.0) / 3.6);
@@ -730,35 +720,6 @@ export class World {
     return zd;
   }
 
-  // Partition walls (levels with `walls`): the hall is divided along the edges of the 2x2-block
-  // groups, which are always zone edges. kind 0 = the W edge of group (gi, gj), 1 = its N edge.
-  // An edge is left open only if its hash beats every other edge of the two groups it separates,
-  // so a group never has more than one open side and nobody can see further than the group next door.
-  groupWall(kind, gi, gj) {
-    const w = this.cfg.walls;
-    if (!w) return false;
-    const h = (k, i, j) => hash(this.seed, i, j, 411 + k);
-    const me = h(kind, gi, gj);
-    if (me / 4294967296 < w.open) return true;
-    const others = kind === 0
-      ? [h(0, gi - 1, gj), h(1, gi - 1, gj), h(1, gi - 1, gj + 1), h(0, gi + 1, gj), h(1, gi, gj), h(1, gi, gj + 1)]
-      : [h(1, gi, gj - 1), h(0, gi, gj - 1), h(0, gi + 1, gj - 1), h(1, gi, gj + 1), h(0, gi, gj), h(0, gi + 1, gj)];
-    for (const o of others) if (o >= me) return true;
-    return false;
-  }
-  // does the W (side 0) or N (side 1) edge of block (bi, bj) stand on a partition wall?
-  edgeWall(bi, bj, side) {
-    if (!this.cfg.walls) return false;
-    if (side === 0) return !(bi & 1) && this.groupWall(0, bi >> 1, bj >> 1);
-    return !(bj & 1) && this.groupWall(1, bi >> 1, bj >> 1);
-  }
-  // how the wall along that group edge is finished (0 sky paint, 1 plaster, 2 brick) and the
-  // spacing of its piers in cells (0 = none)
-  wallStyle(kind, gi, gj) {
-    const r = makeRng(hash(this.seed, gi, gj, 421 + kind));
-    return { finish: r.weighted([[0, 62], [1, 22], [2, 16]]), piers: r.pick([0, 0, 8, 12, 12, 16]), doorP: r.pick([0, 0, 0.5, 1]) };
-  }
-
   // portal on the W (side 0) or N (side 1) edge of block (bi, bj) — pure function of the edge
   // (a level with `portal` decides every edge itself)
   portal(bi, bj, side) {
@@ -771,13 +732,7 @@ export class World {
     for (const p of cfg.portals) { acc += p[1]; if (x < acc / tot) { pick = p; break; } }
     const w = pick[2] === pick[3] ? pick[2] : r.int(pick[2], pick[3]);
     const pos = cfg.open ? r.int(10, B - 10 - w) : r.int(16, B - 2 - w);
-    const p = { pos, w, kind: pick[0] };
-    if (cfg.walls && this.edgeWall(bi, bj, side)) {   // a gate through the partition wall
-      p.wall = true;
-      p.gh = r.pick([2.4, 2.8, 2.8, 3.2, 3.2, 4.0, 5.2, 99]);
-      p.style = this.wallStyle(side, bi >> 1, bj >> 1);
-    }
-    return p;
+    return { pos, w, kind: pick[0] };
   }
 
   zonePortals(zd) {
@@ -817,9 +772,11 @@ export class World {
     const ports = this.zonePortals(zd);
     c.ports = ports;
     if (cfg.open) {
-      // no walls between zones: a road runs along every zone edge instead
+      // no walls between zones: a road runs along every zone edge instead (`band`: how much of
+      // each side, W E N S, the level keeps for itself)
+      const k = cfg.band ? cfg.band(this, zd) : [cfg.road, cfg.road, cfg.road, cfg.road];
       for (let z = 0; z < D; z++) for (let x = 0; x < W; x++)
-        if (Math.min(x, z, W - 1 - x, D - 1 - z) < cfg.road) c.keep[x + z * W] = 1;
+        if (x < k[0] || W - 1 - x < k[1] || z < k[2] || D - 1 - z < k[3]) c.keep[x + z * W] = 1;
     } else for (const p of ports) {
       if (p.side === 0) c.markKeep(1, p.a - 2, p.n + 4, p.a + p.w + 2);
       else if (p.side === 1) c.markKeep(W - 3, p.a - 2, W, p.a + p.w + 2);
@@ -861,7 +818,7 @@ export class World {
     for (const l of c.pending) {
       const up = !!l.up && !!c.F2;
       const FF = up ? c.F2 : c.F, CC = up ? c.C2 : c.C, EM = up ? c.emi2 : c.emi, EC = up ? c.emc2 : c.emc;
-      let ok = true, C0 = null, F0 = -1e9, decked = false;
+      let ok = true, C0 = null, F0 = -1e9, W0 = -1e9, decked = false;
       for (let z = l.z; z < l.z + l.d && ok; z++) for (let x = l.x; x < l.x + l.w; x++) {
         if (x < 1 || z < 1 || x >= W || z >= D) { ok = false; break; }
         const i = c.i(x, z);
@@ -869,6 +826,7 @@ export class World {
         if (C0 === null) C0 = CC[i]; else if (Math.abs(CC[i] - C0) > 1e-3) { ok = false; break; }
         if (l.floor && F0 > -1e8 && Math.abs(FF[i] - F0) > 1e-3) { ok = false; break; }
         F0 = Math.max(F0, FF[i]);
+        if (!up && c.wat[i] > FF[i]) W0 = Math.max(W0, c.wat[i]);
         if (!up && c.F2 && c.F2[i] < 5000) decked = true;
       }
       if (!ok) continue;
@@ -886,7 +844,8 @@ export class World {
       const area = Math.sqrt((l.w * l.d) / 4);
       if (l.floor) lights.push({ x: c.gx0 + l.x + l.w / 2, z: c.gz0 + l.z + l.d / 2, y: F0 + 0.4, pow: zd.E0 * (l.E || 1) * 5, col, flick, omni: true });
       else {
-        const y = C0 + well * 0.5, h = Math.max(1.6, y - F0);
+        // (a light is as strong as its height over the floor asks; over deep water, count no more than 2.7 m of the water)
+        const y = C0 + well * 0.5, h = Math.max(1.6, y - Math.max(F0, W0 - 2.7));
         lights.push({ x: c.gx0 + l.x + l.w / 2, z: c.gz0 + l.z + l.d / 2, y, pow: zd.E0 * (l.E || 1) * h * h * (0.75 + 0.25 * area), col, flick, omni: false });
       }
     }
@@ -956,8 +915,9 @@ export class World {
     }
     if (this.cfg.start === 'hall') return hallStart(this, bi, bj, d);   // in the middle of a hallway, facing down it
     if (this.cfg.start === 'road') {
-      // on the centre line of the street (or beside the wall that stands on it), looking down its length
-      const off = this.edgeWall(bi, bj, 0) ? 3 : 0;
+      // on the centre line of the street between the start block and the other block of its
+      // group beside it (W of it if it is the group's east one), looking down its length
+      const off = bi & 1 ? 0 : B;
       return { x: (d.gx0 + off) * CELL, z: (d.gz0 + 30) * CELL, y: zd.base, yaw: yaw < Math.PI ? 0 : Math.PI, falling: false };
     }
     const free = (x, z) => x > 0 && z > 0 && x < d.W && z < d.D && Math.abs(d.F[x + z * d.W] - zd.base) < 0.01 && d.C[x + z * d.W] - zd.base >= 2.2;

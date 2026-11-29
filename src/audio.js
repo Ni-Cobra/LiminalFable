@@ -3,6 +3,8 @@
 // coming down from its ceiling speakers, and the pull of the exit (a drone from the pit, a chord
 // from the stair, a motor from the escalator, the tune from the house).
 // The thing that hunts you has its own voice (voice.js); what is here of it is your own pulse.
+// Under water everything is muffled except your own body: bubbles, your pulse in your ears, your
+// throat when the breath runs out (the `body` bus, which goes round the muffling).
 
 // The mall's PA, somewhere far above: a slow, soft progression on an electric piano over a pad
 // (F major, with the minor iv where it should resolve), now and then a few notes of a tune. MIDI
@@ -34,6 +36,11 @@ export class GameAudio {
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = 0.01; comp.release.value = 0.3;
     this.master.connect(this.muffle); this.muffle.connect(comp); comp.connect(ctx.destination);
+    // your own body (under water): close, dull, and not behind the water the way the rest is
+    this.body = ctx.createGain();
+    const blp = ctx.createBiquadFilter(); blp.type = 'lowpass'; blp.frequency.value = 1400; blp.Q.value = 0.5;
+    this.bodyOut = ctx.createGain(); this.bodyOut.gain.value = 0.9;
+    this.body.connect(blp); blp.connect(this.bodyOut); this.bodyOut.connect(comp);
     this.dry = ctx.createGain(); this.dry.connect(this.master);
     this.send = ctx.createGain();
     this.conv = ctx.createConvolver();
@@ -151,7 +158,7 @@ export class GameAudio {
         keep(this.osc('sine', r1 * 0.37, f * 0.25, h.filter.frequency));
       };
       mk(620, 0.9, 0.5, 0.17, 0.41); mk(1900, 1.4, 0.2, 0.29, 0.73);
-      // the stair: a wide, bright, slowly breathing chord
+      // the light at the bottom of the exit pool: a wide, bright, slowly breathing chord coming up out of the water
       const hs = ctx.createBiquadFilter(); hs.type = 'lowpass'; hs.frequency.value = 3200; hs.connect(A.cue);
       [146.83, 220, 293.66, 369.99, 440, 659.25, 880].forEach((f, i) => {
         const g = ctx.createGain(); g.gain.value = 0.09 / (1 + i * 0.25); g.connect(hs);
@@ -234,7 +241,7 @@ export class GameAudio {
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.peak), t + o.a);
     g.gain.exponentialRampToValueAtTime(0.0001, t + o.a + o.d);
-    src.connect(f); f.connect(g); g.connect(this.out(o.pan || 0, o.dry ?? 1, o.send ?? 0.3));
+    src.connect(f); f.connect(g); g.connect(o.dest || this.out(o.pan || 0, o.dry ?? 1, o.send ?? 0.3));
     src.start(t, Math.random() * 2); src.stop(t + o.a + o.d + 0.05);
   }
   tone(o) {
@@ -333,10 +340,50 @@ export class GameAudio {
       this.tone({ f, f2: f * 0.6, ft: 0.07, a: 0.002, d: 0.08, peak: 0.004 + Math.random() * 0.01, pan: Math.random() * 0.8 - 0.4, dry: 0.8, send: 0.9, delay: 0.4 + Math.pow(Math.random(), 1.6) * 3.5 });
     }
   }
-  // coming up after going under: water off your face, a gasp
-  surface() {
+  // coming up after going under: water off your face, a gasp (bigger, and let out again, after a
+  // long time down)
+  surface(held = 0) {
+    const k = Math.min(1, held / 15);
     this.burst({ type: 'bandpass', f: 900, f2: 2200, q: 0.6, a: 0.02, d: 0.45, peak: 0.055, send: 0.5 });
-    this.burst({ type: 'bandpass', f: 1700, f2: 1300, q: 1.2, a: 0.04, d: 0.22, peak: 0.018, send: 0.1, delay: 0.12 });
+    this.burst({ type: 'bandpass', f: 1700, f2: 1300 - 400 * k, q: 1.2, a: 0.04, d: 0.22 + 0.3 * k, peak: 0.018 + 0.045 * k, send: 0.1, delay: 0.12 });
+    if (k > 0.4) this.burst({ type: 'bandpass', f: 700, f2: 950, q: 1, a: 0.06, d: 0.4, peak: 0.025 * k, send: 0.1, delay: 0.55 + 0.2 * k });
+  }
+  // ------------------------------------------------------------------ under water: your own body
+  // the water closing over your head (v: how fast you went in)
+  dive(v) {
+    const b = this.body, k = Math.min(1, 0.35 + v / 6);
+    this.burst({ dest: b, brown: true, f: 260, f2: 120, a: 0.02, d: 0.7, peak: 0.28 * k });
+    this.tone({ dest: b, f: 90, f2: 45, a: 0.01, d: 0.4, peak: 0.1 * k });
+    this.bubbles(3 + Math.floor(Math.random() * 4), 0, 0.05);
+  }
+  // air let go of on the way down: a few bubbles, low and close (lower the deeper you are)
+  bubbles(n, deep = 0, delay = 0) {
+    if (!this.ctx) return;
+    let t = delay;
+    for (let i = 0; i < n; i++) {
+      const f = (220 + Math.random() * 520) * (1 - Math.min(0.35, deep * 0.015));
+      this.tone({ dest: this.body, f, f2: f * (1.3 + Math.random() * 0.5), ft: 0.04 + Math.random() * 0.04, a: 0.003, d: 0.05 + Math.random() * 0.06, peak: 0.02 + Math.random() * 0.03, delay: t });
+      t += 0.03 + Math.random() * 0.12;
+    }
+  }
+  // the breath running out (k: 0..1, how near the end): your pulse in your ears; then your throat
+  // clenching against the water, and air getting away from you
+  strain(k) {
+    if (!this.ctx) return;
+    const b = this.body;
+    this.tone({ dest: b, f: 52, f2: 34, a: 0.01, d: 0.16, peak: 0.22 + 0.33 * k });
+    this.burst({ dest: b, brown: true, f: 140, a: 0.008, d: 0.12, peak: 0.1 + 0.2 * k });
+    if (k > 0.35 && Math.random() < 0.3 + k * 0.5) this.tone({ dest: b, type: 'sawtooth', f: 95 + Math.random() * 40, f2: 80, a: 0.03, d: 0.12 + k * 0.15, peak: 0.02 + 0.04 * k, lp: 420, delay: 0.12 });
+    if (k > 0.55 && Math.random() < k * 0.6) this.bubbles(1 + Math.floor(Math.random() * 3 * k), 0, 0.2);
+  }
+  // the last of it: you breathe in, and it is water
+  drown() {
+    if (!this.ctx) return;
+    const b = this.body;
+    this.bubbles(10 + Math.floor(Math.random() * 6), 0, 0);
+    this.burst({ dest: b, brown: true, f: 600, f2: 150, a: 0.02, d: 0.5, peak: 0.42 });
+    this.tone({ dest: b, type: 'sawtooth', f: 140, f2: 60, a: 0.01, d: 0.35, peak: 0.07, lp: 600 });
+    this.tone({ dest: b, f: 60, f2: 30, a: 0.005, d: 0.4, peak: 0.45 });
   }
   tick(near) {
     this.burst({ type: 'bandpass', f: 3800 + Math.random() * 2500, q: 2, a: 0.001, d: 0.03, peak: 0.07 * near, pan: Math.random() - 0.5, send: 0.2 });
@@ -570,9 +617,11 @@ export class GameAudio {
     if (!this.ctx) return;
     const ctx = this.ctx, now = ctx.currentTime;
     this.dead = true;
-    this.master.gain.cancelScheduledValues(now);
-    this.master.gain.setValueAtTime(this.master.gain.value, now);
-    this.master.gain.linearRampToValueAtTime(0, now + 0.012);
+    for (const p of [this.master.gain, this.bodyOut.gain]) {
+      p.cancelScheduledValues(now);
+      p.setValueAtTime(p.value, now);
+      p.linearRampToValueAtTime(0, now + 0.012);
+    }
     const src = ctx.createBufferSource(); src.buffer = this.white; src.loop = true;
     const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 1800;
     const g = ctx.createGain(); g.gain.value = 0;
@@ -588,15 +637,19 @@ export class GameAudio {
     if (this.hiss) { const h = this.hiss; h.g.gain.cancelScheduledValues(now); h.g.gain.setTargetAtTime(0, now, 0.1); h.src.stop(now + 1); this.hiss = null; }
     this.master.gain.cancelScheduledValues(now);
     this.master.gain.setTargetAtTime(0.9, now + 0.4, 0.8);
+    this.bodyOut.gain.cancelScheduledValues(now);
+    this.bodyOut.gain.setTargetAtTime(0.9, now + 0.4, 0.8);
     this.muffle.frequency.setTargetAtTime(20000, now, 0.1);
   }
   duck(v, tc = 0.6) { if (this.ctx) this.dry.gain.setTargetAtTime(v, this.ctx.currentTime, tc); }
   // paused: almost silent. hard: back at once, no fade
   suspend(on, hard = false) {
     if (!this.ctx || this.ended || this.dead) return;
-    const g = this.master.gain, now = this.ctx.currentTime;
-    if (hard && !on) { g.cancelScheduledValues(now); g.setValueAtTime(0.9, now); }
-    else g.setTargetAtTime(on ? 0.12 : 0.9, now, 0.3);
+    const now = this.ctx.currentTime;
+    for (const g of [this.master.gain, this.bodyOut.gain]) {
+      if (hard && !on) { g.cancelScheduledValues(now); g.setValueAtTime(0.9, now); }
+      else g.setTargetAtTime(on ? 0.12 : 0.9, now, 0.3);
+    }
   }
   end() {
     if (!this.ctx) return;
@@ -605,5 +658,6 @@ export class GameAudio {
     this.muffle.frequency.setTargetAtTime(20000, now, 0.1);
     if (this.amb) { this.amb.cue.gain.setTargetAtTime(0.5, now, 1.5); this.amb.cuePan.pan && this.amb.cuePan.pan.setTargetAtTime(0, now, 1); }
     this.master.gain.setTargetAtTime(0, now + 5, 3.5);
+    this.bodyOut.gain.setTargetAtTime(0, now, 0.5);
   }
 }
