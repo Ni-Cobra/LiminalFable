@@ -1,12 +1,15 @@
 // Level 3 — the estate. A housing estate at night under a ceiling painted as sky. There are no
-// walls between zones: a road runs along every zone edge and each zone is a street block. Every
-// 2x2-block group is a courtyard ringed on all four sides by ranges of two-storey flats standing
-// on the group's edges (see `rangePlan`): ten metres deep, centred on the edge, so each range
-// faces two courtyards and the only ways from one courtyard to the next are through them. Houses
-// are real buildings standing in the hall (rooms under a roof, with the hall's air above it):
-// most are dark, many are sealed, and one, somewhere, has every light on.
+// walls between zones: a road runs along every zone edge and each zone is a street block. The
+// estate is a grid of courtyards, 4x4 blocks each, and on every line between two courtyards stands
+// a range of two-storey flats thirty metres deep (see `rangePlan`), so the only ways from one
+// courtyard to the next are through those: long pends, street arches, and lobbies with a stair up
+// to a floor of flats that goes nowhere else. The blocks either side of a line belong to it (the
+// range, the pavement and an empty car park in front of it, the ring road); the 2x2 blocks in the
+// middle of a courtyard are streets of houses. Houses are real buildings standing in the hall
+// (rooms under a roof, with the hall's air above it): most are dark, many are sealed, and one,
+// somewhere, has every light on. You wake in another one, in the dark.
 import { hash, makeRng, vnoise } from './rng.js';
-import { B, STEP, SOLID, LAYER, distField, walkable } from './genlib.js';
+import { B, CELL, RG, STEP, SOLID, LAYER, distField, walkable } from './genlib.js';
 
 export const ESTATE = {};
 
@@ -17,29 +20,39 @@ const ROAD = 5, WALK = 2;            // half road and pavement, in cells
 const IN = ROAD + WALK;              // where the plots start, from a street between two zones
 
 // ------------------------------------------------------------------------------------------
-// The ranges. Group edges (every second block edge) carry a building RH cells deep on either side
-// of the edge line: a corridor along the upper storey down the middle, flats either side of it on
-// both storeys, facades onto both courtyards, pends and street arches through it at ground level
-// (the portals), stair halls you can walk through or climb, and where four ranges meet a solid
-// core with the upper corridors crossing round it. In front of each facade a strip of pavement
-// (the cornice overhangs its first cell) and a lane: a courtyard's plots start BAND + WALK in.
-// Everything that crosses the edge line is a pure function of the edge (rangePlan) or the corner
-// (cornerPlan), so the zones on both sides draw their own halves without generating each other.
+// The plan of the estate. Range lines run along the block edges at 1 (mod 4), both ways; the
+// blocks at 0 and 1 (mod 4) flank a line and are the range's (`rangeBlock`: the level places them
+// itself, `forced`, so no zone crosses a line); the blocks at 2 and 3 are a courtyard's houses.
 // ------------------------------------------------------------------------------------------
-export const RH = 10;                       // half the depth of a range: it is 10 m deep
-const FRONT = 2, LANE = 5;                   // pavement in front of a facade, then a lane
-export const BAND = RH + FRONT + LANE;       // the keep band along a group edge
-const L2 = 2 * B;                            // a range runs the length of a group edge
+const md4 = (v) => ((v % 4) + 4) % 4;
+const onLine = (b) => md4(b) === 1;                  // is the block edge at b a range line?
+const court = (b) => Math.floor((b - 1) / 4);        // the courtyard (or the stretch of range) block b is in
+export const rangeBlock = (bi, bj) => md4(bi) < 2 || md4(bj) < 2;
+
+export const RH = 30;                        // half the depth of a range: it is 30 m deep
+const FRONT = 2;                             // the pavement in front of a facade (the cornice overhangs its first cell)
+const BAND = B - ROAD;                       // on a range side, the block is the range's up to its street
+const L4 = 4 * B;                            // a range runs the length of a courtyard side, crossing to crossing
 // heights above base: ground floor (the pavement's), its ceiling, the upper floor and its
 // ceiling, the cornice; windows are 1.2 m tall (lower than anything with legs can fly through)
 const FL = STEP, C1 = 3.0, UF = 3.4, UC = 6.4, CORN = 7.6, CORN2 = 8.0, SILL = 0.9, HEAD = 2.1, DOOR = 2.1;
-const FLIGHT = 8, HALF = FLIGHT * STEP;     // two flights of eight risers: FL + 16 * 0.2 = UF
-const STAIR = 14;                            // a stair hall's length along the range (4 of it the hall)
+const PART = 15;                             // the wall across a flat: rooms at the back, the front room before it
+const LOBBY = 8, WALKW = 4, FOOT = 19;       // a lobby along the range, its walkway, where its stair starts
+const LOG = 4;                               // a loggia: three cells deep behind the facade line, its back wall a fourth
 
-// which sides of a zone (W, E, N, S) stand on a group edge
-export const groupSides = (zd) => [!(zd.bx & 1), !((zd.bx + zd.bw) & 1), !(zd.bz & 1), !((zd.bz + zd.bh) & 1)];
-// keep widths per side (World._generate, `band` in LEVELS[3])
+// which sides of a zone (W, E, N, S) stand on a range line
+export const groupSides = (zd) => [onLine(zd.bx), onLine(zd.bx + zd.bw), onLine(zd.bz), onLine(zd.bz + zd.bh)];
+// keep widths per side (World._generate, `band` in LEVELS[3]): the range's blocks are all keep
 export const estateBand = (world, zd) => groupSides(zd).map((g) => (g ? BAND : ROAD));
+// LEVELS[3] hooks: the range's blocks are the level's own; the way out and the start are in courtyards
+export const estateForced = (world, bi, bj) => (rangeBlock(bi, bj) ? 'range' : null);
+export const estateStartable = (world, bi, bj) => !rangeBlock(bi, bj);
+export function estateExit(world, rx, rz) {
+  const xs = [], zs = [];
+  for (let k = 0; k < RG; k++) { if (md4(rx * RG + k) >= 2) xs.push(rx * RG + k); if (md4(rz * RG + k) >= 2) zs.push(rz * RG + k); }
+  const h = hash(world.seed, rx, rz, 101);
+  return [xs[h % xs.length], zs[(h >>> 8) % zs.length]];
+}
 // the rectangle of a zone (or block) the plots stand in, in its local cells
 function frameOf(g, W, D) {
   const k = (s) => (g[s] ? BAND + WALK : IN);
@@ -67,230 +80,259 @@ function flats(r, bays, s0, s1) {
     a = e + 1;
   }
 }
+// a door leaf (two cells) somewhere in [a0 + 1, a1 - 1), starting on an even cell; -1 if none fits
+function leaf(r, a0, a1) {
+  if (a1 - a0 < 4) return -1;
+  let d = a0 + 1 + r.int(0, a1 - a0 - 4);
+  d -= d & 1;
+  if (d < a0 + 1) d += 2;
+  return d + 2 > a1 - 1 ? -1 : d;
+}
 
-// The range on a group edge. kind 0: the line x = 2B gi, running along z through group row gj;
-// kind 1: the line z = 2B gj, running along x through group column gi. Offsets along it count
-// from the group corner it starts at (0..2B); side 0 is the -x / -z face, side 1 the +x / +z face.
-export function rangePlan(world, kind, gi, gj) {
-  const m = memo(world), key = kind + ':' + gi + ',' + gj;
+// ------------------------------------------------------------------------------------------
+// The ranges. A range stands on a line, RH cells deep either side of it, and runs from crossing to
+// crossing (where two lines cross it is solid all through). `o` counts along it from the crossing
+// it starts at (0..4B: the range proper is RH..4B-RH), `e` in from the line on either face (side 0
+// is the -x / -z face, side 1 the +x / +z face). Across it: an upper corridor down the middle
+// (e 0-1 both sides), its wall (e 2), flats either side two storeys high and thirteen metres deep
+// (a wall across them at PART), the facade (e RH-1). Along it, one way through per block at street
+// level: a street arch where a street of the courtyards runs on through it, a pend (a tunnel the
+// depth of the range), or a lobby (a hall through it with a stair up). Pends, arches and the
+// crossings cut the range from the ground to the roof into sections; the corridor upstairs only
+// runs the length of a section that has a lobby, so upstairs goes nowhere but back down (or out
+// over a loggia's broken parapet, down into the courtyard). Everything is a pure function of the
+// line (rangePlan), so the zones on both faces draw their own halves without generating each other.
+// ------------------------------------------------------------------------------------------
+// kind 0: the line x = (4I + 1) B, running along z from z = (4J + 1) B; kind 1: the line
+// z = (4J + 1) B, running along x from x = (4I + 1) B
+export function rangePlan(world, kind, I, J) {
+  const m = memo(world), key = kind + ':' + I + ',' + J;
   let pl = m.get(key);
   if (pl) return pl;
-  const r = makeRng(hash(world.seed, gi, gj, 431 + kind));
-  // the ways through, one portal per block edge: a street arch where the street between the
-  // two blocks would carry on, or a pend in each block
-  const ports = [], cuts = [];
-  if (r() < 0.45) {
+  const r = makeRng(hash(world.seed, I, J, 431 + kind));
+  const lo = RH, hi = L4 - RH;
+  // the ways through, one per block: an arch where a street of the courtyards meets the line
+  // (it serves the blocks either side of that street), else a pend or a lobby (one lobby at least)
+  const ports = new Array(4).fill(null), cuts = [];
+  const x = r(), arch = x < 0.3 ? 2 : x < 0.42 ? 1 : x < 0.54 ? 3 : 0;
+  if (arch) {
     const w = r.int(4, 5);
-    ports.push({ kind: 'arch', pos: B - w, w }, { kind: 'arch', pos: 0, w });
-    cuts.push({ a0: B - w, a1: B + w, t: 'arch' });
-  } else for (let k = 0; k < 2; k++) {
-    const w = r.int(4, 6), pos = k ? r.int(2, B - RH - 2 - w) : r.int(RH + 1, B - 2 - w);
-    ports.push({ kind: 'pend', pos, w });
-    cuts.push({ a0: k * B + pos, a1: k * B + pos + w, t: 'pend' });
+    cuts.push({ a0: arch * B - w, a1: arch * B + w, t: 'arch' });
+    ports[arch - 1] = { kind: 'arch', pos: B - w, w };
+    ports[arch] = { kind: 'arch', pos: 0, w };
   }
-  const segs = [];
-  let s = RH;
-  for (const k of cuts) { segs.push([s, k.a0 - 1]); s = k.a1 + 1; }
-  segs.push([s, L2 - RH]);
-  // stair halls: one at least (it always fits in the longest stretch), now and then a second;
-  // never across a block edge, so each stair is all in one zone
-  const stairs = [];
-  const order = segs.map((_, k) => k).sort((a, b) => segs[b][1] - segs[b][0] - (segs[a][1] - segs[a][0]));
-  for (const k of order) {
-    if (stairs.length && (stairs.length > 1 || r() > 0.35)) break;
-    const [s0, s1] = segs[k], cand = [];
-    for (let h = s0; h + STAIR <= s1; h++) if (h + STAIR <= B || h >= B) cand.push(h);
-    if (!cand.length) continue;
-    const h0 = r.pick(cand), flip = r() < 0.5;
-    stairs.push({ h0, sd: r.int(0, 1), flip, p0: flip ? h0 + STAIR - 4 : h0 });
+  const free = [0, 1, 2, 3].filter((b) => !ports[b]), lob = free.map(() => r() < 0.55);
+  if (!lob.some(Boolean)) lob[r.int(0, free.length - 1)] = true;
+  free.forEach((b, k) => {
+    const s0 = Math.max(lo, b * B), s1 = Math.min(hi, b * B + B);
+    if (lob[k]) {
+      const a0 = r.int(s0 + 2, s1 - 2 - LOBBY), flip = r() < 0.5, w0 = flip ? a0 + LOBBY - WALKW : a0;
+      cuts.push({ a0, a1: a0 + LOBBY, t: 'lobby', flip, ss: r.int(0, 1), w0 });
+      ports[b] = { kind: 'lobby', pos: w0 - b * B, w: WALKW };
+    } else {
+      const w = r.int(4, 5), a0 = r.int(s0 + 2, s1 - 2 - w);
+      cuts.push({ a0, a1: a0 + w, t: 'pend' });
+      ports[b] = { kind: 'pend', pos: a0 - b * B, w };
+    }
+  });
+  cuts.sort((a, b) => a.a0 - b.a0);
+  // sections: between the cuts that go right through (and the crossings); the corridor runs the
+  // length of each one with a lobby in it
+  const spine = new Uint8Array(L4), hard = [{ a1: lo }, ...cuts.filter((q) => q.t !== 'lobby'), { a0: hi }];
+  for (let k = 1; k < hard.length; k++) {
+    const s0 = hard[k - 1].a1 + 1, s1 = hard[k].a0 - 1;
+    if (cuts.some((q) => q.t === 'lobby' && q.a0 >= s0 && q.a1 <= s1)) spine.fill(1, s0, s1);
   }
+  const walkway = (o) => cuts.some((q) => q.t === 'lobby' && o >= q.w0 && o < q.w0 + WALKW);   // the corridor is a deck over it
   const side = [0, 1].map((sd) => {
-    const fixed = cuts.map((k) => ({ ...k }));
-    for (const st of stairs) fixed.push(st.sd === sd ? { a0: st.h0, a1: st.h0 + STAIR, t: 'stair', flip: st.flip } : { a0: st.p0, a1: st.p0 + 4, t: 'hall' });
-    fixed.sort((a, b) => a.a0 - b.a0);
     const bays = [];
-    let a = RH;
-    for (const f of fixed) { flats(r, bays, a, f.a0 - 1); bays.push(f); a = f.a1 + 1; }
-    flats(r, bays, a, L2 - RH);
-    const at = new Int16Array(L2).fill(-1);
+    let a = lo + 1;
+    for (const f of cuts) { flats(r, bays, a, f.a0 - 1); bays.push({ ...f }); a = f.a1 + 1; }
+    flats(r, bays, a, hi - 1);
+    const at = new Int16Array(L4).fill(-1);
     bays.forEach((b, k) => { if (b.t !== 'solid') for (let q = b.a0; q < b.a1; q++) at[q] = k; });
     // the windows keep one rhythm down the whole face
     const P = r.pick([4, 5, 5, 6, 6, 7]), ww = Math.min(P - 2, r.pick([2, 2, 3])), ph = r.int(0, P - 1);
     const lights = [];
     for (const b of bays) {
-      const n = b.a1 - b.a0;
-      if (b.t === 'solid' || b.t === 'stair') continue;
-      // the upper flat: a door off the corridor (open, or a painted leaf; over a passage the
-      // corridor is a deck and cannot carry a painted door, so it is open or there is none)
-      b.upDoor = n >= 4 ? b.a0 + 1 + r.int(0, n - 4) : -1;
-      if (b.upDoor >= 0) b.upDoor -= b.upDoor & 1;                 // a door leaf starts on an even cell
-      if (b.upDoor < b.a0 + 1) b.upDoor += 2;
-      if (b.upDoor + 2 > b.a1 - 1) b.upDoor = -1;
-      b.upOpen = r() < (b.t === 'flat' ? 0.45 : 0.6);
-      b.fm = r.pick([CARPET, CARPET, WOOD, PAVE]); b.wm = r.pick([SOFFIT, SOFFIT, RENDER]);
+      const n = b.a1 - b.a0, mid = b.a0 + (n >> 1) - 1;
       if (b.t === 'flat') {
-        // the ground floor flat: a front door (painted, or now and then real) and its windows
-        b.door = n >= 5 ? b.a0 + 1 + r.int(0, n - 4) : -1;
-        if (b.door >= 0) { b.door -= b.door & 1; if (b.door < b.a0 + 1) b.door += 2; if (b.door + 2 > b.a1 - 1) b.door = -1; }
+        // upstairs: a door off the corridor (open, or a leaf painted on), if there is a corridor
+        b.upDoor = spine[b.a0] ? leaf(r, b.a0, b.a1) : -1;
+        b.upOpen = r() < 0.45;
+        b.fm = r.pick([CARPET, CARPET, WOOD, PAVE]); b.wm = r.pick([SOFFIT, SOFFIT, RENDER]);
+        // downstairs: a front door (painted, or now and then real) and windows
+        b.door = n >= 5 ? leaf(r, b.a0, b.a1) : -1;
         b.enter = b.door >= 0 && r() < 0.22;
         b.fmG = r.pick([CARPET, WOOD, PAVE]);
-        if (n >= 6 && r() < 0.07) lights.push({ a: b.a0 + (n >> 1) - 1, e: 5, up: false, o: { E: 0.45, col: 0, dead: false, flick: false } });
+        b.pd = Math.max(b.a0 + 1, Math.min(b.a1 - 3, b.a0 + 1 + r.int(0, n - 4)));   // the doorway through PART
+        // a loggia on the front of an open flat upstairs, now and then, its parapet gone at one end:
+        // the one way down from up there that is not the stair
+        b.log = b.upOpen && b.upDoor >= 0 && n >= 7 && r() < 0.4;
+        if (b.log) { b.ld = leaf(r, b.a0 + 1, b.a1 - 1); b.gap = r() < 0.5 ? b.a0 + 1 : b.a1 - 3; if (b.ld < 0) b.log = false; }
+        if (n >= 6 && r() < 0.07) lights.push({ a: mid, e: 20, up: false, o: { E: 0.45, col: 0, dead: false, flick: false } });
+        // almost nobody is home upstairs either
+        const x = r();
+        if (n >= 4 && x < 0.1) lights.push({ a: mid, e: 20, up: true, o: x < 0.025 ? { E: 0.4, col: 1, dead: false, flick: true } : { E: 0.5, col: 0, dead: false, flick: false } });
+        else if (n >= 4 && x < 0.4) lights.push({ a: mid, e: 20, up: true, o: { dead: true } });
+      } else if (b.t === 'pend') {
+        for (const e of [9, 23]) lights.push({ a: mid, e, up: false, o: { E: 0.6, col: 2, dead: r() < 0.55, flick: r() < 0.2 } });
+      } else if (b.t === 'arch') {
+        for (const a of [b.a0 + 1, b.a1 - 3]) lights.push({ a, e: 14, up: false, o: { E: 0.7, col: 2, dead: r() < 0.5, flick: r() < 0.2 } });
+      } else if (b.t === 'lobby') {
+        lights.push({ a: b.w0 + 1, e: 24, up: false, o: { E: 0.7, col: 3, dead: r() < 0.3, flick: r() < 0.15 } });
+        lights.push({ a: b.w0 + 1, e: 10, up: false, o: { E: 0.6, col: 3, dead: r() < 0.5, flick: r() < 0.15 } });
+        if (b.ss === sd) lights.push({ a: b.flip ? b.a0 + 1 : b.a0 + 5, e: 3, up: false, o: { E: 0.6, col: 3, dead: r() < 0.3, flick: r() < 0.1 } });
       }
-      // almost nobody is home upstairs either
-      const x = r();
-      if (n >= 4 && x < 0.1) lights.push({ a: b.a0 + (n >> 1) - 1, e: 5, up: true, o: x < 0.025 ? { E: 0.4, col: 1, dead: false, flick: true } : { E: 0.5, col: 0, dead: false, flick: false } });
-      else if (n >= 4 && x < 0.4) lights.push({ a: b.a0 + (n >> 1) - 1, e: 5, up: true, o: { dead: true } });
-      if (b.t === 'pend' || b.t === 'arch') lights.push({ a: b.a0 + (n >> 1) - 1, e: 4, up: false, o: { E: 0.7, col: 2, dead: r() < 0.5, flick: r() < 0.2 } });
-    }
-    for (const b of bays) if (b.t === 'stair') {
-      const at2 = (q) => (b.flip ? b.a1 - 1 - q - 1 : b.a0 + q);   // the lower offset of a 2-cell fixture at a' = q, q + 1
-      lights.push({ a: at2(12), e: 4, up: false, o: { E: 0.8, col: 3, dead: r() < 0.25, flick: r() < 0.15 } });
-      lights.push({ a: at2(1), e: 5, up: false, o: { E: 0.6, col: 3, dead: r() < 0.4, flick: r() < 0.1 } });
-      lights.push({ a: at2(0), e: 6, up: true, o: { E: 0.6, col: 3, dead: r() < 0.4, flick: r() < 0.1 } });
     }
     return { at, bays, P, ww, ph, lights };
   });
   // the corridor lights hang on side 0's half (side 1's would touch its zone's edge line)
-  const lp = r.pick([14, 16, 18]), lph = r.int(0, lp - 1), dead = r.range(0.3, 0.6);
-  const passage = (q) => { const b = side[0].bays[side[0].at[q]]; return !!b && (b.t !== 'flat' && b.t !== 'stair' ? true : b.t === 'stair' && (b.flip ? b.a1 - 1 - q : q - b.a0) < 4); };
-  for (let q = RH + lph; q + 1 < L2 - RH; q += lp) {
-    if (passage(q) !== passage(q + 1)) continue;
-    side[0].lights.push({ a: q, e: 0, up: passage(q), o: { E: 0.5, col: 3, dead: r() < dead, flick: r() < 0.12 } });
+  const lp = r.pick([12, 14, 16]), lph = r.int(0, lp - 1), dead = r.range(0.3, 0.6);
+  for (let q = lo + lph; q + 1 < hi; q += lp) {
+    if (!spine[q] || !spine[q + 1] || walkway(q) !== walkway(q + 1)) continue;
+    side[0].lights.push({ a: q, e: 0, up: walkway(q), o: { E: 0.5, col: 3, dead: r() < dead, flick: r() < 0.12 } });
   }
+  // the ends of each corridor: a fire door that does not open, on one side or the other
+  const ends = [];
+  for (let q = lo; q < hi; q++) if (spine[q] && (!spine[q - 1] || !spine[q + 1])) ends.push({ o: q, sd: r.int(0, 1), up: !spine[q + 1] });
   pl = {
-    kind, gi, gj, A0: 2 * B * (kind ? gi : gj), ports, side,
+    kind, I, J, A0: (4 * (kind ? I : J) + 1) * B, ports, side, spine, ends,
     cf: r.pick([CARPET, PAVE, PAVE]), cw: r.pick([SOFFIT, SOFFIT, RENDER]), pw: r.pick([BRICK, BRICK, SOFFIT, PEBBLE]),
+    lf: r.pick([PAVE, CARPET]), lw: r.pick([RENDER, SOFFIT]),
   };
   m.set(key, pl);
   return pl;
 }
 
-// where four ranges meet: the corridors cross round four solid cores; now and then a lift door
-// on a core that no lift will ever come to
-function cornerPlan(world, gi, gj) {
-  const m = memo(world), key = 'c' + gi + ',' + gj;
-  let cp = m.get(key);
-  if (cp) return cp;
-  const r = makeRng(hash(world.seed, gi, gj, 441));
-  const lifts = new Int8Array(8).fill(-1);    // per quadrant and arm: cell of a door pair, or -1
-  for (let k = r.int(0, 2); k > 0; k--) lifts[r.int(0, 7)] = r.pick([4, 6]);
-  cp = { lifts, lamp: { E: 0.6, col: 3, dead: r() < 0.3, flick: r() < 0.15 }, cf: r.pick([CARPET, PAVE, PAVE]), cw: r.pick([SOFFIT, SOFFIT, RENDER]) };
-  m.set(key, cp);
-  return cp;
-}
-
 // what the people of a courtyard face: one finish for every facade round it, one trim
-function courtStyle(world, gi, gj) {
-  const m = memo(world), key = 'g' + gi + ',' + gj;
+function courtStyle(world, I, J) {
+  const m = memo(world), key = 'g' + I + ',' + J;
   let st = m.get(key);
   if (st) return st;
-  const r = makeRng(hash(world.seed, gi, gj, 451));
+  const r = makeRng(hash(world.seed, I, J, 451));
   st = { finish: r.weighted([[BRICK, 40], [PEBBLE, 35], [RENDER, 25]]), trim: r.pick([SOFFIT, SOFFIT, ROOF]) };
   m.set(key, st);
   return st;
 }
 
-// LEVELS[3] `portal`: a group edge is crossed through its range (the plan's pend or arch),
-// any other block edge is open street
+// LEVELS[3] `portal`: an edge on a line is crossed through its range (the plan's way through for
+// that block), any other block edge is open street (somewhere along it that is street: not the
+// range or the pavement in front of one)
 export function estatePortal(world, bi, bj, side, r) {
-  if (side === 0 ? !(bi & 1) : !(bj & 1)) {
-    const pl = rangePlan(world, side, bi >> 1, bj >> 1);
-    return { ...pl.ports[(side === 0 ? bj : bi) & 1] };
+  const b = side === 0 ? bi : bj, a = side === 0 ? bj : bi;   // the edge is at b, and runs through block a
+  if (onLine(b)) {
+    const pl = side === 0 ? rangePlan(world, 0, (bi - 1) / 4, court(bj)) : rangePlan(world, 1, court(bi), (bj - 1) / 4);
+    return { ...pl.ports[md4(a - 1)] };
   }
-  const w = r.int(6, 10);
-  return { kind: 'open', pos: r.int(10, B - 10 - w), w };
+  const lo = onLine(a) ? RH + FRONT + 1 : 8, hi = onLine(a + 1) ? B - RH - FRONT - 1 : B - 8;
+  const w = Math.min(r.int(4, 8), hi - lo - 2);
+  return { kind: 'open', pos: r.int(lo, hi - w), w };
 }
 
-// Draw this zone's halves of the ranges on its group sides, the corners, and the pavements in
-// front of the facades (all of it is keep, so it is drawn after the keep reset)
+// Draw this zone's halves of the ranges on its sides, the pavements in front of the facades and the
+// car parks in front of those (all of it is keep, so it is drawn after the keep reset)
 function ranges(c, r, g) {
   const { W, D, base, zd, world } = c, top = base + c.H;
   const { F, C, F2, C2, fm, wm, cm, fm2, wm2, cm2, dd } = c;
-  const gi0 = zd.bx >> 1, gj0 = zd.bz >> 1, style = courtStyle(world, gi0, gj0), fin = style.finish;
+  const Ix = court(zd.bx), Jz = court(zd.bz), style = courtStyle(world, Ix, Jz), fin = style.finish;
   const fl = base + FL, c1 = base + C1, uf = base + UF, uc = base + UC;
   // per side of the zone: the plan of the range on it, which face of it is ours, and the dd bits
-  // for a wall towards increasing / decreasing depth
+  // for a wall towards increasing / decreasing depth, and increasing / decreasing o
   const sides = [
-    g[0] && { pl: rangePlan(world, 0, gi0, gj0), sd: 1, inc: 2, dec: 1 },
-    g[1] && { pl: rangePlan(world, 0, gi0 + 1, gj0), sd: 0, inc: 1, dec: 2 },
-    g[2] && { pl: rangePlan(world, 1, gi0, gj0), sd: 1, inc: 8, dec: 4 },
-    g[3] && { pl: rangePlan(world, 1, gi0, gj0 + 1), sd: 0, inc: 4, dec: 8 },
+    g[0] && { pl: rangePlan(world, 0, (zd.bx - 1) / 4, Jz), sd: 1, inc: 2, dec: 1, opos: 8, oneg: 4 },
+    g[1] && { pl: rangePlan(world, 0, (zd.bx + zd.bw - 1) / 4, Jz), sd: 0, inc: 1, dec: 2, opos: 8, oneg: 4 },
+    g[2] && { pl: rangePlan(world, 1, Ix, (zd.bz - 1) / 4), sd: 1, inc: 8, dec: 4, opos: 2, oneg: 1 },
+    g[3] && { pl: rangePlan(world, 1, Ix, (zd.bz + zd.bh - 1) / 4), sd: 0, inc: 4, dec: 8, opos: 2, oneg: 1 },
   ];
-  const offZ = (z) => c.gz0 + z - 2 * B * gj0, offX = (x) => c.gx0 + x - 2 * B * gi0;
+  const offZ = (z) => c.gz0 + z - (4 * Jz + 1) * B, offX = (x) => c.gx0 + x - (4 * Ix + 1) * B;
   let i = 0;
   const put = (f, cc, f2 = SOLID, c2 = SOLID) => { F[i] = f; C[i] = cc; F2[i] = f2; C2[i] = c2; };
   const mat = (a, b, d, a2 = a, b2 = b, d2 = d) => { fm[i] = a; wm[i] = b; cm[i] = d; fm2[i] = a2; wm2[i] = b2; cm2[i] = d2; };
   const solid = () => put(SOLID, SOLID);
   const corridor = (pl) => { put(uf, uc); mat(pl.cf, pl.cw, SOFFIT); };
   const winAt = (S, b, o) => o > b.a0 && o < b.a1 - 1 && ((((o - S.ph) % S.P) + S.P) % S.P) < S.ww;
-  // one cell of a range, `e` cells in from the edge line on our face, `o` along it
+  // one cell of a range, `e` cells in from the line on our face, `o` along it
   const cell = (sp, o, e) => {
-    const pl = sp.pl, S = pl.side[sp.sd], k = S.at[o], b = k >= 0 ? S.bays[k] : null;
+    const pl = sp.pl, S = pl.side[sp.sd], k = S.at[o], b = k >= 0 ? S.bays[k] : null, sp1 = pl.spine[o];
     dd[i] = 0;
-    if (!b) { if (e <= 1) corridor(pl); else solid(); return; }   // a party wall
+    if (!b) {   // a party wall (the corridor goes on through it)
+      if (e <= 1 && sp1) {
+        corridor(pl);
+        for (const q of pl.ends) if (q.o === o && q.sd === sp.sd) dd[i] |= q.up ? sp.opos : sp.oneg;
+      } else solid();
+      return;
+    }
     const t = b.t;
     if (t === 'flat') {
-      const upDoor = o >= b.upDoor && o < b.upDoor + 2 && b.upDoor >= 0;
-      if (e <= 1) { corridor(pl); if (e === 1 && upDoor && !b.upOpen) dd[i] = sp.inc; }
-      else if (e === 2) { if (upDoor && b.upOpen) { put(uf, uf + DOOR); mat(b.fm, pl.cw, SOFFIT); } else solid(); }
-      else if (e < RH - 1) { put(fl, c1, uf, uc); mat(b.fmG, SOFFIT, SOFFIT, b.fm, b.wm, SOFFIT); }
-      else {   // the facade: a door or a window below, a window above
-        const door = b.door >= 0 && o >= b.door && o < b.door + 2;
-        const gw = door ? (b.enter ? 2 : 0) : winAt(S, b, o) && !(b.door >= 0 && o >= b.door - 1 && o <= b.door + 2) ? 1 : 0;
-        const uw = winAt(S, b, o);
-        const g0 = gw === 2 ? fl : fl + SILL, g1 = fl + (gw === 2 ? DOOR : HEAD);
-        if (gw && uw) put(g0, g1, uf + SILL, uf + HEAD); else if (gw) put(g0, g1); else if (uw) put(uf + SILL, uf + HEAD); else solid();
-        mat(SOFFIT, fin, fin);   // a pale sill; the reveals are the facade's own
+      const upDoor = b.upDoor >= 0 && o >= b.upDoor && o < b.upDoor + 2;
+      if (e <= 1) {
+        if (!sp1) { solid(); return; }
+        corridor(pl);
+        if (e === 1 && upDoor && !b.upOpen) dd[i] |= sp.inc;
+        for (const q of pl.ends) if (q.o === o && q.sd === sp.sd) dd[i] |= q.up ? sp.opos : sp.oneg;
+        return;
       }
-      return;
-    }
-    if (t === 'pend' || t === 'arch' || t === 'hall') {
-      const pf = t === 'arch' ? base : fl, pm = t === 'arch' ? ASPHALT : PAVE, pw = t === 'hall' ? SOFFIT : pl.pw;
-      const upDoor = b.upDoor >= 0 && b.upOpen && o >= b.upDoor && o < b.upDoor + 2;
-      if (e <= 1) { put(pf, c1, uf, uc); mat(pm, pw, SOFFIT, pl.cf, pl.cw, SOFFIT); }
-      else if (e === 2) { if (upDoor) put(pf, c1, uf, uf + DOOR); else put(pf, c1); mat(pm, pw, SOFFIT, b.fm, pl.cw, SOFFIT); }
-      else if (e < RH - 1) { put(pf, c1, uf, uc); mat(pm, pw, SOFFIT, b.fm, b.wm, SOFFIT); }
-      else {
-        const uw = winAt(S, b, o);
-        if (t === 'hall') {   // a doorway in the middle of the hall's front, a window over it
-          const q = o - b.a0;
-          if (q === 1 || q === 2) put(fl, fl + DOOR, uf + SILL, uf + HEAD); else if (uw) put(uf + SILL, uf + HEAD); else solid();
-          mat(PAVE, fin, fin, SOFFIT, fin, fin);
-        } else { if (uw) put(pf, c1, uf + SILL, uf + HEAD); else put(pf, c1); mat(pm, pw, SOFFIT, SOFFIT, fin, fin); }
+      if (e === 2) { if (upDoor && b.upOpen) { put(uf, uf + DOOR); mat(b.fm, pl.cw, SOFFIT); } else solid(); return; }
+      if (e === PART) {   // the wall between the rooms at the back and the front room, a doorway through it on both floors
+        if (o >= b.pd && o < b.pd + 2) { put(fl, fl + DOOR, uf, uf + DOOR); mat(b.fmG, SOFFIT, SOFFIT, b.fm, b.wm, SOFFIT); } else solid();
+        return;
       }
-      return;
-    }
-    // a stair hall: a hall through the range (a' 0-3) with the landing over it, then two flights
-    // of eight either side of a spine wall, a half landing at the far end and a window on it
-    const q = b.flip ? b.a1 - 1 - o : o - b.a0;
-    if (q < 4) {
-      if (e <= 1) { put(fl, c1, uf, uc); mat(PAVE, SOFFIT, SOFFIT, pl.cf, pl.cw, SOFFIT); }
-      else if (e === 2) { if (q === 1 || q === 2) put(fl, c1, uf, uf + DOOR); else put(fl, c1); mat(PAVE, SOFFIT, SOFFIT, PAVE, SOFFIT, SOFFIT); }
-      else if (e < RH - 1) {
-        if (q === 3 && e <= 5) put(fl, c1, uf + 1.0, uc);   // the balustrade over the foot of the first flight
+      const lg = b.log && o > b.a0 && o < b.a1 - 1, pier = b.log && !lg;
+      if (e < RH - LOG || (e < RH - 1 && !b.log)) { put(fl, c1, uf, uc); mat(b.fmG, SOFFIT, SOFFIT, b.fm, b.wm, SOFFIT); return; }
+      if (e < RH - 1) {   // the loggia: its back wall (a door in it), then its floor; its ends are solid upstairs
+        if (pier || (e === RH - LOG && !(o >= b.ld && o < b.ld + 2))) put(fl, c1);
+        else if (e === RH - LOG) put(fl, c1, uf, uf + DOOR);
         else put(fl, c1, uf, uc);
-        mat(PAVE, SOFFIT, SOFFIT, PAVE, SOFFIT, SOFFIT);
-      } else {
-        if (q === 1 || q === 2) put(fl, fl + DOOR, uf + SILL, uf + HEAD); else solid();
-        mat(PAVE, fin, fin, SOFFIT, fin, fin);
+        mat(b.fmG, SOFFIT, SOFFIT, PAVE, fin, SOFFIT);
+        return;
       }
+      // the facade: a door or a window below; above it a window, or the loggia's parapet (where it
+      // has not gone)
+      const door = b.door >= 0 && o >= b.door && o < b.door + 2;
+      const gw = door ? (b.enter ? 2 : 0) : winAt(S, b, o) && !(b.door >= 0 && o >= b.door - 1 && o <= b.door + 2) ? 1 : 0;
+      const g0 = gw === 2 ? fl : fl + SILL, g1 = fl + (gw === 2 ? DOOR : HEAD);
+      let u0 = SOLID, u1 = SOLID;
+      if (lg) { u0 = o >= b.gap && o < b.gap + 2 ? uf : uf + 1.0; u1 = uc; }
+      else if (!pier && winAt(S, b, o)) { u0 = uf + SILL; u1 = uf + HEAD; }
+      if (gw) put(g0, g1, u0, u1); else if (u0 < SOLID) put(u0, u1); else solid();
+      mat(SOFFIT, fin, fin, lg ? PAVE : SOFFIT, fin, lg ? SOFFIT : fin);   // a pale sill; the reveals are the facade's own
       return;
     }
-    if (e <= 1) { corridor(pl); return; }
-    if (e === 2) { solid(); return; }
-    mat(PAVE, SOFFIT, SOFFIT);
-    if (q >= 4 + FLIGHT) { if (e < RH - 1) put(fl + HALF, uc); else { put(fl + HALF + SILL, fl + HALF + HEAD); mat(SOFFIT, fin, fin); } return; }
-    if (e <= 5) put(fl + STEP * (q - 3), uc);                    // up, away from the hall
-    else if (e === 6 || e === RH - 1) solid();
-    else put(fl + STEP * (2 * FLIGHT + 4 - q), uc);              // and back
+    if (t === 'pend' || t === 'arch') {   // a tunnel through, from face to face
+      const arch = t === 'arch';
+      put(arch ? base : fl, c1); mat(arch ? ASPHALT : PAVE, pl.pw, SOFFIT);
+      return;
+    }
+    if (t === 'lobby') {
+      // a hall through the range (the walkway), and on one face, beside it behind a wall, a stair
+      // going up towards the middle to the corridor (which crosses over the walkway as a deck)
+      const q = b.flip ? b.a1 - 1 - o : o - b.a0, walk = q < WALKW, stairs = b.ss === sp.sd;
+      mat(pl.lf, pl.lw, SOFFIT, pl.cf, pl.cw, SOFFIT);
+      if (e <= 1) { if (walk) put(fl, c1, uf, uc); else corridor(pl); return; }
+      if (walk) {
+        put(fl, e === RH - 1 ? fl + DOOR : c1);
+        // lift doors on the blank side of the walkway, that no lift will ever come to
+        if (!stairs && q === WALKW - 1 && (e === 8 || e === 9 || e === 12 || e === 13)) dd[i] |= b.flip ? sp.oneg : sp.opos;
+        return;
+      }
+      if (!stairs || e >= FOOT + 4 || (q === WALKW && e < FOOT)) { solid(); return; }
+      mat(pl.lf, pl.lw, SOFFIT);
+      if (e === 2) put(uf, uc);                                    // the landing at the top
+      else if (e < FOOT) put(fl + STEP * (FOOT - e), uc);          // the flight
+      else put(fl, c1);                                            // the foot of it, open to the walkway
+      return;
+    }
+    solid();
   };
-  // a cell of the pavement in front of a facade (`e` = RH or RH + 1 from the edge line); the
-  // cornice overhangs every cell that touches a facade
-  const front = (sp, o, e, corn) => {
+  // a cell in front of a facade (`e` = RH or RH + 1 from the line: the pavement; the cornice
+  // overhangs the first), or the car park's first row (RH + FRONT, nothing to draw)
+  const front = (sp, o, e) => {
+    if (e >= RH + FRONT) return;
     const S = sp.pl.side[sp.sd], k = S.at[o], b = k >= 0 ? S.bays[k] : null;
     const arch = !!b && b.t === 'arch';
     dd[i] = 0;
-    if (corn) { put(arch ? base : fl, base + CORN, base + CORN2, top); mat(arch ? ASPHALT : PAVE, style.finish, SOFFIT, ROOF, LAYER.SKY, LAYER.SKY); }
+    if (e === RH) { put(arch ? base : fl, base + CORN, base + CORN2, top); mat(arch ? ASPHALT : PAVE, fin, SOFFIT, ROOF, LAYER.SKY, LAYER.SKY); }
     else { put(arch ? base : fl, top); mat(arch ? ASPHALT : PAVE, style.trim, LAYER.SKY); }
     if (e === RH && b && b.t === 'flat' && b.door >= 0 && !b.enter && o >= b.door && o < b.door + 2) dd[i] |= sp.dec;
   };
@@ -300,44 +342,52 @@ function ranges(c, r, g) {
     if (ex >= RH + FRONT && ez >= RH + FRONT) continue;
     i = x + z * W;
     const sx = sides[dW <= dE ? 0 : 1], sz = sides[dN <= dS ? 2 : 3];
-    if (ex < RH && ez < RH) {   // the corner: corridors crossing round a solid core
-      dd[i] = 0;
-      if (ex > 1 && ez > 1) { solid(); continue; }
-      const cp = cornerPlan(world, dW <= dE ? gi0 : gi0 + 1, dN <= dS ? gj0 : gj0 + 1), qd = (dW <= dE ? 1 : 0) + (dN <= dS ? 2 : 0);
-      put(uf, uc); mat(cp.cf, cp.cw, SOFFIT);
-      const lx = cp.lifts[qd * 2], lz = cp.lifts[qd * 2 + 1];
-      if (ex === 1 && lx >= 0 && (ez === lx || ez === lx + 1)) dd[i] |= sx.inc;
-      if (ez === 1 && lz >= 0 && (ex === lz || ex === lz + 1)) dd[i] |= sz.inc;
-      continue;
-    }
+    if (ex < RH && ez < RH) { dd[i] = 0; solid(); continue; }   // where two ranges cross: solid all through
     if (ex < RH) { cell(sx, offZ(z), ex); continue; }
     if (ez < RH) { cell(sz, offX(x), ez); continue; }
-    // in front of a facade facing x, or z (or both, in a courtyard's inner corner)
-    const ax = ex < RH + FRONT, az = ez < RH + FRONT, corn = (ax && ex === RH) || (az && ez === RH);
-    if (ax && (ex === RH || !az)) front(sx, offZ(z), ex, corn);
-    else front(sz, offX(x), ez, corn);
+    if (ex < RH + FRONT && (ex <= ez || ez >= RH + FRONT)) front(sx, offZ(z), ex);
+    else front(sz, offX(x), ez);
   }
-  // fixtures: lights in the plan on our faces, the lamp where the corridors cross (the NW zone
-  // of the corner has the cells for it)
+  // the car park in front of a range: empty bays, lines every 2.5 m, but not across the mouth of a
+  // way through or a street that meets the range
+  sides.forEach((sp, s) => {
+    if (!sp) return;
+    const S = sp.pl.side[sp.sd], alongZ = s < 2, len = alongZ ? D : W;
+    for (let a = ROAD + 2; a < len - ROAD - 2; a++) {
+      const o = alongZ ? offZ(a) : offX(a);
+      if (o % 5 !== 0) continue;
+      let clear = true;
+      for (let d = -3; d <= 3 && clear; d++) { const k = S.at[o + d]; if (k >= 0 && S.bays[k].t !== 'flat') clear = false; }
+      if (!clear) continue;
+      for (let e = RH + FRONT + 1; e < BAND - 1; e++) {
+        const x = s === 0 ? e : s === 1 ? W - 1 - e : a, z = s === 2 ? e : s === 3 ? D - 1 - e : a;
+        const ox = g[0] ? x : g[1] ? W - 1 - x : 99, oz = g[2] ? z : g[3] ? D - 1 - z : 99;   // (not in another range's car park)
+        if ((alongZ ? oz : ox) < BAND) continue;
+        fm[x + z * W] = alongZ ? LINE_H : LINE_V;
+      }
+    }
+  });
+  // fixtures: lights in the plan on our faces
   const place = (sp, side, l) => {
-    const A0 = side < 2 ? 2 * B * gj0 : 2 * B * gi0, along = (side < 2 ? c.gz0 : c.gx0) - A0, len = side < 2 ? D : W;
+    const A0 = sp.pl.A0, along = (side < 2 ? c.gz0 : c.gx0) - A0, len = side < 2 ? D : W;
     const a = l.a - along;
     if (a < 1 || a + 2 > len) return;
     const e0 = l.e, x0 = side === 0 ? e0 : side === 1 ? W - 2 - e0 : a, z0 = side === 2 ? e0 : side === 3 ? D - 2 - e0 : a;
     c.light(x0, z0, 2, 2, { well: 0, up: l.up, ...l.o });
   };
   sides.forEach((sp, s) => { if (sp) for (const l of sp.pl.side[sp.sd].lights) place(sp, s, l); });
-  if (g[1] && g[3]) c.light(W - 2, D - 2, 2, 2, { well: 0, ...cornerPlan(world, gi0 + 1, gj0 + 1).lamp });
 }
 
-// Road markings and street lights on every zone, and the ranges on its group sides; runs after
-// the roads are final.
+// Road markings and street lights on every zone, and the ranges on its sides; runs after the
+// roads are final.
 export function streets(c, r) {
   const { W, D } = c;
   const g = groupSides(c.zd);
   const dash = (v) => (((v % 12) + 12) % 12) < 6;
-  // the dashed centre line of a street between two zones of a group, from lane to lane
-  const z0 = g[2] ? BAND + 1 : 8, z1 = D - (g[3] ? BAND + 1 : 8), x0 = g[0] ? BAND + 1 : 8, x1 = W - (g[1] ? BAND + 1 : 8);
+  const NEAR = RH + FRONT + 1;   // how far the street stops short of a line
+  // the dashed centre line of a street between two zones, from junction to junction (or from the
+  // pavement in front of a range)
+  const z0 = g[2] ? NEAR : 8, z1 = D - (g[3] ? NEAR : 8), x0 = g[0] ? NEAR : 8, x1 = W - (g[1] ? NEAR : 8);
   for (let z = z0; z < z1; z++) if (dash(c.gz0 + z)) {
     if (!g[0]) c.fm[c.i(0, z)] = LINE_V;
     if (!g[1]) c.fm[c.i(W - 1, z)] = LINE_V;
@@ -347,21 +397,27 @@ export function streets(c, r) {
     if (!g[3]) c.fm[c.i(x, D - 1)] = LINE_H;
   }
   ranges(c, r, g);
-  // the street lights are panels in the sky: one per block edge over each lane, and one over each
+  // the street lights are panels in the sky: one per block over each car park, and one over each
   // street between zones on the two edges this zone owns
   const lamp = () => ({ col: 2, E: 1.5, well: 0, dead: r() < 0.22, flick: r() < 0.12, size: [2, 2] });
-  const mid = RH + FRONT + (LANE >> 1);
+  const mid = RH + FRONT + 5;
+  const at = (lo, hi) => r.int(Math.min(lo, hi), Math.max(lo, hi));
   for (let j = 0; j < c.zd.bh; j++) {
-    if (!g[0]) c.panel(3, j * B + r.int(14, 34), lamp());
-    else c.panel(mid, j * B + r.int(14, 34), lamp());
-    if (g[1]) c.panel(W - 1 - mid, j * B + r.int(14, 34), lamp());
+    const a0 = j * B + (g[2] && j === 0 ? NEAR + 3 : 14), a1 = j * B + B - (g[3] && j === c.zd.bh - 1 ? NEAR + 3 : 14);
+    if (!g[0]) c.panel(3, at(a0, a1), lamp());
+    else c.panel(mid, at(a0, a1), lamp());
+    if (g[1]) c.panel(W - 1 - mid, at(a0, a1), lamp());
   }
   for (let k = 0; k < c.zd.bw; k++) {
-    if (!g[2]) c.panel(k * B + r.int(14, 34), 3, lamp());
-    else c.panel(k * B + r.int(14, 34), mid, lamp());
-    if (g[3]) c.panel(k * B + r.int(14, 34), D - 1 - mid, lamp());
+    const a0 = k * B + (g[0] && k === 0 ? NEAR + 3 : 14), a1 = k * B + B - (g[1] && k === c.zd.bw - 1 ? NEAR + 3 : 14);
+    if (!g[2]) c.panel(at(a0, a1), 3, lamp());
+    else c.panel(at(a0, a1), mid, lamp());
+    if (g[3]) c.panel(at(a0, a1), D - 1 - mid, lamp());
   }
 }
+
+// a block the range has: nothing of its own (streets() draws all of it)
+ESTATE.range = { H: () => SKY_H, gen() {} };
 
 // kerb, pavement and lawn over everything that is not road
 function yard(c) {
@@ -420,7 +476,9 @@ function lockup(c, P, u0, v0, w, d, h, siding, back = false) {
 
 // One plot: hedges, and (unless the plot is too small) a house. `rd` draws the design, `r` the
 // state — in a uniform street every house shares rd's seed, so they are all the same house.
-function house(c, r, rd, lot, face, hedged) {
+// opt.wake: the house you wake up in (its front door open, nobody home, one lamp left on in the
+// room furthest from the door, where you are): returns where that is.
+function house(c, r, rd, lot, face, hedged, opt = {}) {
   const { base } = c, top = base + c.H, lawn = base + STEP;
   const LW = face < 2 ? lot.z1 - lot.z0 : lot.x1 - lot.x0, LD = face < 2 ? lot.x1 - lot.x0 : lot.z1 - lot.z0;
   const P = (u, v) => (face === 2 ? [lot.x0 + u, lot.z0 + v] : face === 3 ? [lot.x0 + u, lot.z1 - 1 - v] : face === 0 ? [lot.x0 + v, lot.z0 + u] : [lot.x1 - 1 - v, lot.z0 + u]);
@@ -474,7 +532,7 @@ function house(c, r, rd, lot, face, hedged) {
   const cand = [];
   for (let u = hu0 + 2; u <= hu0 + hw - 4; u++) if (!((off + u) & 1) && u !== split && u + 1 !== split) cand.push(u);
   const du = rd.pick(cand);
-  const enter = r() < 0.55, lived = r() < 0.17;
+  const enter = opt.wake || r() < 0.55, lived = !opt.wake && r() < 0.17;
   for (let k = 0; k < 2; k++) {
     if (enter) S.room(du + k, hv0, fl, fl + 2.1); else c.dd[I(du + k, hv0 - 1)] |= bit;
     const i = I(du + k, hv0 - 1);
@@ -506,17 +564,48 @@ function house(c, r, rd, lot, face, hedged) {
   row(hu0 + 2, hu0 + hw - 2, hv0 + hd - 1, true, (u) => u === split || u === bu || u === bu + 1);
   if (gar >= 0) row(hv0 + 2, hv0 + hd - 2, hu0, false, (v) => crossSide < 0 && v === cross);
   if (gar <= 0) row(hv0 + 2, hv0 + hd - 2, hu0 + hw - 1, false, (v) => crossSide > 0 && v === cross);
+  // waking here: the place in the house furthest from the front door (on foot, through its
+  // doorways), with room around it, looking the way out
+  let spawn = null, wakeRoom = -1;
+  if (opt.wake) {
+    const at = (u, v) => (u - hu0) + (v - hv0) * hw;
+    const open = (u, v, h) => { if (u < hu0 || v < hv0 || u >= hu0 + hw || v >= hv0 + hd) return false; const i = I(u, v); return Math.abs(c.F[i] - fl) < 0.01 && c.C[i] - c.F[i] >= h; };
+    const dist = new Int16Array(hw * hd).fill(-1), from = new Int32Array(hw * hd).fill(-1), q = [];
+    for (const u of [du, du + 1]) { dist[at(u, hv0)] = 0; q.push([u, hv0]); }
+    for (let h = 0; h < q.length; h++) {
+      const [u, v] = q[h];
+      for (const [a, b] of [[u + 1, v], [u - 1, v], [u, v + 1], [u, v - 1]]) {
+        if (!open(a, b, 2.0) || dist[at(a, b)] >= 0) continue;
+        dist[at(a, b)] = dist[at(u, v)] + 1; from[at(a, b)] = at(u, v); q.push([a, b]);
+      }
+    }
+    let best = -1;
+    for (const [u, v] of q) {
+      let room = true;
+      for (let b = -1; b <= 1 && room; b++) for (let a = -1; a <= 1; a++) if (!open(u + a, v + b, 2.4)) { room = false; break; }
+      if (room && (best < 0 || dist[at(u, v)] > dist[best])) best = at(u, v);
+    }
+    if (best >= 0) {
+      let t = best;
+      for (let k = 0; k < 6 && from[t] >= 0; k++) t = from[t];
+      const [x, z] = P(hu0 + (best % hw), hv0 + ((best / hw) | 0)), [tx, tz] = P(hu0 + (t % hw), hv0 + ((t / hw) | 0));
+      spawn = { x, z, tx, tz };
+      const bu = hu0 + (best % hw), bv = hv0 + ((best / hw) | 0);
+      wakeRoom = rooms.findIndex(([a0, b0, a1, b1]) => bu >= a0 && bu < a1 && bv >= b0 && bv < b1);
+    }
+  }
   // lights: almost nobody is home
   const tv = lived && r() < 0.4 ? r.int(0, rooms.length - 1) : -1;
   rooms.forEach(([a0, b0, a1, b1], k) => {
     const on = lived && r() < 0.7;
-    S.lamp((a0 + a1 - 1) >> 1, (b0 + b1 - 1) >> 1, k === tv ? { E: 0.5, dead: false, flick: true, col: 1 } : { E: 0.7, dead: !on, flick: false, col: 0 });
+    S.lamp((a0 + a1 - 1) >> 1, (b0 + b1 - 1) >> 1, k === wakeRoom ? { E: 0.35, dead: false, flick: false, col: 0 } : k === tv ? { E: 0.5, dead: false, flick: true, col: 1 } : { E: 0.7, dead: !on, flick: false, col: 0 });
   });
   if (gar) {
     const g0 = gar < 0 ? hu0 - 7 : hu0 + hw, gd = Math.min(11, hd);
     lockup(c, P, g0, hv0, 7, gd, fl + 2.6, siding);
     for (let v = 0; v < hv0; v++) for (let u = g0 + 1; u < g0 + 6; u++) c.fm[I(u, v)] = PAVE;   // the drive
   }
+  return { fl, spawn };
 }
 
 // cut a strip of plots along a street and build on each
@@ -555,6 +644,18 @@ ESTATE.lots = {
       terrace(c, r, x0, z0 + dp, m, z1 - dp, 0, seedT);
       terrace(c, r, m, z0 + dp, x1, z1 - dp, 1, seedT);
     }
+  },
+};
+
+// Where you wake: a street block of houses like any other, and you are inside one of them, in the
+// dark, its front door open (World.findStart reads `spawn`).
+ESTATE.wake = {
+  H: () => SKY_H,
+  gen(c, r) {
+    yard(c);
+    const f = frame(c), face = r.int(0, 3), res = house(c, r, r, f, face, false, { wake: true });
+    const s = res && res.spawn;
+    if (s) c.spawn = { x: (c.gx0 + s.x + 0.5) * CELL, z: (c.gz0 + s.z + 0.5) * CELL, y: res.fl, yaw: Math.atan2(-(s.tx - s.x), -(s.tz - s.z)) };
   },
 };
 

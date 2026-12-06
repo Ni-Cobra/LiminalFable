@@ -21,6 +21,7 @@ const WL = 0.05;                        // the water stands this far below the f
 const deepN = (r) => (r() < 0.35 ? r.int(11, 15) : r.int(15, 30));
 const SHELF = 6;                        // a shelving floor goes down this many risers, then drops away
 const DARK = 6;                         // dark blue tile: lane lines on a pool floor
+const WHITE = 2;                        // big white tile
 
 // where a portal's vestibule ends inside the zone (local cells), and the block it belongs to
 function mouth(c, p) {
@@ -994,22 +995,28 @@ BATHS.startpool = {
   },
 };
 
-// Level 1 exit: a hall gone dark round a deep square pool, and at the bottom of the pool, light.
-// The whole floor of it is lamps, so the light wells up through the water, lights the surface and
-// the ceiling over it, and is the one bright thing in the place (the chord comes up out of it too).
-// You leave by going down to it: let go and sink (it is EXIT_DEPTH deep, well inside one breath),
-// and the picture goes white on the way (World.exitProgress).
-export const EXIT_DEPTH = 40, EXIT_HALF = 5;   // risers (8 m); half the pool's width, in cells
+// Level 1 exit: a hall gone dark round a deep square pool, and at the bottom of the pool, white.
+// The whole floor of it is light, the light wells up through the water, lights the surface and the
+// ceiling over it, and is the one bright thing in the place (the chord comes up out of it too).
+// Looking down it is a tiled shaft that goes on into nothing but white (the shaders make the bottom
+// of it pure light: materials.js `uGlow`), and going down, the water itself turns white around you.
+// You leave by sinking into it (it is EXIT_DEPTH deep, well inside one breath), and the picture
+// goes white on the way (World.exitProgress).
+export const EXIT_DEPTH = 100, EXIT_HALF = 5;   // risers (20 m); half the pool's width, in cells
 BATHS.descent = {
   H: () => 5.0,
   gen(c, r) {
     const { W, D, base } = c;
     const { px, pz } = c.world.exitSpot(c.zd.bx, c.zd.bz);
-    // the pool: sheer, straight-sided (you climb out across any of its edges)
-    for (let z = pz - EXIT_HALF; z < pz + EXIT_HALF; z++) for (let x = px - EXIT_HALF; x < px + EXIT_HALF; x++) pool(c, c.i(x, z), EXIT_DEPTH);
-    // the light at the bottom: lamps over all of it, a dark grout of tile between them
-    for (let z = pz - EXIT_HALF + 1; z < pz + EXIT_HALF - 1; z += 3) for (let x = px - EXIT_HALF + 1; x < px + EXIT_HALF - 1; x += 3)
-      c.light(x, z, 2, 2, { floor: true, col: 3, E: 3.2, well: 0, dead: false, flick: false, emi: 5 });
+    // the pool: sheer, straight-sided (you climb out across any of its edges), white tile
+    for (let z = pz - EXIT_HALF; z < pz + EXIT_HALF; z++) for (let x = px - EXIT_HALF; x < px + EXIT_HALF; x++) {
+      const i = c.i(x, z);
+      pool(c, i, EXIT_DEPTH); c.fm[i] = WHITE; c.wm[i] = WHITE;
+    }
+    // the light at the bottom: all of it, one sheet; and the light it sends up, a little under the surface
+    c.light(px - EXIT_HALF, pz - EXIT_HALF, 2 * EXIT_HALF, 2 * EXIT_HALF, { floor: true, col: 3, E: 3, well: 0, dead: false, flick: false, emi: 6 });
+    for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]])
+      c.light(px + dx, pz + dz, 1, 1, { ghost: true, y: base - 2.5, col: 3, E: 0.4 });
     // a lip of dark tile round it, and a hall where nothing much works any more
     for (let z = pz - EXIT_HALF - 1; z < pz + EXIT_HALF + 1; z++) for (let x = px - EXIT_HALF - 1; x < px + EXIT_HALF + 1; x++) {
       const i = c.i(x, z);

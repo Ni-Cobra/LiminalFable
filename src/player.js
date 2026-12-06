@@ -13,10 +13,10 @@ const R = 0.28, HEIGHT = 1.75, EYE = 1.62, STEP_UP = 0.32;
 const WALK = 2.7, RUN = 5.0;
 // Deep water: Space swims you up at RISE m/s (and holds you at the surface); without it you sink
 // at SINK m/s, SINK_K m/s faster for every metre you are under, at most SINK_MAX. Under water you
-// move at UNDER of your pace at the surface. So a pool 3-6 m deep can be seen to the bottom and
-// back on one breath (about 9 s for 6 m, 18-19 s for 12 m); let yourself sink much past 13 m
-// and you will not be back up in time.
-export const RISE = 1.5, SINK = 0.75, SINK_K = 0.03, SINK_MAX = 1.6, UNDER = 0.85;
+// move at UNDER of your pace at the surface. You go down and come up fast: the bottom of a 6 m
+// pool and back is about 3.5 s, 12 m about 7.5 s, 16 m 10 s (the picture starts to go); the
+// bottom of the deepest wells (30 m) is 18 s there and back, and not coming back if you linger.
+export const RISE = 3.6, SINK = 2.0, SINK_K = 0.06, SINK_MAX = 3.4, UNDER = 0.85;
 // how long your eyes can be under water: the picture starts to go at BREATH[0] s, at BREATH[1] you drown
 export const BREATH = [10, 20];
 
@@ -180,7 +180,7 @@ export class Player {
       const want = up ? Math.max(-2, Math.min(RISE, (float - this.y) * 3.5))
         : -Math.min(SINK_MAX, SINK + SINK_K * Math.max(0, this.waterLevel - this.y));
       // the water's drag: it stops a plunge within a couple of metres
-      this.vy += (want - this.vy) * Math.min(1, dt * (2.5 + Math.abs(this.vy - want) * 0.7));
+      this.vy += (want - this.vy) * Math.min(1, dt * (4 + Math.abs(this.vy - want) * 0.8));
       this.y += this.vy * dt;
       // a ceiling over the water (there should be none lower than a swimmer's head): stop under it
       if (this.y > this.roof - HEIGHT) { this.y = Math.max(ground, this.roof - HEIGHT); if (this.vy > 0) this.vy = 0; }

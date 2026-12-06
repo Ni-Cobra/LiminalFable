@@ -52,6 +52,27 @@ float dark(vec3 p, bool feet){
 }
 `;
 
+// The way out of the baths: the bottom of its pool is pure light. Up to two pools at a time (xz of
+// the centre, the floor, the half width; w = 0: none) and how deep they are; the shaft walls go
+// white as they near the bottom. uMilk (0..1): how far into the white the eye is (under water in
+// that pool): the water itself goes white around you.
+export const NGLOW = 2;
+const GLOW = /* glsl */ `
+uniform vec4 uGlow[${NGLOW}]; uniform float uGlowD; uniform vec3 uGlowCol; uniform float uMilk;
+float glowIn(vec3 p, float pad){
+  for (int i = 0; i < ${NGLOW}; i++) {
+    vec4 q = uGlow[i];
+    if (q.w > 0.0 && max(abs(p.x - q.x), abs(p.z - q.y)) - q.w < pad && p.y <= q.z + uGlowD + 0.05) return max(0.0, p.y - q.z);
+  }
+  return -1.0;
+}
+float glow(vec3 p){ float h = glowIn(p, 0.02); return h < 0.0 ? 0.0 : exp(-h / 3.2); }
+`;
+const glowUniforms = () => ({
+  uGlow: { value: Array.from({ length: NGLOW }, () => new THREE.Vector4()) }, uGlowD: { value: 20 },
+  uGlowCol: { value: new THREE.Vector3(6, 6, 6) }, uMilk: { value: 0 },
+});
+
 const COMMON = /* glsl */ `
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -80,7 +101,7 @@ export function makeWorldMaterial() {
       // the thing: the light dies around its body (xyz, w: how much) and under each of its feet
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
       uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
-      ...farUniforms(),
+      ...farUniforms(), ...glowUniforms(),
     },
     vertexShader: /* glsl */ `
       attribute vec4 aLight; attribute vec4 aInfo;
@@ -100,6 +121,7 @@ export function makeWorldMaterial() {
       ${COMMON}
       ${DARK}
       ${FARFOG}
+      ${GLOW}
       void main(){
         float code = floor(vInfo.x + 0.5);
         float layer = floor(code / 4.0 + 0.01);
@@ -143,8 +165,12 @@ export function makeWorldMaterial() {
           col *= mix(vec3(1.0), uWaterTint, 1.0 - exp(-dep * 1.6));
           col += col * caustic(cp, uTime) * exp(-dep * 0.5) * 0.9;
         }
+        fogc = mix(fogc, uGlowCol * 0.25, uMilk);
         float f = 1.0 - exp(-pow(dist * uFogDen, 2.0));
         col = mix(col, fogc, f);
+        // the bottom of the way out is nothing but light, and it shines through the water
+        float gw = glow(vW);
+        if (gw > 0.0) col = mix(col, uGlowCol, gw * (1.0 - 0.5 * f));
         col = mix(col, uFarCol, farFog(dist));
         gl_FragColor = vec4(col, 1.0);
       }`,
@@ -159,7 +185,7 @@ export function makeWaterMaterial() {
       uWaterTint: { value: new THREE.Vector3() },
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
       uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
-      ...farUniforms(),
+      ...farUniforms(), ...glowUniforms(),
     },
     vertexShader: /* glsl */ `
       attribute vec3 aLight;
@@ -174,6 +200,7 @@ export function makeWaterMaterial() {
       ${COMMON}
       ${DARK}
       ${FARFOG}
+      ${GLOW}
       float hgt(vec2 p){ float t = uTime;
         return sin(p.x*2.1 + t*1.1 + sin(p.y*1.3 + t*0.7)) * 0.5 + sin(p.y*2.7 - t*0.9 + sin(p.x*1.9 - t*0.6)) * 0.5
              + vn(p*3.0 + t*0.25) * 0.8; }
@@ -198,6 +225,13 @@ export function makeWaterMaterial() {
         vec3 col = mix(body, refl, fres);
         float alpha = mix(0.3, 0.92, fres);
         if (V.y < 0.0) { col = mix(uWaterTint * lit * 0.8, lit, 0.25 + 0.3 * vn(vW.xz * 4.0 + uTime * 0.6)); alpha = 0.55; }
+        // over the way out the water is lit from far below: it glows, and still lets you see down
+        if (glowIn(vW, 0.02) >= 0.0) {
+          float sh = 0.85 + 0.15 * vn(vW.xz * 3.0 + uTime * 0.4);
+          col = mix(col, uGlowCol * (V.y < 0.0 ? 0.5 : 0.16) * sh, V.y < 0.0 ? 0.6 : 0.3);
+          alpha = V.y < 0.0 ? alpha : min(alpha, 0.45);
+        }
+        fogc = mix(fogc, uGlowCol * 0.25, uMilk);
         float f = 1.0 - exp(-pow(dist * uFogDen, 2.0));
         col = mix(col, fogc, f);
         col = mix(col, uFarCol, farFog(dist));

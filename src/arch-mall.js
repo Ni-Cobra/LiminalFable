@@ -596,14 +596,15 @@ function hallway(c, r, exit) {
           if (k < 26 && t > sd && t < w - 1 - sd) c.wm[I(u, off + t)] = METAL;
           continue;
         }
+        // the steps, the balustrades and the walls go black a couple of metres down: below
+        // that there is nothing to see at all
         c.F[i] = step + (edge ? 1.0 : 0);
-        c.fm[i] = edge ? METAL : TREAD; c.wm[i] = k > 4 ? DARK : METAL;
+        c.fm[i] = k > 8 ? DARK : edge ? METAL : TREAD; c.wm[i] = k > 4 ? DARK : METAL;
       }
     }
-    // the only lights on: the comb at the head, the balustrade tops beside it, and something lit far below
+    // the only lights on: the comb at the head and the balustrade tops beside it
     for (const j of [1, 2]) { const [x, z] = XZ(e.u(0), e.vc + j); c.light(x, z, 1, 1, { floor: true, col: WHITE, E: 0.35, well: 0, dead: false, flick: false, emi: 2.4 }); }
     for (let k = 1; k <= 4; k++) for (const j of [-1, 4]) { const [x, z] = XZ(e.u(k), e.vc + j); c.light(x, z, 1, 1, { floor: true, col: WHITE, E: 0.22, well: 0, dead: false, flick: false, emi: 1.2 }); }
-    { const [x, z] = XZ(Math.min(e.u(24), e.u(25)), e.vc + 1); c.light(x, z, 2, 2, { floor: true, col: COOL, E: 0.5, well: 0, dead: false, flick: false, emi: 1.6 }); }
   }
 
   // ---- pillars in two long rows, benches and planters down the middle (sparingly)

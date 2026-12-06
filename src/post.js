@@ -51,12 +51,13 @@ export class Post {
         uUnder: { value: 0 }, uUnderCol: { value: new THREE.Vector3(0.35, 0.8, 0.85) }, uAspect: { value: 1 },
         uFear: { value: new THREE.Vector3(0, 0, 0) },   // x: being chased, y: the pulse, z: how dark the picture goes right now
         uBreath: { value: 0 },   // out of breath under water: how dark the picture goes right now (1 and over: black)
+        uMilk: { value: 0 },     // down in the white of the baths' way out: the water there is not green
       },
       vertexShader: VS, depthTest: false, depthWrite: false,
       fragmentShader: /* glsl */ `
         uniform sampler2D tMap; uniform sampler2D tBloom; uniform float uTime; uniform float uExposure;
         uniform float uGrain; uniform vec3 uTint; uniform float uBloom; uniform float uUnder; uniform vec3 uUnderCol; uniform float uAspect; uniform vec3 uFear;
-        uniform float uBreath;
+        uniform float uBreath; uniform float uMilk;
         varying vec2 vUv;
         float h(vec2 p){ p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
         vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
@@ -71,7 +72,9 @@ export class Post {
           c.r = texture2D(tMap, uv - off).r; c.g = texture2D(tMap, uv).g; c.b = texture2D(tMap, uv + off).b;
           vec3 b = texture2D(tBloom, uv).rgb;
           c += b * uBloom;
-          c = mix(c, c * uUnderCol * 1.2 + uUnderCol * 0.03, uUnder);
+          // (under water everything goes green, but a light too bright to look at stays white)
+          float hot = smoothstep(1.5, 4.0, max(c.r, max(c.g, c.b)));
+          c = mix(c, c * uUnderCol * 1.2 + uUnderCol * 0.03, uUnder * (1.0 - uMilk) * (1.0 - hot));
           c *= uTint * uExposure;
           c *= 1.0 - smoothstep(0.18 - 0.08 * uFear.y, 0.95 - 0.15 * uFear.x, r2 * 1.5) * (0.55 + 0.15 * uFear.x);
           // running for your life, the picture goes in and out: dark from the edges in, with every beat

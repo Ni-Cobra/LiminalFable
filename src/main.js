@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { World, LEVELS, B, CELL, RG } from './worldgen.js';
 import { buildTextureArray } from './textures.js';
-import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR } from './materials.js';
+import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR, NGLOW } from './materials.js';
 import { Post } from './post.js';
 import { Chunks } from './chunks.js';
 import { Player, BREATH } from './player.js';
@@ -55,6 +55,7 @@ const texs = [];
 let logic = null;
 const exitCache = new Map();
 const sense = { lightAmt: 0, flickNear: 0, waterNear: 0, music: 0, roomH: 2.6, timer: 0 };
+const white = { milk: 0 };   // how far into the white of the baths' way out the eye is
 const flick = { v: 1, burst: 0, next: 2, tog: 0 };
 
 function resize() {
@@ -139,7 +140,7 @@ async function loadLevel(level, view = null) {   // view: { yaw, pitch } to keep
   if (DEBUG && params.has('x')) { start.x = +params.get('x'); start.z = +params.get('z'); start.y = +(params.get('y') ?? start.y); start.falling = true; }
   if (DEBUG && params.has('yaw')) start.yaw = +params.get('yaw');
   player.spawn(start);
-  if (view) { player.yaw = view.yaw; player.pitch = view.pitch; }
+  if (view) { if (!start.face) player.yaw = view.yaw; player.pitch = view.pitch; }   // (a start inside somewhere faces its way out)
   if (DEBUG && params.has('pitch')) player.pitch = +params.get('pitch');
   await new Promise((res) => {
     const iv = setInterval(() => { if (chunks.readyAround(player.x, player.z, 1)) { clearInterval(iv); res(); } }, 40);
@@ -159,6 +160,29 @@ function nearestExit() {
     if (d < bd) { bd = d; best = e; }
   }
   return { e: best, d: bd };
+}
+
+// The baths' way out is a pool whose bottom is pure light (materials.js uGlow): tell the shaders
+// where the nearest ones are, and how far down into the white the eye is (the water turns white
+// around you as you sink into it)
+function updateWhite(dt, e) {
+  const wu = worldMat.uniforms, au = waterMat.uniforms, near = [];
+  if (state.level === 1 && !state.loading) {
+    for (const x of exitCache.values()) if (x && Math.hypot(x.x - player.x, x.z - player.z) < 160) near.push(x);
+    near.sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z));
+  }
+  for (let k = 0; k < NGLOW; k++) {
+    const x = near[k];
+    for (const u of [wu, au]) if (x) u.uGlow.value[k].set(x.x, x.z, x.floor, x.half); else u.uGlow.value[k].set(0, 0, 0, 0);
+  }
+  if (near.length) wu.uGlowD.value = au.uGlowD.value = near[0].y - near[0].floor;
+  let want = 0;
+  if (near.length && e && player.under && Math.abs(player.x - e.x) < e.half && Math.abs(player.z - e.z) < e.half) {
+    const q = Math.max(0, Math.min(1, (e.y - player.eyeY()) / (e.y - e.floor)));
+    want = Math.min(1, q * 1.7);
+  }
+  white.milk += (want - white.milk) * Math.min(1, dt * 5);
+  wu.uMilk.value = au.uMilk.value = post.final.uniforms.uMilk.value = white.milk;
 }
 
 // every known exit within two regions, nearest first (for the debug tools)
@@ -369,6 +393,8 @@ function frame(now) {
       }
     }
   }
+
+  updateWhite(dt, ex.e);
 
   // the thing: it is not there while a level is changing, and does not turn up beside the way out
   if (playing && logic && !(dev && dev.noclip)) {   // (it waits while a debugger flies about)

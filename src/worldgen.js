@@ -14,7 +14,8 @@
 //     walkable back to the keep area (checked by test/gen.test.mjs)
 //   * each level bends these rules its own way (see LEVELS): the baths have no doors, the mall lays
 //     out its own hallways across blocks and fills the rest with a grid of shops, the estate has no
-//     zone walls at all: streets between zones, and two-storey ranges of flats round every 2x2 group
+//     zone walls at all: streets between zones, courtyards of 4x4 blocks, and two-storey ranges of
+//     flats thirty metres deep on the lines between them
 //
 // Archetypes live here (the shared, older ones) and in arch-baths.js / arch-mall.js / arch-estate.js.
 
@@ -22,7 +23,7 @@ import { hash, frand, makeRng, vnoise } from './rng.js';
 import { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER, Ctx, distField, lines, addWater } from './genlib.js';
 import { BATHS, EXIT_DEPTH, EXIT_HALF } from './arch-baths.js';
 import { MALL, HALL_FLOORS, mallForced, mallPortal, mallExit, mallStartable, mallPost, escalatorHead, hallStart } from './arch-mall.js';
-import { ESTATE, streets, estatePortal, estateBand } from './arch-estate.js';
+import { ESTATE, streets, estatePortal, estateBand, estateForced, estateExit, estateStartable } from './arch-estate.js';
 
 const START_CLEAR = 7, START_FAR = 8.5;   // blocks (24 m): 1.7x the old 4-5
 export { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER };
@@ -78,12 +79,14 @@ export const LEVELS = [
     fakeDoors: { units: 0.03, stores: 0.02 },
     patterns: [30, 20, 25, 25],
   },
-  { // 3 — a housing estate at night, under a ceiling: no zone walls, streets between zones; every
-    // 2x2 group is a courtyard ringed by two-storey ranges of flats on its edges, crossed through
-    // pends and arches (`portal`), with a lane inside them (`band`: keep widths per side)
+  { // 3 — a housing estate at night, under a ceiling: no zone walls, streets between zones;
+    // courtyards of 4x4 blocks, and on the lines between them ranges of two-storey flats thirty
+    // metres deep, crossed through pends, arches and lobbies (`portal`). The blocks either side of
+    // a line are the range's (`forced`, all of them keep: `band`), the 2x2 in the middle are houses
     water: false, levelAmp: 0, layers: true, open: true, road: 5, band: estateBand, portal: estatePortal, post: streets,
+    forced: estateForced, exitAt: estateExit, startable: estateStartable,
     arch: [['lots', 66], ['park', 10], ['carpark', 10], ['hall', 8], ['close', 6]],
-    startArch: 'lots', exitArch: 'home', start: 'road',
+    startArch: 'wake', exitArch: 'home', start: 'house',
     palettes: [[{ floor: 0, floor2: 1, basin: 7, wall: 12, wall2: 2, ceil: 11 }, 1]],
     lightCols: [[1.0, 0.76, 0.46], [0.55, 0.72, 1.0], [1.0, 0.6, 0.28], [1, 1, 1]],
     lightColW: [[0, 1]],
@@ -644,10 +647,10 @@ export class World {
       return { fade: Math.min(1, (depth - 3) / 20), white: false, done: depth > 30 };
     }
     if (Math.abs(x - (e.bi + 0.5) * B * CELL) >= half || Math.abs(z - (e.bj + 0.5) * B * CELL) >= half) return NONE;
-    if (lv === 1) {   // going down to the light: white from 2 m under the surface, gone just over the bottom
+    if (lv === 1) {   // going down into the light: the picture goes white from 6 m under, gone just over the bottom
       if (Math.abs(x - e.x) > e.half || Math.abs(z - e.z) > e.half) return NONE;
-      const p = clamp01((e.y - 2 - y) / (e.y - 2 - (e.floor + 0.3)));
-      return { fade: Math.pow(p, 1.3), white: p > 0, done: p >= 1 };
+      const s = e.y - 6, p = clamp01((s - y) / (s - (e.floor + 0.3)));
+      return { fade: Math.pow(p, 1.4), white: p > 0, done: p >= 1 };
     }
     if (lv === 2) {
       const p = clamp01((e.base - y - 1.0) / 3.6);
@@ -816,6 +819,12 @@ export class World {
     // finalize lights
     const lights = [];
     for (const l of c.pending) {
+      // a ghost is light without a fixture: it comes from somewhere (under water, out of a hole)
+      if (l.ghost) {
+        const col = l.col === undefined ? zd.lightCol : l.col;
+        lights.push({ x: c.gx0 + l.x + l.w / 2, z: c.gz0 + l.z + l.d / 2, y: l.y, pow: zd.E0 * (l.E || 1) * 5, col, flick: false, omni: true });
+        continue;
+      }
       const up = !!l.up && !!c.F2;
       const FF = up ? c.F2 : c.F, CC = up ? c.C2 : c.C, EM = up ? c.emi2 : c.emi, EC = up ? c.emc2 : c.emc;
       let ok = true, C0 = null, F0 = -1e9, W0 = -1e9, decked = false;
@@ -852,7 +861,7 @@ export class World {
     return {
       zd, W, D, gx0: c.gx0, gz0: c.gz0, F: c.F, C: c.C, fm: c.fm, wm: c.wm, cm: c.cm, wat: c.wat, emi: c.emi, emc: c.emc, dd: c.dd,
       F2: c.F2, C2: c.C2, fm2: c.fm2, wm2: c.wm2, cm2: c.cm2, emi2: c.emi2, emc2: c.emc2,
-      keep: c.keep, lights, ports, H: c.H,
+      keep: c.keep, lights, ports, H: c.H, spawn: c.spawn || null,
     };
   }
 
@@ -914,12 +923,9 @@ export class World {
       return { x: (d.gx0 + 31) * CELL, z: (d.gz0 + 30) * CELL, y: zd.base + 15, yaw, falling: true };   // inside the dark shaft above the pool
     }
     if (this.cfg.start === 'hall') return hallStart(this, bi, bj, d);   // in the middle of a hallway, facing down it
-    if (this.cfg.start === 'road') {
-      // on the centre line of the street between the start block and the other block of its
-      // group beside it (W of it if it is the group's east one), looking down its length
-      const off = bi & 1 ? 0 : B;
-      return { x: (d.gx0 + off) * CELL, z: (d.gz0 + 30) * CELL, y: zd.base, yaw: yaw < Math.PI ? 0 : Math.PI, falling: false };
-    }
+    // inside a house, wherever its archetype put you (`face`: looking the way it says, whichever
+    // way you were looking before)
+    if (this.cfg.start === 'house' && d.spawn) return { ...d.spawn, falling: false, face: true };
     const free = (x, z) => x > 0 && z > 0 && x < d.W && z < d.D && Math.abs(d.F[x + z * d.W] - zd.base) < 0.01 && d.C[x + z * d.W] - zd.base >= 2.2;
     const ok = (x, z) => {
       for (let b = -1; b < 3; b++) for (let a = -1; a < 3; a++) if (!free(x + a, z + b)) return false;
