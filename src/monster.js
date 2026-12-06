@@ -46,6 +46,7 @@ export const TUNE = {
   loseDist: 38, loseSight: [10, 20], loseTime: [26, 15],  // it gives up: this far (or 5 m further than it began), [after seconds (unsighted / in all), if further than]
   playerBoost: 1.2,
   climb: [0.55, 0.5],     // over an edge you would have had to walk round: this much speed, for so long (s)
+  cramped: [3.2, 0.8, 0.75],   // under a ceiling lower than this (m), with a wall closer than this (m) either way (a doorway, a corridor of flats), its legs cannot reach out ahead: this much speed
   dry: 0.8,               // over water its body keeps this high above the surface (it never goes in; its feet stand on it)
   safe: 0.2,              // it cannot reach a head whose eyes are this far (m) under the surface ...
   campY: 0.9,             // ... so it camps: hovers this high over the water above the diver, as fast as it chases, never tiring ...
@@ -499,6 +500,8 @@ export class Monster {
         // it flies over water, but its feet wade (or swim) as yours do: water slows it as it slows
         // you (but not when there is someone under it: then it keeps up)
         if (c && c.wat[ci] > c.F[ci] && (!c.F2 || this.by < c.C[ci])) sp *= wade(c.wat[ci] - c.F[ci]);
+        // in a low, narrow place it has to fold itself through, and it is slower there
+        if (this.room < TUNE.cramped[0] && !this.nav.bandAt(this.x, this.by, this.z, TUNE.cramped[1])) sp *= TUNE.cramped[2];
       }
       if (this.climb > 0) { this.climb -= dt; sp *= TUNE.climb[0]; }
       this.giveUp = !this.camp && (this.stuckT > 4 || (!this.closing && (dist > this.loseAt || (this.lostT > TUNE.loseSight[0] && dist > TUNE.loseSight[1]) || (this.chaseT > TUNE.loseTime[0] && dist > TUNE.loseTime[1]))));

@@ -33,8 +33,10 @@ Read this before changing anything; most "obvious improvements" violate one of t
    out of solid as corridors, rings and long halls, with no doors and most of the water over
    your head; the mall lays out its own hallways (which never meet) and packs everything else
    with shops; the estate has no zone walls at all: courtyards of 4×4 blocks, and on the lines
-   between them ranges of two-storey flats thirty metres deep that you cross through (pends,
-   arches, lobbies) and whose upper floors lead nowhere but back down (or over a broken parapet).
+   between them ranges of two-storey flats thirty metres deep with no way straight through: each
+   face is a warren of flats and big common rooms, and you cross by a door deep inside it (the way
+   to it lit), or up the stairs and over, and sometimes only one way, out over a balcony whose
+   parapet has gone.
    A new level should bend the generator's rules, not re-skin the old ones.
 5. **Mundane materials, wrong proportions.** Liminal means familiar finishes (carpet, wallpaper,
    ceiling tiles, pool tile) in spaces that are too big, too empty, too regular or pointless
@@ -114,7 +116,7 @@ Audio cannot be verified headlessly beyond "no errors"; say so rather than claim
 | `src/worldgen.js` | Pure generator: `LEVELS` config, zones, portals, shared archetypes, exits and exit progress, start. No three.js. |
 | `src/arch-baths.js` | Level 1 archetypes: corridors, lanes, rings (whose core may be a sump), cubicles, cascade, well (carved out of solid on a `Plan`, then `ensure` / `build` / `seal`), the rarer big rooms (baths, canals, meander, cistern), and the level's start (`startpool`) and exit (`descent`, 20 m deep, with `EXIT_DEPTH` / `EXIT_HALF`, which `World.exitInfo` reads; its pure white comes from the shaders, materials.js `uGlow`). `deepN` sets how deep ordinary deep water is. |
 | `src/arch-mall.js` | Level 2: the hallway plan (`hallPlan` / `hallAt`, one per exit region), the level's hooks (`mallForced`, `mallPortal`, `mallExit`, `mallStartable`, `mallPost`), shop zones (`units`, `stores`: an irregular grid of shops; `furnish` fits out a shop of each kind), hallway blocks (`hallway`), the way out (`escalator`), the start (`hallStart`). |
-| `src/arch-estate.js` | Level 3: the plan (courtyards of 4×4 blocks, range lines on block edges at 1 mod 4: `rangeBlock`, `groupSides`), the ranges of flats on the lines (`rangePlan` per stretch of line, `courtStyle` per courtyard, both pure and cached), the level's hooks (`estateForced`, `estatePortal`, `estateBand`, `estateExit`, `estateStartable`), archetypes (streets of houses, close, green, car park, hall, the lit house `home`, the house you wake in `wake`, the range's own blocks `range`), and the `streets` post-pass that draws road markings, street lights, each zone's halves of the ranges and the car parks in front of them. |
+| `src/arch-estate.js` | Level 3: the plan (courtyards of 4×4 blocks, range lines on block edges at 1 mod 4: `rangeBlock`, `groupSides`), the ranges of flats on the lines (`rangePlan` per stretch of line: four crossings and eight units, each unit a warren laid out by `layout` / `bsp`, with a `stairwell`, doorways by `linkRooms`, a `facade` and `fitOut`; `courtStyle` per courtyard; all pure and cached, a few dozen at a time), furniture for flats and houses (`furnish`, `ITEM`, `FURNISH`), the level's hooks (`estateForced`, `estatePortal`, `estateBand`, `estateExit`, `estateStartable`), archetypes (streets of houses, close, green, car park, hall, the lit house `home`, the house you wake in `wake`, the range's own blocks `range`), and the `streets` post-pass that draws road markings, street lights, each zone's halves of the ranges and the car parks in front of them. |
 | `src/chunkgen.js` | Per-block light baking (per storey) and meshing into typed arrays. Pure. |
 | `src/worker.js` | Thin worker shell around the two files above. |
 | `src/chunks.js` | Main-thread streaming of blocks (radius 5), mesh creation, cell lookup for collision. Falls back to main-thread generation if the worker fails. |
@@ -123,13 +125,13 @@ Audio cannot be verified headlessly beyond "no errors"; say so rather than claim
 | `src/monster.js` | The creature: spawning, stalk / chase state machine (`TUNE` holds every number), camping over a diver (`camp`, inside the chase), floating body and the darkness around it, 12 procedural legs up to 7 m (foot placement by ray casts onto floor, wall, ceiling or the water surface, three-bone IK), sight tests for every part of it, the catch lunge. |
 | `src/voice.js` | The creature's voice: three synthesised throats (one far below) fed random gestures (never a fixed pattern), overdrive, delay-line pitch shifters, a comb and a long reverb of its own; rattle / croak / skitter cues, leg ticks (a plop on water), the dry last scream (`kill`); while it camps, a quieter register (`wait`: moan, murmur, coo, whine, hum, long inhale, wet clicks and taps). |
 | `src/materials.js` | World and water shaders, per-level look (`LOOK`; `sky` makes the SKY layer self-lit; `clear` is also the far fog), the fade to it with distance (`FAR`), the darkness the creature carries (`uDark`, `uFeet`), the baths' way out (`uGlow`: the bottom of the nearest exit pools is pure light, through water and fog; `uMilk`: how far down into that white the eye is, the water's fog turning white). |
-| `src/textures.js` | Paints the 20-layer array texture per level (only the current level's is kept alive). |
+| `src/textures.js` | Paints the 24-layer array texture per level (only the current level's is kept alive). |
 | `src/post.js` | HDR target → bloom → grade, grain, vignette, tone map; fear (`uFear`: lens, fringe, the picture going dark in waves); out of breath (`uBreath`: dark pulses closing in from the edges); under water the picture goes green, except lights too bright to look at and the white of the baths' way out (`uMilk`). |
 | `src/audio.js` | All ambient sound (WebAudio synthesis), footsteps and swimming, the mall's music (`muzak` / `mnote`), the heartbeat, and the tape cut when you are caught. Under water the master is low-passed; your own body (dive, bubbles, `strain`, `drown`) goes round that on the `body` bus. |
 | `src/devtools.js` | Debug tools (`serve.mjs --debug` only): x-ray of the creature and exits, noclip, level skipping. |
 | `src/main.js` | Boot, input, pause rules, level switching (you arrive looking the way you were, unless the start says which way: `face`), exit triggers, fades, the white of the baths' way out (`updateWhite`), chase effects (lights, lens, heartbeat), breath (pulses, drowning), death and "next footage", per-frame glue. |
-| `test/gen.test.mjs` | Walkability analysis of generated zones, both storeys; no ceiling over deep water lower than a swimmer's head; on level 1, a real Player sinking into every exit pool nearby must get out before `BREATH[0]`. |
-| `test/nav.test.mjs` | nav.js agrees with the generator: routes between all portals, only legal steps. |
+| `test/gen.test.mjs` | Walkability analysis of generated zones, both storeys, upstairs portals included (each must have a way down, and a way up to it if it is entered from this side: `up`, `from`); no ceiling over deep water lower than a swimmer's head; on level 1, a real Player sinking into every exit pool nearby must get out before `BREATH[0]`. |
+| `test/nav.test.mjs` | nav.js agrees with the generator: routes between all portals (from an upstairs portal that is only a way out, rather than to it), only legal steps. |
 | `test/monster.test.mjs` | Simulated encounters with scripted players (ignore / freeze / walk / flee, and on level 1 dive; all but ignore wander, mostly onward, until they see something of it; walkers turn their back the moment it is spotted; all hold Space in deep water, except a diver going under) against the real Player and Monster; checks the fairness rules, and that it camps over divers (who drown if they stay down, and are caught if they come up under it; `plunge` makes sure of those cases with a diver already in deep water when the chase starts), and that diving into the level 1 exit pool with it after you still gets you out. |
 | `test/lib/` | `three-loader.mjs` (lets Node import `three` from vendor/), `cells.mjs` (Chunks-style cell lookup straight from the generator). |
 
@@ -140,7 +142,7 @@ Audio cannot be verified headlessly beyond "no errors"; say so rather than claim
 | 0 | Carpet, wallpaper, tubes | Lattice of rooms behind doors | A pit in a dead-lit room (`pitroom`), you fall |
 | 1 | Tile, water, daylight wells | No doors, narrow openings; carved out of solid, mostly small zones: bending corridors with flooded runs and round rooms (`corridors`), lap pools in long halls (`lanes`), ring corridors round a plunge pool or a sump 12–22 m deep (`rings`), changing cubicles (`cubicles`), pools stepping down weir by weir (`cascade`), square halls round a diving well whose sides step in a ledge or two under the water before the middle drops 12–30 m into the dark (`well`); rarer big rooms (`baths`, `canals`, `meander`, `cistern`). Most water is deep enough to swim (2.2–6 m, most of it over 3 m), and about a quarter of zones can only be crossed by swimming. You arrive by falling into a deep pool (`startpool`, 3.6 m: you go right under and come up holding Space) | A square pool 20 m deep in a dead hall, white tile, its floor all light: the light wells up out of it and lights the hall round it, and the chord rises from it (`descent`). Looking down it is a shaft into pure white (the shaders paint the bottom of it as light, `uGlow`); sinking into it, the water turns white around you (`uMilk`) and the picture fades to white from 6 m down; you are through at the bottom (about 7 s of breath, well inside one; it cannot reach you down there, so diving in with it after you still gets you out) |
 | 2 | Shopping mall after hours | One storey of **hallways and shops**, nothing else. The level lays out its own hallways (`forced`): one per exit region, straight, 8–13 m wide, up to 9.6 m tall, 2–5 blocks long, along x or z in a checkerboard of regions and never in a region's border row, so two never meet and the way between them is through the shops. It decides every block edge itself (`portal`: the hallway running on, or a door, opening or wide entrance). Each hallway block is a band with a row of shop units on each side, fronts open, glazed, grilled half down or shuttered; every other zone is packed with shops in an irregular grid (`units`, `stores`), a dozen kinds with their own fixtures, finishes and light, lit, dim or dark, joined by a spanning tree of doorways and the odd service passage | At one end of a hallway, its last block dark, an escalator still running down through the floor into pure black (below a couple of metres its steps, balustrades and walls are the dark layer, and nothing down there is lit) (`escalator`), fade to black |
-| 3 | Housing estate at night | **No zone walls** (`open`): streets between the zones; houses stand inside the hall under a painted sky. The estate is a grid of **courtyards of 4×4 blocks**: range lines run along the block edges at 1 (mod 4) both ways, the blocks either side of a line are the range's (`forced` 1×1 zones of the empty archetype `range`, all keep: `estateBand`), and the 2×2 blocks in the middle of a courtyard are streets of houses (the only place for archetypes, the exit and the start: `estateExit`, `estateStartable`). On every line stands a **range of flats** (`rangePlan`, per stretch of line from crossing to crossing): 30 m deep, centred on the line (so it faces two courtyards), two storeys (ground 0.2–3.0 m, upper 3.4–6.4 m, the upper one as the second interval or as a single interval over solid), a cornice at 7.6 m and the wall above it painted as sky; solid all through where two lines cross. Facades of brick, render or pebbledash (one per courtyard), windows in one rhythm, painted front doors, a few real ones. Across it: a corridor down the middle of the upper storey, flats either side two storeys high and 13 m deep (a wall across each, a doorway through it), the facade. Along it, one way through per block at street level (`estatePortal`): a street arch where a courtyard street meets the line, a pend (a tunnel the depth of the range), or a lobby (a hall through it with a straight stair beside it, up to the corridor, which crosses the hall as a deck; lift doors that no lift comes to). Pends, arches and the crossings cut a range into **sections** top to bottom; the corridor only runs the length of a section with a lobby, ending at painted fire doors, so upstairs is never a way along the range: you come back down, or drop from a **loggia** (now and then on an open flat upstairs, recessed into the facade, its parapet gone for two cells at one end). In front of each facade: a pavement, an empty car park with bay lines, the ring road. You **wake inside a house** (`wake`, start mode `house`): the room furthest from its open front door, one lamp left on, facing the way out | The one house with every light on (`home`), fade to white; last level, calls `finish()` |
+| 3 | Housing estate at night | **No zone walls** (`open`): streets between the zones; houses stand inside the hall under a painted sky. The estate is a grid of **courtyards of 4×4 blocks**: range lines run along the block edges at 1 (mod 4) both ways, the blocks either side of a line are the range's (`forced` 1×1 zones of the empty archetype `range`, all keep: `estateBand`), and the 2×2 blocks in the middle of a courtyard are streets of houses (the only place for archetypes, the exit and the start: `estateExit`, `estateStartable`). On every line stands a **range of flats** (`rangePlan`, per stretch of line from crossing to crossing): 30 m deep, centred on the line (so it faces two courtyards), two storeys (ground 0.2–3.0 m, upper 3.4–6.4 m, the upper one as the second interval or as a single interval over solid), a cornice at 7.6 m and the wall above it painted as sky; solid all through where two lines cross. Facades of brick, render or pebbledash (one per courtyard), windows in one rhythm, a door or two that open (a light under the cornice over each), painted front doors. There is **no way straight through**, but it is not a maze either: each face of a range, for each block's length (a **unit**), is a **warren** cut from solid by a BSP (a corridor across it now and then, and big rooms left whole), the same walls on both storeys and different doorways on each (a spanning tree, then about half of the other walls between two rooms as well, so few rooms are a dead end; a wide opening now and then): halls, bedrooms, living rooms, kitchens, bathrooms, laundries, stores, empty rooms and **common rooms** (the big ones, on two-cell columns if they are big enough, a lamp between each four), with wallpaper, tile, lino, carpet or bare concrete and furniture (`furnish`: beds, wardrobes, sofas, shelves, counters, baths, machines, tables), doors painted on the corridor walls. **The way through is lit**: on each floor the rooms on the shortest ways between the doors in, the stair, the doors through the middle and the loggias mostly have their lights on, and the rest mostly do not (light, not markers, shows the way); sometimes a shallow row of rooms along the facade (where the loggias are); maybe a dog-leg stair in a concrete stairwell (lift doors beside its foot, a window at its half landing if it stands against the facade). The two faces' warrens meet at a wall down the middle with a door through it per block (the portal, `estatePortal`; where it is crossed both ways, often a second one), and the block's length is crossed one of three ways: `ground` (about half: the door is downstairs, both ways), `upper` (a quarter: a stair on both faces, the door upstairs, both ways), `climb` (a fifth: a stair on one face only, the door upstairs, and on the other face a **loggia** on the upper floor, its parapet gone for two cells at one end: up, over, and down into the other courtyard, and not back that way; `from` says which face). Every range has a `ground` crossing, so every pair of neighbouring courtyards is a two-way walk. Each unit has two or three doors in from its courtyard; most neighbouring units on one face are joined by a door too, and upstairs, a unit with a stair usually has a loggia or two (a second way down). In front of each facade: a pavement, an empty car park with bay lines, bollards and lit bollards, the ring road. Houses have furniture too. You **wake inside a house** (`wake`, start mode `house`): the room furthest from its open front door, one lamp left on, facing the way out | The one house with every light on (`home`), fade to white; last level, calls `finish()` |
 
 `LEVELS[n]` also carries the level's portal table, group-pattern weights, `start` mode
 (`floor`, `pool`, `house`, `hall`; `house` reads the `spawn` its start archetype leaves in the zone data), optional `archPal` (per-archetype palettes), `post` (a pass run
@@ -195,13 +197,14 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
   streets line up between neighbours, and archetypes build in the interior. On the estate a
   block beside a range line is keep all through (`BAND` = the block up to its street); `streets`
   (the `post` pass) draws the zone's half of the range, the pavement and the car park after the
-  keep reset. Everything about a range (its ways through, sections, flats, corridor, lobbies,
-  loggias) comes from `rangePlan(world, kind, I, J)`, a pure function of the stretch of line, so
-  the zones on both faces draw their own halves and agree. Portals on other edges are open street
-  (placed clear of any range) and only used by the test; on a line they are the range's ways
-  through (arch, pend or a lobby's walkway), and every zone's half of the range is checked like any
-  other zone (a lobby's stair is never split between zones, so the upper storey reachable from it
-  is covered, loggias included: the drop from one is a fall onto the pavement).
+  keep reset. Everything about a range (its crossings, units, rooms, doors, stairs, loggias,
+  furniture, lights) comes from `rangePlan(world, kind, I, J)`, a pure function of the stretch of
+  line, so the zones on both faces draw their own halves and agree. Portals on other edges are
+  open street (placed clear of any range) and only used by the test; on a line they are the door
+  through the middle wall of that block's length, downstairs or up (`up`, with `from`: the face
+  whose stair leads to it, -1 both), and every zone's half of the range is checked like any other
+  zone (a stair is never split between zones, so the upper storey reachable from it is covered,
+  loggias included: the drop from one is a fall onto the pavement).
 - **Planned levels** (the mall): something bigger than a zone (a hallway several blocks long) is
   a pure function of the region it lies in (`hallPlan`, hashed per region and cached), so every
   block knows its share of it without generating its neighbours. Its blocks are `forced` 1×1
@@ -216,8 +219,9 @@ layer of the *open cell that sees them*, so each room paints its own side), `wat
 `emi/emc` (light panel emission, colour index, flags 64 = on the floor, 128 = flickers),
 `dd` (fake-door faces). Texture layer numbers are shared by convention across levels
 (`LAYER` in genlib; 5 plaster, 8 door, 9 dark, 10 special, 11 sky, 15 light panel); the rest are
-per level (see `paint` in textures.js). The estate uses all 20 and paints 9 as pebbledash, since it
-has no use for the dark layer.
+per level (see `paint` in textures.js). The estate uses all 24 (20–23 are the ranges' wallpaper,
+bathroom tile, kitchen lino and concrete) and paints 9 as pebbledash, since it has no use for the
+dark layer.
 
 ## The thing
 
@@ -250,7 +254,9 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   voids between storeys, but never walls, windows or slabs. Climbing costs it speed, and hauling
   itself over an edge you would have had to walk round slows it to 55% for half a second; water
   under it slows it exactly as it slows you (`wade`: down to `SWIM_SPEED` over deep water, while
-  you swim). That is what keeps runners able to escape. It never goes into water: over it its
+  you swim), and in a low, narrow place (a ceiling under 3.2 m and a wall within 0.8 m: a
+  doorway, a corridor of flats) it has to fold itself through and goes at 75% (`cramped`). That is
+  what keeps runners able to escape, in the open and in the estate's warrens. It never goes into water: over it its
   body keeps at least 0.8 m above the surface (`dry`) and its feet stand on the surface (foot rays
   treat water as solid; a foot coming down on it is a plop). Over a swimmer it comes in low, no
   more than 2.3 m above your feet.
@@ -364,6 +370,10 @@ Things learned the hard way:
   `build` ends with `seal`, the test's own model run on the zone alone, which fills back pockets a
   body could get into but not out of; it should find nothing (`SEALED` counts), so treat a fill
   as a bug to fix at the source.
+- Furniture in the estate's flats and houses (`furnish`): against a wall a cell clear of any
+  doorway in it, in a corner only if the wall round the corner has no doorway beside it, two cells
+  clear of other pieces, three cells left in front; a table three cells clear of every wall; never
+  under a room's lamp (it would put it out) or on a painted door.
 - Fixtures (the mall's shelves, counters, tables): anything free-standing stands at least three
   cells in from the walls with at least two cells between pieces, and shelving goes against a
   wall only where the wall is solid two cells either side, so a clear aisle runs round every
@@ -390,7 +400,7 @@ Things learned the hard way:
   branch and event set in `audio` (plus its per-level arrays in `update`: cue gain, reverb, event timing), a `SURFACE` row in `main.js`,
   and `exitInfo`/`exitSpot`/`exitProgress` cases in `World` for how its exit is passed. The last level's exit calls `finish()` (main.js does it
   from `LEVELS.length`).
-- **Surface**: paint a free layer in `textures.js` (up to `NL` = 20), set its scale in
+- **Surface**: paint a free layer in `textures.js` (up to `NL` = 24), set its scale in
   `UV_SCALE`, and map it to a footstep kind in `SURFACE` if it should not sound `hard`.
 
 ## Conventions and pitfalls

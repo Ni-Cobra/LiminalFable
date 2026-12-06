@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 
 const S = 512;
-export const NL = 20;
+export const NL = 24;
 
 function rnd(x, y, s) {
   let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 1274126177)) | 0;
@@ -299,6 +299,22 @@ function paint(level) {
       if (fx < 1.2 || yy < 2) return [0.14, 0.09, 0.05];
       return mul([0.5, 0.34, 0.17], (0.85 + 0.3 * rnd(p, 0, 324)) * (0.9 + 0.2 * tn(x + p * 31, y, 48, 2, 325)));
     };
+    // inside the ranges of flats
+    L[20] = (x, y) => {  // wallpaper gone yellow: a stripe and a little sprig, water stains
+      const u = x / S, v = y / S;
+      const stripe = Math.floor(u * 10) & 1 ? 0.93 : 1;
+      const cx = ((u * 5) % 1) - 0.5, cy = ((v * 5 + (Math.floor(u * 5) & 1) * 0.5) % 1) - 0.5;
+      const sprig = cx * cx * 3 + cy * cy < 0.02 ? 0.78 : 1;
+      const stain = 0.84 + 0.22 * fbm(x, y, 3, 331) - (tn(x, y, 6, 2, 335) > 0.8 ? 0.12 : 0);
+      return mul([0.62, 0.55, 0.4], stripe * sprig * stain * (0.97 + 0.06 * rnd(x, y, 332)));
+    };
+    L[21] = tiles(8, [0.78, 0.82, 0.78], [0.42, 0.45, 0.43], 0.06, 333);   // bathroom tile, 12.5 cm
+    L[22] = (x, y) => {  // kitchen lino: worn checker, speckled
+      const q = S / 4, a = (Math.floor(x / q) + Math.floor(y / q)) & 1;
+      const speck = rnd(x, y, 336) > 0.94 ? 0.82 : 1;
+      return mul(a ? [0.56, 0.5, 0.38] : [0.36, 0.33, 0.27], speck * (0.86 + 0.22 * fbm(x, y, 5, 337)));
+    };
+    L[23] = speckle([0.42, 0.42, 0.4], 0.2, 334, 0.995);   // bare concrete: stairwells, stores
   }
   L[15] = (x, y) => {    // diffuser panel, 0.5 m modules
     const q = S / 2, fx = x % q, fy = y % q, edge = Math.min(fx, q - fx, fy, q - fy);
@@ -315,7 +331,7 @@ export const UV_SCALE = [
   pad([0.6, 0.6, 1, 1, 1, 0.5, 1, 1, 1, 0.5, 0.6]),
   pad([1.25, 1.25, 1.25, 1.25, 0.5, 0.5, 1.25, 1.25, 1, 0.5, 0.5]),
   pad([0.5, 0.5, 0.8, 1, 1, 0.5, 0.8, 0.5, 1, 0.5, 2, 1, 0.8, 1, 1, 1, 1, 1, 1, 1]),
-  pad([1, 1, 1, 1, 0.5, 0.5, 1, 0.5, 1, 0.5, 0.5, 0.25, 0.5, 0.6, 1, 1, 1, 1, 1, 1]),
+  pad([1, 1, 1, 1, 0.5, 0.5, 1, 0.5, 1, 0.5, 0.5, 0.25, 0.5, 0.6, 1, 1, 1, 1, 1, 1, 0.5, 1, 1, 0.5]),
 ];
 
 export function buildTextureArray(level, renderer) {

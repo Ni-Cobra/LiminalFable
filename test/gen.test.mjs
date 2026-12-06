@@ -1,6 +1,8 @@
 // Headless checks for the generator: every portal of every zone must be mutually reachable on
 // foot, and nowhere you can fall into may be impossible to walk back out of (pits excepted).
-// On two-storey levels every landing of the upper storey must also have a way down.
+// On two-storey levels a portal may be upstairs (`up`): it must have a way down, and if it is
+// entered from this side (`from`: the face of the line it is reached from, -1 both) a way up to it
+// too; one that is only a way out of the next zone (a crossing that ends over a balcony) need not.
 // Water too deep to stand in is swum (src/genlib.js): a body rests on it SWIM under the surface
 // (holding Space), and may climb out onto any floor at most CLIMB above the surface. It may also
 // let itself sink, as deep as the water goes; so nothing may come lower over deep water than a
@@ -39,7 +41,7 @@ function analyze(world, zd) {
   const F = reg.F, C = reg.C, wat = reg.wat, two = !!reg.F2, F2 = reg.F2, C2 = reg.C2, NL = two ? 2 : 1;
   const allow = new Uint8Array(N);
   for (let z = 0; z < d.D; z++) for (let x = 0; x < d.W; x++) allow[x + M + (z + M) * W] = 1;
-  const anchors = [], upper = [];
+  const anchors = [], upper = [];   // { a: footprint, p: portal }
   for (const p of d.ports) {
     for (let t = 0; t < p.w; t++) for (let k = 1; k <= M; k++) {
       let x, z;
@@ -50,8 +52,7 @@ function analyze(world, zd) {
     let a;
     if (p.side === 0) a = [M - 1, p.a + M]; else if (p.side === 1) a = [d.W - 1 + M, p.a + M];
     else if (p.side === 2) a = [p.a + M, M - 1]; else a = [p.a + M, d.D - 1 + M];
-    anchors.push(a);
-    if (p.up) upper.push(a);
+    (p.up ? upper : anchors).push({ a, p });
   }
   for (let i = 0; i < N; i++) if (!allow[i]) { F[i] = C[i] = 1e4; if (two) F2[i] = C2[i] = 1e4; }
   // a node is a 2x2-cell footprint on one storey: index = position + storey * N. Where a cell
@@ -116,19 +117,25 @@ function analyze(world, zd) {
     }
     return seen;
   };
-  const A = anchors.map(([x, z]) => x + z * W), AU = upper.map(([x, z]) => x + z * W + N);
+  // (an upstairs portal stands on the second storey, or on the only one where a doorway has nothing under it)
+  const A = anchors.map(({ a: [x, z] }) => x + z * W), AU = upper.map(({ a: [x, z] }) => (valid[x + z * W + N] ? x + z * W + N : x + z * W));
   const errs = [];
   for (let i = 0; i < N; i++) {
     if (!allow[i] || F[i] > 5000 || !(wat[i] - F[i] > SWIM) || C[i] - wat[i] >= EYE - SWIM - 1e-3) continue;
     errs.push(`ceiling ${(C[i] - wat[i]).toFixed(2)} m over deep water at local (${(i % W) - M}, ${((i / W) | 0) - M})`);
     break;
   }
-  A.forEach((a, k) => { if (!valid[a]) errs.push(`anchor ${k} (side ${d.ports[k].side}) invalid`); });
-  AU.forEach((a, k) => { if (!valid[a]) errs.push(`upper anchor ${k} invalid`); });
+  A.forEach((a, k) => { if (!valid[a]) errs.push(`anchor ${k} (side ${anchors[k].p.side}) invalid`); });
+  AU.forEach((a, k) => { if (!valid[a] || stand[a] < zd.base + 2) errs.push(`upper anchor ${k} (side ${upper[k].p.side}) invalid`); });
+  if (!A.length) errs.push('no portal on the ground');
   if (errs.length) return { errs, reg, W, D, M };
   const R = bfs([A[0]], moves, false, false), Bk = bfs([A[0]], moves, false, true), G = bfs(A.concat(AU), gmoves, true, false);
-  A.forEach((a, k) => { if (!R[a] || !Bk[a]) errs.push(`portal ${k} (side ${d.ports[k].side}, ${d.ports[k].kind}) not connected fwd=${R[a]} back=${Bk[a]}`); });
-  AU.forEach((a, k) => { if (!Bk[a]) errs.push(`upper landing ${k} has no way down`); });
+  A.forEach((a, k) => { if (!R[a] || !Bk[a]) errs.push(`portal ${k} (side ${anchors[k].p.side}, ${anchors[k].p.kind}) not connected fwd=${R[a]} back=${Bk[a]}`); });
+  AU.forEach((a, k) => {
+    const p = upper[k].p, face = p.side === 0 || p.side === 2 ? 1 : 0;   // which face of the line this zone is on
+    if (!Bk[a]) errs.push(`upper portal ${k} (side ${p.side}, ${p.kind}) has no way down`);
+    if ((p.from === undefined || p.from < 0 || p.from === face) && !R[a]) errs.push(`upper portal ${k} (side ${p.side}, ${p.kind}) cannot be reached from below`);
+  });
   let traps = 0, first = null;
   const trap = new Uint8Array(N);
   for (let i = 0; i < N * 2; i++) if (G[i] && !Bk[i]) { traps++; if (first === null) first = i; trap[i % N] = 1; }

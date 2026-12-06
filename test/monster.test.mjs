@@ -199,6 +199,7 @@ function encounter(level, seed, policy, k = 0) {
   if (!seen) { res.outcome = m.state === 'none' ? 'left' : 'waiting'; if (policy === 'ignore' && m.chasing) fail(`${tag}: chased a player who never looked`); return res; }
   if (policy === 'ignore') fail(`${tag}: was "seen" by a player who never turned round`);
   res.seenAt = sim.dist();
+  { const bs = 48 * CELL, zd = sim.world.zoneAt(Math.floor(p.x / bs), Math.floor(p.z / bs)); res.where = `${zd.arch}${p.y > zd.base + 2 ? ' upstairs' : ''} (${p.x.toFixed(0)}, ${p.z.toFixed(0)})`; }
   if (res.seenAt < 6) fail(`${tag}: first seen at ${res.seenAt.toFixed(1)} m`);
   // ---- the chase
   let t = 0, calm = 0, px = m.x, pz = m.z, late = 0;
@@ -257,7 +258,7 @@ function encounter(level, seed, policy, k = 0) {
   }
   if (res.over > TUNE.chaseSpeed + 0.05) fail(`${tag}: ran at ${res.over.toFixed(2)} m/s after the lunge was over`);
   if (res.over >= 5.0 * TUNE.playerBoost) fail(`${tag}: it is not slower than a running player`);
-  if (VERBOSE) console.log(`  ${tag}: arrived ${d0.toFixed(0)} m, ${(res.off * 180 / Math.PI).toFixed(0)} deg off the way, seen at ${res.seenAt.toFixed(1)} m, ${res.outcome} after ${t.toFixed(1)} s, closest ${res.minDist.toFixed(1)} m`
+  if (VERBOSE) console.log(`  ${tag}: arrived ${d0.toFixed(0)} m, ${(res.off * 180 / Math.PI).toFixed(0)} deg off the way, seen at ${res.seenAt.toFixed(1)} m in ${res.where}, ${res.outcome} after ${t.toFixed(1)} s at (${p.x.toFixed(0)}, ${p.z.toFixed(0)}${p.y > 2 ? ', upstairs' : ''}), closest ${res.minDist.toFixed(1)} m`
     + (dive ? (dv.underT > 0 ? `, ${dv.underT.toFixed(1)} s under, it came within ${dv.campMin.toFixed(1)} m of the diver` : `, never got under (${dv.phase})`) + (dv.underT > 0 && !dv.safe ? ' (caught going under)' : '') : ''));
   return res;
 }

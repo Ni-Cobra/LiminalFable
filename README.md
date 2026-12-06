@@ -44,9 +44,10 @@ Each level hides a rare way out. Listen for it. Pausing works, mostly.
   deep enough that you have to swim; the mall is nothing but long, empty hallways that never
   meet and an irregular grid of shops between them, each its own kind with its own fixtures and
   light; the estate has no zone walls, just streets, and houses standing inside the hall under a painted
-  sky, in courtyards walled in by ranges of two-storey flats thirty metres deep that you go through
-  by long pends, street arches and lobbies, and whose upper floors lead nowhere but back down (or
-  off a loggia whose parapet has gone). You wake up in one of the houses.
+  sky, in courtyards walled in by ranges of two-storey flats thirty metres deep with no way straight
+  through: warrens of flats, corridors, kitchens and stairwells, crossed by a door somewhere deep
+  inside, or up the stairs and over, and sometimes only one way, off a balcony whose parapet has
+  gone. You wake up in one of the houses.
 - `src/chunkgen.js` — bakes lighting per block (each fixture is ray-tested through the cells, per
   storey, then diffused for bounce) and meshes it. Runs in a worker (`src/worker.js`).
 - `src/audio.js` — synthesised ambience, footsteps per surface, distant events, the mall's music
