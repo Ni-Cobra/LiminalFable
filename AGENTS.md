@@ -87,6 +87,10 @@ Space up, X down, Shift fast; no fog, the creature waits); **←/→** load the 
 M and C go by the letter typed, so they work on AZERTY too. They are not part of the game: keep
 them out of it (and `--debug` is not the same thing as `?debug=1`, which is for automation).
 
+In the game itself, while paused (not during a refused "not now"), pressing the same arrow three
+times running (←←← or →→→) loads the previous / next level (`skipKey` in main.js). It is not
+shown anywhere.
+
 URL params: `?seed=N` fixes the world (and every "next footage" after a death; without it each
 tape is a new world), `?level=0..3` picks the level, `?monster=0` keeps the creature away,
 `?debug=1` plays without pointer lock and is meant for automation. `window.__game` exposes

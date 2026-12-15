@@ -3,6 +3,7 @@ import { World, LEVELS, B, CELL, RG } from './worldgen.js';
 import { buildTextureArray } from './textures.js';
 import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR, NGLOW } from './materials.js';
 import { Post } from './post.js';
+import { Reflection } from './reflection.js';
 import { Chunks } from './chunks.js';
 import { Player, BREATH } from './player.js';
 import { GameAudio } from './audio.js';
@@ -30,6 +31,7 @@ camera.rotation.order = 'YXZ';
 const post = new Post(renderer);
 const worldMat = makeWorldMaterial(), waterMat = makeWaterMaterial();
 const chunks = new Chunks(scene, worldMat, waterMat);
+post.reflection = new Reflection(chunks);
 const player = new Player(chunks);
 const audio = new GameAudio();
 const monster = new Monster(scene, chunks, worldMat.uniforms);
@@ -75,7 +77,20 @@ window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
   if (state.loose && e.code !== 'Escape') enter();
+  if (state.mode === 'menu' && state.notNow <= 0 && !e.repeat) skipKey(e.code);
 });
+// paused, the same arrow three times running takes you to the previous / next level
+const skip = { code: '', n: 0 };
+function skipKey(code) {
+  if (code !== 'ArrowLeft' && code !== 'ArrowRight') { skip.n = 0; return; }
+  skip.n = code === skip.code ? skip.n + 1 : 1; skip.code = code;
+  if (skip.n < 3) return;
+  skip.n = 0;
+  const to = state.level + (code === 'ArrowRight' ? 1 : -1);
+  if (to < 0 || to >= LEVELS.length || state.loading || state.switching) return;
+  state.switching = true;
+  loadLevel(to, { yaw: player.yaw, pitch: player.pitch }).then(() => { state.switching = false; state.arriving = false; state.white = 0; state.fade = 0; state.fadeTo = 0; });
+}
 window.addEventListener('mousedown', () => { if (state.loose) enter(); });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
@@ -112,6 +127,7 @@ function pause() {
   }
   state.mode = 'menu'; menuEl.classList.remove('hidden'); audio.suspend(true);
   for (const k in keys) keys[k] = false;
+  skip.n = 0;
 }
 // ... and it is not a fade back in: the picture is simply there again, the sound slams back, it
 // screams and the camera is shaken
