@@ -1,0 +1,4 @@
+#!/bin/sh
+# Sculta CLI, pinned to the version tools/studio.mjs and the README use.
+# The first run downloads the ~1 MB WASM package from npm; later runs use the npx cache.
+exec npx --yes --package=sculta-3d@0.4.7 sculta "$@"

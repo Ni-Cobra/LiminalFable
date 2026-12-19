@@ -111,6 +111,11 @@ keep it that way, and run a memory watchdog around long headless sessions.
 
 Audio cannot be verified headlessly beyond "no errors"; say so rather than claiming it sounds right.
 
+To look at a single model (a piece of furniture in `src/models.js`) or to sketch a new one, use
+Sculta rather than the browser: `.agents/skills/sculta/preview desk 2 1 0.8 out.png` renders it from
+four sides in milliseconds on the CPU. Read `.agents/skills/sculta/SKILL.md` first. Sculta is a design
+aid only: the game still ships no mesh files.
+
 ## Map of the code
 
 | File | Role |
