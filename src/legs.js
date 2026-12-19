@@ -40,6 +40,7 @@ export class Legs {
     this.twist = new Joint();
     this.shift = new Joint();
     this.rise = new Joint();
+    this.sag = new Joint();
     this.pelvis = point();
   }
 
@@ -47,6 +48,7 @@ export class Legs {
     this.twist.reset(p.yaw);
     this.shift.reset(0);
     this.rise.reset(0);
+    this.sag.reset(0);
     this.ax = this.az = this.brace = this.sway = this.running = 0;
     this.swing = null;
     this.next = this.count = 0;
@@ -225,6 +227,7 @@ export class Legs {
     this.rise.x = clamp(this.rise.x, -.135, .045);
     offset(this.pelvis, p, this.twist.x, side, .934 + this.rise.x, 0);
     this.pelvis.y += p.camFeet - p.y + p.bob;
+    const stand = this.pelvis.y;
     // A fixed ankle limits pelvis height. Solve both constraints before
     // bending either knee. If a stair has put the old support entirely
     // out of reach, unload that foot instead of dragging it up the riser.
@@ -240,6 +243,26 @@ export class Legs {
       }
       else this.pelvis.y -= Math.max(0, excess);
     }
+    // The planted leg cannot stretch, so a drop is taken at once. When
+    // that foot leaves the ground the knees straighten over a moment,
+    // from the pelvis's current velocity, instead of in one substep.
+    let drop = stand - this.pelvis.y;
+    // Sink into the coming heel strike as the swing foot comes down, so
+    // a long or wide step does not pull the hips down on contact. Judge
+    // the reach from where the hip will be when the heel arrives.
+    const f = this.swing;
+    if (f) {
+      const u = unit(f.age/this.period), ahead = this.period*(1-u);
+      offset(f.hip, this.pelvis, this.twist.x, f.side*.09, -f.side*side*.17, 0);
+      const x = f.hip.x + p.vx*ahead - f.target.x, z = f.hip.z + p.vz*ahead - f.target.z;
+      const span = Math.sqrt(Math.max(0, (THIGH + SHIN - .0002)**2 - x*x - z*z));
+      const reach = stand - f.side*side*.17 - f.target.y - span;
+      drop = Math.max(drop, clamp(reach, 0, .115) * smooth(u));
+    }
+    const sag = this.sag, was = sag.x;
+    sag.drive(dt, drop, 30, 1);
+    if (sag.x < drop) { sag.v = (drop - was) / dt; sag.x = drop; }
+    this.pelvis.y = stand - sag.x;
     for (const f of this.feet) {
       offset(f.hip, this.pelvis, this.twist.x, f.side*.09, -f.side*side*.17, 0);
       bend(f.hip, f.knee, f.ankle, THIGH, SHIN, -Math.sin(f.yaw), 0, -Math.cos(f.yaw));

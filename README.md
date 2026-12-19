@@ -95,8 +95,10 @@ The neck leads the torso. Small glances can leave the feet in place. A big turn 
 
 Movement keys request a pace and direction. In `src/legs.js` a 74 kg body accelerates and brakes
 through its supporting foot. The other foot aims ahead, checks the floor and takes the load
-at contact. Running includes time with both feet off the ground. Each footfall carries its
-own position-dependent floor finish, water depth and impact strength into the audio system.
+at contact. The hips sink into each heel strike and straighten on a spring when a foot
+lifts, so nothing in the body jumps. Running includes time with both feet off the ground.
+Each footfall carries its own position-dependent floor finish, water depth and impact
+strength into the audio system.
 
 `src/handheld.js` models the spine, neck, arms and two grips. Their unequal travel turns and
 rolls the case. `src/kinematics.js` solves the knees and elbows with fixed bone lengths.

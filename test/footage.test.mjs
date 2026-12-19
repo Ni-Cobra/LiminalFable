@@ -142,6 +142,23 @@ for (let i = 0; i < 160; i++) {
 }
 close(stairs.y, 1.6);
 
+// The hips never jump. A planted leg pulls them down at once, but they sink
+// ahead of each heel strike and straighten on a spring when a foot lifts:
+// walking through quarter turns, sprinting through half turns, up stairs.
+const steps = (x,z) => ({ ...flat, C: [5], F: [Math.min(1.6,Math.max(0,(-z-3)*.2))] });
+for (const [cell, keys, turn] of [[undefined, { KeyW: true }, Math.PI/2],
+  [undefined, { KeyW: true, ShiftLeft: true }, Math.PI], [steps, { KeyW: true }, 0]]) {
+  const p = walker(cell), legs = p.body.legs;
+  let last = legs.pelvis.y - p.camFeet;
+  for (let i = 0; i < 720; i++) {
+    if (turn && i % 180 === 90) p.body.mouse((i % 360 === 90 ? 1 : -1) * turn/SENSITIVITY, 0);
+    p.update(1/120, keys);
+    const y = legs.pelvis.y - p.camFeet;
+    assert.ok(Math.abs(y-last) < .03, `pelvis moved ${(y-last).toFixed(3)} m in one substep`);
+    last = y;
+  }
+}
+
 // A 180° pivot at rest needs steps. The camera and shoulders turn
 // ahead of the feet, and both feet have to settle before the next move.
 const pivot = walker(), body = pivot.body;

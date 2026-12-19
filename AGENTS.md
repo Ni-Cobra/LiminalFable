@@ -23,7 +23,9 @@ Read this before changing anything; most "obvious improvements" violate one of t
    dark in pulses after 10 s and your own body in your ears. Transitions are physical
    (you fall; you climb) and fade through black or white. There is exactly one creature (see
    "The thing"); it is never explained, never shown on a HUD, and being caught simply ends the
-   footage.
+   footage. The camera is held by someone: mouse and keys are wishes passed to a simulated body,
+   never the camera itself, and what you see is a camcorder's tape, never a clean render (see
+   "The operator and the tape").
 3. **Never author a level by hand.** Everything derives from `(seed, coordinates)` through hashes.
    New content means a new archetype or a new rule, never a placed room.
 4. **Not boring, not repetitive.** Variety comes from zone archetypes, height (stairs, terraces,
@@ -67,7 +69,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
 ```
 node serve.mjs            # http://localhost:5173 (ES modules + worker need http, not file://)
 node serve.mjs --debug    # ... with the debug tools in the page (M x-ray, C noclip, ←/→ level)
-npm test                  # generator, route finder and encounter-fairness checks (must stay green)
+npm test                  # generator, meshes, operator / tape / footsteps, route finder, encounter fairness (must stay green)
 npm run dist              # copies the game into dist/
 node test/gen.test.mjs 14 2,3                           # larger radius, only levels 2 and 3
 node test/gen.test.mjs dump <level> <bi> <bj> [seed]    # ASCII map of the zone at a block
@@ -76,6 +78,7 @@ node test/gen.test.mjs dump <level> <bi> <bj> [seed]    # ASCII map of the zone 
                                                         # floor depths instead, TRAPS=1 marks trap footprints)
 node test/gen.test.mjs find <level> <archetype> [seed]  # blocks where an archetype occurs
 node test/nav.test.mjs [radius]                         # nav.js finds a route between every pair of portals
+node test/footage.test.mjs                              # the operator's body, the tape chain, footstep waveforms
 node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels]   # simulated encounters
 VERBOSE=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 4 0  # ... one line per encounter
 ```
@@ -94,7 +97,7 @@ shown anywhere.
 URL params: `?seed=N` fixes the world (and every "next footage" after a death; without it each
 tape is a new world), `?level=0..3` picks the level, `?monster=0` keeps the creature away,
 `?debug=1` plays without pointer lock and is meant for automation. `window.__game` exposes
-`state, player, chunks, audio, keys, logic, monster, voice, TUNE, camera, renderer, scene, post,
+`state, player, handheld, chunks, audio, keys, logic, monster, voice, TUNE, camera, renderer, scene, post,
 canvas, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), finish(), summon(dist, behind),
 pause(), restart()`. `summon` puts the creature in front of (or behind) the player; it still has
 to be looked at before it chases.
@@ -129,19 +132,26 @@ aid only: the game still ships no mesh files.
 | `src/chunkgen.js` | Per-block light baking (per storey) and meshing into typed arrays. Pure. |
 | `src/worker.js` | Thin worker shell around the two files above. |
 | `src/chunks.js` | Main-thread streaming of blocks (radius 5), mesh creation, cell lookup for collision. Falls back to main-thread generation if the worker fails. |
-| `src/player.js` | Circle-vs-cells walker: slide, step up ≤ 0.32 m, fall, wade, swim (in deep water it sinks unless Space is held, which swims it up and keeps it at the surface; hauls itself out onto an edge it swims into; never rises into a ceiling), the breath clock (`held`, `BREATH`), footstep / stroke / breath / splash / climb / dive / bubbles / surface events; picks the storey it has room in. `boost` scales speed (fear, during a chase). |
+| `src/player.js` | Circle-vs-cells walker, advanced in substeps of at most 1/120 s (`update` → `advance`): slide, step up ≤ 0.32 m, fall, wade, swim (in deep water it sinks unless Space is held, which swims it up and keeps it at the surface; hauls itself out onto an edge it swims into; never rises into a ceiling), the breath clock (`held`, `BREATH`), stroke / breath / splash / climb / dive / bubbles / surface events (footsteps come from `legs.js`); picks the storey it has room in. Keys never set its velocity: `body.legs.drive` pushes it through the stance foot, and a wall takes the normal impulse (`legs.hit`). `body` is the operator (`handheld.js`); `eyeY()` is the lens height. `boost` scales speed and leg force (fear, during a chase). |
+| `src/handheld.js` | The operator (`Handheld`, `player.body`, `__game.handheld`): owns the gaze (`aim`) and the legs; spine, neck, two arms and two grips as driven joints, whose unequal travel turns and rolls the case (`rotation`) and places the lens (`lens`, within 5 cm sideways and about 10 cm ahead of the player's centre); breathing, effort, tremor (`shake`: fear), and impulses from steps, landings, strokes and climbs. Exposes `turn`, `brake`, `rub`, `effort`, `impact` for the handling sounds; `release` carries the wrists' momentum into the wrench at a catch (or lets the grip go slack when drowned); `view(camera)` poses the camera. |
+| `src/aim.js` | Mouse travel → gaze target (`SENSITIVITY`); each axis follows a minimum-jerk quintic (`Reach`) retargeted from its current angle, velocity and acceleration whenever more travel arrives, its duration growing with distance: a 1° correction takes about 0.05 s, a 180° swipe about 0.34 s (0.38 s through the wrists). |
+| `src/legs.js` | Reduced biped (74 kg): keys ask for a pace and the stance foot supplies a limited, slowly developing ground force (more for braking and cutting); the swing foot aims ahead, probes the floor (`place`: its own storey, finish and water depth, carried into its `step` event) and plants on time; a run has a flight phase; the pelvis is held down by the planted legs (at once, since bone cannot stretch), sinks ahead of a long step and straightens on a spring (`sag`); knees by `bend`. |
+| `src/kinematics.js` | Allocation-free helpers for the operator: `Joint` (one driven, damped degree of freedom), `bend` (two-bone IK with a pole; never stretches bone), `offset`, `wrap`, `clamp`. |
 | `src/nav.js` | Time-sliced A* over 2×2 footprints. Walking (default): either storey, the same walk (and swim) model as the generator test, swum steps costing 1/`SWIM_SPEED`, plus straight-line walkability (the test's scripted players use it). Flying (`{ fly: true }`, the creature): bands of air at least `GAP` tall, starting at the water surface where there is water, plus `bandAt` / `fits` / `flyLine`, which judge a body by the cells it really overlaps. |
 | `src/monster.js` | The creature: spawning, stalk / chase state machine (`TUNE` holds every number), camping over a diver (`camp`, inside the chase), floating body and the darkness around it, 12 procedural legs up to 7 m (foot placement by ray casts onto floor, wall, ceiling or the water surface, three-bone IK), sight tests for every part of it, the catch lunge. |
 | `src/voice.js` | The creature's voice: three synthesised throats (one far below) fed random gestures (never a fixed pattern), overdrive, delay-line pitch shifters, a comb and a long reverb of its own; rattle / croak / skitter cues, leg ticks (a plop on water), the dry last scream (`kill`); while it camps, a quieter register (`wait`: moan, murmur, coo, whine, hum, long inhale, wet clicks and taps). |
 | `src/materials.js` | World and water shaders, per-level look (`LOOK`; `sky` makes the SKY layer self-lit; `clear` is also the far fog), the fade to it with distance (`FAR`), the darkness the creature carries (`uDark`, `uFeet`), the baths' way out (`uGlow`: the bottom of the nearest exit pools is pure light, through water and fog; `uMilk`: how far down into that white the eye is, the water's fog turning white). |
 | `src/textures.js` | Paints the 24-layer array texture per level (only the current level's is kept alive). |
-| `src/post.js` | HDR target → bloom → grade, grain, vignette, tone map; fear (`uFear`: lens, fringe, the picture going dark in waves); out of breath (`uBreath`: dark pulses closing in from the edges); under water the picture goes green, except lights too bright to look at and the white of the baths' way out (`uMilk`). |
-| `src/audio.js` | All ambient sound (WebAudio synthesis), footsteps and swimming, the mall's music (`muzak` / `mnote`), the heartbeat, and the tape cut when you are caught. Under water the master is low-passed; your own body (dive, bubbles, `strain`, `drown`) goes round that on the `body` bus. |
+| `src/post.js` | HDR target → bloom → contact shading → the camera (`final`: barrel distortion, shutter blur reprojected from depth and the previous view, focus, sensor noise in linear light before gain (`PICKUP`), auto iris / white balance / focus from `METER`, video transfer with knee and clip, a little of the previous field kept in still areas) → the tape (`RECORD`, at 576 lines whatever the screen) → display. Fear (`uFear`: lens, fringe, the picture going dark in waves); out of breath (`uBreath`: dark pulses closing in from the edges); under water the picture goes green, except lights too bright to look at and the white of the baths' way out (`uMilk`). `cut()` drops motion and meter history: call it after any teleport or level load. |
+| `src/tape.js` | GLSL for the camcorder: `METER` (a 1×1 ping-pong: exposure, white balance and focus, each with its own lag), `PICKUP` (photon and read noise, per field, interlaced), `RECORD` (PAL-style tape: separate luma and chroma bandwidths, chroma delay, bleed and phase error, peaking rim, line jitter, head switching at the bottom, dropouts). |
+| `src/audio.js` | All ambient sound (WebAudio synthesis), footsteps (per shoe, from its own floor and water depth) and swimming, the mall's music (`muzak` / `mnote`), the heartbeat, and the tape cut when you are caught. Everything on `master` goes through the camcorder's microphone (EQ, preamp, slow auto level: `mic`); the operator's handling (`handling`: strap and case rub, sleeve, breath after running, grip knocks on a hard stop) is close and dry, and `quietHands` silences it whenever the simulation stops. Under water the master is low-passed; your own body (dive, bubbles, `strain`, `drown`) goes round that on the `body` bus. |
+| `src/footsteps.js` | `footfall` writes one mono buffer per step: heel and forefoot contacts, sole slap, the floor's modes (`floors`: hard, lino, carpet, wood, metal, asphalt, grass), slip friction and grit; returns its reverb send. |
 | `src/devtools.js` | Debug tools (`serve.mjs --debug` only): x-ray of the creature and exits, noclip, level skipping. |
-| `src/main.js` | Boot, input, pause rules, level switching (you arrive looking the way you were, unless the start says which way: `face`), exit triggers, fades, the white of the baths' way out (`updateWhite`), chase effects (lights, lens, heartbeat), breath (pulses, drowning), death and "next footage", per-frame glue. |
+| `src/main.js` | Boot, input (mouse travel goes to `handheld.mouse`, never to yaw), pause rules, level switching (you arrive looking the way you were, unless the start says which way: `face`), exit triggers, fades, the white of the baths' way out (`updateWhite`), chase effects (lights, lens, heartbeat), breath (pulses, drowning), death and "next footage", per-frame glue. The camera is posed from the operator before the creature's sight tests, so it reacts to the view you get. |
 | `test/gen.test.mjs` | Walkability analysis of generated zones, both storeys, upstairs portals included (each must have a way down, and a way up to it if it is entered from this side: `up`, `from`); no ceiling over deep water lower than a swimmer's head; on level 1, a real Player sinking into every exit pool nearby must get out before `BREATH[0]`. |
 | `test/nav.test.mjs` | nav.js agrees with the generator: routes between all portals (from an upstairs portal that is only a way out, rather than to it), only legal steps. |
-| `test/monster.test.mjs` | Simulated encounters with scripted players (ignore / freeze / walk / flee, and on level 1 dive; all but ignore wander, mostly onward, until they see something of it; walkers turn their back the moment it is spotted; all hold Space in deep water, except a diver going under) against the real Player and Monster; checks the fairness rules, and that it camps over divers (who drown if they stay down, and are caught if they come up under it; `plunge` makes sure of those cases with a diver already in deep water when the chase starts), and that diving into the level 1 exit pool with it after you still gets you out. |
+| `test/footage.test.mjs` | The operator: turns at 20–144 fps (arrival time, overshoot, a retarget keeps the wrists' momentum), pitch limits, cadence and a run's flight phase, planted feet that never slide, fixed bone lengths, stopping distance, walls, each shoe's own floor at a seam, smooth stairs, hips that never jump, a pivot led by neck then spine then hips, the catch wrench taking the short way round. The tape chain without a GPU (no pass samples its own target, `cut` drops history). Footstep waveforms (finite, decaying, surfaces distinct). |
+| `test/monster.test.mjs` | Simulated encounters with scripted players (ignore / freeze / walk / flee, and on level 1 dive; all but ignore wander, mostly onward, until they see something of it; walkers turn their back the moment it is spotted; all hold Space in deep water, except a diver going under) against the real Player and Monster, seen through the real operator's lens (they turn by mouse travel, with the same delay as you, and move with the body's inertia); checks the fairness rules, and that it camps over divers (who drown if they stay down, and are caught if they come up under it; `plunge` makes sure of those cases with a diver already in deep water when the chase starts), and that diving into the level 1 exit pool with it after you still gets you out. |
 | `test/lib/` | `three-loader.mjs` (lets Node import `three` from vendor/), `cells.mjs` (Chunks-style cell lookup straight from the generator). |
 
 ## The four levels
@@ -321,6 +331,36 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   one, if a diver who stays down does not drown or one who comes up under it is not caught, or if
   any fairness rule breaks. It also reports how often a creature seen only by a leg got its body
   on screen before it came.
+
+## The operator and the tape
+
+The player is someone holding a camcorder, and the picture is what that camcorder recorded.
+
+- **Input is a wish, never a pose.** Mouse travel moves a gaze target (`aim.js`); movement keys
+  ask the legs for a pace (`legs.js`). The camera pose comes out of the body: legs → pelvis →
+  spine → neck → arms → grips → case (`handheld.js`). Nothing may write the camera or the player's
+  velocity directly in play (level loads, teleports, noclip and the catch wrench are the only
+  exceptions).
+  "Snappier" controls are a regression: small corrections still land at once, a 180° takes
+  about 0.38 s, and `test/footage.test.mjs` holds those numbers at 20–144 fps.
+- **One clock.** The walker, the legs and the operator advance together in substeps of at most
+  1/120 s (`Player.update`). Integrate in `advance`, never once per frame, or the feel changes
+  with the frame rate.
+- **Nothing jumps.** Every joint is a driven spring (`Joint`) or a solved chain with fixed bone
+  lengths (`bend`); a hard constraint that can let go (a foot lifting) must hand its velocity to a
+  spring, not snap (see `sag`). A pop in the skeleton reaches the camera filtered, but it still
+  reads as a mechanical hitch.
+- **Sight goes through the lens.** The creature's sight tests and the encounter test use the
+  pose about to be drawn. Keep lens travel to a few centimetres: when the lens swayed sideways,
+  the estate's doorways let a runner see round a corner early and one escape became a catch.
+- **Noise belongs to the sensor.** Grain enters in linear light before gain, white balance and
+  clipping (`PICKUP`), dark areas noisier than bright ones; it is never laid over the finished
+  image. The tape's bandwidth is fixed in lines (576), not screen pixels.
+- **Discontinuities are cuts.** After `player.spawn` call `handheld.reset(player)`, and after
+  any teleport or level load `post.cut()`, or the shutter blur and the iris see a jump as motion.
+- **The microphone is in the case.** Handling sounds go to `master` dry (no room reverb) and
+  stop (`quietHands`) whenever the simulation does: pause, catch, drowning, level change, noclip.
+  Footsteps take the floor under the landing shoe (its `step` event), not under the hips.
 
 ## Rules that keep it safe
 
