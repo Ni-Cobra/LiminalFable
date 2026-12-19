@@ -63,9 +63,18 @@ Each level hides a rare way out. Listen for it. Pausing works, mostly.
   `src/reflection.js` traces the view through the cells to find visible water and polished
   floors. It mirrors static scenery at up to four heights, so several pools in a cascade
   can reflect their lights together. The creature stays out of the mirrors to avoid giving it away.
-  `src/post.js` adds depth-based contact shadows, bloom and the footage effects.
-- `src/audio.js` — synthesised ambience, footsteps per surface, distant events, the mall's music
-  and the exit cue.
+  `src/post.js` adds depth-based contact shadows and bloom before recording the picture.
+- `src/player.js` advances the operator, collisions and water in steps of at most 1/120 s.
+  The creature tests visibility from the lens between the operator's hands.
+- `src/post.js` and `src/tape.js` simulate a PAL camcorder. The iris, white balance and focus
+  follow the scene at different speeds. Camera motion during the shutter interval comes from
+  the depth buffer and the previous view. Photon and read noise enter before gain, white balance
+  and clipping. A little of the previous field survives in still areas. The tape uses 576 active lines, staggered exposures
+  at 50 fields per second, separate brightness and colour bandwidths, line jitter, dropouts
+  and head switching. The game keeps the screen's aspect ratio and refresh rate.
+- `src/audio.js` synthesises ambience, swimming, distant events, the mall's music and exit cues.
+  The microphone picks up the case, strap and operator as well as the room. `src/footsteps.js`
+  synthesises heel and forefoot impacts, surface resonance and friction for each step.
 - `src/monster.js`, `src/nav.js`, `src/voice.js` — the creature: a floating body that carries a
   darkness with it, whose twelve legs (up to 7 m) find their own footing on floors, walls and
   ceilings (procedural foot placement and IK), route finding through the air it can fly in, and
@@ -77,6 +86,36 @@ Each level hides a rare way out. Listen for it. Pausing works, mostly.
 
 Debug: `?seed=1234` fixes the world, `?level=0..3` picks the level, `?monster=0` keeps the
 creature away, `?debug=1` skips the pointer lock (and exposes `window.__game`).
+
+## The camera operator
+
+Mouse travel sets a target in `src/aim.js`. A minimum-jerk trajectory carries the gaze there.
+Moving the target partway through a turn preserves the current velocity and acceleration.
+The neck leads the torso. Small glances can leave the feet in place. A big turn needs a pivot.
+
+Movement keys request a pace and direction. In `src/legs.js` a 74 kg body accelerates and brakes
+through its supporting foot. The other foot aims ahead, checks the floor and takes the load
+at contact. Running includes time with both feet off the ground. Each footfall carries its
+own position-dependent floor finish, water depth and impact strength into the audio system.
+
+`src/handheld.js` models the spine, neck, arms and two grips. Their unequal travel turns and
+rolls the case. `src/kinematics.js` solves the knees and elbows with fixed bone lengths.
+This is a reduced model. A single collision hull keeps the walker inside the world, and
+individual limbs have no collision shapes. With `?debug=1`, inspect `__game.player.body` for the
+joint positions, support loads, gaze target and lens pose.
+
+The design draws on [Flash and Hogan's work on reaching](https://graphics.cs.cmu.edu/nsp/course/15-464/Fall05/papers/flashHogan.pdf),
+[SIMBICON's stance and swing control](https://people.cs.ubc.ca/~van/papers/2007-siggraph-simbicon.pdf),
+[physical first-person cameras](https://www.cs.ucr.edu/rgl/papers/physcam.pdf) and
+[Foi et al. on sensor noise](https://pubmed.ncbi.nlm.nih.gov/18784024/).
+
+## Check the recording
+
+`node test/footage.test.mjs` checks turns at 20–144 fps, stopping distance, foot contacts,
+limb lengths, wall collisions, generated shoe waveforms and recording history across cuts.
+It runs as part of `npm test`. For a listening check, walk the mall concourse and turn into a
+shop. Listen for changes underfoot, the strap catching on a fast stop and the room coming
+back up when you hold still.
 
 ## Check the models
 

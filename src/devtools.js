@@ -69,6 +69,7 @@ export class DevTools {
     const yaw = p.yaw, pitch = p.pitch;
     if (this.fits(p.x, p.y, p.z)) { p.spawn({ x: p.x, y: p.y, z: p.z, yaw, falling: true }); p.pitch = pitch; }
     else this.g.tp(p.x, p.z, yaw, pitch);
+    p.body.reset(p);
   }
   fits(x, y, z) {
     const ch = this.g.chunks, c = ch.cell(Math.floor(x / 0.5), Math.floor(z / 0.5));
@@ -89,7 +90,7 @@ export class DevTools {
     p.x += (-sy * cp * f + cy * s) * v;
     p.z += (-cy * cp * f - sy * s) * v;
     p.y += (sp * f + u) * v;
-    p.vy = 0; p.camFeet = p.y; p.bob = 0; p.under = false; p.speed = 0;
+    p.vy = 0; p.camFeet = p.y; p.body.lens.y = p.y + 1.62; p.bob = 0; p.under = false; p.speed = 0;
     p.events.length = 0;
   }
 

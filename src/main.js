@@ -32,7 +32,8 @@ const post = new Post(renderer);
 const worldMat = makeWorldMaterial(), waterMat = makeWaterMaterial();
 const chunks = new Chunks(scene, worldMat, waterMat);
 post.reflection = new Reflection(chunks);
-const player = new Player(chunks);
+const player = new Player(chunks, Math.random()*100);
+const handheld = player.body;
 const audio = new GameAudio();
 const monster = new Monster(scene, chunks, worldMat.uniforms);
 monster.enabled = params.get('monster') !== '0';
@@ -95,9 +96,8 @@ window.addEventListener('mousedown', () => { if (state.loose) enter(); });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 document.addEventListener('mousemove', (e) => {
-  if (state.mode !== 'play' || (document.pointerLockElement !== canvas && !state.loose)) return;
-  player.yaw -= e.movementX * 0.0021;
-  player.pitch = Math.max(-1.5, Math.min(1.5, player.pitch - e.movementY * 0.0021));
+  if (state.mode !== 'play' || state.loading || (document.pointerLockElement !== canvas && !state.loose)) return;
+  handheld.mouse(e.movementX, e.movementY);
 });
 function enter() {
   if (state.mode !== 'menu' && state.mode !== 'play') return;
@@ -127,6 +127,7 @@ function pause() {
   }
   state.mode = 'menu'; menuEl.classList.remove('hidden'); audio.suspend(true);
   for (const k in keys) keys[k] = false;
+  handheld.aim.reset(player);
   skip.n = 0;
 }
 // ... and it is not a fade back in: the picture is simply there again, the sound slams back, it
@@ -146,7 +147,7 @@ async function loadLevel(level, view = null) {   // view: { yaw, pitch } to keep
   if (!texs[level]) texs[level] = buildTextureArray(level, renderer);
   applyLook(level, worldMat, waterMat, texs[level]);
   const k = LOOK[level], u = post.final.uniforms;
-  u.uExposure.value = k.exposure; u.uGrain.value = k.grain; u.uTint.value.set(...k.tint); u.uBloom.value = k.bloom;
+  u.uExposure.value = k.exposure; u.uNoise.value = k.noise; u.uTint.value.set(...k.tint); u.uBloom.value = k.bloom;
   renderer.setClearColor(new THREE.Color(...k.clear), 1);
   logic = new World(level, SEED);
   exitCache.clear();
@@ -158,9 +159,13 @@ async function loadLevel(level, view = null) {   // view: { yaw, pitch } to keep
   player.spawn(start);
   if (view) { if (!start.face) player.yaw = view.yaw; player.pitch = view.pitch; }   // (a start inside somewhere faces its way out)
   if (DEBUG && params.has('pitch')) player.pitch = +params.get('pitch');
+  handheld.reset(player);
   await new Promise((res) => {
     const iv = setInterval(() => { if (chunks.readyAround(player.x, player.z, 1)) { clearInterval(iv); res(); } }, 40);
   });
+  camera.position.set(player.x, player.eyeY(), player.z);
+  camera.rotation.set(player.pitch, player.yaw, 0);
+  post.cut();
   state.loading = false;
 }
 
@@ -250,14 +255,14 @@ function updateSense() {
 
 // what each level's floor layers sound like underfoot (anything not listed is hard)
 const SURFACE = [
-  { 0: 'carpet', 1: 'carpet', 10: 'carpet' },
+  { 0: 'carpet', 1: 'carpet', 7: 'lino', 10: 'carpet' },
   {},
-  { 6: 'carpet', 14: 'wood', 10: 'metal', 13: 'metal' },
-  { 0: 'asphalt', 14: 'asphalt', 16: 'asphalt', 7: 'grass', 12: 'grass', 13: 'carpet', 19: 'wood', 6: 'wood' },
+  { 3: 'lino', 6: 'carpet', 14: 'wood', 10: 'metal', 13: 'metal' },
+  { 0: 'asphalt', 14: 'asphalt', 16: 'asphalt', 7: 'grass', 12: 'grass', 13: 'carpet', 19: 'wood', 22: 'lino' },
 ];
-function surfaceKind() {
-  if (player.waterDepth > 0.03) return 'water';
-  return SURFACE[state.level][player.surface] || 'hard';
+function surfaceKind(surface = player.surface, depth = player.waterDepth) {
+  if (depth > 0.03) return 'water';
+  return SURFACE[state.level][surface] || 'hard';
 }
 
 function finish() {
@@ -272,8 +277,8 @@ function finish() {
 // ---------------------------------------------------------------- the thing
 // where a sound at (x, z) is, relative to the way the player faces
 function rel(x, z) {
-  const dx = x - player.x, dz = z - player.z, d = Math.hypot(dx, dz) || 1;
-  return { d, pan: (dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / d, front: (-dx * Math.sin(player.yaw) - dz * Math.cos(player.yaw)) / d };
+  const dx = x - camera.position.x, dz = z - camera.position.z, d = Math.hypot(dx, dz) || 1;
+  return { d, pan: (dx * Math.cos(camera.rotation.y) - dz * Math.sin(camera.rotation.y)) / d, front: (-dx * Math.sin(camera.rotation.y) - dz * Math.cos(camera.rotation.y)) / d };
 }
 function monsterEvents() {
   for (const ev of monster.events) {
@@ -290,6 +295,7 @@ function monsterEvents() {
 function caught() {
   if (state.mode !== 'play') return;   // (the water had you first)
   state.mode = 'caught'; state.caughtT = 0;
+  audio.quietHands();
   const dx = monster.x - player.x, dz = monster.z - player.z;
   player.yaw = Math.atan2(-dx, -dz);
   player.pitch = Math.max(-1.2, Math.min(1.2, Math.atan2(monster.by - player.eyeY(), Math.hypot(dx, dz))));
@@ -311,6 +317,7 @@ function die() {
 // when it has you, only without it (no scream: the tape just stops)
 function drown() {
   state.mode = 'caught'; state.caughtT = 0; state.drowned = true;
+  audio.quietHands();
   audio.drown();
 }
 // the next tape: another world, from the beginning
@@ -372,10 +379,13 @@ function frame(now) {
   if (playing) {
     state.played += dt;
     player.boost += ((monster.chasing ? TUNE.playerBoost : 1) - player.boost) * Math.min(1, dt * 4);   // fear is fast
-    if (dev && dev.noclip) dev.fly(dt, keys); else player.update(dt, keys);
+    if (dev?.noclip) {
+      handheld.aim.advance(dt, player);
+      dev.fly(dt, keys);
+    } else player.update(dt, keys, monster.threat ** 2 * .011 + fear.jolt ** 2 * .09);
     const kind = surfaceKind();
     for (const ev of player.events) {
-      if (ev.type === 'step') audio.step(kind, ev.run, ev.left, player.waterDepth);
+      if (ev.type === 'step') audio.step(surfaceKind(ev.surface, ev.depth), ev.run, ev.left, ev.depth, ev.force);
       else if (ev.type === 'land') audio.land(kind === 'water' ? ev.v * 0.35 : ev.v, kind);
       else if (ev.type === 'splash') audio.splash(ev.v);
       else if (ev.type === 'swimIn') audio.slipIn(ev.v);
@@ -411,6 +421,26 @@ function frame(now) {
 
   updateWhite(dt, ex.e);
 
+  // camera: a wider lens when running for your life, and it shakes when the thing is close (and
+  // hard, for a moment, when a pause is torn away)
+  const fovT = 72 + monster.panic * (4 + (player.speed > 4 ? 6 : 0));
+  fear.fov += (fovT - fear.fov) * Math.min(1, dt * 4);
+  if (Math.abs(camera.fov - fear.fov) > 0.02) { camera.fov = fear.fov; camera.updateProjectionMatrix(); }
+  if (state.mode === 'play') fear.jolt = Math.max(0, fear.jolt - dt * 1.6);
+  if (dev?.noclip) {
+    audio.quietHands();
+    camera.position.set(player.x, player.eyeY(), player.z);
+    camera.rotation.set(player.pitch, player.yaw, 0);
+  } else if (state.mode === 'caught') {
+    handheld.release(dt, player, state.drowned);
+    handheld.view(camera);
+  } else if (playing) {
+    handheld.view(camera);
+    audio.handling(dt, handheld, player);
+  }
+  // Sight tests and reflections use the pose we are about to draw.
+  camera.updateMatrixWorld();
+
   // the thing: it is not there while a level is changing, and does not turn up beside the way out
   if (playing && logic && !(dev && dev.noclip)) {   // (it waits while a debugger flies about)
     const quiet = state.switching || state.arriving || state.fade > 0.3 || extraFade > 0 || player.frozen;
@@ -443,15 +473,6 @@ function frame(now) {
     if (monster.panic > 0.3 && playing) { audio.tick(0.7 * monster.panic); flick.next = Math.min(flick.next, 0.2); }
   }
 
-  // camera: a wider lens when running for your life, and it shakes when the thing is close (and
-  // hard, for a moment, when a pause is torn away)
-  const fovT = 72 + monster.panic * (4 + (player.speed > 4 ? 6 : 0));
-  fear.fov += (fovT - fear.fov) * Math.min(1, dt * 4);
-  if (Math.abs(camera.fov - fear.fov) > 0.02) { camera.fov = fear.fov; camera.updateProjectionMatrix(); }
-  if (state.mode === 'play') fear.jolt = Math.max(0, fear.jolt - dt * 1.6);
-  const shake = state.mode === 'caught' ? 0.05 : monster.threat * monster.threat * 0.011 + fear.jolt * fear.jolt * 0.09;
-  camera.position.set(player.x, player.eyeY(), player.z);
-  camera.rotation.set(player.pitch + (Math.random() - 0.5) * shake, player.yaw + (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake * 0.6);
   const tsec = state.time;
   worldMat.uniforms.uTime.value = tsec; waterMat.uniforms.uTime.value = tsec;
   worldMat.uniforms.uFlick.value = flick.v;
@@ -503,12 +524,11 @@ function frame(now) {
   }
 
   if (audio.ctx && logic && !state.loading) {
-    const e = ex.e, dx = e.x - player.x, dz = e.z - player.z, d = Math.hypot(dx, dz) || 1;
+    const e = ex.e, source = rel(e.x, e.z);
     const depth = state.level <= 1 ? Math.max(0, e.base - player.y) : 0;   // (down the pit, down to the light)
     audio.update(dt, {
       exitDist: Math.max(0, ex.d - depth * 0.5),
-      exitPan: (dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / d,
-      exitFront: (-dx * Math.sin(player.yaw) - dz * Math.cos(player.yaw)) / d,
+      exitPan: source.pan, exitFront: source.front,
       lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear, music: sense.music,
       under, swim: player.swimming, fall: player.grounded ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
     });
@@ -552,13 +572,13 @@ function tp(x, z, yaw, pitch = 0) {
       if (ff > 5000 || c.C[chunks.ci] - ff < 2 || (f !== null && Math.abs(ff - f) > 0.01)) { ok = false; break; }
       f = ff;
     }
-    if (ok) { player.spawn({ x: (gx + dx + 0.5) * CELL, z: (gz + dz + 0.5) * CELL, y: f, yaw: yaw ?? player.yaw, falling: false }); player.pitch = pitch; return true; }
+    if (ok) { player.spawn({ x: (gx + dx + 0.5) * CELL, z: (gz + dz + 0.5) * CELL, y: f, yaw: yaw ?? player.yaw, falling: false }); player.pitch = pitch; handheld.reset(player); post.cut(); return true; }
   }
   return false;
 }
 if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, state, levels: LEVELS.length, loadLevel, tp, seed: () => SEED });
 window.__game = {
-  state, player, chunks, audio, keys, sense, monster, voice, TUNE, camera, renderer, scene, post, canvas,
+  state, player, handheld, chunks, audio, keys, sense, monster, voice, TUNE, camera, renderer, scene, post, canvas,
   get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,
   // put the thing `dist` metres ahead of (or behind) the player; it still has to be looked at
   summon: (dist, behind) => monster.summon({ player, camera }, dist, behind),

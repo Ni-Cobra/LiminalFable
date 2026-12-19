@@ -21,7 +21,8 @@
 import * as THREE from 'three';
 import { World, LEVELS } from '../src/worldgen.js';
 import { LOOK } from '../src/materials.js';
-import { Player, BREATH } from '../src/player.js';
+import { SENSITIVITY } from '../src/aim.js';
+import { Player, BREATH, RISE } from '../src/player.js';
 import { CELL, SWIM } from '../src/genlib.js';
 import { Monster, TUNE } from '../src/monster.js';
 import { Nav } from '../src/nav.js';
@@ -42,7 +43,7 @@ class Sim {
     this.level = level;
     this.world = new World(level, seed);
     this.cells = new Cells(this.world);
-    this.player = new Player(this.cells);
+    this.player = new Player(this.cells, seed % 100);
     this.keys = {};
     this.cam = new THREE.PerspectiveCamera(72, 16 / 9, 0.06, 260);
     this.cam.rotation.order = 'YXZ';
@@ -58,8 +59,9 @@ class Sim {
     const p = this.player, m = this.monster;
     p.boost += ((m.chasing ? TUNE.playerBoost : 1) - p.boost) * Math.min(1, DT * 4);
     this.keys.Space = !this.diving;
-    p.update(DT, this.keys);
-    this.cam.position.set(p.x, p.eyeY(), p.z); this.cam.rotation.set(p.pitch, p.yaw, 0); this.cam.updateMatrixWorld();
+    p.update(DT, this.keys, m.threat * m.threat * .011);
+    p.body.view(this.cam);
+    this.cam.updateMatrixWorld();
     const was = m.state, onScreen = was === 'chase' && m.visible(this.cam, this.range);
     m.update(DT, { player: p, camera: this.cam, quiet: false, noSpawn: false, fogDen: LOOK[this.level].fogDen });
     // The only event on departure is the instruction to hush an active chase.
@@ -96,7 +98,15 @@ class Sim {
     }
     return false;
   }
-  face(x, z) { this.player.yaw = Math.atan2(-(x - this.player.x), -(z - this.player.z)); this.player.pitch = 0; }
+  stop() { this.keys = {}; }
+  // The runner is subject to the same turn delay as the player.
+  face(x, z, pitch = 0) {
+    const p = this.player, a = p.body.aim;
+    const dy = a.yaw.goal - Math.atan2(p.x-x, p.z-z);
+    const dx = Math.atan2(Math.sin(dy),Math.cos(dy));
+    const dp = a.pitch.goal - pitch;
+    if (Math.abs(dx) + Math.abs(dp) > .002) p.body.mouse(dx/SENSITIVITY, dp/SENSITIVITY);
+  }
   // is there anything of it the player could see right now, if they faced it (the body, or a knee
   // or a foot)? returns that point
   line() {
@@ -105,7 +115,7 @@ class Sim {
     for (const L of m.legs) for (const q of [L.knee, L.tip]) if (Math.hypot(q.x - c.x, q.z - c.z) < 38 && m.clear(c.x, c.y, c.z, q.x, q.y, q.z)) return q;
     return null;
   }
-  look(q) { const p = this.player; this.face(q.x, q.z); this.player.pitch = Math.max(-1.2, Math.min(1.2, Math.atan2(q.y - p.eyeY(), Math.hypot(q.x - p.x, q.z - p.z)))); }
+  look(q) { const p = this.player; this.face(q.x, q.z, Math.max(-1.2, Math.min(1.2, Math.atan2(q.y - p.eyeY(), Math.hypot(q.x - p.x, q.z - p.z))))); }
   // plan a route to somewhere 25-45 m off, preferring places far from `ax, az` (what is being fled)
   // or, exploring, places more or less ahead
   plan(ax, az) {
@@ -118,7 +128,10 @@ class Sim {
       if (id < 0) continue;
       const x = nav.wx(id), z = nav.wz(id), y = nav.stand[id];
       const fwd = ((x - p.x) * -Math.sin(p.yaw) + (z - p.z) * -Math.cos(p.yaw)) / Math.max(1, Math.hypot(x - p.x, z - p.z));
-      const s = ax === undefined ? fwd + Math.random() * 1.2 : Math.hypot(x - ax, z - az) - 0.5 * Math.hypot(x - p.x, z - p.z) + Math.random() * 4;
+      // Already running? Prefer a way out that preserves momentum
+      // over a U-turn through the pursuing creature.
+      const along = ((x-p.x)*p.vx + (z-p.z)*p.vz) / Math.max(1,Math.hypot(x-p.x,z-p.z));
+      const s = ax === undefined ? fwd + Math.random() * 1.2 : Math.hypot(x - ax, z - az) + 1.5*along - 0.5 * Math.hypot(x - p.x, z - p.z) + Math.random() * 4;
       if (s > bs) { bs = s; best = [x, y, z]; }
     }
     this.route = null;
@@ -132,13 +145,32 @@ class Sim {
   // hold the keys that follow the route; returns false when there is none left
   follow(run) {
     const p = this.player, R = this.route;
-    this.keys.KeyW = false; this.keys.ShiftLeft = false;
+    this.stop();
     if (!R || this.ri >= R.length - 1) return false;
+    // A runner can pass a waypoint without landing on it. Track
+    // progress along the nearest visible part of the route.
+    let near = Math.hypot(R[this.ri].x-p.x, R[this.ri].z-p.z);
+    const last = Math.min(R.length, this.ri+10);
+    for (let k = this.ri+1; k < last; k++) {
+      const d = Math.hypot(R[k].x-p.x, R[k].z-p.z);
+      if (d < near && this.nav.walkLine(p.x,p.y,p.z,R[k].x,R[k].z)) { near = d; this.ri = k; }
+    }
+    if (this.ri >= R.length-1) return false;
     let j = this.ri + 1;
     for (const k of [10, 6, 4, 3, 2]) { const q = this.ri + k; if (q < R.length && this.nav.walkLine(p.x, p.y, p.z, R[q].x, R[q].z)) { j = q; break; } }
     if (Math.hypot(R[j].x - p.x, R[j].z - p.z) < 0.35) { this.ri = j; return true; }
-    this.face(R[j].x, R[j].z);
-    this.keys.KeyW = true; this.keys.ShiftLeft = run;
+    const dx = R[j].x-p.x, dz = R[j].z-p.z, d = Math.hypot(dx,dz);
+    // Aim into the turn to compensate for sideways drift.
+    const side = (p.vx*dz-p.vz*dx)/d;
+    const correction = Math.max(-.8,Math.min(.8, side*.16/d));
+    this.face(R[j].x-correction*dz, R[j].z+correction*dx);
+    // Step sideways or back while swinging the camera around.
+    const delta = p.body.aim.yaw.goal - p.yaw;
+    this.keys.KeyW = Math.cos(delta) > .38;
+    this.keys.KeyS = Math.cos(delta) < -.38;
+    this.keys.KeyA = Math.sin(delta) > .38;
+    this.keys.KeyD = Math.sin(delta) < -.38;
+    this.keys.ShiftLeft = run;
     this.stuck = p.speed < 0.5 ? this.stuck + DT : 0;
     if (this.stuck > 0.6) { this.stuck = 0; this.ri = Math.min(R.length - 1, this.ri + 1); }
     return true;
@@ -147,7 +179,11 @@ class Sim {
     const m = this.monster;
     for (let t = 0; t < seconds; t += DT) {
       this.replan -= DT;
-      if (!this.follow(run) || (fleeing && this.replan <= 0)) { this.replan = 3; this.plan(fleeing ? m.x : undefined, fleeing ? m.z : undefined); }
+      if (!this.route || (fleeing && this.replan <= 0)) {
+        this.replan = 3;
+        this.plan(fleeing ? m.x : undefined, fleeing ? m.z : undefined);
+      }
+      if (!this.follow(run)) this.route = null;
       const ev = this.step();
       if (fleeing && (m.state !== 'chase')) return ev;
     }
@@ -165,7 +201,7 @@ function encounter(level, seed, policy, k = 0) {
   const tag = `L${level} seed ${seed} ${policy}${dive ? (comeUp ? ' (comes up)' : ' (stays down)') : ''}`;
   sim.tag = tag;
   sim.travel(8 + Math.random() * 20, false, false);        // wander off somewhere first
-  sim.keys.KeyW = false; sim.keys.ShiftLeft = false;
+  sim.stop();
   for (let t = 0; t < 1.5; t += DT) sim.step();             // come to a stop before it turns up
   const res = { policy, arrived: false, seenAt: null, outcome: 'none', chase: 0, minDist: 1e9, over: 0 };
   // ---- it turns up
@@ -187,8 +223,8 @@ function encounter(level, seed, policy, k = 0) {
     if (m.state === 'none') break;                          // it gave up waiting
     const away = policy === 'walk' && spotAt !== null;      // this one turns its back the moment it has seen it
     const q = look && m.active && !away ? sim.line() : null;
-    if (away) { sim.keys.KeyW = false; sim.face(2 * p.x - m.x, 2 * p.z - m.z); }
-    else if (q) { sim.keys.KeyW = false; sim.look(q); }     // turn round when there is something to see
+    if (away) { sim.stop(); sim.face(2 * p.x - m.x, 2 * p.z - m.z); }
+    else if (q) { sim.stop(); sim.look(q); }     // turn round when there is something to see
     else if (look && !sim.follow(false)) sim.plan();        // otherwise wander on
     for (const e of sim.step()) if (e.type === 'seen') seen = true;
     if (m.state === 'spot' && spotAt === null) { spotAt = sim.t; res.headFirst = m.headFirst; }
@@ -200,10 +236,10 @@ function encounter(level, seed, policy, k = 0) {
     if (m.state === 'stalk' && sim.dist() < TUNE.seeMin - 1.5) fail(`${tag}: lurking ${sim.dist().toFixed(1)} m away, unseen`);
     if (m.state === 'stalk' && Math.hypot(m.x - x0, m.z - z0) > 1) fail(`${tag}: left its place to come closer, unseen`);
   }
-  sim.keys.KeyW = false; sim.keys.ShiftLeft = false;
+  sim.stop();
   if (!seen) { res.outcome = m.state === 'none' ? 'left' : 'waiting'; if (policy === 'ignore' && m.chasing) fail(`${tag}: chased a player who never looked`); return res; }
   if (policy === 'ignore') fail(`${tag}: was "seen" by a player who never turned round`);
-  res.seenAt = sim.dist();
+  res.seenAt = sim.dist(); sim.replan = 0;    // abandon the exploration route
   { const bs = 48 * CELL, zd = sim.world.zoneAt(Math.floor(p.x / bs), Math.floor(p.z / bs)); res.where = `${zd.arch}${p.y > zd.base + 2 ? ' upstairs' : ''} (${p.x.toFixed(0)}, ${p.z.toFixed(0)})`; }
   if (res.seenAt < 6) fail(`${tag}: first seen at ${res.seenAt.toFixed(1)} m`);
   // ---- the chase
@@ -214,7 +250,7 @@ function encounter(level, seed, policy, k = 0) {
   const dv = dive ? { phase: sim.toWater() ? 'run' : 'stand', underT: 0, upAt: 4 + Math.random() * 3, upT: null, above: 0, campMin: 1e9, lost: false } : null;
   for (; t < 150 && m.state === 'chase'; t += DT) {
     if (dive) {
-      if (t < 0.45 || dv.phase === 'stand') { sim.keys.KeyW = false; sim.face(m.x, m.z); }
+      if (t < 0.45 || dv.phase === 'stand') { sim.stop(); sim.face(m.x, m.z); }
       else if (dv.phase === 'run') {
         // in water deep enough to go right under: duck straight away, and swim on under the surface
         let deep = p.swimming;
@@ -223,8 +259,14 @@ function encounter(level, seed, policy, k = 0) {
       }
       else {
         // still until it is well under (swimming on at the surface would haul it out at the far edge)
-        sim.keys.ShiftLeft = false; sim.keys.KeyW = sim.sub() > 0.5 && dv.underT < 3;
-        if (comeUp && dv.upT === null && dv.underT > dv.upAt && (dv.above > 1 || dv.underT > dv.upAt + 8)) { sim.diving = false; dv.upT = t; }
+        sim.stop(); sim.keys.KeyW = sim.sub() > 0.5 && dv.underT < 3;
+        if (comeUp && dv.upT === null && dv.underT > dv.upAt && (dv.above > 1 || dv.underT > dv.upAt + 8)) {
+          sim.diving = false;
+          // In deep wells, reaching the surface can itself take over
+          // three seconds. Time the catch from the last two seconds
+          // of ascent, allowing only the unavoidable extra travel.
+          dv.upT = t + Math.max(0, sim.sub()/RISE - 2);
+        }
       }
       sim.step();
       if (p.under) dv.underT += DT;
@@ -235,7 +277,7 @@ function encounter(level, seed, policy, k = 0) {
       if (m.state === 'catch' && sim.sub() >= TUNE.safe) fail(`${tag}: caught a diver ${sim.sub().toFixed(2)} m under water`);
       if (p.held >= BREATH[1]) { res.drowned = true; res.campingAtEnd = m.camping; break; }
     }
-    else if (policy === 'freeze' || t < 0.45) { sim.keys.KeyW = false; sim.face(m.x, m.z); sim.step(); }   // nobody turns round instantly
+    else if (policy === 'freeze' || t < 0.45) { sim.stop(); sim.face(m.x, m.z); sim.step(); }   // nobody turns round instantly
     else sim.travel(DT, policy !== 'walk', true);
     const d = sim.dist(), v = Math.hypot(m.x - px, m.z - pz) / DT;   // how fast it really moved
     px = m.x; pz = m.z;

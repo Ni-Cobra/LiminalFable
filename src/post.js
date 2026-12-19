@@ -1,6 +1,7 @@
 // Small hand-rolled post chain: HDR scene -> bloom (bright pass + separable blur at 1/4 res)
-// -> local contact shading from the resolved depth, grade, grain, vignette, tone map.
+// -> contact shading, camera exposure and shutter -> tape -> display.
 import * as THREE from 'three';
+import { METER, PICKUP, RECORD } from './tape.js';
 
 const VS = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
@@ -87,12 +88,29 @@ export class Post {
         }
         void main(){ gl_FragColor = vec4(contact(vUv)); }`,
     });
+    this.previous = new THREE.Matrix4();
+    this.meter = new THREE.WebGLRenderTarget(1, 1, opt);
+    this.lastMeter = this.meter.clone();
+    this.signal = new THREE.WebGLRenderTarget(4, 4, opt);
+    this.lastSignal = this.signal.clone();
+    this.tape = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
+    this.measure = new THREE.ShaderMaterial({
+      uniforms: {
+        tMap: { value: this.rtScene.texture }, tLast: { value: null }, uDt: { value: 0 },
+        tDepth: this.occlusion.uniforms.tDepth, uView: this.occlusion.uniforms.uView,
+      },
+      vertexShader: VS, fragmentShader: METER, depthTest: false, depthWrite: false,
+    });
     this.final = new THREE.ShaderMaterial({
       uniforms: {
+        tDepth: this.occlusion.uniforms.tDepth, uView: this.occlusion.uniforms.uView,
+        tField: { value: null }, uMemory: { value: 0 },
+        tMeter: { value: null }, uSample: { value: new THREE.Vector2() },
+        uPrevious: { value: new THREE.Matrix4() }, uShutter: { value: 0 }, uField: { value: 0 },
         tOcclusion: { value: this.rtContact.texture },
         tMap: { value: null }, tBloom: { value: null }, uTime: { value: 0 }, uExposure: { value: 1 },
-        uGrain: { value: 0.05 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uBloom: { value: 0.6 },
-        uUnder: { value: 0 }, uUnderCol: { value: new THREE.Vector3(0.35, 0.8, 0.85) }, uAspect: { value: 1 },
+        uNoise: { value: 0.033 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uBloom: { value: 0.6 },
+        uUnder: { value: 0 }, uUnderCol: { value: new THREE.Vector3(0.35, 0.8, 0.85) },
         uFear: { value: new THREE.Vector3(0, 0, 0) },   // x: being chased, y: the pulse, z: how dark the picture goes right now
         uBreath: { value: 0 },   // out of breath under water: how dark the picture goes right now (1 and over: black)
         uMilk: { value: 0 },     // down in the white of the baths' way out: the water there is not green
@@ -100,10 +118,17 @@ export class Post {
       vertexShader: VS, depthTest: false, depthWrite: false,
       fragmentShader: /* glsl */ `
         uniform sampler2D tMap; uniform sampler2D tBloom; uniform float uTime; uniform float uExposure;
-        uniform float uGrain; uniform vec3 uTint; uniform float uBloom; uniform float uUnder; uniform vec3 uUnderCol; uniform float uAspect; uniform vec3 uFear;
+        uniform vec3 uTint; uniform float uBloom; uniform float uUnder; uniform vec3 uUnderCol; uniform vec3 uFear;
+        uniform highp sampler2D tDepth;
+        uniform sampler2D tMeter;
+        uniform mat4 uPrevious;
+        uniform vec4 uView;
+        uniform vec2 uSample;
+        uniform sampler2D tField;
+        uniform float uShutter, uField, uNoise, uMemory;
+        ${PICKUP}
         uniform float uBreath; uniform float uMilk;
         varying vec2 vUv;
-        float h(vec2 p){ p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
         uniform sampler2D tOcclusion;
         float contact(vec2 p) {
           vec2 offset = .72 / vec2(textureSize(tOcclusion, 0));
@@ -111,44 +136,108 @@ export class Post {
           offset.y = -offset.y;
           return .25 * (ao + texture2D(tOcclusion,p + offset).r + texture2D(tOcclusion,p - offset).r);
         }
-        vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+        // Reproject with the resolved depth: a door jamb passing the lens
+        // smears much more than the far wall. Bound the shutter on fast pans.
+        vec3 shutter(vec2 uv, float focus) {
+          float z = texture2D(tDepth,uv).r;
+          vec4 old = uPrevious * vec4(vec3(uv,z) * 2. - 1., 1.);
+          vec2 sweep = (uv - (.5 * old.xy / max(.01, old.w) + .5)) * uShutter;
+          float span = length(sweep);
+          sweep *= min(1., .032 / max(.0001,span));
+          // The opposite field is slightly older. Reconstruct in motion
+          // from a staggered exposure instead of weaving two sharp frames.
+          float other = mod(floor(gl_FragCoord.y) + uField, 2.);
+          uv += sweep * (.13 * other - .045);
+          // A short, wide lens. Only things very close to the camera
+          // and a quick change of subject send it far out of focus.
+          float error = abs((uView.w-z)/uView.z - focus);
+          vec2 aperture = uSample * (.56 + min(2.1, error * .81));
+          vec3 c = texture2D(tMap,uv).rgb;
+          vec2 ray = vec2(.38,.92);
+          for (int i = 1; i <= 3; i++) {
+            vec2 off = sweep * (float(i) / 7.) + aperture * ray;
+            c += texture2D(tMap,uv-off).rgb + texture2D(tMap,uv+off).rgb;
+            ray = mat2(-.5,.866,-.866,-.5)*ray;
+          }
+          return c / 7.;
+        }
+        // Video transfer with a black clamp, highlight knee, then clipping.
+        vec3 video(vec3 x) {
+          x = max(vec3(0.), (x - .004) * 1.65);
+          x = min(x,.58) + .48 * (1. - exp(-max(x-.58,0.) / .48));
+          return min(vec3(1.), mix(x * 4.5, 1.099 * pow(x,vec3(.45)) - .099, step(.018,x)));
+        }
         void main(){
           vec2 uv = vUv;
           uv += uUnder * vec2(sin(uv.y * 24.0 + uTime * 2.3), cos(uv.x * 19.0 + uTime * 1.9)) * 0.004;
           vec2 d = uv - 0.5;
           float r2 = dot(d, d);
-          // a hint of lens: barrel + chromatic fringe toward the corners
-          vec2 off = d * r2 * (0.004 + 0.03 * uFear.x + 0.02 * uFear.y);
-          vec3 c;
-          c.r = texture2D(tMap, uv - off).r; c.g = texture2D(tMap, uv).g; c.b = texture2D(tMap, uv + off).b;
+          vec4 meter = texture2D(tMeter,vec2(.5));
+          uv += d * (.066*r2 - .034 - .0025*meter.a);
+          vec3 c = shutter(uv, meter.a);
+          if (uFear.x > .01) {
+            vec2 off = d * r2 * (.03 * uFear.x + .02 * uFear.y);
+            c.rb = mix(c.rb, vec2(texture2D(tMap,uv-off).r, texture2D(tMap,uv+off).b), .7);
+          }
           vec3 b = texture2D(tBloom, uv).rgb;
           c *= contact(uv);
           c += b * uBloom;
           // (under water everything goes green, but a light too bright to look at stays white)
           float hot = smoothstep(1.5, 4.0, max(c.r, max(c.g, c.b)));
           c = mix(c, c * uUnderCol * 1.2 + uUnderCol * 0.03, uUnder * (1.0 - uMilk) * (1.0 - hot));
-          c *= uTint * uExposure;
           c *= 1.0 - smoothstep(0.18 - 0.08 * uFear.y, 0.95 - 0.15 * uFear.x, r2 * 1.5) * (0.55 + 0.15 * uFear.x);
+          // Optical falloff changes how many photons arrive. Electronic
+          // gain in a dim room also amplifies the pickup's read noise.
+          c = pickup(c * uExposure) * uTint * exp2(vec3(meter.r,0.,meter.g) + meter.b);
           // running for your life, the picture goes in and out: dark from the edges in, with every beat
           c *= 1.0 - uFear.z * mix(0.45, 1.0, smoothstep(0.0, 0.42, r2 * 1.6));
           // holding your breath too long: it closes in from the edges with every pulse, and at the end it is all black
           c *= 1.0 - min(1.0, uBreath * mix(0.7, 1.35, smoothstep(0.0, 0.5, r2 * 1.8)));
-          c = aces(c);
-          c = pow(c, vec3(1.0 / 2.2));
-          float n = h(vUv * vec2(uAspect, 1.0) * 613.0 + fract(uTime * 7.13) * 91.7) - 0.5;
-          c += n * uGrain * (1.0 + 1.6 * uFear.x) * (1.15 - dot(c, vec3(0.33)));
-          gl_FragColor = vec4(c, 1.0);
+          c = video(c);
+          float y = dot(c,vec3(.299,.587,.114));
+          vec2 chroma = (c.br-y) * vec2(.564334,.713267) * mix(.48,1.,smoothstep(.0,.21,y));
+          // Reuse a little of the preceding readout in static regions.
+          // Reject moving edges so fast pans do not leave a double image.
+          vec3 signal = vec3(y,chroma);
+          vec3 old = texture2D(tField,vUv).xyz;
+          vec3 delta = abs(signal-old);
+          float same = 1. - smoothstep(.018,.064,delta.x + delta.y + delta.z);
+          vec3 retain = vec3(.54,.89,.89) * (same*uMemory);
+          gl_FragColor = vec4(mix(signal,old,retain),1.);
+        }`,
+    });
+    this.record = new THREE.ShaderMaterial({
+      uniforms: { tSignal: { value: this.signal.texture }, uField: this.final.uniforms.uField },
+      vertexShader: VS, fragmentShader: RECORD, depthTest: false, depthWrite: false,
+    });
+    this.display = new THREE.ShaderMaterial({
+      uniforms: { tMap: { value: this.tape.texture }, uBreath: this.final.uniforms.uBreath },
+      vertexShader: VS, depthTest: false, depthWrite: false,
+      fragmentShader: /* glsl */ `
+        varying vec2 vUv;
+        uniform sampler2D tMap;
+        uniform float uBreath;
+        void main() {
+          vec3 rgb = texture2D(tMap,vUv).rgb;
+          gl_FragColor = vec4(rgb * (1. - smoothstep(1.,1.4,uBreath)), 1.);
         }`,
     });
   }
+  cut() { this.lastTime = null; }
   setSize(w, h) {
+    this.cut();
+    // The tape has a fixed bandwidth even on a high-DPI screen.
+    const width = Math.max(2, Math.min(2560, Math.round(576 * w / Math.max(1, h))));
+    this.signal.setSize(width, 576);
+    this.lastSignal.setSize(width, 576);
+    this.tape.setSize(width, 576);
+    this.final.uniforms.uSample.value.set(1 / width, 1 / 576);
     this.rtScene.setSize(w, h);
     this.rtContact.setSize(Math.ceil(w/2), Math.ceil(h/2));
     const bw = Math.max(2, w >> 2), bh = Math.max(2, h >> 2);
     this.rtA.setSize(bw, bh); this.rtB.setSize(bw, bh);
     this.bright.uniforms.uPx.value.set(1 / w, 1 / h);
     this.bw = bw; this.bh = bh;
-    this.final.uniforms.uAspect.value = w / h;
   }
   pass(mat, target) {
     this.quad.material = mat;
@@ -174,6 +263,23 @@ export class Post {
     this.occlusion.uniforms.uView.value.set(1/a[0], 1/a[5], camera.near * camera.far / (camera.far-camera.near), camera.far / (camera.far-camera.near));
     this.pass(this.occlusion, this.rtContact);
     u.tMap.value = this.rtScene.texture; u.tBloom.value = this.rtA.texture; u.uTime.value = time;
-    this.pass(this.final, null);
+    const dt = this.lastTime == null ? 0 : time - this.lastTime;
+    this.lastTime = time;
+    const m = this.measure.uniforms;
+    m.tLast.value = dt ? this.lastMeter.texture : null; m.uDt.value = dt;
+    this.pass(this.measure, this.meter);
+    u.tMeter.value = this.meter.texture;
+    [this.meter, this.lastMeter] = [this.lastMeter, this.meter];
+    u.uPrevious.value.copy(this.previous).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
+    this.previous.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    u.uShutter.value = dt > 0 ? .013 / dt : 0;
+    u.uField.value = Math.floor(time * 50);
+    u.tField.value = dt > 0 ? this.lastSignal.texture : null;
+    u.uMemory.value = dt > 0 ? Math.exp(-dt*30) : 0;
+    this.pass(this.final, this.signal);
+    this.record.uniforms.tSignal.value = this.signal.texture;
+    [this.signal, this.lastSignal] = [this.lastSignal, this.signal];
+    this.pass(this.record, this.tape);
+    this.pass(this.display, null);
   }
 }
