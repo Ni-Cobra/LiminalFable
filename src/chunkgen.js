@@ -6,12 +6,14 @@
 // A cell has one open interval [F, C] and, on some levels, a second one [F2, C2] above it.
 import { B, CELL, LAYER, DOOR_H, NOWATER } from './genlib.js';
 
+import { fitOut } from './details.js';
+
 const PAD = 36;   // context cells around the block
 const BM = 8;     // bounce margin (= diffusion iterations)
 const LR = 27;    // light reach in cells
 const AMBIENT = [[0.016, 0.014, 0.009], [0.022, 0.03, 0.034], [0.015, 0.014, 0.013], [0.011, 0.014, 0.026]];
-const BOUNCE = [0.42, 0.6, 0.5, 0.34];
-const GAIN = [0.5, 0.6, 0.47, 0.62];     // overall fixture output per level
+const BOUNCE = [0.39, 0.5, 0.42, 0.34];
+const GAIN = [0.38, 0.365, 0.305, 0.56];     // overall fixture output per level
 
 class Buf {
   constructor(n, T = Float32Array) { this.a = new T(n); this.n = 0; this.T = T; }
@@ -38,6 +40,9 @@ export function buildChunk(world, bi, bj) {
   const T0 = PAD - BM, TW = B + 2 * BM, TN = TW * TW;
   const L = [];
   for (let k = 0; k < NL; k++) L.push([new Float32Array(TN), new Float32Array(TN), new Float32Array(TN), new Float32Array(TN)]);
+  // First directional moment of incident light. Nearby fixtures pull the
+  // vector toward themselves, many equal sources soften its length.
+  const moment = L.map(() => new Float32Array(TN * 4));
   const R2 = LR * LR;
   for (const l of lights) {
     const lx = l.x - x0, lz = l.z - z0;
@@ -81,6 +86,9 @@ export function buildChunk(world, bi, bj) {
         if (!vis) continue;
         E *= GAIN[lv];
         const q = tx - T0 + (tz - T0) * TW, Lk = L[k];
+        const m = moment[k], u = q * 4, dy = sy - ty;
+        const weight = E * E, delta = weight / Math.sqrt(dm2 + dy * dy + .001);
+        m[u] -= dx * CELL * delta; m[u + 1] += dy * delta; m[u + 2] -= dz * CELL * delta; m[u + 3] += weight;
         if (l.flick) Lk[3][q] += E;
         else { Lk[0][q] += E * col[0]; Lk[1][q] += E * col[1]; Lk[2][q] += E * col[2]; }
       }
@@ -163,32 +171,51 @@ export function buildChunk(world, bi, bj) {
       }
     }
   }
+  // Keep the original plinths for collisions. Render real furniture in their place.
+  const collision = { F: F.slice(), fm: fm.slice(), F2: F2?.slice(), fm2: reg.fm2?.slice() };
+  const lighting = (i, k, floor = LF[k][i]) => {
+    const q = i % RW - T0 + (Math.floor(i / RW) - T0) * TW;
+    const m = moment[k], u = q * 4, weight = m[u + 3] + .002;
+    const l = fin[k];
+    return [l[0][q], l[1][q], l[2][q], l[3][q], m[u] / weight, m[u + 1] / weight, m[u + 2] / weight, floor];
+  };
+  const { boxes, rods, glass, leaves, counts } = fitOut(world, reg, bi, bj, lighting);
+
   // ---------------- light at a grid vertex, seen from height y: the average of the spaces around
   // the vertex that contain y (so a floor is not lit by the room above or below it)
   const cl = new Float32Array(20);   // 4 corners x (r, g, b, flicker, occlusion)
-  const AOT = [1, 0.86, 0.7, 0.58, 0.5];
+  const angles = new Float32Array(12), underProp = new Float32Array(4);
+  const AOT = [1, .83, .59, .42, .33];
   const corner = (ci, vx, vz, y) => {
-    let n = 0, r = 0, g = 0, b = 0, fl = 0;
-    for (let dz = -1; dz <= 0; dz++) for (let dx = -1; dx <= 0; dx++) {
-      const tx = vx + dx + BM, tz = vz + dz + BM, ri = tx + T0 + (tz + T0) * RW;
+    let covered = 0, n = 0, r = 0, g = 0, b = 0, fl = 0, dx = 0, dy = 0, dz = 0, sum = .002;
+    for (let oz = -1; oz <= 0; oz++) for (let ox = -1; ox <= 0; ox++) {
+      const tx = vx + ox + BM, tz = vz + oz + BM, ri = tx + T0 + (tz + T0) * RW;
       let la;
       if (F[ri] < 5000 && y >= F[ri] && y <= C[ri]) la = 0;
       else if (two && F2[ri] < 5000 && y >= F2[ri] && y <= C2[ri]) la = 1;
       else continue;
       const f = fin[la], k = tx + tz * TW;
+      if (la ? collision.F2[ri] > F2[ri] + .1 : collision.F[ri] > F[ri] + .1) covered++;
+      const m = moment[la], u = k * 4;
+      dx += m[u]; dy += m[u + 1]; dz += m[u + 2]; sum += m[u + 3];
       n++; r += f[0][k]; g += f[1][k]; b += f[2][k]; fl += f[3][k];
     }
     const o = ci * 5;
     if (n) { cl[o] = r / n; cl[o + 1] = g / n; cl[o + 2] = b / n; cl[o + 3] = fl / n; }
     else cl[o] = cl[o + 1] = cl[o + 2] = cl[o + 3] = 0;
     cl[o + 4] = AOT[4 - n];
+    underProp[ci] = 1 / (1 + covered * .75);
+    angles[ci * 3] = dx / sum; angles[ci * 3 + 1] = dy / sum; angles[ci * 3 + 2] = dz / sum;
   };
 
   // ---------------- mesh
   const pos = new Buf(60000), lig = new Buf(80000), inf = new Buf(80000), idx = new Buf(40000, Uint32Array);
+  const direction = new Buf(60000, Int8Array);
   const wpos = new Buf(3000), wlig = new Buf(3000), widx = new Buf(1500, Uint32Array);
   let nv = 0, fv = 0;
-  const vert = (x, y, z, r, g, b, a, h, hc) => {
+  const vert = (x, y, z, r, g, b, a, h, hc, ci = -1) => {
+    direction.need(3);
+    for (let j = 0; j < 3; j++) direction.a[direction.n++] = ci < 0 ? 0 : Math.round(127 * angles[ci * 3 + j]);
     pos.need(3); lig.need(4); inf.need(4);
     pos.a[pos.n++] = x; pos.a[pos.n++] = y; pos.a[pos.n++] = z;
     lig.a[lig.n++] = r; lig.a[lig.n++] = g; lig.a[lig.n++] = b; lig.a[lig.n++] = a;
@@ -196,7 +223,7 @@ export function buildChunk(world, bi, bj) {
     nv++;
   };
   // corners: 0 = (xa, za), 1 = (xb, za), 2 = (xa, zb), 3 = (xb, zb)
-  const vl = (x, y, z, ci, m, h, hc) => { const o = ci * 5; vert(x, y, z, cl[o] * m, cl[o + 1] * m, cl[o + 2] * m, cl[o + 3] * m, h, hc); };
+  const vl = (x, y, z, ci, m, h, hc) => { const o = ci * 5; vert(x, y, z, cl[o] * m, cl[o + 1] * m, cl[o + 2] * m, cl[o + 3] * m, h, hc, ci); };
   const vo = (x, y, z, ci, m) => vl(x, y, z, ci, m * cl[ci * 5 + 4], 100, 100);
   const face = (code, wl) => {
     const b0 = fv;
@@ -238,6 +265,14 @@ export function buildChunk(world, bi, bj) {
       if (nk >= 0 && hgt <= 0.45) strip(cx, cz, cd, s, t, LFM[nk][crj], 100, 100, 100, 100, 0.9, 1, cwl);
       else if (ck === 0 && (dd[cri] >> cd) & 1 && hgt > DOOR_H + 0.05) {
         strip(cx, cz, cd, s, s + DOOR_H, LAYER.DOOR, 0, DOOR_H, 100, 100, 1, 1, cwl);
+        // Texture the entire pair locally. A door can start on either half metre.
+        const along = cd < 2 ? RW : 1;
+        let n = 0;
+        while (n < 12 && (dd[cri - (n + 1) * along] & (1 << cd))) n++;
+        for (let k = nv - 4; k < nv; k++) {
+          const u = pos.a[k * 3 + (cd < 2 ? 2 : 0)] - (cd < 2 ? wz0 + cz * CELL : wx0 + cx * CELL);
+          inf.a[k * 4 + 2] = (n & 1) * CELL + u;
+        }
         strip(cx, cz, cd, s + DOOR_H, t, cwm, DOOR_H, hgt, hgt - DOOR_H, 0, 1, 1, cwl);
       } else if (hgt > DEEP && !csolid && !(cwl > ca + 0.02)) {
         // deep shaft: light dies with depth (under water the shader does that)
@@ -245,7 +280,7 @@ export function buildChunk(world, bi, bj) {
         if (hgt > 9) { strip(cx, cz, cd, t - 9, t - 3, cwm, 100, 100, 100, 100, 0.015, 0.22, cwl); strip(cx, cz, cd, s, t - 9, cwm, 100, 100, 100, 100, 0, 0.015, cwl); }
         else strip(cx, cz, cd, s, t - 3, cwm, 0, hgt - 3, 100, 100, 0.08, 0.22, cwl);
       } else strip(cx, cz, cd, s, t, cwm, 0, hgt, atCeil ? hgt : 100, atCeil ? 0 : 100, 1, 1, cwl);
-    } else if (atCeil && hgt > 8) {
+    } else if (atCeil && hgt > 9) {
       strip(cx, cz, cd, s, s + 3, cwm, 100, 100, 100, 100, 0.6, 0.12, cwl);
       strip(cx, cz, cd, s + 3, s + 9, cwm, 100, 100, 100, 100, 0.12, 0, cwl);
       strip(cx, cz, cd, s + 9, t, cwm, 100, 100, 100, 100, 0, 0, cwl);
@@ -266,7 +301,8 @@ export function buildChunk(world, bi, bj) {
       if (a < yMin) yMin = a;
       if (b > yMax) yMax = b;
       const wl = k ? NOWATER : wat[ri];
-      const yr = a + Math.min(0.9, (b - a) * 0.5);
+      // Share a consistent sampling height across the pool rim and stair edges.
+      const yr = Math.min(b - .01, Math.max(wl, a) + .75);
       corner(0, x, z, yr); corner(1, x + 1, z, yr); corner(2, x, z + 1, yr); corner(3, x + 1, z + 1, yr);
       const e = LEM[k][ri], ec = LEC[k][ri];
       let er = 0, eg = 0, eb = 0, ea = 0;
@@ -281,18 +317,9 @@ export function buildChunk(world, bi, bj) {
         vert(xb, a, zb, er, eg, eb, ea, 100, 100); vert(xb, a, za, er, eg, eb, ea, 100, 100);
         face(LAYER.LIGHT * 4, wl);
       } else {
-        vo(xa, a, za, 0, 1); vo(xa, a, zb, 2, 1); vo(xb, a, zb, 3, 1); vo(xb, a, za, 1, 1);
+        vo(xa, a, za, 0, underProp[0]); vo(xa, a, zb, 2, underProp[2]);
+        vo(xb, a, zb, 3, underProp[3]); vo(xb, a, za, 1, underProp[1]);
         face(LFM[k][ri] * 4, wl);
-      }
-      // ceiling
-      if (e > 0 && !(ec & 64)) {
-        vert(xa, b, za, er, eg, eb, ea, 100, 100); vert(xb, b, za, er, eg, eb, ea, 100, 100);
-        vert(xb, b, zb, er, eg, eb, ea, 100, 100); vert(xa, b, zb, er, eg, eb, ea, 100, 100);
-        face(LAYER.LIGHT * 4, wl);
-      } else {
-        const m = 0.82;
-        vo(xa, b, za, 0, m); vo(xb, b, za, 1, m); vo(xb, b, zb, 3, m); vo(xa, b, zb, 2, m);
-        face(LCM[k][ri] * 4, wl);
       }
       // walls: whatever part of [a, b] the neighbour's open space does not cover
       cx = x; cz = z; ck = k; cri = ri; ca = a; cb = b; cwl = wl; cwm = LWM[k][ri];
@@ -322,6 +349,20 @@ export function buildChunk(world, bi, bj) {
         }
         widx.a[widx.n++] = b0; widx.a[widx.n++] = b0 + 1; widx.a[widx.n++] = b0 + 2; widx.a[widx.n++] = b0; widx.a[widx.n++] = b0 + 2; widx.a[widx.n++] = b0 + 3;
       }
+      // Sample ceilings from their own side of a header or deck, independent
+      // of changes to the floor below.
+      if (e > 0 && !(ec & 64)) {
+        vert(xa, b, za, er, eg, eb, ea, 100, 100); vert(xb, b, za, er, eg, eb, ea, 100, 100);
+        vert(xb, b, zb, er, eg, eb, ea, 100, 100); vert(xa, b, zb, er, eg, eb, ea, 100, 100);
+        face(LAYER.LIGHT * 4, wl);
+      } else {
+        const ceilingY = b - .03;
+        corner(0, x, z, ceilingY); corner(1, x + 1, z, ceilingY);
+        corner(2, x, z + 1, ceilingY); corner(3, x + 1, z + 1, ceilingY);
+        const m = .66;
+        vo(xa, b, za, 0, m); vo(xb, b, za, 1, m); vo(xb, b, zb, 3, m); vo(xa, b, zb, 2, m);
+        face(LCM[k][ri] * 4, wl);
+      }
     }
   }
 
@@ -331,23 +372,23 @@ export function buildChunk(world, bi, bj) {
   const cF2 = blockTwo ? new Float32Array(n) : null, cC2 = blockTwo ? new Float32Array(n) : null, cM2 = blockTwo ? new Uint8Array(n) : null;
   for (let z = 0; z < B; z++) {
     const s = PAD + (z + PAD) * RW;
-    cF.set(F.subarray(s, s + B), z * B); cC.set(C.subarray(s, s + B), z * B);
-    cW.set(wat.subarray(s, s + B), z * B); cM.set(fm.subarray(s, s + B), z * B);
-    if (blockTwo) { cF2.set(F2.subarray(s, s + B), z * B); cC2.set(C2.subarray(s, s + B), z * B); cM2.set(reg.fm2.subarray(s, s + B), z * B); }
+    cF.set(collision.F.subarray(s, s + B), z * B); cC.set(C.subarray(s, s + B), z * B);
+    cW.set(wat.subarray(s, s + B), z * B); cM.set(collision.fm.subarray(s, s + B), z * B);
+    if (blockTwo) { cF2.set(collision.F2.subarray(s, s + B), z * B); cC2.set(C2.subarray(s, s + B), z * B); cM2.set(collision.fm2.subarray(s, s + B), z * B); }
   }
   const mine = lights.filter((l) => l.x >= bi * B && l.x < bi * B + B && l.z >= bj * B && l.z < bj * B + B);
   const lg = new Float32Array(mine.length * 4);
   mine.forEach((l, k) => { lg[k * 4] = l.x * CELL; lg[k * 4 + 1] = l.y; lg[k * 4 + 2] = l.z * CELL; lg[k * 4 + 3] = l.flick ? 1 : 0; });
   const zd = world.zoneAt(bi, bj);
   const out = {
-    bi, bj,
+    bi, bj, boxes, rods, glass, leaves, counts, direction: direction.done(),
     pos: pos.done(), light: lig.done(), info: inf.done(), index: idx.done(),
     wpos: wpos.done(), wlight: wlig.done(), windex: widx.done(),
     F: cF, C: cC, wat: cW, fm: cM, F2: cF2, C2: cC2, fm2: cM2, lights: lg,
     yMin: Math.max(yMin, -200), yMax,
     zone: { arch: zd.arch, H: world.getData(zd).H, base: zd.base, big: zd.bw * zd.bh, flood: zd.flood },
   };
-  out.transfer = [out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, cF.buffer, cC.buffer, cW.buffer, cM.buffer, lg.buffer];
+  out.transfer = [leaves.buffer, glass.buffer, out.direction.buffer, boxes.buffer, rods.buffer, out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, cF.buffer, cC.buffer, cW.buffer, cM.buffer, lg.buffer];
   if (blockTwo) out.transfer.push(cF2.buffer, cC2.buffer, cM2.buffer);
   return out;
 }

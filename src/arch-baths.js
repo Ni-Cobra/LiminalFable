@@ -12,6 +12,7 @@
 // matter to the walkability model (you can always swim straight back up: nothing overhangs, and
 // no ceiling comes lower than a swimmer's head), only to your breath (player.js BREATH).
 import { vnoise } from './rng.js';
+import { piece } from './setpieces.js';
 import { B, STEP, NOWATER, LAYER, SWIM, CLIMB, support, distField, fillTraps, addWater } from './genlib.js';
 
 export const BATHS = {};
@@ -566,7 +567,7 @@ BATHS.cubicles = {
     const aw = r.pick([3, 3, 4]), cd = r.pick([3, 4]), cwid = r.pick([3, 3, 4]), every = r.int(3, 6);
     const ue0 = 2 + aw, ue1 = Lu - 2 - aw;   // the end aisles
     // 1 aisle, 2 cubicle, 3 shower, 4 low cubicle, 5 footbath
-    const aisles = [];
+    const aisles = [], fittings = [];
     let v = 2;
     for (;;) {
       put(2, v, Lu - 2, v + aw, 1);
@@ -578,7 +579,10 @@ BATHS.cubicles = {
         for (let u = ue0 + 1; u + cwid <= ue1 - 1; u += cwid + 1, k++) {
           if (k % (every + 1) === every) { put(u, v + aw, u + 3, v + aw + 2 * cd + 1, 1); u -= cwid - 2; continue; }   // a cross aisle
           const t = r();
-          put(u, r0, u + cwid, r1, t < 0.12 ? 3 : t < 0.25 ? 4 : 2);
+          const type = t < .12 ? 3 : t < .25 ? 4 : 2;
+          put(u, r0, u + cwid, r1, type);
+          const dir = r0 === v + aw ? -1 : 1;
+          if (type === 3 || t > .48) fittings.push({ u, v: dir < 0 ? r1 - 1 : r0, dir, type });
         }
       }
       v += aw + 2 * cd + 1;
@@ -601,6 +605,20 @@ BATHS.cubicles = {
         pool(c, i, 1);
       }
     });
+    // Fit the cubicles that survived the cross aisles, approach cuts and seal.
+    // Attach to the back wall only if its full width will remain solid.
+    for (const { u, v, dir, type } of fittings) {
+      const xy = (a, b) => alongX ? [a, b] : [b, a];
+      let ok = true;
+      for (let a = u; a < u + cwid; a++) {
+        const i = idx(a, v), j = idx(a, v - dir);
+        if (P.m[i] !== type || c.F[i] > 5000 || c.F[j] < 5000 || c.keep[i] || c.keep[j]) ok = false;
+      }
+      if (!ok) continue;
+      const i = idx(u, v);
+      piece(c, type === 3 ? 'shower' : 'hooks', xy(u, v), xy(u + cwid - 1, v), xy(0, dir),
+        c.F[i], c.C[i] - c.F[i], null);
+    }
     // lamps down the aisles, and in a few cubicles
     for (const av of aisles) for (let u = r.int(4, 9); u < Lu - 4; u += r.int(6, 10)) if (r() < c.zd.lightP) alongX ? lamp(c, u, av + aw / 2) : lamp(c, av + aw / 2, u);
     for (let k = 0; k < 6 * c.zd.bw * c.zd.bh; k++) {

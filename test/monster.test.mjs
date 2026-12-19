@@ -62,6 +62,11 @@ class Sim {
     this.cam.position.set(p.x, p.eyeY(), p.z); this.cam.rotation.set(p.pitch, p.yaw, 0); this.cam.updateMatrixWorld();
     const was = m.state, onScreen = was === 'chase' && m.visible(this.cam, this.range);
     m.update(DT, { player: p, camera: this.cam, quiet: false, noSpawn: false, fogDen: LOOK[this.level].fogDen });
+    // The only event on departure is the instruction to hush an active chase.
+    if (!m.chasing && m.state !== 'catch') {
+      for (const e of m.events) if (e.type !== 'gone' || was !== 'chase')
+        fail(`${this.tag}: unexpected ${e.type} during silent transition ${was} -> ${m.state}`);
+    }
     if (was === 'chase' && m.state === 'none' && onScreen) fail(`${this.tag}: gave up and vanished in plain view`);
     this.t += DT;
     return m.events;

@@ -1,0 +1,367 @@
+// Final fit-out after walls and lights have been resolved. All decisions use absolute
+// cells, including at a seam. A whole assembly belongs to the block under its centre.
+import { B, CELL, LAYER } from './genlib.js';
+import { frand, hash, makeRng } from './rng.js';
+import { model } from './models.js';
+
+const PI = Math.PI, pair = [-1, 1];
+const metal = 2, ink = 0x252728, nickel = 0xb5b7b3, porcelain = 0xdcd9c9;
+const linear = Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
+const normals = [PI / 2, -PI / 2, 0, PI];
+export const INSTANCE_FLOATS = 20;
+
+// Put the largest silhouettes first. At a distance the renderer can drop the
+// tail of a batch without another draw call or a second copy of the geometry.
+function batch(parts, counts) {
+  const n = parts.length / INSTANCE_FLOATS, tier = new Uint8Array(n), sizes = [0, 0, 0];
+  for (let j = 0, i = 0; j < n; j++, i += INSTANCE_FLOATS) {
+    const w = parts[i + 4], h = parts[i + 5], d = parts[i + 6];
+    const area = w * h + h * d + d * w;
+    tier[j] = area > .35 || parts[i + 11] === 6 ? 0 : area > .028 ? 1 : 2;
+    sizes[tier[j]]++;
+  }
+  const data = new Float32Array(parts.length), offsets = [0, sizes[0], sizes[0] + sizes[1]];
+  counts.push([n, offsets[2], offsets[1]]);
+  for (let j = 0; j < n; j++) {
+    const start = offsets[tier[j]]++ * INSTANCE_FLOATS;
+    for (let k = 0; k < INSTANCE_FLOATS; k++) data[start + k] = parts[j * INSTANCE_FLOATS + k];
+  }
+  return data;
+}
+
+export function fitOut(world, reg, bi, bj, lighting) {
+  const { w: stride, x0, z0, F, C, F2, fm, fm2, wat, emi, emc, dd } = reg;
+  const { level, seed } = world, bx = bi * B, bz = bj * B;
+  const boxes = [], rods = [], glass = [], leaves = [];
+  let px, py, pz, yaw, co, si, light;
+  const origin = (x, y, z, angle, i, k) => {
+    px = x; py = y; pz = z; yaw = angle; co = Math.cos(yaw); si = Math.sin(yaw);
+    light = lighting(i, k);
+  };
+  const emit = (x, y, z, w, h, d, color, mat = 0, turn = 0, pitch = 0, round = false) => {
+    const target = mat === 5 ? glass : mat === 6 ? leaves : round ? rods : boxes;
+    target.push(px + co * x + si * z, py + y, pz + co * z - si * x, yaw + turn,
+      w, h, d, pitch, linear[color >> 16], linear[color >> 8 & 255], linear[color & 255], mat,
+      light[0], light[1], light[2], light[3], light[4], light[5], light[6], light[7]);
+  };
+  const tube = (x, y, z, radius, length, pitch = 0, turn = 0, color = nickel) =>
+    emit(x, y, z, radius * 2, length, radius * 2, color, metal, turn, pitch, true);
+
+  const occupied = new Set();
+  for (const p of reg.props) {
+    const x = p.x + p.w / 2, z = p.z + p.d / 2, side = Math.abs(Math.sin(p.yaw)) > .5;
+    const i = Math.floor(x) - x0 + (Math.floor(z) - z0) * stride;
+    const owned = x >= bx && x < bx + B && z >= bz && z < bz + B;
+    if (owned) {
+      origin(x * CELL, p.y, z * CELL, p.yaw, i, F2 && Math.abs(F2[i] - p.y - p.h) < .01 ? 1 : 0);
+      const width = side ? p.d : p.w, depth = side ? p.w : p.d;
+      const rng = makeRng(hash(seed, p.x, p.z, p.y * 10));
+      if (p.floor == null) model(p.name, width * CELL, depth * CELL, p.h, rng, emit);
+      else {
+        // Sample along the supporting row so a long run of drawers or
+        // shelves can pass from one pool of light into another.
+        const row = [];
+        for (let t = 0; t < width; t++) {
+          const dx = t + .5 - width / 2;
+          const j = Math.floor(x + co * dx) - x0 + (Math.floor(z - si * dx) - z0) * stride;
+          row.push(lighting(j, F2 && Math.abs(F2[j] - p.y - p.h) < .01 ? 1 : 0, p.y));
+        }
+        model(p.name, width * CELL, depth * CELL, p.h, rng, (u, ...rest) => {
+          light = row[Math.max(0, Math.min(width - 1, Math.floor(u / CELL + width / 2)))];
+          emit(u, ...rest);
+        });
+      }
+    }
+    if (p.floor == null) continue;
+    // Uncover the floor underneath, for drawing only. Use the storey at EACH cell
+    // (upstairs can be interval 0 on one side of a wall and interval 1 on the other).
+    for (let v = Math.max(bz - 1, p.z); v < Math.min(bz + B + 1, p.z + p.d); v++)
+      for (let u = Math.max(bx - 1, p.x); u < Math.min(bx + B + 1, p.x + p.w); u++) {
+        const j = u - x0 + (v - z0) * stride;
+        occupied.add(j);
+        if (Math.abs(F[j] - p.y - p.h) < .01) { F[j] = p.y; fm[j] = p.floor; }
+        else if (F2 && Math.abs(F2[j] - p.y - p.h) < .01) { F2[j] = p.y; fm2[j] = p.floor; }
+      }
+  }
+
+  // Fuse consecutive half-metre lengths of the same moulding. There should
+  // be neither a bevel nor a separate draw instance at every cell boundary.
+  const runs = new Map();
+  function rail(y, z, h, d, color, mat = 0) {
+    const dir = Math.abs(co) > .5 ? 0 : 2;
+    const transverse = dir ? px + si * z : pz + co * z;
+    const t = dir ? pz : px;
+    const key = [yaw, transverse, py + y, h, d, color, mat].join('/');
+    const i = runs.get(key);
+    if (i !== undefined) {
+      const len = boxes[i + 4];
+      if (len < 2 && Math.abs(boxes[i + dir] + len / 2 + CELL / 2 - t) < .001) {
+        boxes[i + dir] += CELL / 2;
+        boxes[i + 4] += CELL;
+        for (let j = 0; j < 8; j++) boxes[i + 12 + j] += (light[j] - boxes[i + 12 + j]) * CELL / (len + CELL);
+        return;
+      }
+    }
+    runs.set(key, boxes.length);
+    emit(0, y, z, CELL, h, d, color, mat);
+  }
+
+  const offsets = [-1, 1, -stride, stride];
+  const door = (start, end) => {
+    // Leaf and panels are textured. A real jamb and latch throw a shadow over them.
+    const trim = level === 0 ? 0x624633 : level === 2 ? 0x787b79 : porcelain;
+    rail(2.067, .022, .077, .048, trim, 1);
+    if (start) emit(-.213, 1.015, .021, .073, 2.03, .048, trim, 1);
+    if (end) {
+      emit(.213, 1.015, .021, .073, 2.03, .048, trim, 1);
+      emit(.104, .99, .016, .052, .143, .03, nickel, metal);
+      tube(.104, 1, .05, .016, .055, PI / 2);
+      emit(.047, 1, .082, .15, .02, .026, 0xb7a06e, metal);
+    }
+  };
+  const vent = () => {
+    emit(0, 0, 0, .468, .046, .468, 0xaba99f, metal);
+    emit(0, -.024, 0, .409, .012, .409, ink);
+    for (let j = -4; j <= 4; j++) emit(0, -.041, j * .044, .415, .023, .017, nickel, metal, 0, -.42);
+  };
+  const rad = () => {
+    for (const s of pair) tube(s * .422, .211, .094, .014, .422);
+    emit(0, .454, .067, .855, .567, .105, 0xb8b3a5, metal);
+    for (let i = -7; i <= 7; i++) emit(.054 * i, .454, .126, .032, .54, .033, porcelain, metal);
+    for (const y of [.192, .722]) emit(0, y, .085, .88, .04, .135, porcelain, metal);
+  };
+  const wallObject = (q, height) => {
+    if (q < .017 && height > 2.45) {
+      // Stopped clocks, all showing the same time. No lettering on the dial.
+      const y = Math.min(2.46, height - .32);
+      tube(0, y, .039, .213, .077, PI / 2, 0, ink);
+      tube(0, y, .072, .188, .019, PI / 2, 0, porcelain);
+      const hand = (a, r, length, radius, z) =>
+        tube(Math.sin(a) * r, y + Math.cos(a) * r, z, radius, length, a, PI / 2, ink);
+      for (let j = 0; j < 12; j++) hand(j * PI / 6, .164, j % 3 ? .02 : .034, .005, .084);
+      hand(1.77, .052, .111, .009, .09);
+      hand(2.41, .063, .154, .005, .101);
+      tube(0, y, .098, .017, .026, PI / 2, 0, ink);
+    } else if (q < .024 && height > 2.3) {
+      // Intercom with a grille and a silent receiver.
+      emit(0, 1.38, .046, .24, .38, .094, 0xaca38d);
+      emit(-.06, 1.38, .121, .048, .32, .058, ink);
+      for (const s of pair) emit(-.06, 1.38 + s * .123, .143, .079, .097, .082, ink);
+      for (let j = 0; j < 5; j++) emit(.05, 1.416 + .014 * j, .094, .08, .005, .006, ink);
+      emit(.049, 1.31, .105, .055, .074, .022, porcelain);
+      tube(-.06, .595, .041, .009, 1.19, 0, 0, ink);
+    } else if (q < .093) {
+      const y = q < .062 ? .316 : 1.18;
+      emit(0, y, .01, .137, .09, .021, porcelain);
+      for (const s of pair) {
+        if (y > 1) emit(.03 * s, y, .024, .027, .046, .012, 0xaca897, 0, 0, .13);
+        else for (const t of pair) emit(.029 * s + t * .011, y, .022, .006, .021, .004, ink);
+      }
+    }
+  };
+  const ladder = () => {
+    // Return bends and two stainless rails disappear under the water.
+    for (const s of pair) {
+      const x = s * .304;
+      tube(x, -.43, .146, .025, 2.03);
+      tube(x, .294, -.202, .025, .588);
+      tube(x, .003, -.202, .066, .018);
+      for (let j = 0; j < 9; j++) {
+        const a = (j + .5) * PI / 9;
+        tube(x, .58 + Math.sin(a) * .174, -.028 - Math.cos(a) * .174, .025, .071, a);
+      }
+    }
+    for (let j = 0; j < 5; j++) emit(0, -.18 - .302 * j, .146, .619, .039, .1, nickel, metal);
+  };
+
+  for (let z = bz; z < bz + B; z++) for (let x = bx; x < bx + B; x++) {
+    const i = x - x0 + (z - z0) * stride, X = (x + .5) * CELL, Z = (z + .5) * CELL;
+    if (F[i] > 5000) continue;
+    for (let k = 0; k < (F2 && F2[i] < 5000 ? 2 : 1); k++) {
+      const f = k ? F2[i] : F[i], c = k ? reg.C2[i] : C[i], h = c - f;
+      const fl = k ? fm2[i] : fm[i], cm = k ? reg.cm2[i] : reg.cm[i];
+      const e = k ? reg.emi2 : emi, ec = k ? reg.emc2 : emc;
+      const inside = cm !== LAYER.SKY && h > 1.88 && h < 12 && (level !== 3 || fl !== 6);
+      const wet = wat[i] > f + .02;
+      if (e[i] > 0 && !(ec[i] & 64)) {
+        // Outer extrusion around a troffer, including the ones that have gone out.
+        for (let s = 0; s < 4; s++) {
+          const j = i + offsets[s];
+          if (e[j] && !(ec[j] & 64) && (k ? reg.C2[j] : C[j]) === c) continue;
+          origin(X, c, Z, normals[s], i, k);
+          rail(-.029, -.232, .065, .036, 0x807d72, metal);
+          if (level === 1 && C[j] < c - .25 && C[j] > c - 2 && C[j] > Math.max(f, wat[i]) + 2.2) {
+            // Return a folded aluminium lip along the bottom of a light well.
+            rail(C[j] - c - .018, -.229, .052, .106, 0xa5aaa7, metal);
+            rail(C[j] - c + .032, -.183, .091, .022, nickel, metal);
+          }
+          if (level === 3 && cm === LAYER.SKY) {
+            rail(-.067, -.229, .083, .041, ink, metal);
+            emit(0, -.107, -.112, .018, .021, .274, nickel, metal);
+          }
+        }
+      }
+      // A ceiling tile left hanging on its T bar. Occasionally the castors
+      // of an entire office chair protrude from the ceiling at an angle.
+      if (level === 0 && !e[i] && h > 2.57 && cm === 4 && frand(seed, x, z, 897) < .007) {
+        origin(X, c, Z, 0, i, k);
+        const angle = .62;
+        emit(0, 0, 0, .477, .017, .477, ink);
+        emit(0, -.145, -.039, .467, .033, .477, 0xb1a990, 0, 0, angle);
+        tube(.172, -.076, .125, .003, .154, 0, 0, ink);
+      } else if (level === 0 && !e[i] && h > 2.86 && frand(seed, x, z, 898) < .00086 &&
+                 offsets.every(q => C[i + q] === c && !emi[i + q])) {
+        origin(X, c - .536, Z, PI * frand(seed, x, z, 899), i, k);
+        const a = -.53;
+        model('chair', 1, 1, .91, makeRng(hash(seed, x, z)), (u, v, t, w, height, d, color, mat, turn = 0, pitch = 0, round) => {
+          // Rotate the hub, spokes and castors as one. For a cylinder only its
+          // axis matters. Tilt that vector before recovering yaw and pitch.
+          if (round && turn) {
+            const dx = Math.sin(turn) * Math.sin(pitch), dy = Math.cos(pitch), dz = Math.cos(turn) * Math.sin(pitch);
+            turn = Math.atan2(dx, dz * Math.cos(a) + dy * Math.sin(a));
+            pitch = Math.acos(dy * Math.cos(a) - dz * Math.sin(a));
+          } else pitch += a;
+          emit(u, v * Math.cos(a) - t * Math.sin(a), t * Math.cos(a) + v * Math.sin(a),
+            w, height, d, color, mat, turn, pitch, round);
+        });
+      } else if (!e[i] && inside && h > 2.34 && level !== 3 && frand(seed, x, z, 701) < .009) {
+        origin(X, c, Z, 0, i, k);
+        vent();
+      }
+      if (level === 1 && !wet && inside && frand(seed, x, z, 705) < .013) {
+        origin(X, f, Z, 0, i, k);
+        emit(0, .002, 0, .215, .005, .215, ink);
+        for (let j = -4; j <= 4; j++) emit(0, .007, j * .022, .22, .009, .011, nickel, metal);
+      }
+      if (level === 3 && cm === 11 && h > 5 && fl === 4 && f > .85 && f < 1.1) {
+        origin(X, f, Z, 0, i, k);
+        for (const y of [-.08, -.34, -.77]) emit(0, y, 0, .516, .037, .516, ink, metal);
+        for (const a of pair) for (const b of pair) {
+          emit(.237 * a, -.42, .237 * b, .053, .82, .053, 0x464642, metal);
+          tube(.207 * a, .015, .207 * b, .016, .036, 0, 0, ink);
+        }
+        if (e[i]) emit(0, .073, 0, .508, .035, .508, 0x4c4943, metal);
+      }
+
+      for (let s = 0; s < 4; s++) {
+        const j = i + offsets[s], nx = s === 0 ? 1 : s === 1 ? -1 : 0, nz = s === 2 ? 1 : s === 3 ? -1 : 0;
+        const along = nz - nx * stride;
+        const wallOrigin = () => origin(X - nx * .25, f, Z - nz * .25, normals[s], i, k);
+        if (level === 1 && wet && F[j] >= wat[i] && F[j] - wat[i] < .24) {
+          // A slotted overflow channel sunk along the dry side of the waterline.
+          origin(X - nx * .25, F[j], Z - nz * .25, normals[s], j, 0);
+          rail(.004, -.026, .012, .058, 0x285e64, metal);
+          rail(.004, -.083, .009, .042, 0x454947, metal);
+          if (frand(seed, x, z, 481 + s) < .047 && C[i] - F[j] > 2.3 &&
+              C[j] - F[j] > 2.3 && F[j] - f < 14 &&
+              [-1, 0, 1].every(t => F[j + along * t] === F[j] && C[j + along * t] > F[j] + 1.9 &&
+              wat[i + along * t] === wat[i] && F[i + along * t] < F[j] - 1.65) &&
+              [1, 2, 3, 4, 5, 6].every(t => frand(seed, x - nz * t, z + nx * t, 481 + s) >= .047)) ladder();
+          continue;
+        }
+        // Glazing bars sit inside the reveal; never span a walkable opening.
+        if (s % 2 === 0 && ((level === 3 || level === 0) && h > .74 && h < 1.45 ||
+            level === 2 && fl === 13 && Math.abs(h - 2.2) < .01 && Math.abs(f - .5) < .01)) {
+          const open = t => (F[t] < f - .21 && C[t] >= c - .01) || (F2 && F2[t] < f - .21 && reg.C2[t] >= c - .01);
+          if (open(j) && open(i - offsets[s])) {
+            origin(X, f, Z, normals[s], i, k);
+            emit(0, h/2, 0, CELL, h - .052, .009, 0x93aeb3, 5);
+            const trim = level === 3 ? 0xc3bba7 : 0x595854;
+            for (const y of [.034, h - .034]) rail(y, 0, .064, .132, trim, metal);
+            if (level !== 2) rail(h * .71, 0, .041, .064, trim, metal);
+            if (level === 3) {
+              // A projecting sill and drip edges at the two faces of the reveal.
+              rail(.018, 0, .04, .63, 0xada99c);
+              for (const t of pair) rail(.002, t * .287, .056, .054, 0xaaa79a);
+            }
+            if (F[i - along] !== f || (x + z) % 2 === 0) emit(-.228, h / 2, 0, .044, h, .09, trim, metal);
+            if (F[i + along] !== f) emit(.228, h / 2, 0, .044, h, .09, trim, metal);
+          }
+        }
+        const solid = F[j] > 5000 || (F[j] >= c - .01) ||
+          (C[j] <= f + .01 && (!F2 || F2[j] >= c - .01));
+        const interior = level === 0 || (level === 3 && [13, 19, 21, 22, 23].includes(fl));
+        if (solid && inside && !wet && (interior || level === 2) && h < 4.8) {
+          wallOrigin();
+          rail(h - .021, .015, .042, .035, 0xbab5a4);
+        }
+        // A ground-floor door can have an upstairs window directly over it.
+        if (!k && h > 2.15 && (dd[i] & (1 << s)) && (solid || F[j] > f + 2.15)) {
+          wallOrigin();
+          const bit = 1 << s;
+          let n = 0;
+          while (n < 12 && (dd[i - (n + 1) * along] & bit)) n++;
+          door(!(n & 1), !!(n & 1));
+          continue;
+        }
+        // Rainwater leaders clipped to the facade between doors, with
+        // a shoe at the pavement and straps where the storeys meet.
+        if (level === 3 && solid && fl === 1 && h > 2.4 && h < 8 && cm === 4 &&
+            !dd[i] && (x + z) % 7 === 0 && !dd[i - along] && !dd[i + along]) {
+          wallOrigin();
+          tube(0, h/2 + .05, .095, .052, h - .1, 0, 0, 0x484441);
+          tube(0, .096, .128, .054, .12, .73, 0, 0x484441);
+          for (let t = .31; t < h; t += 1.47) {
+            tube(0, t, .095, .062, .046, 0, 0, 0x67635c);
+            emit(0, t, .04, .044, .036, .081, ink, metal);
+          }
+        }
+        if (level === 1) {
+          // Run a continuous supply pipe above the waterline. Turn it back
+          // through the wall at both ends, including across chunk boundaries.
+          const fits = t => F[j + t] > 5000 && C[i + t] === c && c > Math.max(F[i + t], wat[i + t]) + 2.55;
+          if (c >= 9 || !fits(0)) continue;
+          const start = !fits(-along), end = !fits(along);
+          if ((start && end) || (start && !fits(2 * along)) || (end && !fits(-2 * along))) continue;
+          wallOrigin();
+          const y = h - .182;
+          tube(start ? .065 : end ? -.065 : 0, y, .144, .044, start || end ? .37 : .5, PI / 2, PI / 2);
+          if (start || end) {
+            const t = start ? -1 : 1;
+            tube(t * .12, y, .073, .045, .146, PI / 2);
+            tube(t * .12, y, .016, .072, .032, PI / 2, 0, ink);
+            tube(t * .12, y, .144, .05, .09, PI / 2, PI / 2);
+          } else if ((x + z) % 4 === 0) {
+            tube(0, y, .144, .055, .056, PI / 2, PI / 2, ink);
+            emit(0, y, .056, .038, .046, .118, nickel, metal);
+          }
+          continue;
+        }
+        if (!inside || wet) continue;
+        if (solid) {
+          wallOrigin();
+          const q = frand(seed, x, z, 717 + s + 4 * k);
+          if (interior || level === 2) {
+            const color = level === 0 ? 0x514333 : level === 2 ? 0x56514c : 0xbfb39b;
+            rail(.061, .012, .122, .028, color, level === 2 ? metal : 1);
+          }
+          if (interior && h > 2.24 && q < .093 && !dd[i] && !k && !occupied.has(i)) {
+            if (level === 0 && q < .0019 && F[j] > 5000) {
+              // The top drawers have sunk into the wallpaper, the bottom one
+              // into the carpet. Keep the exposed lip within the wall clearance.
+              const a = -.158;
+              model('files', .5, .36, 1.36, makeRng(hash(seed, x, z)), (u, v, t, w, height, d, color, mat) => {
+                emit(u, -.32 + v * Math.cos(a) - t * Math.sin(a), t * Math.cos(a) + v * Math.sin(a),
+                  w, height, d, color, mat, 0, a);
+              });
+            } else if (q < .011 && pair.every(t => F[j + t * along] > 5000 && F[i + t * along] === f && !dd[i + t * along] && !occupied.has(i + t * along))) rad();
+            else wallObject(q, h);
+          }
+          if (level === 2 && (fl === 0 || fl === 1)) {
+            rail(.266, .012, .45, .029, 0x56493d, metal);
+            rail(.505, .019, .033, .045, 0xa58151, metal);
+          }
+        } else if (Math.abs(F[j] - f) < .005 && C[j] - f > 1.8 && C[j] - f < 2.32 && c - C[j] > .12) {
+          // Header and jambs, fitted from outside the opening.
+          wallOrigin();
+          const trim = level === 0 ? 0x755a3c : level === 2 ? 0x6f7072 : 0xd7cdb5;
+          rail(C[j] - f + .036, .01, .077, .05, trim, 1);
+          for (const t of pair) if (F[j + along * t] > f + 2.1)
+            emit(.25 * t, (C[j] - f) / 2, .009, .074, C[j] - f, .056, trim, 1);
+        }
+      }
+    }
+  }
+  const counts = [];
+  return { boxes: batch(boxes, counts), rods: batch(rods, counts), glass: batch(glass, counts), leaves: batch(leaves, counts), counts };
+}

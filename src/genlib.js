@@ -46,6 +46,7 @@ export class Ctx {
     this.dd = new Uint8Array(n);
     this.keep = new Uint8Array(n);
     this.pending = [];
+    this.props = [];
     // second storey (only on levels that use it): an optional open interval [F2, C2] above C
     this.F2 = this.C2 = this.fm2 = this.wm2 = this.cm2 = this.emi2 = this.emc2 = null;
     if (this.cfg.layers) {

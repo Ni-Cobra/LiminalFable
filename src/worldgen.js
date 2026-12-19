@@ -25,6 +25,8 @@ import { BATHS, EXIT_DEPTH, EXIT_HALF } from './arch-baths.js';
 import { MALL, HALL_FLOORS, mallForced, mallPortal, mallExit, mallStartable, mallPost, escalatorHead, hallStart } from './arch-mall.js';
 import { ESTATE, streets, estatePortal, estateBand, estateForced, estateExit, estateStartable } from './arch-estate.js';
 
+import { officeFurniture, records } from './setpieces.js';
+
 const START_CLEAR = 7, START_FAR = 8.5;   // blocks (24 m): 1.7x the old 4-5
 export { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER };
 
@@ -32,7 +34,7 @@ export { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER };
 export const LEVELS = [
   { // 0 — carpet, wallpaper, fluorescent tubes: a lattice of rooms behind doors
     water: false, levelAmp: 1.2,
-    arch: [['maze', 26], ['offices', 18], ['pillars', 12], ['terrace', 9], ['plinths', 9], ['arcade', 8], ['hills', 7], ['void', 8]],
+    arch: [['maze', 26], ['offices', 18], ['pillars', 12], ['terrace', 9], ['plinths', 9], ['arcade', 8], ['hills', 7], ['void', 8], ['records', 9]],
     startArch: 'maze', exitArch: 'pitroom', start: 'floor',
     palettes: [
       [{ floor: 0, floor2: 1, basin: 1, wall: 2, wall2: 5, ceil: 4 }, 40],
@@ -108,7 +110,7 @@ const stairsCount = (delta) => Math.max(0, Math.ceil(Math.abs(delta) / STEP - 1e
 // ------------------------------------------------------------------------------------------
 // Archetypes
 // ------------------------------------------------------------------------------------------
-const ARCH = {};
+const ARCH = { records };
 
 // Irregular lattice of partitions. A random spanning tree guarantees every room is reachable,
 // then extra edges are opened / windowed so it never reads as a "maze puzzle".
@@ -816,6 +818,7 @@ export class World {
     if (cfg.post) cfg.post(c, r);
     const fd = cfg.fakeDoors[zd.arch];
     if (fd) fakeDoors(c, r, fd);
+    if (this.level === 0) officeFurniture(c, makeRng(hash(zd.seed, 842)));
     // finalize lights
     const lights = [];
     for (const l of c.pending) {
@@ -861,7 +864,7 @@ export class World {
     return {
       zd, W, D, gx0: c.gx0, gz0: c.gz0, F: c.F, C: c.C, fm: c.fm, wm: c.wm, cm: c.cm, wat: c.wat, emi: c.emi, emc: c.emc, dd: c.dd,
       F2: c.F2, C2: c.C2, fm2: c.fm2, wm2: c.wm2, cm2: c.cm2, emi2: c.emi2, emc2: c.emc2,
-      keep: c.keep, lights, ports, H: c.H, spawn: c.spawn || null,
+      keep: c.keep, lights, props: c.props, ports, H: c.H, spawn: c.spawn || null,
     };
   }
 
@@ -869,7 +872,7 @@ export class World {
   fillRegion(x0, z0, w, h) {
     const n = w * h, two = !!this.cfg.layers;
     const out = {
-      x0, z0, w, h,
+      x0, z0, w, h, props: [],
       F: new Float32Array(n), C: new Float32Array(n), wat: new Float32Array(n), emi: new Float32Array(n),
       fm: new Uint8Array(n), wm: new Uint8Array(n), cm: new Uint8Array(n), emc: new Uint8Array(n), dd: new Uint8Array(n),
       F2: null, C2: null, fm2: null, wm2: null, cm2: null, emi2: null, emc2: null,
@@ -883,6 +886,8 @@ export class World {
       const d = this.getData(this.zoneAt(bi, bj));
       const xa = Math.max(x0, bi * B), xb = Math.min(x0 + w, bi * B + B);
       const za = Math.max(z0, bj * B), zb = Math.min(z0 + h, bj * B + B);
+      // Exactly once per intersected zone, even across a block seam.
+      if (bi === Math.max(b0, d.zd.bx) && bj === Math.max(c0, d.zd.bz)) out.props.push(...d.props);
       const len = xb - xa;
       for (let z = za; z < zb; z++) {
         const s = xa - d.gx0 + (z - d.gz0) * d.W, t = xa - x0 + (z - z0) * w;
@@ -931,20 +936,27 @@ export class World {
       for (let b = -1; b < 3; b++) for (let a = -1; a < 3; a++) if (!free(x + a, z + b)) return false;
       return true;
     };
-    for (let rad = 0; rad < 20; rad++) for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) {
-      if (Math.max(Math.abs(dx), Math.abs(dz)) !== rad) continue;
-      const x = 24 + dx, z = 24 + dz;
+    // Prefer a broad view into the lattice over the single longest ray, which
+    // can thread the corner of a door. Keep the start near the block centre.
+    let best = -Infinity, start;
+    const directions = 32, depth = new Float32Array(directions);
+    for (let z = 12; z <= 34; z += 2) for (let x = 12; x <= 34; x += 2) {
       if (!ok(x, z)) continue;
-      // face the longest clear line of sight
-      let best = 0, by = yaw;
-      for (let k = 0; k < 16; k++) {
-        const a = (k / 16) * Math.PI * 2, sx = -Math.sin(a), sz = -Math.cos(a);
+      for (let k = 0; k < directions; k++) {
+        const a = k * Math.PI / 16, sx = -Math.sin(a), sz = -Math.cos(a);
         let t = 0;
-        while (t < 60 && free(Math.floor(x + 1 + sx * t), Math.floor(z + 1 + sz * t))) t += 0.5;
-        if (t > best) { best = t; by = a; }
+        while (t < 38 && free(Math.floor(x + 1 + sx * t), Math.floor(z + 1 + sz * t))) t += .5;
+        depth[k] = t;
       }
-      return { x: (d.gx0 + x + 1) * CELL, z: (d.gz0 + z + 1) * CELL, y: zd.base, yaw: by, falling: false };
+      for (let k = 0; k < directions; k++) {
+        let score = -.68 * Math.hypot(x - 23, z - 23);
+        for (let i = -4; i <= 4; i++) score += Math.min(20, depth[(k + i + directions) % directions]) * (1 - .12 * Math.abs(i));
+        if (score <= best) continue;
+        best = score;
+        start = { x: (d.gx0 + x + 1) * CELL, z: (d.gz0 + z + 1) * CELL, y: zd.base, yaw: k * Math.PI / 16, falling: false };
+      }
     }
+    if (start) return start;
     return { x: (d.gx0 + 24) * CELL, z: (d.gz0 + 24) * CELL, y: zd.base, yaw, falling: false };
   }
 }

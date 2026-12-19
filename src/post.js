@@ -1,5 +1,5 @@
 // Small hand-rolled post chain: HDR scene -> bloom (bright pass + separable blur at 1/4 res)
-// -> grade, grain, vignette, tone map.
+// -> local contact shading from the resolved depth, grade, grain, vignette, tone map.
 import * as THREE from 'three';
 
 const VS = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -13,7 +13,7 @@ export class Post {
     this.scene = new THREE.Scene();
     this.scene.add(this.quad);
     const opt = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
-    this.rtScene = new THREE.WebGLRenderTarget(4, 4, { ...opt, depthBuffer: true, samples: 4 });
+    this.rtScene = new THREE.WebGLRenderTarget(4, 4, { ...opt, depthBuffer: true, depthTexture: new THREE.DepthTexture(4, 4), samples: 4 });
     this.rtA = new THREE.WebGLRenderTarget(4, 4, opt);
     this.rtB = new THREE.WebGLRenderTarget(4, 4, opt);
     this.bright = new THREE.ShaderMaterial({
@@ -44,8 +44,52 @@ export class Post {
           gl_FragColor = vec4(c, 1.0);
         }`,
     });
+    this.rtContact = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, format: THREE.RedFormat });
+    this.occlusion = new THREE.ShaderMaterial({
+      uniforms: { tDepth: { value: this.rtScene.depthTexture }, uView: { value: new THREE.Vector4() } },
+      vertexShader: VS, depthTest: false, depthWrite: false,
+      fragmentShader: /* glsl */ `
+        varying vec2 vUv;
+        uniform highp sampler2D tDepth;
+        uniform vec4 uView;
+        vec3 viewPoint(vec2 uv) {
+          // The half-size pass often lands exactly between two depth samples.
+          // Reconstruct from the actual texel centre, including for the spiral.
+          ivec2 size = textureSize(tDepth, 0);
+          ivec2 pixel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
+          vec2 centre = (vec2(pixel) + .5) / vec2(size);
+          float z = uView.z / (uView.w - texelFetch(tDepth, pixel, 0).x);
+          return vec3((centre * 2. - 1.) * uView.xy, -1.) * z;
+        }
+        // Horizon of nearby geometry, in camera space. Use the nearer neighbour
+        // on each axis for the normal so depth breaks don't draw a dark outline.
+        float contact(vec2 uv) {
+          vec2 px = 1. / vec2(textureSize(tDepth,0));
+          uv = clamp((floor(uv / px) + .5) * px, 1.5 * px, 1. - 1.5 * px);
+          vec3 P = viewPoint(uv);
+          if (P.z < -24.) return 1.;
+          vec3 x1 = viewPoint(uv + vec2(px.x,0.)) - P, x2 = P - viewPoint(uv - vec2(px.x,0.));
+          vec3 y1 = viewPoint(uv + vec2(0.,px.y)) - P, y2 = P - viewPoint(uv - vec2(0.,px.y));
+          vec3 N = normalize(cross(abs(x1.z)<abs(x2.z)?x1:x2, abs(y1.z)<abs(y2.z)?y1:y2));
+          float occ = 0.;
+          float angle = 6.283 * fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))));
+          vec2 ray = vec2(cos(angle), sin(angle));
+          vec2 radius = min(vec2(.18), .29 / (-P.z * uView.xy));
+          for (int i = 0; i < 16; i++) {
+            float s = (float(i)+1.)/16.;
+            vec2 off = ray * (2.*px + radius * s*s);
+            vec3 delta = viewPoint(uv + off) - P;
+            float d = dot(delta,delta);
+            occ += max(0., (dot(N,delta)-.003) * inversesqrt(d+.0001) - .08) * max(0.,1. - d*1.65);
+            ray = mat2(-.73737,.67549,-.67549,-.73737)*ray;
+          }
+          return mix(max(.36, 1.-occ*.143), 1., smoothstep(13.,24.,-P.z));
+        }
+        void main(){ gl_FragColor = vec4(contact(vUv)); }`,
+    });
     this.final = new THREE.ShaderMaterial({
       uniforms: {
+        tOcclusion: { value: this.rtContact.texture },
         tMap: { value: null }, tBloom: { value: null }, uTime: { value: 0 }, uExposure: { value: 1 },
         uGrain: { value: 0.05 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uBloom: { value: 0.6 },
         uUnder: { value: 0 }, uUnderCol: { value: new THREE.Vector3(0.35, 0.8, 0.85) }, uAspect: { value: 1 },
@@ -60,6 +104,13 @@ export class Post {
         uniform float uBreath; uniform float uMilk;
         varying vec2 vUv;
         float h(vec2 p){ p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
+        uniform sampler2D tOcclusion;
+        float contact(vec2 p) {
+          vec2 offset = .72 / vec2(textureSize(tOcclusion, 0));
+          float ao = texture2D(tOcclusion,p + offset).r + texture2D(tOcclusion,p - offset).r;
+          offset.y = -offset.y;
+          return .25 * (ao + texture2D(tOcclusion,p + offset).r + texture2D(tOcclusion,p - offset).r);
+        }
         vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
         void main(){
           vec2 uv = vUv;
@@ -67,10 +118,11 @@ export class Post {
           vec2 d = uv - 0.5;
           float r2 = dot(d, d);
           // a hint of lens: barrel + chromatic fringe toward the corners
-          vec2 off = d * r2 * (0.012 + 0.03 * uFear.x + 0.02 * uFear.y);
+          vec2 off = d * r2 * (0.004 + 0.03 * uFear.x + 0.02 * uFear.y);
           vec3 c;
           c.r = texture2D(tMap, uv - off).r; c.g = texture2D(tMap, uv).g; c.b = texture2D(tMap, uv + off).b;
           vec3 b = texture2D(tBloom, uv).rgb;
+          c *= contact(uv);
           c += b * uBloom;
           // (under water everything goes green, but a light too bright to look at stays white)
           float hot = smoothstep(1.5, 4.0, max(c.r, max(c.g, c.b)));
@@ -91,6 +143,7 @@ export class Post {
   }
   setSize(w, h) {
     this.rtScene.setSize(w, h);
+    this.rtContact.setSize(Math.ceil(w/2), Math.ceil(h/2));
     const bw = Math.max(2, w >> 2), bh = Math.max(2, h >> 2);
     this.rtA.setSize(bw, bh); this.rtB.setSize(bw, bh);
     this.bright.uniforms.uPx.value.set(1 / w, 1 / h);
@@ -104,6 +157,7 @@ export class Post {
   }
   render(scene, camera, time) {
     const r = this.r;
+    this.reflection?.render(r, scene, camera, this.rtScene.width, this.rtScene.height);
     r.setRenderTarget(this.rtScene);
     r.render(scene, camera);
     this.bright.uniforms.tMap.value = this.rtScene.texture;
@@ -116,6 +170,9 @@ export class Post {
       this.pass(this.blur, this.rtA);
     }
     const u = this.final.uniforms;
+    const a = camera.projectionMatrix.elements;
+    this.occlusion.uniforms.uView.value.set(1/a[0], 1/a[5], camera.near * camera.far / (camera.far-camera.near), camera.far / (camera.far-camera.near));
+    this.pass(this.occlusion, this.rtContact);
     u.tMap.value = this.rtScene.texture; u.tBloom.value = this.rtA.texture; u.uTime.value = time;
     this.pass(this.final, null);
   }

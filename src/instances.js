@@ -1,0 +1,73 @@
+import * as THREE from 'three';
+import { makeDetailMaterial } from './materials.js';
+import { INSTANCE_FLOATS } from './details.js';
+
+// A shared unit die with three vertices at each corner. In the shader each face
+// retreats in its own plane, leaving a chamfer of constant *physical* width.
+function die() {
+  const pos = [], norm = [], idx = [];
+  const tri = (a, b, c) => {
+    const p = i => new THREE.Vector3().fromArray(pos, i * 3).multiplyScalar(.9)
+      .addScaledVector(new THREE.Vector3().fromArray(norm, i * 3), .05);
+    if (p(b).sub(p(a)).cross(p(c).sub(p(a))).dot(p(a)) < 0) idx.push(a, c, b);
+    else idx.push(a, b, c);
+  };
+  const quad = (a, b, c, d) => { tri(a, b, c); tri(a, c, d); };
+  for (let i = 0; i < 8; i++) {
+    const n = [i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1];
+    for (let j = 0; j < 3; j++) {
+      pos.push(...n.map(v => v / 2));
+      norm.push(...n.map((v, k) => k === j ? v : 0));
+    }
+    tri(i * 3, i * 3 + 1, i * 3 + 2);
+    for (let j = 0; j < 3; j++) if (!(i & 1 << j)) {
+      const a = i * 3, b = (i | 1 << j) * 3, s = (j + 1) % 3, t = (j + 2) % 3;
+      quad(a + s, a + t, b + t, b + s);
+    }
+  }
+  for (let j = 0; j < 3; j++) for (const i of [0, 1 << j]) {
+    const p = i * 3 + j, s = 3 << ((j + 1) % 3), t = 3 << ((j + 2) % 3);
+    quad(p, p + s, p + s + t, p + t);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+  geo.setIndex(idx);
+  return geo;
+}
+
+function blade() {
+  const g = new THREE.PlaneGeometry(1, 1, 2, 8);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = p.getY(i) + .5, x = p.getX(i);
+    const spread = Math.sin(Math.PI * t) ** .68;
+    p.setXYZ(i, x * spread, t - .5 - .24 * t ** 3, 5 * t * t + x * x * 3 * spread);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+export function instanceFactory(uniforms) {
+  const shape = die();
+  const dies = [shape, new THREE.CylinderGeometry(.5, .5, 1, 12), shape, blade()];
+  const materials = dies.map((_, i) => makeDetailMaterial(uniforms, i === 1 || i === 3, i === 2, i === 3));
+  return (data, kind, bounds, counts) => {
+    const base = dies[kind], g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', base.attributes.position);
+    g.setAttribute('normal', base.attributes.normal);
+    g.setIndex(base.index);
+    const a = new THREE.InstancedInterleavedBuffer(data, INSTANCE_FLOATS);
+    a.onUpload(function () { this.array = null; });
+    for (const [j, key] of ['aOrigin', 'aSize', 'aFinish', 'aLight', 'aIncident'].entries())
+      g.setAttribute(key, new THREE.InterleavedBufferAttribute(a, 4, 4 * j));
+    g.instanceCount = counts[0];
+    g.userData.counts = counts;
+    g.boundingSphere = bounds.clone();
+    g.boundingSphere.radius += 3;
+    const mesh = new THREE.Mesh(g, materials[kind]);
+    mesh.matrixAutoUpdate = false;
+    mesh.layers.enable(1);
+    return mesh;
+  };
+}

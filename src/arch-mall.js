@@ -21,6 +21,7 @@
 //
 // The way out is at one end of the hallway of each region (`escalator`): its last block is dark,
 // and an escalator, still running, goes down through the floor into the dark.
+import { piece } from './setpieces.js';
 import { hash, makeRng } from './rng.js';
 import { B, CELL, RG, SOLID, LAYER } from './genlib.js';
 
@@ -199,12 +200,30 @@ function furnish(c, r, S) {
   const floor = (x, z) => inS(x, z) && c.F[c.i(x, z)] === base;
   const wallish = (x, z) => !c.inb(x, z) || c.F[c.i(x, z)] > 5000;
   const kept = (x, z) => c.inb(x, z) && !!c.keep[c.i(x, z)];
-  // a fixture: floor raised to h, its top `top`, its sides painted `side` by the aisle cells that see them
+  // The collision plinth also supplies the dimensions of the rendered model.
   const fix = (ax, az, bx, bz, h, top, side) => {
     ax = Math.max(ax, x0); az = Math.max(az, z0); bx = Math.min(bx, x1); bz = Math.min(bz, z1);
     if (bx <= ax || bz <= az || c.anyKeep(ax - 2, az - 2, bx + 2, bz + 2)) return false;
     for (let z = az; z < bz; z++) for (let x = ax; x < bx; x++) { const i = c.i(x, z); c.F[i] = base + h; c.fm[i] = top; }
-    if (side !== undefined) for (let z = az - 1; z <= bz; z++) for (let x = ax - 1; x <= bx; x++) if (floor(x, z)) c.wm[c.i(x, z)] = side;
+    if (st.kind === 'tech') {
+      // The emissive worktop stays in the bake. The displays stand on top.
+      piece(c, 'display', [ax, az], [bx - 1, bz - 1], bz - az > bx - ax ? [1, 0] : [0, 1], base + h, .55, null);
+      for (let z = az - 1; z <= bz; z++) for (let x = ax - 1; x <= bx; x++) if (floor(x, z)) c.wm[c.i(x, z)] = side;
+    } else {
+      const name = st.kind === 'empty' ? 'ladder' : h === .45 ? 'bench' : h === .5 ? 'sofa' :
+        h === .55 ? 'bed' : h === .75 || h === .8 ? 'table' : h === 2 && st.kind === 'furniture' ? 'wardrobe' :
+        st.kind === 'clothes' ? 'rack' : side === GOODS ? 'shelf' : 'counter';
+      const alongZ = name === 'bed' ? bz - az < bx - ax : bz - az > bx - ax;
+      // Separate long gondolas into bays. Every lighting sample for a bay
+      // must fit in the baked margin of the block that owns its centre.
+      const length = alongZ ? bz - az : bx - ax;
+      const n = Math.ceil(length / 8);
+      for (let k = 0; k < n; k++) {
+        const a = Math.floor(k * length / n), b = Math.floor((k + 1) * length / n) - 1;
+        if (alongZ) piece(c, name, [ax, az + a], [bx - 1, az + b], [1, 0], base, h, st.fl);
+        else piece(c, name, [ax + a, az], [ax + b, bz - 1], [0, 1], base, h, st.fl);
+      }
+    }
     return true;
   };
   // shelving against the walls, on the sides that get it
@@ -219,16 +238,25 @@ function furnish(c, r, S) {
       }
       return true;
     };
-    const put = [];
-    for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
-      const sW = x === x0 && on[0], sE = x === x1 - 1 && on[1], sN = z === z0 && on[2], sS = z === z1 - 1 && on[3];
-      if ((sW || sE || sN || sS) && floor(x, z) && ok(x, z)) put.push([x, z]);
+    // Break the run at openings. Lay out the W and E walls first so the two
+    // returns can never claim the same corner. Split long runs into bays.
+    for (let s = 0; s < 4; s++) if (on[s]) {
+      const vertical = s < 2;
+      const at = v => vertical ? [s ? x1 - 1 : x0, v] : [v, s === 3 ? z1 - 1 : z0];
+      const front = [[1, 0], [-1, 0], [0, 1], [0, -1]][s];
+      const end = vertical ? z1 : x1;
+      for (let v = vertical ? z0 : x0; v < end;) {
+        const start = v;
+        while (v < end && v - start < 6 && floor(...at(v)) && ok(...at(v))) {
+          const i = c.i(...at(v++));
+          c.F[i] = base + h;
+          c.fm[i] = top;
+        }
+        if (start === v) { v++; continue; }
+        const name = face !== GOODS ? 'counter' : top === WOOD ? 'bookcase' : 'retail';
+        piece(c, name, at(start), at(v - 1), front, base, h, st.fl);
+      }
     }
-    for (const [x, z] of put) { const i = c.i(x, z); c.F[i] = base + h; c.fm[i] = top; }
-    // the faces are painted by the aisle in front of them (never by a cell against the wall, which
-    // would paint the whole wall)
-    const inner = (x, z) => x > x0 && x < x1 - 1 && z > z0 && z < z1 - 1 && floor(x, z);
-    for (const [x, z] of put) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (inner(x + dx, z + dz)) c.wm[c.i(x + dx, z + dz)] = face;
   };
   // the inner rectangle where free-standing pieces go
   let ix0 = x0 + 3, iz0 = z0 + 3, ix1 = x1 - 3, iz1 = z1 - 3;
@@ -513,6 +541,13 @@ function hallway(c, r, exit) {
     for (let u = 0; u < B; u++) { const i = I(u, off + t); c.F[i] = base; c.C[i] = C; c.fm[i] = fm; c.wm[i] = PANEL; c.cm[i] = cm; }
   }
 
+  // Suspension ribs carry the old light fittings high above the central aisle.
+  // Hang them on the hallway's own rhythm, clear of the terminal escalator.
+  if (!exit) for (let u = 2; u < B - 1; u++) {
+    if (md(g0 + u - h.ph + 4, 12) !== 0) continue;
+    piece(c, 'rib', XZ(u, off + sd), XZ(u, off + w - sd - 1), ax ? [0, 1] : [1, 0], base, h.H, null);
+  }
+
   // ---- the units along both sides. `dir` points from a row's back to its front.
   const rows = [
     { lo: 1, hi: off - 1, front: off - 1, dir: 1, back: ax ? 0 : 2 },
@@ -544,6 +579,10 @@ function hallway(c, r, exit) {
       if (exit) st.dead = 1;
       const mouth = mouthIn(row, ua, ub);
       const front = r.weighted(mouth ? [['open', 45], ['grille', 25], ['glass', 30]] : [['open', 30], ['grille', 18], ['glass', 24], ['shut', 28]]);
+      // A fascia belongs to one shop. Keep it on the hall side of the front line.
+      const [fx, fz] = XZ(ua, inv);
+      piece(c, 'front', [fx, fz], XZ(ub - 1, inv), ax ? [row.dir, 0] : [0, row.dir],
+        base, sd ? h.sH : h.H, null);
       if (front === 'shut') {
         // a shutter down, at the back of a shallow recess under the bulkhead; the unit behind is solid
         for (let u = ua; u < ub; u++) { const i = I(u, fv); c.F[i] = base; c.C[i] = base + 2.9; c.fm[i] = CONCRETE; c.wm[i] = SHUTTER; c.cm[i] = PLASTER; }
@@ -610,10 +649,12 @@ function hallway(c, r, exit) {
   // ---- pillars in two long rows, benches and planters down the middle (sparingly)
   if (h.pill && w - 2 * sd >= 16 && !exit) for (let u = 5; u < B - 6; u++) if (md(g0 + u - h.ph, h.pill) === 0)
     for (const t of [sd + 2, w - sd - 4]) for (let b = 0; b < 2; b++) for (let q = 0; q < 2; q++) { const [x, z] = XZ(u + q, off + t + b); c.setSolid(x, z); }
-  if (h.bench && !exit) for (let u = 5; u < B - 10; u++) {
+  if ((h.bench || zd.isStart) && !exit) for (let u = 5; u < B - 10; u++) {
     const q = g0 + u - h.ph - 7;
-    if (md(q, h.bench) !== 0) continue;
-    const planter = Math.round(q / h.bench) & 1, t0 = (w >> 1) - (planter ? 2 : 1);
+    if (h.bench ? md(q, h.bench) !== 0 : u !== 7 && u !== 32) continue;
+    const planter = h.bench ? Math.round(q / h.bench) & 1 : u === 7, t0 = (w >> 1) - (planter ? 2 : 1);
+    piece(c, planter ? 'planter' : 'bench', XZ(u, off + t0), XZ(u + (planter ? 3 : 5), off + t0 + (planter ? 3 : 1)),
+      ax ? [1, 0] : [0, 1], base, planter ? .7 : .45, h.floor);
     for (let b = 0; b < (planter ? 4 : 2); b++) for (let k = 0; k < (planter ? 4 : 6); k++) {
       const i = I(u + k, off + t0 + b);
       c.F[i] = base + (planter ? 0.7 : 0.45); c.fm[i] = planter ? DARK : WOOD;

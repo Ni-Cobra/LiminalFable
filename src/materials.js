@@ -6,26 +6,26 @@ import { UV_SCALE, NL } from './textures.js';
 export const LOOK = [
   { // carpet level
     fogCol: [0.5, 0.44, 0.26], fogDen: 0.0156, clear: [0.05, 0.043, 0.026],
-    flickCol: [1.0, 0.93, 0.72], baseboard: 1, baseCol: [0.07, 0.05, 0.03], gloss: 0.03,
-    waterTint: [0.3, 0.7, 0.7], exposure: 1.0, grain: 0.06, tint: [1.02, 1.0, 0.92], bloom: 0.6,
+    flickCol: [1.0, 0.93, 0.72], baseboard: 1, baseCol: [0.07, 0.05, 0.03],
+    waterTint: [0.3, 0.7, 0.7], exposure: 1.0, grain: 0.037, tint: [1.02, 1.0, 0.92], bloom: 0.46,
     sky: [0, 0, 0], horizon: [0, 0, 0],
   },
   { // tile level
     fogCol: [0.62, 0.78, 0.82], fogDen: 0.0138, clear: [0.06, 0.075, 0.08],
-    flickCol: [0.9, 1.0, 1.1], baseboard: 0, baseCol: [0, 0, 0], gloss: 0.3,
-    waterTint: [0.16, 0.62, 0.66], exposure: 1.05, grain: 0.03, tint: [0.97, 1.0, 1.03], bloom: 0.7,
+    flickCol: [0.9, 1.0, 1.1], baseboard: 0, baseCol: [0, 0, 0],
+    waterTint: [0.16, 0.62, 0.66], exposure: 1.05, grain: 0.023, tint: [0.97, 1.0, 1.03], bloom: 0.47,
     sky: [0, 0, 0], horizon: [0, 0, 0],
   },
   { // the mall after hours
     fogCol: [0.7, 0.67, 0.6], fogDen: 0.0108, clear: [0.08, 0.076, 0.068],
-    flickCol: [1.0, 0.92, 0.8], baseboard: 1, baseCol: [0.1, 0.095, 0.09], gloss: 0.4,
-    waterTint: [0.25, 0.75, 0.78], exposure: 1.0, grain: 0.045, tint: [1.02, 1.0, 0.96], bloom: 0.8,
+    flickCol: [1.0, 0.92, 0.8], baseboard: 1, baseCol: [0.1, 0.095, 0.09],
+    waterTint: [0.25, 0.75, 0.78], exposure: 1.0, grain: 0.028, tint: [1.02, 1.0, 0.96], bloom: 0.54,
     sky: [0, 0, 0], horizon: [0, 0, 0],
   },
   { // the estate
     fogCol: [0.5, 0.55, 0.78], fogDen: 0.0102, clear: [0.03, 0.04, 0.085],
-    flickCol: [0.75, 0.85, 1.0], baseboard: 0, baseCol: [0, 0, 0], gloss: 0.08,
-    waterTint: [0.2, 0.5, 0.6], exposure: 1.1, grain: 0.07, tint: [0.97, 0.99, 1.05], bloom: 0.9,
+    flickCol: [0.75, 0.85, 1.0], baseboard: 0, baseCol: [0, 0, 0],
+    waterTint: [0.2, 0.5, 0.6], exposure: 1.1, grain: 0.043, tint: [0.97, 0.99, 1.05], bloom: 0.61,
     sky: [0.2, 0.24, 0.44], horizon: [0.03, 0.04, 0.085],
   },
 ];
@@ -73,67 +73,115 @@ const glowUniforms = () => ({
   uGlowCol: { value: new THREE.Vector3(6, 6, 6) }, uMilk: { value: 0 },
 });
 
+const mirrorUniforms = () => ({
+  uMirror: { value: null }, uMirrorVP: { value: new THREE.Matrix4() }, uPlane: { value: -10000 },
+});
+const MIRROR = /* glsl */ `
+uniform sampler2D uMirror;
+uniform mat4 uMirrorVP;
+uniform float uPlane;
+vec3 mirror(vec3 p, vec2 warp, float level) {
+  vec4 q = uMirrorVP * vec4(p.x, uPlane, p.z, 1.);
+  vec2 tex = q.xy / max(.001, q.w) * .5 + .5;
+  float fade = smoothstep(0., .045, min(min(tex.x,tex.y),min(1.-tex.x,1.-tex.y)));
+  return textureLod(uMirror, clamp(tex + warp * fade, .001, .999), level).rgb;
+}
+`;
+
 const COMMON = /* glsl */ `
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
   return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
 float caustic(vec2 p, float t){
-  vec2 q = p*1.7;
-  float a = sin(q.x*1.3 + t*0.9 + sin(q.y*1.7 + t*0.6)*1.6);
-  float b = sin(q.y*1.5 - t*0.8 + sin(q.x*2.1 - t*0.5)*1.6);
-  float c = sin((q.x+q.y)*1.1 + t*0.7 + sin((q.x-q.y)*0.9)*1.2);
-  return pow(max(0.0, (a+b+c)/3.0*0.5+0.5), 5.0)*2.4;
+  // The bright folds move across each other more slowly than the water.
+  vec2 q = p*2.7;
+  q += .78 * sin(q.yx*1.51 + t*vec2(.55,-.71)) + .29 * sin(q.yx*3.1 - t*.53);
+  float a = sin(q.x*1.3 + .8*t) + sin(q.y*1.6 - .55*t);
+  float b = cos(dot(q,vec2(.8,1.3)) + .54*t) - cos(q.x*1.71 - .33*t);
+  float edge = min(abs(a+.26*b), abs(b+.35*a));
+  return .11 + (.56 + .5*vn(p + .17*t)) * exp(-edge*10.);
 }
 `;
 
 export function makeWorldMaterial() {
   return new THREE.ShaderMaterial({
     uniforms: {
-      uTex: { value: null },
+      uTex: { value: null }, uSurface: { value: null }, uLevel: { value: 0 },
       uScale: { value: UV_SCALE[0].map((s) => new THREE.Vector2(s, s)) },
       uSky: { value: new THREE.Vector3() }, uHorizon: { value: new THREE.Vector3() },
       uFogCol: { value: new THREE.Vector3() }, uFogDen: { value: 0.03 },
       uFlick: { value: 1 }, uFlickCol: { value: new THREE.Vector3() },
       uBase: { value: 1 }, uBaseCol: { value: new THREE.Vector3() },
-      uWaterTint: { value: new THREE.Vector3() }, uGloss: { value: 0 },
+      uWaterTint: { value: new THREE.Vector3() },
       uTime: { value: 0 },
       uPanic: { value: new THREE.Vector4(0, 0, 0, 0.5) },   // x: amount, yz: which parts are out right now, w: how much of the place
       // the thing: the light dies around its body (xyz, w: how much) and under each of its feet
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
       uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
-      ...farUniforms(), ...glowUniforms(),
+      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(),
     },
     vertexShader: /* glsl */ `
       attribute vec4 aLight; attribute vec4 aInfo;
+      attribute vec3 aIncident; varying vec3 vIncident;
       varying vec4 vLight; varying vec4 vInfo; varying vec3 vW; varying vec3 vV;
       void main(){
-        vLight = aLight; vInfo = aInfo; vW = position;
+        vIncident = aIncident; vLight = aLight; vInfo = aInfo; vW = position;
         vV = cameraPosition - position;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: /* glsl */ `
       precision highp float; precision highp sampler2DArray;
-      uniform sampler2DArray uTex; uniform vec2 uScale[${NL}]; uniform vec3 uSky; uniform vec3 uHorizon;
+      uniform sampler2DArray uTex, uSurface; uniform int uLevel; varying vec3 vIncident; uniform vec2 uScale[${NL}]; uniform vec3 uSky; uniform vec3 uHorizon;
       uniform vec3 uFogCol; uniform float uFogDen; uniform float uFlick; uniform vec3 uFlickCol;
-      uniform float uBase; uniform vec3 uBaseCol; uniform vec3 uWaterTint; uniform float uGloss; uniform float uTime; uniform vec4 uPanic;
+      uniform float uBase; uniform vec3 uBaseCol; uniform vec3 uWaterTint; uniform float uTime; uniform vec4 uPanic;
       uniform vec4 uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
       varying vec4 vLight; varying vec4 vInfo; varying vec3 vW; varying vec3 vV;
       ${COMMON}
       ${DARK}
       ${FARFOG}
       ${GLOW}
+      ${MIRROR}
       void main(){
         float code = floor(vInfo.x + 0.5);
         float layer = floor(code / 4.0 + 0.01);
         float axis = code - layer * 4.0;
         int li = int(layer);
         vec2 uv = axis < 0.5 ? vW.xz : (axis < 1.5 ? vec2(vW.z, vW.y) : vec2(vW.x, vW.y));
-        vec2 tuv = uv * uScale[li];
-        if (li == 8) tuv = vec2(uv.x, vInfo.y / 2.1);
+        float wdep = vInfo.w - vW.y;
+        vec2 sampleUV = uv;
+        if (wdep > 0. && cameraPosition.y > vInfo.w) {
+          // Follow the eye ray up to the water surface. Warp the submerged
+          // pattern there, pinning it at the waterline.
+          vec2 entry = vW.xz + vV.xz * (wdep / max(.001,vV.y));
+          vec2 drift = sin(6.7*entry + .69*uTime + 2.4*sin(entry.yx*3.3 - uTime*.6));
+          sampleUV += (.017*drift + .009*sin(entry.yx*16. - uTime)) * min(1.,wdep);
+        }
+        vec2 tuv = sampleUV * uScale[li];
+        if (li == 8) tuv = vec2(vInfo.z, vInfo.y / 2.1);
         vec3 alb = texture(uTex, vec3(tuv, layer)).rgb;
+        vec4 micro = texture(uSurface, vec3(tuv, layer));
+        vec3 V = normalize(vV);
+        vec3 N = axis < .5 ? vec3(0.,sign(V.y),0.) : axis < 1.5 ? vec3(sign(V.x),0.,0.) : vec3(0.,0.,sign(V.z));
+        vec2 slope = micro.rg * 2. - 1.;
+        vec3 bump = axis < .5 ? slope.xxy * vec3(1.,0.,1.) : axis < 1.5 ? vec3(0.,slope.y,slope.x) : vec3(slope,0.);
+        vec3 normal = normalize(N + bump);
+        float roughness = micro.b;
         float gl = (li == 14 || li == 16) ? 0.0 : layer;   // paint on the ground weathers with the ground
         float g = vn(uv * 0.37 + gl * 7.3) * 0.6 + vn(uv * 1.9 + 3.1) * 0.4;
-        if (li != 15) alb *= 0.84 + 0.26 * g;
+        if (li != 15 && li != 11) {
+          // Broad water marks, worn rolls and drips. World scale, independent of the repeat.
+          float damp = vn(uv * vec2(.8,.45) + g * .33);
+          float runoff = axis < .5 ? vn(uv * 3.6) : vn(uv * vec2(14.,.77) + vn(uv * vec2(6.,1.2)) * .42);
+          float mask = smoothstep(.62,.85,damp * .63 + g * .3 + runoff * .17);
+          float seam = axis < .5 || li == 8 ? 0. : exp(-min(vInfo.y, vInfo.z) * 4.);
+          float aged = mask * (axis < .5 ? .31 : .17 + .13 * runoff) + seam * .14 * runoff;
+          alb *= (.78 + .38 * g) * (1. - aged * vec3(.82,.93,1.));
+          roughness = clamp(roughness + (g - .5) * .21 - .24 * mask, .1, 1.);
+          if (uLevel == 0 && li == 2) {
+            float roll = fract(uv.x * 2.);
+            alb *= 1. - .24 * smoothstep(.989,1.,roll) * (1. - smoothstep(.005,.04,fwidth(uv.x)));
+          }
+        }
         float wallish = step(0.5, axis);
         if (wallish > 0.5 && uBase > 0.5 && li != 8 && vInfo.y < 0.1) alb = uBaseCol * (0.8 + 0.4 * g);
         vec3 light = vLight.rgb + uFlickCol * vLight.a * uFlick;
@@ -144,20 +192,42 @@ export function makeWorldMaterial() {
         if (uDark.w > 0.0) light *= dark(vW, true);
         // deep under water the light from above gives out, a little more every metre past the
         // first few (a lamp down there still glows, dimmed by the water it shines through)
-        float wdep = vInfo.w - vW.y;
         if (wdep > 2.5) light *= exp(-(wdep - 2.5) * (li == 15 ? 0.035 : 0.2));
         float ao = 1.0;
-        if (wallish > 0.5) ao = mix(0.66, 1.0, smoothstep(0.0, 0.5, vInfo.y)) * mix(0.72, 1.0, smoothstep(0.0, 0.4, vInfo.z));
+        if (wallish > 0.5 && li != 8) ao = mix(0.66, 1.0, smoothstep(0.0, 0.5, vInfo.y)) * mix(0.72, 1.0, smoothstep(0.0, 0.4, vInfo.z));
         bool sky = li == 11 && uSky.r + uSky.g + uSky.b > 0.0;   // a ceiling that passes for a sky gives its own light
-        vec3 col = alb * light * ao;
-        if (sky) col = alb * uSky;
         float dist = length(vV);
-        vec3 V = vV / max(dist, 1e-4);
-        float ndv = axis < 0.5 ? abs(V.y) : (axis < 1.5 ? abs(V.x) : abs(V.z));
+        float ndv = clamp(dot(normal, V), 0., 1.);
         float lum = dot(light, vec3(0.3, 0.5, 0.2));
-        vec3 fogc = uFogCol * (0.04 + min(lum, 1.3) * 0.75);
-        if (sky) fogc = uHorizon;
-        else if (li != 15) col += fogc * uGloss * pow(1.0 - ndv, 4.0) * ao;
+        vec3 fogc = uFogCol * (0.036 + min(lum, 1.3) * .65);
+        vec3 col = alb * light * ao;
+        if (sky) {
+          float wash = vn(uv * .072 + vn(uv * .25) * .24);
+          col = alb * uSky * (.57 + .66 * wash);
+          fogc = uHorizon;
+        } else if (li != 15) {
+          // The first moment is small in indirect light. Keep the bounce soft there.
+          float strength = min(1., length(vIncident));
+          vec3 L = vIncident / max(.01, length(vIncident));
+          float facing = dot(normal,L);
+          float diffuse = wallish > .5 ? .53 + .76 * max(0., facing) : .81 + .26 * facing;
+          if (N.y < -.5) diffuse = .78;
+          col *= mix(1., diffuse, strength) * (1. + dot(bump,L) * .65);
+          vec3 H = normalize(L + V + vec3(.0001));
+          float spec = pow(max(dot(H,normal), 0.), mix(68., 5., roughness));
+          float fresnel = pow(1. - ndv, 4.);
+          float sheen = pow(1. - roughness, 2.);
+          col += light * (.012 + .22 * sheen) * spec * strength * ao;
+          col += fogc * (.035 + .26 * sheen) * fresnel * ao;
+          if (uPlane > -999. && N.y > .5 && abs(vW.y - uPlane) < .24 && vInfo.w < vW.y) {
+            float wet = uLevel == 3 ? smoothstep(.48,.73,g) * .79 : 1.;
+            float r = roughness * (uLevel == 3 ? .49 : 1.);
+            float rate = (.085 + .69 * fresnel) * (1. - r) * wet;
+            vec2 warp = (slope * .04 + vec2(g-.5, vn(uv*5.)-.5) * .008);
+            vec3 reflected = mirror(vW, warp, .3 + r*4.);
+            col = mix(col, reflected, rate) + reflected * .05 * wet * sheen;
+          }
+        }
         float wl = vInfo.w;
         if (vW.y < wl) {
           float dep = wl - vW.y;
@@ -185,7 +255,7 @@ export function makeWaterMaterial() {
       uWaterTint: { value: new THREE.Vector3() },
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
       uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
-      ...farUniforms(), ...glowUniforms(),
+      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(),
     },
     vertexShader: /* glsl */ `
       attribute vec3 aLight;
@@ -201,6 +271,7 @@ export function makeWaterMaterial() {
       ${DARK}
       ${FARFOG}
       ${GLOW}
+      ${MIRROR}
       float hgt(vec2 p){ float t = uTime;
         return sin(p.x*2.1 + t*1.1 + sin(p.y*1.3 + t*0.7)) * 0.5 + sin(p.y*2.7 - t*0.9 + sin(p.x*1.9 - t*0.6)) * 0.5
              + vn(p*3.0 + t*0.25) * 0.8; }
@@ -209,9 +280,9 @@ export function makeWaterMaterial() {
         vec3 V = vV / max(dist, 1e-4);
         float e = 0.06;
         float h0 = hgt(vW.xz), hx = hgt(vW.xz + vec2(e, 0.0)), hz = hgt(vW.xz + vec2(0.0, e));
-        float amp = 0.035 / (1.0 + dist * 0.06);
+        float amp = 0.029 / (1.0 + dist * 0.06);
         vec3 n = normalize(vec3(-(hx - h0) / e * amp, 1.0, -(hz - h0) / e * amp));
-        float ndv = abs(dot(n, V));
+        float ndv = min(1., abs(dot(n, V)));
         float fres = 0.04 + 0.96 * pow(1.0 - ndv, 4.0);
         vec3 lit = vLight;
         if (uDark.w > 0.0) lit *= dark(vW, false);
@@ -223,7 +294,15 @@ export function makeWaterMaterial() {
         vec3 refl = lit * (0.55 + 0.6 * vn(R.xz * 3.0 + vW.xz * 0.4)) + lit * sparkle * 0.9;
         vec3 body = uWaterTint * lit * 0.35;
         vec3 col = mix(body, refl, fres);
-        float alpha = mix(0.3, 0.92, fres);
+        float alpha = mix(0.27, 0.96, fres);
+        if (abs(vW.y - uPlane) < .01 && V.y > 0.) {
+          vec2 ripple = (viewMatrix * vec4(n.x, 0., n.z, 0.)).xy;
+          ripple.y += .48 * (h0 - .38);
+          vec3 surface = mirror(vW, ripple * vec2(.18,.12), .35 + .024*min(dist,38.));
+          float f = .085 + .87 * pow(1.-clamp(ndv,0.,1.), 4.);
+          alpha = .23 + .75 * f;
+          col = mix(uWaterTint * lit * .19, surface, min(1., f/alpha));
+        }
         if (V.y < 0.0) { col = mix(uWaterTint * lit * 0.8, lit, 0.25 + 0.3 * vn(vW.xz * 4.0 + uTime * 0.6)); alpha = 0.55; }
         // over the way out the water is lit from far below: it glows, and still lets you see down
         if (glowIn(vW, 0.02) >= 0.0) {
@@ -243,15 +322,103 @@ export function makeWaterMaterial() {
 export function applyLook(level, world, water, tex) {
   const k = LOOK[level];
   const u = world.uniforms;
-  u.uTex.value = tex;
+  u.uTex.value = tex.color; u.uSurface.value = tex.surface; u.uLevel.value = level;
   u.uScale.value = UV_SCALE[level].map((s) => new THREE.Vector2(s, s));
   u.uFogCol.value.set(...k.fogCol); u.uFogDen.value = k.fogDen;
   u.uFlickCol.value.set(...k.flickCol);
   u.uBase.value = k.baseboard; u.uBaseCol.value.set(...k.baseCol);
-  u.uWaterTint.value.set(...k.waterTint); u.uGloss.value = k.gloss;
+  u.uWaterTint.value.set(...k.waterTint);
   u.uSky.value.set(...k.sky); u.uHorizon.value.set(...k.horizon);
   u.uFarCol.value.set(...k.clear);   // far away it all goes the colour of the background
   const w = water.uniforms;
   w.uFogCol.value.set(...k.fogCol); w.uFogDen.value = k.fogDen; w.uWaterTint.value.set(...k.waterTint);
   w.uFarCol.value.set(...k.clear);
+}
+
+// Instanced assemblies share the bake, blackouts, creature and fog with the architecture.
+export function makeDetailMaterial(uniforms, curved, glass, leaf) {
+  return new THREE.ShaderMaterial({
+    uniforms, transparent: glass, depthWrite: !glass, side: leaf ? THREE.DoubleSide : THREE.FrontSide,
+    vertexShader: /* glsl */ `
+      attribute vec4 aOrigin, aSize, aFinish, aLight, aIncident;
+      varying vec3 vW, vN, vP, vLocal;
+      varying vec4 vFinish, vLight, vIncident;
+      vec3 rotatePart(vec3 p){
+        float sy = sin(aOrigin.w), cy = cos(aOrigin.w), sx = sin(aSize.w), cx = cos(aSize.w);
+        vec2 yz = mat2(cx,sx,-sx,cx) * p.yz;
+        return vec3(cy*p.x + sy*yz.y, yz.x, cy*yz.y - sy*p.x);
+      }
+      void main(){
+        vec3 s = aSize.xyz;
+        float bevel = ${curved ? '0.0' : 'min(aFinish.a == 3.0 ? .042 : .009, min(s.x, min(s.y, s.z)) * .19)'};
+        vP = position * (s - 2.0 * bevel) + normal * bevel;
+        vLocal = vP * (2. / s);
+        vW = aOrigin.xyz + rotatePart(vP);
+        vN = rotatePart(aFinish.a == 3. ? normal + .26 * vLocal : normalize(normal / s));
+        vFinish = aFinish; vLight = aLight; vIncident = aIncident;
+        gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uFogCol, uFlickCol; uniform float uFogDen, uFlick;
+      uniform vec4 uPanic, uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
+      varying vec3 vW, vN, vP, vLocal;
+      varying vec4 vFinish, vLight, vIncident;
+      ${COMMON}
+      ${DARK}
+      ${FARFOG}
+      void main(){
+        vec3 V = cameraPosition - vW;
+        float dist = length(V);
+        V /= max(.001, dist);
+        vec3 N = normalize(vN) * (gl_FrontFacing ? 1. : -1.);
+        vec3 light = vLight.rgb + uFlickCol * vLight.a * uFlick;
+        if (uPanic.x > 0.) light *= mix(1.,mix(.22,1.,smoothstep(uPanic.w-.06,uPanic.w+.06,vn(vW.xz*.05+uPanic.yz))),uPanic.x);
+        if(uDark.w > 0.) light *= dark(vW, true);
+        float mat = floor(vFinish.w + .5);
+        vec3 color = vFinish.rgb;
+        vec2 p = vec2(vP.x + vP.z, vP.y - vP.z);
+        float noise = vn(p * 180.);
+        if (mat == 1.) color *= .71 + .54 * vn(vec2(p.x*7., p.y*105. + vn(p*11.)*2.));
+        if (mat == 6.) color *= .63 + .27 * vn(vec2(190.*vP.x, 3.*vP.y)) + .44*smoothstep(-.5,.4,vP.y);
+        if (mat == 3.) {
+          // A welt follows the perimeter of each upholstered face.
+          vec3 a = abs(vLocal);
+          float border = max(min(a.x,a.y),min(max(a.x,a.y),a.z));
+          float seam = abs(border - .91);
+          float stitch = smoothstep(.003,.031,seam);
+          color *= (.7 + .44*noise + .13*vn(p*18.)) * (.68 + .32*stitch);
+        }
+        if (mat == 7.) {
+          // Break up a stack of books into cloth spines, grooves and foil bands.
+          float x = vP.x * 23., id = floor(x), q = h21(vec2(id,vFinish.g));
+          float band = abs(abs(vP.y) - .064);
+          vec3 binding = mix(color, color.brg, q*.68) * (.55 + .55*q);
+          binding *= .5 + .5*smoothstep(.0,.11,fract(x));
+          if (band < .004 && q > .4) binding = vec3(.54,.39,.2);
+          color = mix(binding, color, smoothstep(.3,1.2,fwidth(x)));
+        }
+        float rim = pow(1. - clamp(dot(N,V),0.,1.), 4.);
+        vec3 R = reflect(-V,N);
+        float strip = pow(max(R.y,0.), 12.) + .31 * pow(abs(R.z), 22.);
+        float strength = min(1., length(vIncident.xyz));
+        vec3 L = vIncident.xyz / max(.01, length(vIncident.xyz));
+        float spec = pow(max(dot(L,R),0.), mat == 2. ? 19. : 8.) * strength;
+        spec = (mat == 2. ? .157 : .028) * (.1 + strip*.72 + rim + spec*1.35);
+        float shading = .59 + .25*N.y + .5*strength*max(0.,dot(N,L));
+        float contact = mix(.46,1.,smoothstep(-.04,.55,vW.y - vIncident.w));
+        vec3 col = light * (color * shading * (.91 + .14 * noise) + spec) * contact;
+        if(mat == 4.) col = color * min(vec3(2.4), light * 3.9);
+        float alpha = 1.;
+        if(mat == 5.) {
+          // A shallow reflection from the dirty inner face of a pane.
+          float streak = vn(vec2(7.*(vW.x+vW.z),.74*vW.y));
+          float band = smoothstep(.91,1.,sin(14.*R.y + 2.*R.x));
+          col = light * (color * (.39 + .81*streak) + .29*band + .42*rim);
+          alpha = .085 + .48*rim + .069*streak;
+        }
+        vec3 haze = uFogCol * (.04 + .75 * min(1.3, dot(light,vec3(.3,.5,.2))));
+        col = mix(haze, col, exp(-pow(dist*uFogDen,2.)));
+        gl_FragColor = vec4(mix(col, uFarCol, farFog(dist)), alpha);
+      }`,
+  });
 }

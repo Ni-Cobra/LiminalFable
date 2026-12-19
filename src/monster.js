@@ -74,6 +74,22 @@ export function hover(lo, hi) {
 }
 const alt = (n) => hover(n.y, n.h);
 
+// A chitin sheath with a corded root and a fine overlapping cuff at the
+// joint. The axis still runs from y=0 to 1, exactly the segment tested by IK.
+function sheath(start, end) {
+  const section = [[0,.77],[.035,.97],[.08,1],[.12,.87],[.135,.94],[.15,.82],
+    [.28,.86],[.53,.73],[.78,.74],[.89,.8],[.91,1],[.94,.97],[.945,.84],[1,.8]];
+  const profile = section.map(([y, scale]) => new THREE.Vector2((start + (end - start) * y) * scale, y));
+  const g = new THREE.LatheGeometry(profile, 12);
+  const a = g.attributes.position;
+  for (let i = 0; i < a.count; i++) {
+    const y = a.getY(i), r = .91 + .09 * Math.cos(Math.floor(i / profile.length) * Math.PI + y * 4.);
+    a.setXYZ(i, a.getX(i) * r, y, a.getZ(i) * r);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 function darkMaterial(fog, writhe) {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -82,8 +98,9 @@ function darkMaterial(fog, writhe) {
     },
     vertexShader: /* glsl */ `
       uniform float uTime; uniform float uWrithe;
-      varying vec3 vW; varying vec3 vV;
+      varying vec3 vW; varying vec3 vV; varying vec3 vSkin;
       void main(){
+        vSkin = position;
         vec3 p = position;
         if (uWrithe > 0.0) {
           vec3 n = normalize(position);
@@ -91,6 +108,8 @@ function darkMaterial(fog, writhe) {
           float a = sin(dot(n, vec3(3.1, 1.7, -2.3)) * 2.0 + t * 2.3) * sin(dot(n, vec3(-1.3, 4.1, 2.9)) * 1.6 - t * 1.7);
           float b = sin(dot(n, vec3(7.0, -5.0, 3.0)) + t * 4.9) * sin(dot(n, vec3(2.0, 6.0, -7.0)) - t * 3.7);
           float c = pow(abs(sin(dot(n, vec3(11.0, 13.0, -9.0)) + t * 6.3)), 6.0);
+          float fold = sin(n.z * 49. + n.x * 5. + b) * smoothstep(.1,.8,n.z);
+          p *= 1. + .044 * fold;
           p += n * uWrithe * (a * 0.5 + b * 0.22 + c * 0.4);
         }
         vec4 w = modelMatrix * vec4(p, 1.0);
@@ -100,14 +119,17 @@ function darkMaterial(fog, writhe) {
     fragmentShader: /* glsl */ `
       precision highp float;
       uniform vec3 uFogCol; uniform float uFogDen; uniform float uSheen; uniform vec3 uFarCol; uniform vec2 uFar;
-      varying vec3 vW; varying vec3 vV;
+      varying vec3 vW; varying vec3 vV; varying vec3 vSkin;
       void main(){
         // darker than anything else in the picture: it takes almost no light and only half the fog
         vec3 N = normalize(cross(dFdx(vW), dFdy(vW)));
         float dist = length(vV);
         vec3 V = vV / max(dist, 1e-4);
-        float rim = pow(1.0 - abs(dot(N, V)), 3.0);
-        vec3 col = vec3(0.0012) + uFogCol * uSheen * rim * 0.07;
+        float rim = pow(max(0.,1.0 - abs(dot(N, V))), 3.0);
+        float thread = sin(vSkin.y * 206. + 2. * sin(vSkin.z * 118.) + vSkin.x * 41.);
+        float glint = pow(max(0.,dot(reflect(-V,N),vec3(.18,.958,.22))), 22.);
+        vec3 col = vec3(.0011,.001,.0013) + uFogCol * uSheen *
+          (.066 * rim + .15 * glint) * (.8 + .2 * thread);
         float f = 1.0 - exp(-pow(dist * uFogDen, 2.0));
         col = mix(col, uFogCol * 0.035, f * 0.55);
         col = mix(col, uFarCol, smoothstep(uFar.x, uFar.y, dist));   // but far off, it goes where the world goes
@@ -158,17 +180,17 @@ export class Monster {
     scene.add(g);
     this.matBody = darkMaterial(fog, 0.13);
     this.matLeg = darkMaterial(fog, 0);
-    this.body = new THREE.Mesh(new THREE.IcosahedronGeometry(0.4, 6), this.matBody);
+    this.body = new THREE.Mesh(new THREE.IcosahedronGeometry(0.4, 12), this.matBody);
     this.body.scale.set(1, 0.82, 1.3);
     this.body.frustumCulled = false;
     this.core = new THREE.Group();
     this.core.scale.setScalar(SIZE);
     this.core.add(this.body);
     // a second, smaller mass slung under the front of the first
-    this.maw = new THREE.Mesh(new THREE.IcosahedronGeometry(0.24, 4), this.matBody);
+    this.maw = new THREE.Mesh(new THREE.IcosahedronGeometry(0.24, 8), this.matBody);
     this.maw.position.set(0, -0.2, -0.36); this.maw.scale.set(1, 1.2, 1); this.maw.frustumCulled = false;
     this.core.add(this.maw);
-    this.hump = new THREE.Mesh(new THREE.IcosahedronGeometry(0.27, 4), this.matBody);
+    this.hump = new THREE.Mesh(new THREE.IcosahedronGeometry(0.27, 8), this.matBody);
     this.hump.position.set(0.09, 0.2, 0.33); this.hump.scale.set(1.1, 0.8, 1.2); this.hump.rotation.set(0.7, 1.9, 0.3); this.hump.frustumCulled = false;
     this.core.add(this.hump);
     // eyes: closed until it knows you have seen it
@@ -190,8 +212,8 @@ export class Monster {
     // Most are very long and reach as far as they can, so there is always a foot on the floor or
     // the ceiling a long way from the body.
     const cyl = (r0, r1) => { const g = new THREE.CylinderGeometry(r1, r0, 1, 7, 1, true); g.translate(0, 0.5, 0); return g; };
-    const femur = cyl(0.13, 0.086), tibia = cyl(0.086, 0.056), tarsus = cyl(0.056, 0.007), strand = cyl(0.016, 0.002), tail = cyl(0.024, 0.003);
-    const knob = new THREE.IcosahedronGeometry(0.1, 1);
+    const femur = sheath(0.13, 0.086), tibia = sheath(0.086, 0.056), tarsus = sheath(0.056, 0.007), strand = cyl(0.016, 0.002), tail = cyl(0.024, 0.003);
+    const knob = new THREE.IcosahedronGeometry(0.1, 2);
     this.legs = [];
     for (let i = 0; i < NLEG; i++) {
       const role = [0, 2, 0, 1][i % 4];                      // reaches down, up or out by preference
@@ -370,7 +392,7 @@ export class Monster {
     this.yaw = Math.atan2(-(env.player.x - c.x), -(env.player.z - c.z));
     this.vx = this.vz = 0; this.speed = 0;
     this.path = null; this.pi = 0; this.direct = false;
-    this.seenT = 0; this.age = 0; this.planT = 0; this.cueT = rnd(4, 8); this.losT = 0; this.tickT = 0; this.stuckT = 0;
+    this.seenT = 0; this.age = 0; this.planT = 0; this.losT = 0; this.tickT = 0; this.stuckT = 0;
     this.eye = 0; this.hidden = false;
     this.group.visible = true;
     this.hips();
@@ -458,8 +480,6 @@ export class Monster {
       } else {
         // it does not come to you: it waits where it is for you to find it
         this.behindT = this.offWay(p, this.x, this.z) > TUNE.behind[0] ? this.behindT + dt : 0;
-        this.cueT -= dt;
-        if (this.cueT <= 0) { this.cueT = rnd(5, 11); this.events.push({ type: 'cue', kind: Math.random() < 0.6 ? 'rattle' : 'croak', x: this.x, z: this.z }); }
       }
     }
     if (this.state === 'spot') {
@@ -509,7 +529,7 @@ export class Monster {
       if (sub < TUNE.safe && dist < TUNE.catchDist && Math.abs(this.by - (p.y + 1.3)) < TUNE.catchHigh && this.clear(cam.position.x, cam.position.y, cam.position.z, this.x, this.by, this.z)) {
         this.state = 'catch'; this.events.push({ type: 'catch' });
       } else if (env.quiet) {
-        this.remove(); this.cool = TUNE.again[0] + Math.random() * TUNE.again[1]; return;
+        return this.gone();
       } else if (this.giveUp && this.hidden) {
         // it only goes while nothing of it is on screen, and then it is simply not there any more
         if (!this.visible(cam, range, 1.12)) return this.gone();
@@ -611,14 +631,12 @@ export class Monster {
     this.events.push({ type: 'camp', x: this.x, z: this.z });
   }
   vanish(cool) {
-    this.events.push({ type: 'vanish', x: this.x, z: this.z });
     this.remove();
     this.cool = cool[0] + Math.random() * cool[1];
   }
   gone() {
-    this.events.push({ type: 'gone', x: this.x, z: this.z });
-    this.remove();
-    this.cool = TUNE.again[0] + Math.random() * TUNE.again[1];
+    this.events.push({ type: 'gone' });   // stop the chase voice silently
+    this.vanish(TUNE.again);
   }
   // the height it would like to be at when it reaches you: halfway up the air you are standing in,
   // or, under a ceiling too high for that (HIGH), at your face; just over the water if you swim,
@@ -796,7 +814,11 @@ export class Monster {
         L.foot.x += (L.n.x + L.nb.x) * 0.5 * up; L.foot.y += (L.n.y + L.nb.y) * 0.5 * up; L.foot.z += (L.n.z + L.nb.z) * 0.5 * up;
         if (L.t >= 1) {
           L.n.copy(L.nb); stepping--;
-          if (this.tickT <= 0) { this.tickT = 0.05; this.events.push({ type: 'tick', x: L.foot.x, z: L.foot.z, v: Math.min(1, 0.35 + this.speed / 6), heavy: L.len / 7, wet: this.wetAt(L.foot.x, L.foot.y, L.foot.z) }); }
+          // The reveal scream is the first sound, even if a hidden foot lands in water.
+          if (chase && this.tickT <= 0) {
+            this.tickT = 0.05;
+            this.events.push({ type: 'tick', x: L.foot.x, z: L.foot.z, v: Math.min(1, 0.35 + this.speed / 6), heavy: L.len / 7, wet: this.wetAt(L.foot.x, L.foot.y, L.foot.z) });
+          }
         }
       } else {
         // has the body left this foot behind?

@@ -7,8 +7,7 @@
 // Then the whole voice is made worse: overdriven again, darkened, doubled an octave and a fifth
 // down by delay-line pitch shifters (so it seems to come from something much bigger), smeared
 // through a dark comb, and sent into a long, black reverb of its own as well as the room's.
-// Before it has been seen it only clicks, rattles and croaks, from wherever it is. When it has
-// you, the last scream is a different one, and dry: it is not across a room any more.
+// It stays silent until the reveal scream. The last scream is dry and close when it catches you.
 // Waiting over the water for someone who went under (camping), it does not scream at all: it is
 // close, quiet and wrong, one sound at a time with long silences between — moans, a murmur like
 // something trying to talk, soft coos, a thin whine, a hum with its mouth shut, a long inhale,
@@ -433,36 +432,6 @@ export class MonsterVoice {
   }
   hush() { if (this.ctx) { this.keep = 0; this.close = 0; this.bus.gain.cancelScheduledValues(this.ctx.currentTime); this.bus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02); } }
 
-  // ---- before it has been seen: small sounds from where it is. near: 0..1, pan: -1..1, front: -1..1
-  cue(kind, pan, front, near) {
-    const au = this.au;
-    if (!au.ctx) return;
-    const v = Math.max(0.3, near), back = front < -0.2, lp = back ? 0.6 : 1;
-    const o = { pan, dry: 0.5 + 0.5 * near, send: 1.1 };
-    if (kind === 'rattle') {
-      // a rattle in the throat: clicks that speed up or slow down
-      const n = 7 + Math.floor(Math.random() * 9), up = Math.random() < 0.5;
-      let t = 0;
-      for (let k = 0; k < n; k++) {
-        const q = up ? k / n : 1 - k / n;
-        au.burst({ ...o, type: 'bandpass', f: R(900, 2000) * lp, q: 7, a: 0.001, d: 0.02, peak: 0.22 * v, delay: t });
-        au.tone({ ...o, f: R(130, 170), f2: 90, a: 0.001, d: 0.025, peak: 0.12 * v, delay: t });
-        t += 0.095 - 0.06 * q + Math.random() * 0.01;
-      }
-    } else if (kind === 'croak') {
-      const f = R(46, 70);
-      au.tone({ ...o, type: 'sawtooth', f, f2: f * R(0.7, 1.3), a: R(0.2, 0.5), d: R(0.8, 1.6), peak: 0.07 * v, lp: 340 });
-      au.burst({ ...o, type: 'bandpass', f: R(300, 520), f2: R(600, 900), q: 3, a: 0.4, d: 1.0, peak: 0.05 * v });
-    } else if (kind === 'skitter') {   // legs, leaving
-      const n = 10 + Math.floor(Math.random() * 8);
-      let t = 0;
-      for (let k = 0; k < n; k++) {
-        au.burst({ ...o, type: 'highpass', f: 2200 * lp, a: 0.001, d: 0.02, peak: 0.12 * v * (1 - k / n), delay: t });
-        au.tone({ ...o, f: R(80, 110), f2: 55, a: 0.002, d: 0.04, peak: 0.08 * v * (1 - k / n), delay: t });
-        t += R(0.03, 0.09);
-      }
-    }
-  }
   // one foot coming down; heavy: how long the leg is (0..1); the long ones land like a weight.
   // wet: it came down on water (it stands on it): a soft plop instead
   tick(pan, near, v, heavy = 0.5, wet = false) {

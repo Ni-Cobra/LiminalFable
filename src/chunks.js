@@ -1,6 +1,7 @@
 // Streams blocks of the world in and out around the player. Generation happens in a module
 // worker; if that is unavailable the same code runs on the main thread.
 import * as THREE from 'three';
+import { instanceFactory } from './instances.js';
 import { B, CELL } from './worldgen.js';
 
 // once a buffer is on the GPU, the main-thread copy is never read again (collision and the
@@ -14,8 +15,9 @@ export class Chunks {
   constructor(scene, worldMat, waterMat) {
     this.scene = scene; this.worldMat = worldMat; this.waterMat = waterMat;
     this.map = new Map();
+    this.instances = instanceFactory(worldMat.uniforms);
     this.level = -1; this.seed = 0;
-    this.inflight = 0;
+    this.inflight = 0; this.horizon = 0;
     this.ci = 0; this._lc = null; this._lbi = NaN; this._lbj = NaN;
     this.onStart = null;
     this.local = null;
@@ -53,9 +55,10 @@ export class Chunks {
   }
   clear() {
     for (const c of this.map.values()) this.drop(c);
-    this.map.clear(); this.inflight = 0; this._lc = null; this._lbi = NaN;
+    this.map.clear(); this.inflight = 0; this.horizon = 0; this._lc = null; this._lbi = NaN;
   }
   drop(c) {
+    if (c.details) for (const mesh of c.details) { this.scene.remove(mesh); mesh.geometry.dispose(); }
     if (c.mesh) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); }
     if (c.water) { this.scene.remove(c.water); c.water.geometry.dispose(); }
   }
@@ -69,6 +72,7 @@ export class Chunks {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', attr(m.pos, 3));
     g.setAttribute('aLight', attr(m.light, 4));
+    g.setAttribute('aIncident', new THREE.BufferAttribute(m.direction, 3, true).onUpload(release));
     g.setAttribute('aInfo', attr(m.info, 4));
     g.setIndex(attr(m.index, 1));
     const half = (B * CELL) / 2, cx = m.bi * B * CELL + half, cz = m.bj * B * CELL + half;
@@ -76,7 +80,14 @@ export class Chunks {
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), Math.hypot(half, half, hy));
     c.mesh = new THREE.Mesh(g, this.worldMat);
     c.mesh.matrixAutoUpdate = false;
+    c.mesh.layers.enable(1); // static scenery visible to the reflection camera
     this.scene.add(c.mesh);
+    c.details = [];
+    for (const [kind, data] of [m.boxes, m.rods, m.glass, m.leaves].entries()) if (data.length) {
+      const mesh = this.instances(data, kind, g.boundingSphere, m.counts[kind]);
+      this.scene.add(mesh);
+      c.details.push(mesh);
+    }
     if (m.windex.length) {
       const w = new THREE.BufferGeometry();
       w.setAttribute('position', attr(m.wpos, 3));
@@ -97,14 +108,34 @@ export class Chunks {
     this.pbi = pbi; this.pbj = pbj;
     if (this.level < 0 || this.onStart) return;
     for (const [k, c] of this.map) {
+      if (c.details) {
+        const far = Math.hypot((c.bi + .5) * B * CELL - x, (c.bj + .5) * B * CELL - z);
+        const tier = far < 40 ? 0 : far < 66 ? 1 : 2;
+        for (const mesh of c.details) {
+          const g = mesh.geometry;
+          g.instanceCount = g.userData.counts[tier];
+          mesh.visible = far < 124 && g.instanceCount > 0;
+        }
+      }
       if (Math.max(Math.abs(c.bi - pbi), Math.abs(c.bj - pbj)) > RADIUS + 1) { this.drop(c); this.map.delete(k); if (!c.F) this.inflight = Math.max(0, this.inflight - 1); }
     }
-    if (this.inflight >= 3) return;
     const want = [];
+    // On a fresh tape the longest halls can be seen before the outer blocks
+    // have arrived. Measure to the nearest missing edge (including in-flight
+    // blocks), using the player's actual position within the current block.
+    const side = B * CELL;
+    let reach = (RADIUS * side) ** 2;
     for (let dj = -RADIUS; dj <= RADIUS; dj++) for (let di = -RADIUS; di <= RADIUS; di++) {
       const key = pbi + di + ',' + (pbj + dj);
-      if (!this.map.has(key)) want.push([di * di + dj * dj, pbi + di, pbj + dj, key]);
+      const current = this.map.get(key);
+      if (current?.F) continue;
+      const dx = Math.max(0, Math.abs((pbi + di + .5) * side - x) - side / 2);
+      const dz = Math.max(0, Math.abs((pbj + dj + .5) * side - z) - side / 2);
+      reach = Math.min(reach, dx * dx + dz * dz);
+      if (!current && this.inflight < 3) want.push([di * di + dj * dj, pbi + di, pbj + dj, key]);
     }
+    this.horizon = Math.sqrt(reach);
+    if (this.inflight >= 3) return;
     want.sort((a, b) => a[0] - b[0]);
     for (const [, bi, bj, key] of want) {
       if (this.inflight >= 3) break;

@@ -10,6 +10,7 @@
 // are real buildings standing in the hall (rooms under a roof, with the hall's air above it):
 // most are dark, many are sealed, and one, somewhere, has every light on. You wake in another
 // one, in the dark.
+import { piece } from './setpieces.js';
 import { hash, makeRng, vnoise } from './rng.js';
 import { B, CELL, RG, STEP, SOLID, LAYER, distField, walkable } from './genlib.js';
 
@@ -82,13 +83,14 @@ function cached(world, key, make) {
 // doorway beside it, two cells clear of any other piece, and leaves three cells in front of it,
 // so a way round the room, and into it from every doorway, stays open.
 // g: wall(x, y, h) (solid on this floor, or a window sill above a piece h high), put(x, y, h, top) (raise a cell into the piece),
-// aisle(x, y, side) (the cell in front, which paints the piece's front), no(x, y) (keep clear)
+// piece(name, a, b, front, h) (model footprint), no(x, y) (keep clear)
 // ------------------------------------------------------------------------------------------
-// along (or [min, max]), depth, height, top, side
+// along (or [min, max]), depth, height, top
 const ITEM = {
-  bed: [3, 4, 0.55, SOFFIT, WOOD], wardrobe: [3, 1, 2.0, WOOD, WOOD], sofa: [[4, 5], 2, 0.45, CARPET, CARPET],
-  counter: [[4, 7], 1, 0.9, SOFFIT, WOOD], bath: [[3, 4], 2, 0.55, TILE, TILE], machine: [1, 1, 0.85, SOFFIT, SOFFIT],
-  shelf: [[3, 5], 1, 1.8, WOOD, WOOD], table: [3, 2, 0.75, WOOD, WOOD], chest: [2, 1, 0.8, WOOD, WOOD],
+  bed: [3, 4, 0.55, SOFFIT], wardrobe: [3, 1, 2.0, WOOD], sofa: [[4, 5], 2, 0.45, CARPET],
+  counter: [[4, 7], 1, 0.9, SOFFIT], bath: [[3, 4], 2, 0.55, TILE], machine: [1, 1, 0.85, SOFFIT],
+  shelf: [[3, 5], 1, 1.8, WOOD], table: [3, 2, 0.75, WOOD], chest: [2, 1, 0.8, WOOD],
+  basin: [2, 1, .84, TILE],
 };
 function furnish(r, R, list, g, pre = []) {
   const W = R.x1 - R.x0, D = R.y1 - R.y0, used = new Set(pre);   // (pre: cells already standing, kept two clear of)
@@ -97,7 +99,7 @@ function furnish(r, R, list, g, pre = []) {
     return !g.no(x, y);
   };
   for (const name of list) {
-    const [A, d, h, top, side] = ITEM[name];
+    const [A, d, h, top] = ITEM[name];
     if (name === 'table') {   // in the middle of the floor, three cells clear of the walls
       if (W < 10 || D < 9) continue;
       const tw = W >= D ? 3 : 2, td = W >= D ? 2 : 3;
@@ -106,8 +108,8 @@ function furnish(r, R, list, g, pre = []) {
         let ok = true;
         for (let b = 0; b < td && ok; b++) for (let a = 0; a < tw; a++) if (!free(x0 + a, y0 + b, 2)) { ok = false; break; }
         if (!ok) continue;
+        g.piece(name, [x0, y0], [x0 + tw - 1, y0 + td - 1], tw > td ? [0, 1] : [1, 0], h);
         for (let b = 0; b < td; b++) for (let a = 0; a < tw; a++) { g.put(x0 + a, y0 + b, h, top); used.add((x0 + a) * 4096 + y0 + b); }
-        for (let b = -1; b <= td; b++) for (let a = -1; a <= tw; a++) if (a < 0 || b < 0 || a >= tw || b >= td) g.aisle(x0 + a, y0 + b, side);
         break;
       }
       continue;
@@ -125,8 +127,8 @@ function furnish(r, R, list, g, pre = []) {
       for (const t of [p < 2 ? -1 : null, p + a > len - 2 ? len : null]) if (t !== null) for (let q = 0; q < d + 2 && ok; q++) { const [x, y] = at(t, q); if (!g.wall(x, y, h)) ok = false; }
       for (let t = p; t < p + a && ok; t++) for (let q = 0; q < d; q++) { const [x, y] = at(t, q); if (!free(x, y, 2)) { ok = false; break; } }
       if (!ok) continue;
+      g.piece(name, at(p, 0), at(p + a - 1, d - 1), [[1, 0], [-1, 0], [0, 1], [0, -1]][s], h);
       for (let t = p; t < p + a; t++) for (let q = 0; q < d; q++) { const [x, y] = at(t, q); g.put(x, y, h, top); used.add(x * 4096 + y); }
-      for (let t = p; t < p + a; t++) { const [x, y] = at(t, d); g.aisle(x, y, side); }
       break;
     }
   }
@@ -134,7 +136,7 @@ function furnish(r, R, list, g, pre = []) {
 // what is in a room of each kind
 const FURNISH = {
   bed: ['bed', 'wardrobe', 'chest'], living: ['sofa', 'shelf', 'table'], kitchen: ['counter', 'counter', 'table'],
-  bath: ['bath'], laundry: ['machine', 'machine', 'machine', 'machine'], store: ['shelf', 'shelf'], hall: [], empty: [], lobby: [],
+  bath: ['bath', 'basin'], laundry: ['machine', 'machine', 'machine', 'machine'], store: ['shelf', 'shelf'], hall: [], empty: [], lobby: [],
   common: ['table', 'table', 'table', 'sofa', 'shelf', 'counter'],
 };
 
@@ -170,7 +172,7 @@ function newUnit(o0, o1) {
     dd: new Uint8Array(n),       // painted doors, local bits: 1 -x, 2 +x, 4 -y, 8 +y (ground floor only)
     flag: new Uint8Array(n),     // 1: a facade cell (its reveals are the facade's), 2: a loggia (upstairs it is outside)
     fake: new Uint8Array(W),     // a front door painted on the facade here
-    lights: [], entries: [], entryRooms: [], cross: [],
+    props: [], lights: [], entries: [], entryRooms: [], cross: [],
   };
 }
 const kOf = (U, x, y) => x + y * U.W;
@@ -248,7 +250,12 @@ function finishRoom(r, R, s) {
   if (R.cor || Math.min(w, h) <= 3) kind = 'hall';
   else if (w * h >= 110) kind = 'common';
   else if (w * h <= 24) kind = r.pick(['bath', 'bath', 'store']);
-  else kind = r.weighted([['bed', 30], ['living', 26], ['kitchen', 20], ['laundry', 5], ['empty', 19]]);
+  else {
+    // A tub plus its clearances needs at least 5 by 5 cells. Leave the
+    // smallest bathrooms as washrooms and let a few larger rooms take a tub.
+    const bath = Math.min(w, h) >= 5 && w * h <= 70 ? 8 : 0;
+    kind = r.weighted([['bed', 30], ['living', 26], ['kitchen', 20], ['laundry', 5], ['empty', 19 - bath], ['bath', bath]]);
+  }
   const m = { f: CARPET, w: WALLPAPER, c: SOFFIT };
   if (kind === 'hall') { m.f = r.pick([LINO, CARPET, PAVE]); m.w = r.pick([RENDER, SOFFIT, WALLPAPER]); }
   else if (kind === 'bath') { m.f = TILE; m.w = TILE; }
@@ -408,7 +415,7 @@ function fitOut(r, U, S, o) {
       wall: (x, y, h) => !openAt(U, s, x, y) || (h < 0.8 && U.lo[s][kOf(U, x, y)] > base + h + 0.1),
       no: (x, y) => U.dd[kOf(U, x, y)] !== 0,
       put: (x, y, h, top) => { const k = kOf(U, x, y); U.lo[s][k] = base + h; U.fm[s][k] = top; },
-      aisle: (x, y, side) => { U.wm[s][kOf(U, x, y)] = side; },
+      piece: (name, a, b, front, h) => U.props.push({ name, a, b, front, h, base, floor: U.fm[s][kOf(U, ...a)] }),
     };
     U.rects.forEach((R, q) => {
       const kind = R.kind[s];
@@ -626,6 +633,18 @@ function ranges(c, r, g) {
   sides.forEach((sp, s) => {
     if (!sp) return;
     const along = (s < 2 ? c.gz0 : c.gx0) - sp.pl.A0, len = s < 2 ? D : W;
+    for (const U of sp.pl.units[sp.sd]) {
+      const toZone = ([u, v]) => {
+        const a = u + U.o0 - along;
+        return [s === 0 ? v : s === 1 ? W - 1 - v : a, s === 2 ? v : s === 3 ? D - 1 - v : a];
+      };
+      for (const p of U.props) {
+        const a = toZone(p.a), b = toZone(p.b);
+        if (!c.inb(...a) || !c.inb(...b)) continue;
+        const [u, v] = p.front, e = s & 1 ? -v : v;
+        piece(c, p.name, a, b, s < 2 ? [e, u] : [u, e], base + p.base, p.h, p.floor);
+      }
+    }
     for (const U of sp.pl.units[sp.sd]) for (const l of U.lights) {
       const a = U.o0 + l.x - along, e0 = l.y;
       if (a < 1 || a + l.wa > len) continue;
@@ -826,7 +845,10 @@ function house(c, r, rd, lot, face, hedged, opt = {}) {
       wall: (u, v, h) => c.F[I(u, v)] > fl + (h < 0.8 ? h + 0.1 : 2.2),
       no: (u, v) => u >= cu && u <= cu + 1 && v >= cv && v <= cv + 1,
       put: (u, v, h, top) => { const i = I(u, v); c.F[i] = fl + h; c.fm[i] = top; },
-      aisle: (u, v, side) => { c.wm[I(u, v)] = side; },
+      piece: (name, a, b, [u, v], h) => {
+        const e = face & 1 ? -v : v;
+        piece(c, name, P(...a), P(...b), face < 2 ? [e, u] : [u, e], fl, h, floor);
+      },
     });
   });
   // waking here: the place in the house furthest from the front door (on foot, through its

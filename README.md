@@ -48,8 +48,21 @@ Each level hides a rare way out. Listen for it. Pausing works, mostly.
   through: warrens of flats, corridors, kitchens and stairwells, crossed by a door somewhere deep
   inside, or up the stairs and over, and sometimes only one way, off a balcony whose parapet has
   gone. You wake up in one of the houses.
-- `src/chunkgen.js` — bakes lighting per block (each fixture is ray-tested through the cells, per
-  storey, then diffused for bounce) and meshes it. Runs in a worker (`src/worker.js`).
+- `src/setpieces.js` lays out office furniture and the records department. Shops, flats and
+  changing rooms fit their own fixtures to the room plans. The same seed recreates the layout,
+  right down to the gaps in the stock on the shelves.
+- `src/chunkgen.js` bakes light per storey in a worker. It traces each fixture through the
+  occupied cells, stores the direction of incoming light, and diffuses the bounce.
+  `src/details.js` fits windows, trim, pipework and other details to the finished architecture.
+  Furniture keeps its solid footprint for collision and pathfinding. The mesh contains the
+  actual floor underneath it, even where an object spans two blocks.
+- `src/models.js` describes the parts of each model in metres. `src/instances.js` batches them
+  by shape and drops the smallest details at a distance.
+- `src/textures.js` paints colour, surface relief and roughness for each level.
+  `src/materials.js` shades these surfaces with the baked light, wear and moving caustics.
+  `src/reflection.js` renders a half-resolution reflection of static scenery for one surface
+  height at a time. The creature stays out of that pass so its reflection cannot give it away.
+  `src/post.js` adds depth-based contact shadows, bloom and the footage effects.
 - `src/audio.js` — synthesised ambience, footsteps per surface, distant events, the mall's music
   and the exit cue.
 - `src/monster.js`, `src/nav.js`, `src/voice.js` — the creature: a floating body that carries a
@@ -63,3 +76,17 @@ Each level hides a rare way out. Listen for it. Pausing works, mostly.
 
 Debug: `?seed=1234` fixes the world, `?level=0..3` picks the level, `?monster=0` keeps the
 creature away, `?debug=1` skips the pointer lock (and exposes `window.__game`).
+
+## Check the models
+
+`npm test` includes `test/render.test.mjs`, which checks the worker's mesh buffers, level of
+detail counts, furniture footprints and floor continuity across seams. It runs in Node.
+
+For a separate model inspection, `tools/studio.mjs` sends the same dimensions, finishes and
+part transforms to [Sculta](https://github.com/wrong-nebula/sculta). Supply the model name,
+width, depth and height in metres. For example, to render the office terminal from four angles,
+run the following command. Only this optional preview uses npm to fetch Sculta.
+
+```sh
+node tools/studio.mjs desk 2 1 0.8 | npx --yes --package=sculta-3d@0.4.7 sculta eval --strict --scene --render desk.png
+```
