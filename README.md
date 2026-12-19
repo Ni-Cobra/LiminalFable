@@ -60,8 +60,9 @@ Each level hides a rare way out. Listen for it. Pausing works, mostly.
   by shape and drops the smallest details at a distance.
 - `src/textures.js` paints colour, surface relief and roughness for each level.
   `src/materials.js` shades these surfaces with the baked light, wear and moving caustics.
-  `src/reflection.js` renders a half-resolution reflection of static scenery for one surface
-  height at a time. The creature stays out of that pass so its reflection cannot give it away.
+  `src/reflection.js` traces the view through the cells to find visible water and polished
+  floors. It mirrors static scenery at up to four heights, so several pools in a cascade
+  can reflect their lights together. The creature stays out of the mirrors to avoid giving it away.
   `src/post.js` adds depth-based contact shadows, bloom and the footage effects.
 - `src/audio.js` — synthesised ambience, footsteps per surface, distant events, the mall's music
   and the exit cue.
@@ -80,7 +81,8 @@ creature away, `?debug=1` skips the pointer lock (and exposes `window.__game`).
 ## Check the models
 
 `npm test` includes `test/render.test.mjs`, which checks the worker's mesh buffers, level of
-detail counts, furniture footprints and floor continuity across seams. It runs in Node.
+detail counts, furniture footprints, floor continuity across seams and reflection cameras
+as the player moves through doorways and over water. It runs in Node.
 
 For a separate model inspection, `tools/studio.mjs` sends the same dimensions, finishes and
 part transforms to [Sculta](https://github.com/wrong-nebula/sculta). Supply the model name,

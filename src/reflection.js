@@ -1,49 +1,133 @@
 import * as THREE from 'three';
-import { CELL } from './genlib.js';
+import { CELL, NOWATER } from './genlib.js';
 
-// One half-resolution mirror. Layer 1 contains static scenery only: a reflection
-// cannot give away a creature before the game's sight test. No recursive water.
+const MIN_HITS = 12;   // ~1.5% of the view for a secondary patch of dry tile
+
+// Floors that take a planar reflection, by texture layer. Use the same mask
+// when picking planes on the CPU and shading their receivers on the GPU.
+export const POLISHED = [
+  [7],                           // office lino
+  [0, 1, 2, 3, 6, 7],           // pool tile
+  [0, 1, 3, 14, 19],            // terrazzo, slabs, vinyl, wood and checker
+  [0, 1, 14, 16, 19, 21, 22],   // streets, paving and hard floors
+].map(layers => layers.reduce((mask, l) => mask | (1 << l), 0));
+
+// A cascade can expose four different waterlines. Most views need just one
+// mirror. Layer 1 excludes both water and the creature, even before reveal.
 export class Reflection {
   constructor(chunks) {
     this.chunks = chunks;
     this.camera = new THREE.PerspectiveCamera();
     this.camera.layers.set(1);
-    this.target = new THREE.WebGLRenderTarget(4, 4, {
+    this.targets = Array.from({ length: 4 }, () => new THREE.WebGLRenderTarget(4, 4, {
       type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
-    });
+    }));
     this.plane = new THREE.Plane();
     this.clip = new THREE.Vector4();
     this.q = new THREE.Vector4();
     this.forward = new THREE.Vector3();
-    this.matrix = new THREE.Matrix4();
+    this.ray = new THREE.Vector3();
+    this.hits = new Map();
+    this.recent = new Map();
   }
 
-  surface(eye) {
-    const chunks = this.chunks;
-    if (chunks.level === 2) return 0;
-    if (chunks.level === 3) {
-      const room = chunks.cell(Math.floor(eye.x / CELL), Math.floor(eye.z / CELL));
-      if (room && room.C[chunks.ci] >= 7) return 0;
+  // Walk the cells a downward view ray actually crosses. A step up, wall or
+  // lintel blocks it at entry. A floor (or water) is hit inside a cell.
+  trace(eye, ray) {
+    const { chunks, hits } = this, level = chunks.level;
+    let x = Math.floor(eye.x / CELL), z = Math.floor(eye.z / CELL);
+    const sx = Math.sign(ray.x), sz = Math.sign(ray.z);
+    const dx = CELL / Math.abs(ray.x), dz = CELL / Math.abs(ray.z);
+    let tx = sx ? ((sx > 0 ? x + 1 : x) * CELL - eye.x) / ray.x : Infinity;
+    let tz = sz ? ((sz > 0 ? z + 1 : z) * CELL - eye.z) / ray.z : Infinity;
+    for (let t = 0; t < 110;) {
+      const c = chunks.cell(x, z);
+      if (!c) return;
+      const i = chunks.ci, y = eye.y + t * ray.y;
+      const up = c.F2 && y >= c.F2[i];
+      const f = up ? c.F2[i] : c.F[i], ceil = up ? c.C2[i] : c.C[i];
+      const wet = !up && c.wat[i] > f + .02;
+      const h = wet ? c.wat[i] : f;
+      if (y < h || y > ceil) return;
+      t = Math.min(tx, tz);
+      if (eye.y + t * ray.y <= h) {
+        const layer = up ? c.fm2[i] : c.fm[i];
+        if (!wet && !(POLISHED[level] & (1 << layer))) return;
+        // The estate's collision cells include the tops of chests, tables
+        // and shelves. Only the ground, steps into houses and flats take light.
+        if (level === 3 && h > .41 && Math.abs(h - 3.4) > .01) return;
+        // The deck is 5 cm above its pool. Give both the waterline's view
+        // even in a dry corridor, so seeing a pool doesn't shift the tiles.
+        const plane = Math.round((level === 1 && !wet ? h - .05 : h) * 100) / 100;
+        hits.set(plane, (hits.get(plane) || 0) + (wet ? MIN_HITS : 1));
+        return;
+      }
+      if (tx === t) { x += sx; tx += dx; }
+      if (tz === t) { z += sz; tz += dz; }
     }
-    if (chunks.level !== 1) return null;
-    // Search near to far, retaining the level of the pool underfoot while swimming.
-    const gx = Math.floor(eye.x / CELL), gz = Math.floor(eye.z / CELL);
-    for (let r = 0; r <= 36; r += 2) for (let s = -r; s <= r; s += 2) {
-      for (let k = 0; k < 4; k++) {
-        const c = chunks.cell(gx + (k < 2 ? s : k === 2 ? r : -r), gz + (k > 1 ? s : k === 0 ? r : -r));
-        if (c && c.wat[chunks.ci] > c.F[chunks.ci] + .02) return c.wat[chunks.ci];
+  }
+
+  surfaces(camera) {
+    const { ray, hits, recent } = this, a = camera.projectionMatrix.elements;
+    if (this.level !== this.chunks.level) {
+      recent.clear();
+      this.level = this.chunks.level;
+    }
+    // All the mall's shop floors and concourses share one continuous slab.
+    if (this.level === 2) return [0];
+    hits.clear();
+    // Stagger the samples in both directions. Straight rows can miss a
+    // whole run of water at a shallow angle, e.g. beyond the next weir.
+    for (let i = 0; i < 768; i++) {
+      const x = (i * .754877666 % 1) * 2 - 1, y = (i * .569840291 % 1) * 2 - 1;
+      ray.set(x / a[0], y / a[5], -1).applyQuaternion(camera.quaternion);
+      if (ray.y < 0) this.trace(camera.position, ray);
+    }
+    // At grazing angles a pool can fall between samples for a few frames.
+    // Remember the height briefly, always redrawing it from the current eye.
+    if (!hits.size) recent.clear();
+    for (const [h, age] of recent) {
+      if (age >= 6 || camera.position.y <= h) { recent.delete(h); continue; }
+      if ((hits.get(h) || 0) < MIN_HITS) {
+        hits.set(h, MIN_HITS - 1 - age);
+        recent.set(h, age + 1);
       }
     }
-    return null;
+    const heights = [...hits.keys()].sort((a, b) => hits.get(b) - hits.get(a))
+      .filter((h, i) => !i || hits.get(h) >= MIN_HITS || recent.has(h)).slice(0, this.targets.length);
+    for (const h of heights) if (hits.get(h) >= MIN_HITS) recent.set(h, 0);
+    return heights;
   }
 
   render(renderer, scene, camera, width, height) {
     const world = this.chunks.worldMat.uniforms, water = this.chunks.waterMat.uniforms;
-    world.uMirror.value = water.uMirror.value = null;
-    world.uPlane.value = water.uPlane.value = -10000;
-    const h = this.surface(camera.position);
-    if (h === null || camera.position.y <= h + .015) return;
-    this.target.setSize(Math.max(4, width >> 1), Math.max(4, height >> 1));
+    const planes = world.uPlanes.value, maps = world.uMirrors.value;
+    water.uPlanes.value = planes;
+    water.uMirrors.value = maps;
+    water.uMirrorPx.value = world.uMirrorPx.value.set(1 / width, 1 / height);
+    // Never sample a render target while drawing to it. Publish all the
+    // mirrors together, including clearing slots no longer in view.
+    maps.fill(null);
+    planes.setScalar(NOWATER);
+    const heights = this.surfaces(camera);
+    for (let i = 0; i < heights.length; i++) {
+      const h = heights[i], target = this.targets[i];
+      if (camera.position.y <= h + .015 || !this.reflect(camera, h)) {
+        heights[i] = NOWATER;
+        continue;
+      }
+      const shift = i < 2 ? 1 : 2;
+      target.setSize(Math.max(4, width >> shift), Math.max(4, height >> shift));
+      renderer.setRenderTarget(target);
+      renderer.render(scene, this.camera);
+    }
+    for (let i = 0; i < heights.length; i++) if (heights[i] !== NOWATER) {
+      planes.setComponent(i, heights[i]);
+      maps[i] = this.targets[i].texture;
+    }
+  }
+
+  reflect(camera, h) {
     const m = this.camera;
     m.position.copy(camera.position);
     m.position.y = 2 * h - m.position.y;
@@ -62,16 +146,11 @@ export class Reflection {
     const clip = this.clip.set(...plane.normal, plane.constant);
     const q = this.q.set(Math.sign(clip.x), Math.sign(clip.y), 1, 1).applyMatrix4(camera.projectionMatrixInverse);
     const dot = clip.dot(q);
-    if (dot < .001) return;
+    if (dot < .001) return false;
     clip.multiplyScalar(2 / dot);
     const a = m.projectionMatrix.elements;
     a[2] = clip.x; a[6] = clip.y; a[10] = clip.z + 1; a[14] = clip.w;
     m.projectionMatrixInverse.copy(m.projectionMatrix).invert();
-    this.matrix.multiplyMatrices(m.projectionMatrix, m.matrixWorldInverse);
-    renderer.setRenderTarget(this.target);
-    renderer.render(scene, m);
-    world.uMirror.value = water.uMirror.value = this.target.texture;
-    world.uMirrorVP.value = water.uMirrorVP.value = this.matrix;
-    world.uPlane.value = water.uPlane.value = h;
+    return true;
   }
 }

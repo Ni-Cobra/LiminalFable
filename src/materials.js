@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { UV_SCALE, NL } from './textures.js';
+import { POLISHED } from './reflection.js';
 
 // sky: colour the SKY layer glows with by itself (black = it is an ordinary lit surface);
 // horizon: what that sky fades to with distance
@@ -74,17 +75,34 @@ const glowUniforms = () => ({
 });
 
 const mirrorUniforms = () => ({
-  uMirror: { value: null }, uMirrorVP: { value: new THREE.Matrix4() }, uPlane: { value: -10000 },
+  uMirrors: { value: [null, null, null, null] },
+  uPlanes: { value: new THREE.Vector4().setScalar(-10000) }, uMirrorPx: { value: new THREE.Vector2() },
 });
 const MIRROR = /* glsl */ `
-uniform sampler2D uMirror;
-uniform mat4 uMirrorVP;
-uniform float uPlane;
-vec3 mirror(vec3 p, vec2 warp, float level) {
-  vec4 q = uMirrorVP * vec4(p.x, uPlane, p.z, 1.);
-  vec2 tex = q.xy / max(.001, q.w) * .5 + .5;
+uniform sampler2D uMirrors[4];
+uniform vec4 uPlanes;
+uniform vec2 uMirrorPx;
+int mirrorAt(float h) {
+  vec4 d = abs(uPlanes - h);
+  if (d.x < .01) return 0;
+  if (d.y < .01) return 1;
+  if (d.z < .01) return 2;
+  if (d.w < .01) return 3;
+  return -1;
+}
+vec3 mirror(int slot, vec2 warp, float level) {
+  // On the mirror plane both cameras project to the same pixel, with X
+  // reversed by the reflected up vector. Oblique clipping only changes Z.
+  vec2 tex = gl_FragCoord.xy * uMirrorPx;
+  tex.x = 1. - tex.x;
   float fade = smoothstep(0., .045, min(min(tex.x,tex.y),min(1.-tex.x,1.-tex.y)));
-  return textureLod(uMirror, clamp(tex + warp * fade, .001, .999), level).rgb;
+  tex = clamp(tex + warp * fade, .001, .999);
+  // WebGL requires constant sampler indices. The two smallest views use
+  // quarter resolution, so start one mip sharper there.
+  if (slot == 0) return textureLod(uMirrors[0], tex, level).rgb;
+  if (slot == 1) return textureLod(uMirrors[1], tex, level).rgb;
+  if (slot == 2) return textureLod(uMirrors[2], tex, max(0.,level-1.)).rgb;
+  return textureLod(uMirrors[3], tex, max(0.,level-1.)).rgb;
 }
 `;
 
@@ -106,7 +124,7 @@ float caustic(vec2 p, float t){
 export function makeWorldMaterial() {
   return new THREE.ShaderMaterial({
     uniforms: {
-      uTex: { value: null }, uSurface: { value: null }, uLevel: { value: 0 },
+      uTex: { value: null }, uSurface: { value: null }, uLevel: { value: 0 }, uPolished: { value: POLISHED[0] },
       uScale: { value: UV_SCALE[0].map((s) => new THREE.Vector2(s, s)) },
       uSky: { value: new THREE.Vector3() }, uHorizon: { value: new THREE.Vector3() },
       uFogCol: { value: new THREE.Vector3() }, uFogDen: { value: 0.03 },
@@ -131,7 +149,7 @@ export function makeWorldMaterial() {
       }`,
     fragmentShader: /* glsl */ `
       precision highp float; precision highp sampler2DArray;
-      uniform sampler2DArray uTex, uSurface; uniform int uLevel; varying vec3 vIncident; uniform vec2 uScale[${NL}]; uniform vec3 uSky; uniform vec3 uHorizon;
+      uniform sampler2DArray uTex, uSurface; uniform int uLevel, uPolished; varying vec3 vIncident; uniform vec2 uScale[${NL}]; uniform vec3 uSky; uniform vec3 uHorizon;
       uniform vec3 uFogCol; uniform float uFogDen; uniform float uFlick; uniform vec3 uFlickCol;
       uniform float uBase; uniform vec3 uBaseCol; uniform vec3 uWaterTint; uniform float uTime; uniform vec4 uPanic;
       uniform vec4 uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
@@ -219,12 +237,14 @@ export function makeWorldMaterial() {
           float sheen = pow(1. - roughness, 2.);
           col += light * (.012 + .22 * sheen) * spec * strength * ao;
           col += fogc * (.035 + .26 * sheen) * fresnel * ao;
-          if (uPlane > -999. && N.y > .5 && abs(vW.y - uPlane) < .24 && vInfo.w < vW.y) {
-            float wet = uLevel == 3 ? smoothstep(.48,.73,g) * .79 : 1.;
-            float r = roughness * (uLevel == 3 ? .49 : 1.);
+          int slot = mirrorAt(vW.y - (uLevel == 1 ? .05 : 0.));
+          if (slot >= 0 && N.y > .5 && vInfo.w < vW.y && (uPolished & (1 << li)) != 0) {
+            bool street = uLevel == 3 && (li == 0 || li == 1 || li == 14 || li == 16);
+            float wet = street ? .19 + smoothstep(.48,.73,g) * .60 : 1.;
+            float r = roughness * (street ? .49 : 1.);
             float rate = (.085 + .69 * fresnel) * (1. - r) * wet;
             vec2 warp = (slope * .04 + vec2(g-.5, vn(uv*5.)-.5) * .008);
-            vec3 reflected = mirror(vW, warp, .3 + r*4.);
+            vec3 reflected = mirror(slot, warp, .3 + r*4.);
             col = mix(col, reflected, rate) + reflected * .05 * wet * sheen;
           }
         }
@@ -295,10 +315,11 @@ export function makeWaterMaterial() {
         vec3 body = uWaterTint * lit * 0.35;
         vec3 col = mix(body, refl, fres);
         float alpha = mix(0.27, 0.96, fres);
-        if (abs(vW.y - uPlane) < .01 && V.y > 0.) {
+        int slot = mirrorAt(vW.y);
+        if (slot >= 0 && V.y > 0.) {
           vec2 ripple = (viewMatrix * vec4(n.x, 0., n.z, 0.)).xy;
           ripple.y += .48 * (h0 - .38);
-          vec3 surface = mirror(vW, ripple * vec2(.18,.12), .35 + .024*min(dist,38.));
+          vec3 surface = mirror(slot, ripple * vec2(.18,.12), .35 + .024*min(dist,38.));
           float f = .085 + .87 * pow(1.-clamp(ndv,0.,1.), 4.);
           alpha = .23 + .75 * f;
           col = mix(uWaterTint * lit * .19, surface, min(1., f/alpha));
@@ -323,6 +344,7 @@ export function applyLook(level, world, water, tex) {
   const k = LOOK[level];
   const u = world.uniforms;
   u.uTex.value = tex.color; u.uSurface.value = tex.surface; u.uLevel.value = level;
+  u.uPolished.value = POLISHED[level];
   u.uScale.value = UV_SCALE[level].map((s) => new THREE.Vector2(s, s));
   u.uFogCol.value.set(...k.fogCol); u.uFogDen.value = k.fogDen;
   u.uFlickCol.value.set(...k.flickCol);
