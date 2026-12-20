@@ -342,6 +342,8 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
 ## The operator and the tape
 
 The player is someone holding a camcorder, and the picture is what that camcorder recorded.
+`doc/camcorder.md` explains it in depth (the numbers, the order of the passes, where to tune what);
+the rules are here.
 
 - **Input is a wish, never a pose.** Mouse travel moves a gaze target (`aim.js`); movement keys
   ask the legs for a pace and name a way to go (`legs.js`): a second key added or let go while

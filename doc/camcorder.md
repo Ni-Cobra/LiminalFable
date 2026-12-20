@@ -1,0 +1,286 @@
+# The camcorder and its operator
+
+What the player sees is a tape: someone walked through these places holding a consumer
+camcorder, and we are watching the recording played back on a deck. Nothing on screen is a clean
+render, and nothing the player does moves the camera directly. This document explains how that
+works and where to change it. It goes deeper than the "operator and the tape" section of
+[AGENTS.md](../AGENTS.md), which holds the rules; read that first.
+
+There are two halves:
+
+- **The operator** (`aim.js`, `legs.js`, `handheld.js`, `kinematics.js`) turns mouse and keys
+  into a body that walks, turns and holds a case, and that body places the lens.
+- **The camcorder and the tape** (`post.js`, `tape.js`, `osd.js`) turn the rendered scene into
+  what a cheap camera would record, what a worn tape would keep of it, and what a deck shows
+  when it plays it back.
+
+## The operator
+
+### From input to lens
+
+Mouse and keys are wishes, never poses:
+
+```
+mouse travel ─► aim (gaze target) ─┐
+                                   ├─► spine ─► neck ─► arms ─► grips ─► case ─► lens ─► camera
+keys ─► legs (ground force) ─► walker (collision) ─► pelvis ─┘
+```
+
+The walker, the legs and the operator advance together in substeps of at most 1/120 s
+(`Player.update` → `advance`). Anything that integrates belongs in `advance`, or the feel changes
+with the frame rate. `handheld.view(camera)` copies the lens pose to the camera once per frame,
+before the creature's sight tests, so the creature reacts to the picture you actually get.
+
+### The gaze (`aim.js`)
+
+Mouse travel moves a gaze target by `SENSITIVITY` (0.0021 rad per count). Each axis then follows
+a minimum-jerk quintic from its current angle, velocity and acceleration, and restarts whenever
+more travel arrives, so a correction halfway through a turn never jerks. How long a turn takes
+grows with its size:
+
+| Turn | Gaze arrives in |
+| --- | --- |
+| 1° | about 0.05 s |
+| 180° | about 0.34 s (the case, through the wrists, about 0.38 s) |
+
+Pitch is limited to ±1.5 rad. `test/footage.test.mjs` holds these times at 20 to 144 fps.
+Making turns faster is a regression.
+
+### Moving: keys name a way to go (`legs.js`)
+
+The legs belong to a 74 kg body. Keys give a pace and a way to go, and the stance foot supplies
+a limited ground force that builds up over a few hundredths of a second:
+
+| Situation | Response (1/s) | Force limit (N) |
+| --- | --- | --- |
+| Speeding up or cruising | 8 | 800 |
+| Braking | 11 | 1040 |
+| Cutting (braking while a key is held) | 15 | 1240 |
+| Swimming | 6 | 840 |
+
+During a chase, `p.boost` (1.2) scales the force on land, but not the cruising speed.
+
+**Key combinations bend the path.** `legs.curve` handles a wish that still points roughly the
+way you are moving (within about 100°), on the ground, above 0.4 m/s. Adding or letting go of a
+second key then swings the path round under a sideways grip the foot can hold without sliding,
+instead of stopping one motion and starting another:
+
+- The grip is 4.6 m/s² walking and 6.2 running, rising to 15 for a sharp turn (from 34° to 80°
+  off the motion). The outside foot plants for the cut and holds until the turn is done (`cut`).
+- A sharp turn also slows the pace to 70% while it lasts.
+- Past about 100°, or with no motion, it is the ordinary stop and start.
+- **In fear there is no curve.** With the creature behind you, every change of way is a hard
+  cut, as it was before. Runners in the encounter test need that to escape.
+
+The stop and start it replaced shoved the body sideways at up to 1.6 g and rolled the picture
+6 to 9°. With the curve:
+
+| Camera roll | Stop and start | Curve |
+| --- | --- | --- |
+| Walking, tapping D | 6.3° | 2.5° |
+| Walking, alternating A and D | 8.9° | 3.1° |
+| Running, tapping D | 8.7° | 3.1° |
+
+The cost: a quarter turn at a run takes 0.72 s and swings 2.4 m wide, against 0.53 s and 1.7 m.
+
+### The body (`legs.js`)
+
+The swing foot aims ahead of the hips, probes the floor where it will land (`place`: its own
+storey, finish and water depth) and plants on time. A run has a flight phase. The pelvis is held
+down by the planted legs at once, because bone cannot stretch. It sinks ahead of a long step and
+straightens on a spring (`sag`), so no constraint ever lets go in a single substep. Each `step`
+event carries the floor under that shoe, so footsteps sound from the foot, not the hips.
+
+### What makes the operator vary (`handheld.js`, `legs.js`)
+
+The operator is never still and never the same twice. Each behaviour responds to what the
+player is doing:
+
+| Behaviour | When | What it does |
+| --- | --- | --- |
+| Holding the shot | Standing, not turning | `hold` builds over a couple of seconds; the frame settles |
+| Drift off the gaze | Always | The frame wanders off where you look on slow noise (about 0.2 and 0.5 Hz). It drifts more walking, much more running, out of breath and when shaken, and less once the shot is held |
+| Weight shifts | Standing still | Every 3 to 10 s the operator rests on one foot, then the other: the pelvis moves a centimetre or so (`weight` → `legs.lean`), and the frame banks a little with it |
+| Stride swing | Running | The arms pump and drag the case across the line of travel once a stride, up to about 1.8° of yaw and 2.4° of roll in a chase |
+| Uneven steps | Every step | Step force varies by ±20%, one step in eight lands heavy (×1.3), and the trunk and case take each one a little differently (`odd`, `twist`) |
+| Stumbles | Running | A foot sometimes catches: 2.5% of running steps, up to 7.5% in a chase, and 4% more on a stair. It is a lurch of the camera only and never slows you |
+| Wrist strain | Looking steeply up or down | Tremor grows with the square of pitch |
+| Flinch | The creature is first seen | The body jerks back and the hands come up (`flinch`, called from main.js and from the encounter test) |
+| Fear shake | During a chase, at a hard jolt | `shake` from main.js adds tremor and loosens the frame |
+
+**Variation is deterministic.** Per-step variation comes from `frand(n, stepCount, salt)` and
+continuous wander from `vnoise(time)`, never from `Math.random`, so the tests replay exactly.
+`salt` is drawn once per operator, so each session walks a little differently.
+
+**The lens stays close.** It sits within 4.8 cm sideways and about 11 cm ahead of the player's
+centre. The creature's sight tests treat anything within `WIDE` (6 cm, monster.js) of the lens
+as seen. Standing still, the lens must stray less than `WIDE / 2`, and the footage test checks
+that over 40 s. When the lens used to sway further, a runner could see round the estate's door
+jambs early, and one escape turned into a catch.
+
+## The camcorder and the tape
+
+### The order of the passes (`post.js`)
+
+The picture goes through the chain in the order a real tape would get it:
+
+1. **Scene** into a half-float target with 4× MSAA and a depth texture.
+2. **Bloom**: a bright pass and a separable blur at quarter resolution.
+3. **Contact shading** from depth at half resolution.
+4. **Meter** (`METER`, a 2×1 ping-pong target): exposure, white balance and the autofocus.
+5. **Camera** (`final`, rendered at 576 lines, 768 samples wide):
+    1. lens distortion that breathes with focus;
+    2. shutter blur and depth of field;
+    3. contact shading, bloom, CCD smear, and the fear fringe;
+    4. the underwater tint and the vignette;
+    5. sensor noise before gain (`PICKUP`), then exposure and white balance;
+    6. the fear and breath darkening;
+    7. video transfer with knee and clip;
+    8. the camcorder's clock written in (`tStamp`);
+    9. a little of the previous field kept in still areas.
+6. **Tape** (`RECORD`): the worn long-play tape and its faults.
+7. **Deck** (`display`): PLAY or PAUSE over the playback (`tOsd`), clean.
+8. **Screen**: the black bars round the 4:3 picture (`resize` in main.js).
+
+Call `post.cut()` after any teleport or level load, or the shutter blur and the meter treat the
+jump as motion.
+
+### The lens
+
+`LENS` in `handheld.js` sets 52° vertical at 4:3, which is about 66° horizontal: a consumer
+camcorder at the wide end of its zoom with a cheap wide converter on the front. It used to be
+72° vertical across the whole window, about 104° horizontal on a 16:9 screen, which looked like
+a game camera. The picture plays between black bars, and so does the fade. Every camera,
+including the tests' cameras, takes its field of view and shape from `LENS`, so that one
+constant changes it everywhere. During a chase the lens widens by 3°, or by 7° above 4 m/s.
+
+Barrel distortion is fixed at `.066·r² − .034`. The picture also magnifies slightly
+(`.005 × focus`) as the lens focuses closer, so it breathes as the autofocus works.
+
+### Autofocus and depth of field (`METER`, `shutter`)
+
+Focus is a motor, worked in dioptres (inverse metres), clamped between 0.04 and 3:
+
+- **What it wants.** The meter reads depth on a 5×5 grid over the middle of the frame and
+  leans toward the nearest thing there: `mix(mean, nearest, .35)`, between 0.08 and 2.5 D
+  (12.5 m to 0.4 m).
+- **When it moves.** It does nothing while the subject stays sharp enough. It sets a new mark
+  only when what it wants moves more than `0.1 + 0.12 × mark` dioptres from the last one, so
+  small head movements do not make it pump.
+- **How it moves.** A spring drives the lens to the mark: brisk and slightly underdamped in
+  good light (ω 10, ζ 0.42), so it overshoots a little and comes back. As the light fails (the
+  meter's average level going from 2⁻³·⁵ down to 2⁻⁶·⁵) it becomes slow and loose (ω 3.8,
+  ζ 0.22), overshoots more, and hunts round the mark in bouts, because contrast detection cannot
+  tell sharp from soft without light.
+- **The blur.** Each pixel blurs by how far its own distance is from the focus, in dioptres:
+  `0.5 + min(9, 5.5 × error)` tape samples, spread over 12 golden-spiral taps that share the
+  shutter's reprojected motion. With the lens focused at 1 m, a wall at 3 m is about 4 samples
+  soft and a room 30 m away about 6. The limit, 9.5, takes a near subject against a far one.
+
+Texel 0 holds white balance, exposure and focus. Texel 1 holds the motor's speed and the mark.
+
+### Exposure, white balance, transfer
+
+Exposure reads a centre-weighted average of the scene and makes up less than half the
+difference to its target level, by at most 0.72 stops down or 0.62 up, so black rooms stay
+dark. It closes quickly when the scene brightens (5/s) and opens slowly (1.65/s). White balance
+corrects only a fifth of the colour cast, within limits, and slowly (0.74/s), so coloured light
+keeps its stain. The transfer clamps black, rolls highlights off at a knee and clips.
+
+### Sensor noise (`PICKUP`)
+
+Grain belongs to the sensor: photon noise grows with the light, read noise is constant, and both
+enter in linear light **before** gain, white balance and clipping. Dark rooms, where the gain is
+high, come out noisier than bright ones. Rows are read one field apart (50 fields a second), so
+the noise is interlaced. Grain is never laid over the finished image.
+
+### The worn tape (`RECORD`)
+
+The tape works in samples of a 576-line picture, whatever the screen resolution, so a 4K
+display looks exactly as bad as a laptop.
+
+| Fault | What you see |
+| --- | --- |
+| Luma bandwidth | A soft picture, about 200 lines of detail |
+| Peaking | A bright rim on hard edges and a faint echo 9 samples late |
+| Chroma | Colour 6 samples late, smeared about 20 samples along the line, a little desaturated, its hue drifting with the timing |
+| Cross-colour | Rainbow speckle on fine detail |
+| Colour noise | Blotches of colour smeared along the lines |
+| Luma noise | Short streaks along each line, worst in the dark |
+| Line timing | Lines wobble sideways together (weave), the picture sways slowly, the top curls |
+| Head switching | The bottom 10 or so lines pull hard sideways and fill with noise |
+| Level | Brightness pumps from field to field, in slow lighter and darker bands, under a soft hum bar rolling up the picture |
+| Dropouts | A few times a second, a speck of missing oxide takes out a run of one line |
+| Blanking | Ragged black edges left and right, following the timing |
+| Black level | Lifted and slightly blue, as played-back black always is |
+
+Two faults are timed on the CPU (`post.faults`), because they are events rather than texture:
+
+- **Tracking slips.** The first comes 20 to 60 s in, then one every 12 to 62 s. For 0.4 to
+  2.6 s a band 6 to 36 lines tall tears the lines inside it and drifts up or down the picture
+  (`uTrack`: centre, strength, height). Dropouts are more frequent inside it.
+- **Line jumps.** A field jumps a line up or down, about once every four seconds (`uJump`).
+
+These use `Math.random`. They only affect the picture, never the simulation, so the tests do not
+need them to replay.
+
+### The words on the picture (`osd.js`)
+
+Two layers, both drawn with a 5×7 pixel font into 768×576 canvases. Red marks the letters and
+green their dark edge; the shader picks the colours.
+
+- **The camcorder's clock**, bottom right, on two lines: `9:41:07 PM` and `DEC. 31 1997`. The
+  camcorder writes it into the picture before it goes to tape (`final`), so it softens, bleeds
+  and tears with everything else. Its strokes are bold with a wide dark edge, since thin ones
+  would not survive. Each world is its own night, from its seed (`night`): a date between 1994
+  and 1999, starting between 8 pm and 4 am. The clock runs with the footage (`state.played`),
+  so it stops while paused and rolls over midnight.
+- **The deck's words**, top left, laid over the playback (`display`) and so perfectly clean:
+  `PLAY ▶` for 4 s when the tape starts or resumes, and `PAUSE ❚❚` for as long as it is paused.
+  While paused, a bar of tracking noise stands across the upper part of the still frame, as on a
+  real deck.
+
+This is the only text on the picture. Design principle 1 in AGENTS.md allows exactly these two
+and nothing more.
+
+## Where to tune it
+
+| To change | File | Look for |
+| --- | --- | --- |
+| Field of view, picture shape | `handheld.js` | `LENS` |
+| Mouse sensitivity, turn timing | `aim.js` | `SENSITIVITY`, `duration` in `advance` |
+| Ground force, braking, cutting | `legs.js` | `response`, `maxForce` in `drive` |
+| How key combinations curve | `legs.js` | `share`, `grip`, `sharp` in `curve` |
+| Step variety, stumbles | `legs.js` | `heavy`, `risk`, `force` in `plant` |
+| Drift, holding the shot | `handheld.js` | `loose`, `driftYaw`, `driftPitch`, `hold` |
+| Weight shifts | `handheld.js` | `shiftT`, `weightGoal` |
+| Stride swing | `handheld.js` | `pump`, `swingYaw`, `swingRoll` |
+| Flinch | `handheld.js` | `flinch` |
+| Autofocus speed and hunting | `tape.js` | `w`, `zeta`, `hunt`, the lock threshold in `METER` |
+| Depth of field strength | `post.js` | `aperture` in `shutter` |
+| Exposure and white balance | `tape.js` | `stops`, `balance`, `rate` in `METER` |
+| Grain | `tape.js`, `post.js` | `PICKUP`, `uNoise` |
+| Tape wear | `tape.js` | `RECORD` (each fault is commented) |
+| Tracking slips, line jumps | `post.js` | `faults` |
+| Clock position, size, dates | `osd.js` | `Osd.update`, `night` |
+| Chase lens widening | `main.js` | `fovT` |
+
+After touching any of it, run `npm test`. The footage test checks:
+
+- turn times and overshoot at 20 to 144 fps;
+- cadence, flight phase, planted feet that never slide, fixed bone lengths;
+- stopping distance and walls;
+- key combinations that bend the path without shoving the body or rolling the picture;
+- quarter turns at a run, with and without fear;
+- the lens staying within `WIDE / 2` standing still;
+- the tape chain wiring (no pass samples its own target, `cut` drops history);
+- the clock's nights and midnight.
+
+If the change touches the lens or the operator's sway, also run the encounter test
+(`node --import ./test/lib/three-loader.mjs test/monster.test.mjs`), since the creature's
+fairness depends on what the lens can see.
+
+To look at the picture, run `node serve.mjs` and play. Headless Chromium can take screenshots
+(see AGENTS.md: `?debug=1`, software GL, never pointer lock), but only of still frames: the
+wobble, hum bar, tracking slips and focus hunting only show in motion. Audio cannot be checked
+headlessly at all.
