@@ -7,7 +7,7 @@ description: Model, preview and check 3D shapes headlessly with Sculta (CPU rend
 
 Sculta is a headless modeling engine with a small pipe language (`box(...) | rot(...) | move(...)`),
 strict watertight checks and a CPU studio renderer. A model renders from four views in about 30 ms. That
-beats headless Chromium (a few fps under SwiftShader, see AGENTS.md) for looking at one object.
+beats headless Chromium (a few fps under SwiftShader, see docs/tools.md) for looking at one object.
 
 ## First, the rule it must not break
 
@@ -82,7 +82,7 @@ zero-thickness board, a leg that misses the floor) is usually the bug.
    palette constants and `r.pick` / `r.range` for variety.
 4. Check the port with `preview` from the same angles as the sketch. The two should match.
 5. Run `npm test`. `test/render.test.mjs` checks furniture footprints, and the generator rules in
-   AGENTS.md ("Rules that keep it safe") decide where a piece may stand.
+   docs/walkability.md decide where a piece may stand.
 
 Keep to the game's style: mundane, slightly worn, real-world proportions in metres. A new model is a
 prop. It must not become a pickup, a marker or anything that glows to guide the player (AGENTS.md, design

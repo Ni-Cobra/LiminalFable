@@ -3,8 +3,8 @@
 What the player sees is a tape: someone walked through these places holding a consumer
 camcorder, and we are watching the recording played back on a deck. Nothing on screen is a clean
 render, and nothing the player does moves the camera directly. This document explains how that
-works and where to change it. It goes deeper than the "operator and the tape" section of
-[AGENTS.md](../AGENTS.md), which holds the rules; read that first.
+works and where to change it. The rules come first; the rest of the document explains
+the machinery behind them. Part of the agent docs; start at [AGENTS.md](../AGENTS.md).
 
 There are two halves:
 
@@ -13,6 +13,63 @@ There are two halves:
 - **The camcorder and the tape** (`post.js`, `tape.js`, `osd.js`) turn the rendered scene into
   what a cheap camera would record, what a worn tape would keep of it, and what a deck shows
   when it plays it back.
+
+## The rules
+
+The player is someone holding a camcorder, and the picture is what that camcorder recorded.
+The sections after this one explain it in depth (the numbers, the order of the passes, where to
+tune what).
+
+- **Input is a wish, never a pose.** Mouse travel moves a gaze target (`aim.js`); movement keys
+  ask the legs for a pace and name a way to go (`legs.js`): a second key added or let go while
+  moving bends the path round a curve (`curve`, a limited sideways force, more for a sharp turn),
+  never a stop and a start, which shoved the body sideways at over 1.5 g and rolled the picture
+  6–9°. Only a wish against the motion, or any change of way with the creature behind you, is a
+  cut (the runners in the encounter test need it). The camera pose comes out of the body: legs → pelvis →
+  spine → neck → arms → grips → case (`handheld.js`). Nothing may write the camera or the player's
+  velocity directly in play (level loads, teleports, noclip and the catch wrench are the only
+  exceptions).
+  "Snappier" controls are a regression: small corrections still land at once, a 180° takes
+  about 0.38 s, and `test/footage.test.mjs` holds those numbers at 20–144 fps.
+- **One clock.** The walker, the legs and the operator advance together in substeps of at most
+  1/120 s (`Player.update`). Integrate in `advance`, never once per frame, or the feel changes
+  with the frame rate.
+- **Nothing jumps.** Every joint is a driven spring (`Joint`) or a solved chain with fixed bone
+  lengths (`bend`); a hard constraint that can let go (a foot lifting) must hand its velocity to a
+  spring, not snap (see `sag`). A pop in the skeleton reaches the camera filtered, but it still
+  reads as a mechanical hitch.
+- **Sight goes through the lens.** The creature's sight tests and the encounter test use the
+  pose about to be drawn. Keep lens travel to a few centimetres: when the lens swayed sideways,
+  the estate's doorways let a runner see round a corner early and one escape became a catch.
+  Standing still it must stay within half of `WIDE` (monster.js), which the footage test holds.
+- **The operator is never still and never the same.** The frame wanders off the gaze, more the
+  harder the body works, and settles when they hold a shot; standing, they shift their weight
+  every few seconds; running, the arms swing the case once a stride (harder in a chase); every
+  step lands differently, a running foot sometimes catches (`stumble`, camera only: it never slows
+  you), steep angles make the wrists shake, and seeing the creature makes them flinch
+  (`handheld.flinch`). Variation comes from `frand` on the step count and from `vnoise`, never
+  from `Math.random`, so the simulation stays deterministic for the tests.
+- **The lens and the frame.** `LENS` (handheld.js): 52° vertical, 4:3. The picture plays between
+  black bars on a wider screen, and so does its fade (`resize` in main.js); every camera, the
+  tests' included, takes its field of view and shape from `LENS`.
+- **Noise belongs to the sensor, wear to the tape.** Grain enters in linear light before gain,
+  white balance and clipping (`PICKUP`), dark areas noisier than bright ones; it is never laid
+  over the finished image. The tape's bandwidth is fixed in lines (576), not screen pixels, and
+  its faults (`RECORD`) act on the recorded signal: streaks, blotches, dropouts, head switching,
+  the hum bar, and the tracking slips and line jumps that `post.faults` times on the CPU (paused,
+  a bar of noise stands in the still frame).
+- **Focus is a motor.** The autofocus (`METER`, second texel) waits until the middle of the frame
+  is soft enough to notice, then drives past the subject and back; in poor light it is slower,
+  overshoots and hunts in bouts. The blur follows each pixel's distance from that focus (in
+  inverse metres) in `shutter`.
+- **Layers in the order a tape gets them.** The camcorder's clock is written into the picture
+  after the camera (`final`, `tStamp`) so it wears with the tape; the deck's words go over the
+  playback (`display`, `tOsd`) and stay clean; the black bars are the screen's.
+- **Discontinuities are cuts.** After `player.spawn` call `handheld.reset(player)`, and after
+  any teleport or level load `post.cut()`, or the shutter blur and the iris see a jump as motion.
+- **The microphone is in the case.** Handling sounds go to `master` dry (no room reverb) and
+  stop (`quietHands`) whenever the simulation does: pause, catch, drowning, level change, noclip.
+  Footsteps take the floor under the landing shoe (its `step` event), not under the hips.
 
 ## The operator
 
@@ -281,6 +338,6 @@ If the change touches the lens or the operator's sway, also run the encounter te
 fairness depends on what the lens can see.
 
 To look at the picture, run `node serve.mjs` and play. Headless Chromium can take screenshots
-(see AGENTS.md: `?debug=1`, software GL, never pointer lock), but only of still frames: the
+(see [tools.md](tools.md): `?debug=1`, software GL, never pointer lock), but only of still frames: the
 wobble, hum bar, tracking slips and focus hunting only show in motion. Audio cannot be checked
 headlessly at all.

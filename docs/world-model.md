@@ -1,0 +1,86 @@
+# World model
+
+The one idea to understand before touching the generator: cells, storeys, blocks, zones, portals,
+keep, exits, open and planned levels, per-cell data. Part of the agent docs; start at
+[AGENTS.md](../AGENTS.md).
+
+The world is an infinite field of **0.5 m cells**. Each cell has a floor `F` and a ceiling
+`C`; matter is everything outside `[F, C]`. A solid cell is `F = C = SOLID (1e4)`. Walls, stairs
+(0.2 m rise per cell), pits, windows (`F = base+1, C = base+2`), door headers (low `C`), pools
+and light wells (raised `C`) are all just F/C patterns. The mesher draws a wall strip wherever
+two neighbours' open space does not cover a cell's own, so any pattern renders consistently.
+
+On levels with `layers` a cell may also have a **second open interval `[F2, C2]` above the
+first** (with `fm2/wm2/cm2/emi2/emc2`): the first interval ends under a slab (`SLAB` 0.4 m), the
+second is a gallery, bridge, roof or upper room. Still no free overhangs beyond that. Use
+`c.deck(x, z, f2, c2)` to add one, `c.single(x, z, f, c)` to reset a cell to one interval, and
+`setSolid` clears both. Lights take `up: true` for the upper interval. A cell's storey is
+chosen by the player's height, so keep storeys at least `HEIGHT` (1.75 m) tall.
+The light baker treats the two intervals as separate spaces that are lit and
+diffused together only where they overlap in height.
+
+Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blocks) → **archetype**.
+
+- Zone properties (`_makeZone`) are a cheap pure function: archetype, base level (noise,
+  multiples of 0.2 m), ceiling height, palette, light mood. Neighbours read them without
+  generating each other.
+- **Portals** are a pure function of a block edge (`portal(bi, bj, side)`). Wall ownership: a
+  zone owns the walls on its local column 0 and row 0 (its W and N sides); E and S walls belong
+  to the neighbours. The owner carves the door and, if levels differ, a stair vestibule running
+  inward. Portal spans start at ≥ 16 cells along the edge so vestibules never collide.
+- The **keep mask** reserves vestibules and mouths. Archetypes may write anywhere; keep cells are
+  reset to flat base floor afterwards. Anything an archetype builds must be reachable from keep.
+- Cells `[18, 44)²` of a single-block zone are always keep-free — exits live there (not on the
+  estate, whose exits and start are in a courtyard's middle blocks; its exit house plans itself
+  from `groupSides`).
+- **Exits**: one per 5×5-block region (`exitBlock`), except that regions whose exit would lie
+  within 7 blocks of the start have none (`START_CLEAR`; `exitBlock` / `exitInfo` return null
+  there, so scan two regions around a point, as `nearestExit` does). The start is a block whose
+  nearest remaining exit is 7–8.5 blocks (about 160–200 m) away (`_pickStart`). The exit block and the start block are
+  forced to be 1×1 zones with dedicated archetypes (`pitroom`/`descent`/`escalator`/`home` and
+  `maze`/`startpool`/`hallway`/`wake`). `exitSpot` / `exitInfo` are pure, so the main thread
+  knows exit positions without generating, and `World.exitProgress(exit, x, y, z)` says how far
+  through the exit a body is (fade amount, white or black, done) so `main.js` has no per-level
+  exit code.
+- **Open levels** (`open: true`, the estate): there is no wall on zone edges. Instead the outer
+  cells of every zone are keep (`road` of them, or per side from the level's `band` hook), so
+  streets line up between neighbours, and archetypes build in the interior. On the estate a
+  block beside a range line is keep all through (`BAND` = the block up to its street); `streets`
+  (the `post` pass) draws the zone's half of the range, the pavement and the car park after the
+  keep reset. Everything about a range (its crossings, units, rooms, doors, stairs, loggias,
+  furniture, lights) comes from `rangePlan(world, kind, I, J)`, a pure function of the stretch of
+  line, so the zones on both faces draw their own halves and agree. Portals on other edges are
+  open street (placed clear of any range) and only used by the test; on a line they are the door
+  through the middle wall of that block's length, downstairs or up (`up`, with `from`: the face
+  whose stair leads to it, -1 both), and every zone's half of the range is checked like any other
+  zone (a stair is never split between zones, so the upper storey reachable from it is covered,
+  loggias included: the drop from one is a fall onto the pavement).
+- **Planned levels** (the mall): something bigger than a zone (a hallway several blocks long) is
+  a pure function of the region it lies in (`hallPlan`, hashed per region and cached), so every
+  block knows its share of it without generating its neighbours. Its blocks are `forced` 1×1
+  zones; the edge between two of them is a portal of kind `hall` as wide as the hallway, and the
+  test checks it like any other. The exit (`exitAt`) is at a hallway's end and the start
+  (`startable`) in a hallway. The mall's archetypes keep walls and fixtures out of the portal
+  mouths themselves and then clear the keep mask (so nothing is reset to the zone palette), and
+  `post` (`mallPost`) refinishes the doorways the generic carve cut.
+
+Per-cell data besides F/C: `fm/wm/cm` (texture layer for floor/wall/ceiling — wall faces use the
+layer of the *open cell that sees them*, so each room paints its own side), `wat` (water level),
+`emi/emc` (light panel emission, colour index, flags 64 = on the floor, 128 = flickers),
+`dd` (fake-door faces). Texture layer numbers are shared by convention across levels
+(`LAYER` in genlib; 5 plaster, 8 door, 9 dark, 10 special, 11 sky, 15 light panel); the rest are
+per level (see `paint` in textures.js). The estate uses all 24 (20–23 are the ranges' wallpaper,
+bathroom tile, kitchen lino and concrete) and paints 9 as pebbledash, since it has no use for the
+dark layer.
+
+
+## Lighting and distance
+
+- Lighting is baked per block from fixtures within 13 m; there are no runtime lights. Brightness
+  is tuned by `GAIN`/`AMBIENT`/`BOUNCE` in chunkgen and `exposure` in `LOOK`. Level 0 is meant to
+  be dingy, not bright.
+- Distance: on top of each level's own fog, everything (world, water, the creature) fades into
+  the level's background colour `LOOK[n].clear` between `FAR` (66 and 110 m, materials.js), short
+  of the 120 m the streamed blocks always reach, so the edge of the loaded world is never seen.
+  Keep `clear` a dim version of the level's haze (about a tenth of it), not black, or a long
+  view ends in a hole.

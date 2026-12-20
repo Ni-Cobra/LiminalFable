@@ -1,0 +1,60 @@
+# Running, testing and looking
+
+How to run the game, the test suites and their options, the debug tools, URL parameters, headless
+visual checks and Sculta. Part of the agent docs; start at [AGENTS.md](../AGENTS.md).
+
+## Commands
+
+```
+node serve.mjs            # http://localhost:5173 (ES modules + worker need http, not file://)
+node serve.mjs --debug    # ... with the debug tools in the page (M x-ray, C noclip, ←/→ level)
+npm test                  # generator, meshes, operator / tape / footsteps, route finder, encounter fairness (must stay green)
+npm run dist              # copies the game into dist/
+node test/gen.test.mjs 14 2,3                           # larger radius, only levels 2 and 3
+node test/gen.test.mjs dump <level> <bi> <bj> [seed]    # ASCII map of the zone at a block
+                                                        # (two-storey levels also print the upper floor;
+                                                        # ~ wading water, % water to swim in, @ over 10 m deep; NOW=1 shows
+                                                        # floor depths instead, TRAPS=1 marks trap footprints)
+node test/gen.test.mjs find <level> <archetype> [seed]  # blocks where an archetype occurs
+node test/nav.test.mjs [radius]                         # nav.js finds a route between every pair of portals
+node test/footage.test.mjs                              # the operator's body, steering, the tape chain, the clock, footsteps
+node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels]   # simulated encounters
+VERBOSE=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 4 0  # ... one line per encounter
+```
+
+Debug tools (`src/devtools.js`, only when the server runs with `--debug`, which sets
+`window.__DEVTOOLS` in the page): **M** draws the creature (body and every leg bone) and the exits
+through walls, with a status line in the corner; **C** toggles noclip (move keys along the view,
+Space up, X down, Shift fast; no fog, the creature waits); **←/→** load the previous / next level.
+M and C go by the letter typed, so they work on AZERTY too. They are not part of the game: keep
+them out of it (and `--debug` is not the same thing as `?debug=1`, which is for automation).
+
+In the game itself, while paused (not during a refused "not now"), pressing the same arrow three
+times running (←←← or →→→) loads the previous / next level (`skipKey` in main.js). It is not
+shown anywhere.
+
+URL params: `?seed=N` fixes the world (and every "next footage" after a death; without it each
+tape is a new world), `?level=0..3` picks the level, `?monster=0` keeps the creature away,
+`?debug=1` plays without pointer lock and is meant for automation. `window.__game` exposes
+`state, player, handheld, chunks, audio, keys, logic, monster, voice, TUNE, camera, renderer, scene, post,
+canvas, osd, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), finish(), summon(dist, behind),
+pause(), restart()`. `summon` puts the creature in front of (or behind) the player; it still has
+to be looked at before it chases.
+
+Headless visual checks work with Playwright's Chromium and software GL
+(`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`). It is very slow (a few
+fps), so allow long waits. To look at a far place: set `player.x/z`, wait for chunks to load,
+then call `tp()` (it returns false while chunks are missing). Do not leave the player inside
+solid matter between those steps for long — collision will slide it away.
+
+**Never let headless Chromium take pointer lock.** It leaks around 100 MB a second once it has the
+mouse (even on a blank page) and has taken a WSL machine down. `?debug=1` never requests it;
+keep it that way, and run a memory watchdog around long headless sessions.
+
+Audio cannot be verified headlessly beyond "no errors"; say so rather than claiming it sounds right.
+
+To look at a single model (a piece of furniture in `src/models.js`) or to sketch a new one, use
+Sculta rather than the browser: `.agents/skills/sculta/preview desk 2 1 0.8 out.png` renders it from
+four sides in milliseconds on the CPU. Read `.agents/skills/sculta/SKILL.md` first. Sculta is a design
+aid only: the game still ships no mesh files.
+
