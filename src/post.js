@@ -5,6 +5,19 @@ import { METER, PICKUP, RECORD } from './tape.js';
 
 const VS = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
+// A chase: the operator runs with the camcorder and knocks it about, and it keeps losing lock
+// (`breaks`). Times in seconds.
+export const BREAK = {
+  every: [0.35, 2.2],     // between one fault and the next, with the chase at its height
+  tear: [0.15, 0.9],      // a tracking band torn right across: how long
+  flag: [0.05, 0.4],      // the whole picture torn sideways in slabs
+  shove: [6, 34],         // ... by this many samples (of 768)
+  snow: [0.06, 0.35],     // nothing on the tape but snow (the sound cuts out with it)
+  mono: [0.2, 1.2],       // the colour gone
+};
+const R = ([a, b]) => a + Math.random() * (b - a);
+const sign = () => (Math.random() < 0.5 ? -1 : 1);
+
 export class Post {
   constructor(renderer) {
     this.r = renderer;
@@ -111,7 +124,7 @@ export class Post {
         tMap: { value: null }, tBloom: { value: null }, uTime: { value: 0 }, uExposure: { value: 1 },
         uNoise: { value: 0.033 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uBloom: { value: 0.6 },
         uUnder: { value: 0 }, uUnderCol: { value: new THREE.Vector3(0.35, 0.8, 0.85) },
-        uFear: { value: new THREE.Vector3(0, 0, 0) },   // x: being chased, y: the pulse, z: how dark the picture goes right now
+        uFear: { value: new THREE.Vector2(0, 0) },   // x: being chased, y: how dark the picture goes right now
         uBreath: { value: 0 },   // out of breath under water: how dark the picture goes right now (1 and over: black)
         uMilk: { value: 0 },     // down in the white of the baths' way out: the water there is not green
         tStamp: { value: null }, // the camcorder's clock, written into the picture (osd.js)
@@ -119,7 +132,7 @@ export class Post {
       vertexShader: VS, depthTest: false, depthWrite: false,
       fragmentShader: /* glsl */ `
         uniform sampler2D tMap; uniform sampler2D tBloom; uniform float uTime; uniform float uExposure;
-        uniform vec3 uTint; uniform float uBloom; uniform float uUnder; uniform vec3 uUnderCol; uniform vec3 uFear;
+        uniform vec3 uTint; uniform float uBloom; uniform float uUnder; uniform vec3 uUnderCol; uniform vec2 uFear;
         uniform highp sampler2D tDepth;
         uniform sampler2D tMeter;
         uniform mat4 uPrevious;
@@ -188,7 +201,7 @@ export class Post {
           uv += d * (.066*r2 - .034 - .005*meter.a);
           vec3 c = shutter(uv, meter.a);
           if (uFear.x > .01) {
-            vec2 off = d * r2 * (.03 * uFear.x + .02 * uFear.y);
+            vec2 off = d * r2 * .03 * uFear.x;
             c.rb = mix(c.rb, vec2(texture2D(tMap,uv-off).r, texture2D(tMap,uv+off).b), .7);
           }
           vec3 b = texture2D(tBloom, uv).rgb;
@@ -197,12 +210,12 @@ export class Post {
           // (under water everything goes green, but a light too bright to look at stays white)
           float hot = smoothstep(1.5, 4.0, max(c.r, max(c.g, c.b)));
           c = mix(c, c * uUnderCol * 1.2 + uUnderCol * 0.03, uUnder * (1.0 - uMilk) * (1.0 - hot));
-          c *= 1.0 - smoothstep(0.18 - 0.08 * uFear.y, 0.95 - 0.15 * uFear.x, r2 * 1.5) * (0.55 + 0.15 * uFear.x);
+          c *= 1.0 - smoothstep(0.18, 0.95 - 0.15 * uFear.x, r2 * 1.5) * (0.55 + 0.15 * uFear.x);
           // Optical falloff changes how many photons arrive. Electronic
           // gain in a dim room also amplifies the pickup's read noise.
           c = pickup(c * uExposure) * uTint * exp2(vec3(meter.r,0.,meter.g) + meter.b);
-          // running for your life, the picture goes in and out: dark from the edges in, with every beat
-          c *= 1.0 - uFear.z * mix(0.45, 1.0, smoothstep(0.0, 0.42, r2 * 1.6));
+          // running for your life, the picture goes in and out: dark from the edges in, in waves
+          c *= 1.0 - uFear.y * mix(0.45, 1.0, smoothstep(0.0, 0.42, r2 * 1.6));
           // holding your breath too long: it closes in from the edges with every pulse, and at the end it is all black
           c *= 1.0 - min(1.0, uBreath * mix(0.7, 1.35, smoothstep(0.0, 0.5, r2 * 1.8)));
           c = video(c);
@@ -226,6 +239,7 @@ export class Post {
       uniforms: {
         tSignal: { value: this.signal.texture }, uField: this.final.uniforms.uField,
         uTrack: { value: new THREE.Vector3(.5, 0, 20) }, uJump: { value: 0 },
+        uWear: { value: 0 }, uBreak: { value: new THREE.Vector3() },
       },
       vertexShader: VS, fragmentShader: RECORD, depthTest: false, depthWrite: false,
     });
@@ -247,20 +261,25 @@ export class Post {
     });
     this.paused = false; this.slip = 0;   // slip: the tracking slip's strength, for the sound
     this.glitch = { next: 20 + Math.random()*40, t: 0, length: 0, from: 0, to: 0, height: 20, peak: 0, jump: 0 };
+    // fear: how hard the chase is, from main.js (0 when there is none); lost: how much of the
+    // picture is snow right now, for the sound (recording.js cuts out with it)
+    this.fear = 0; this.lost = 0;
+    const fault = () => ({ t: 0, length: 1, peak: 0 });
+    this.broken = { next: 0, flag: fault(), snow: fault(), mono: fault() };
   }
-  cut() { this.lastTime = null; }
+  // a new shot: no history to blur or meter from, and no chase's fault carried into it
+  cut() {
+    this.lastTime = null;
+    for (const k of ['flag', 'snow', 'mono']) this.broken[k].t = 0;
+    this.lost = 0;
+  }
   // The tape's own faults, from the CPU: now and then the tracking slips and
   // a band of torn lines drifts through the picture for a second or two, and
   // a field jumps a line. Paused, a bar of noise stands in the still frame.
   faults(dt) {
     const g = this.glitch, u = this.record.uniforms;
     g.next -= dt;
-    if (g.next <= 0 && g.t <= 0) {
-      g.length = .4 + Math.random()*2.2; g.t = g.length;
-      g.from = Math.random(); g.to = Math.min(1, Math.max(0, g.from + (Math.random() - .5)*.8));
-      g.height = 6 + Math.random()*30; g.peak = .35 + Math.random()*.65;
-      g.next = 12 + Math.random()*50;
-    }
+    if (g.next <= 0 && g.t <= 0) this.track(.4 + Math.random()*2.2, 6 + Math.random()*30, .35 + Math.random()*.65);
     let centre = .5, strength = 0, height = 20;
     if (g.t > 0) {
       g.t -= dt;
@@ -268,11 +287,59 @@ export class Post {
       centre = g.from + (g.to - g.from)*k; height = g.height;
       strength = g.peak * Math.sin(Math.PI*Math.min(1, k)) ** .5;
     }
-    this.slip = strength;
+    this.slip = Math.min(1, strength);
+    const jump = this.breaks(dt);
     if (this.paused) { centre = .72; strength = .85; height = 9; }
     u.uTrack.value.set(centre, strength, height);
-    g.jump = Math.random() < dt*.25 ? (Math.random() < .5 ? -1 : 1) : 0;
+    g.jump = jump || (Math.random() < dt*(.25 + 3*this.fear) ? sign() * (1 + Math.floor(Math.random()*(1 + 3*this.fear))) : 0);
     u.uJump.value = g.jump;
+  }
+  // The tracking slips: a band `height` lines tall drifting through the picture for `length` s.
+  track(length, height, peak) {
+    const g = this.glitch;
+    g.length = g.t = length;
+    g.from = Math.random(); g.to = Math.min(1, Math.max(0, g.from + (Math.random() - .5)*.8));
+    g.height = height; g.peak = peak;
+    g.next = 12 + Math.random()*50;
+  }
+  // A chase (`fear`): run with and knocked about, the camcorder keeps losing lock, a new fault
+  // every second or so (`BREAK`): a band torn right across, the whole picture flagging sideways in
+  // slabs, the colour gone, or for a moment nothing but snow; and between them the tape is worse
+  // all through (`uWear`). Returns a line jump, when one comes with the fault.
+  breaks(dt) {
+    const b = this.broken, f = this.fear, u = this.record.uniforms;
+    let jump = 0;
+    if (f > .05) {
+      b.next -= dt;
+      if (b.next <= 0) { jump = this.strike(f); b.next = R(BREAK.every) / f; }
+    } else b.next = R([.4, 1.4]);   // (the first comes soon after it starts)
+    const run = (e) => { if (e.t <= 0) return 0; e.t -= dt; return e.t > 0 ? 1 - e.t / e.length : 0; };
+    const kf = run(b.flag), ks = run(b.snow), km = run(b.mono);
+    const flag = kf > 0 ? b.flag.peak * (.55 + .45 * Math.random()) : 0;
+    const snow = ks > 0 ? b.snow.peak * (.75 + .25 * Math.random()) : 0;
+    this.lost = snow;
+    if (this.paused) u.uBreak.value.set(0, 0, 0);
+    else u.uBreak.value.set(flag, snow, km > 0 ? 1 : 0);
+    u.uWear.value += (f - u.uWear.value) * Math.min(1, dt * 3);
+    return jump;
+  }
+  strike(f) {
+    const b = this.broken, r = Math.random(), k = .5 + .5 * f;
+    const start = (e, span, peak) => { e.length = e.t = R(span); e.peak = peak; };
+    if (r < .38) this.track(R(BREAK.tear), 12 + Math.random() * 100, (.8 + Math.random() * .7) * k);
+    else if (r < .64) start(b.flag, BREAK.flag, sign() * R(BREAK.shove) * k);
+    else if (r < .84) {   // (the colour comes back after the picture does)
+      start(b.snow, BREAK.snow, .55 + .45 * Math.random());
+      start(b.mono, BREAK.mono, 1); b.mono.length = b.mono.t += b.snow.t;
+    }
+    else {   // everything at once
+      start(b.snow, [.08, .25], 1);
+      start(b.flag, [.1, .4], sign() * R(BREAK.shove));
+      this.track(R(BREAK.tear), 40 + Math.random() * 80, 1.4);
+      start(b.mono, BREAK.mono, 1);
+    }
+    if (Math.random() < .12 && b.mono.t <= 0) start(b.mono, BREAK.mono, 1);
+    return Math.random() < .5 ? sign() * Math.round(R([2, 8])) : 0;
   }
   setSize(w, h) {
     this.cut();

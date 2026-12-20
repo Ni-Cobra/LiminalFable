@@ -59,10 +59,11 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   chase speed (no tiring, no slowing over water: swimming the length of a canal under water does not
   shake it). Its screams stop; instead it waits in a quieter register (voice.js `wait`), its feet
   tapping restlessly on the water. While it camps the chase's give-up rules are suspended (it does
-  not tire, lose sight, get stuck or leave), and the chase goes on: no pausing, the heartbeat, the
-  failing lights. It ends one of three ways: your head comes up within its reach (caught, as
-  usual); you stay down until you drown (`BREATH`); or you come up out of its reach (rare: it keeps
-  up), and `campHold` 0.6 s later the ordinary chase resumes where it left off.
+  not tire, lose sight, get stuck or leave), and the chase goes on: no pausing, the tape breaking up
+  and its sound cutting out, the failing lights (but no panting: you are holding your breath). It
+  ends one of three ways: your head comes up within its reach (caught, as usual); you stay down
+  until you drown (`BREATH`); or you come up out of its reach (rare: it keeps up), and `campHold`
+  0.6 s later the ordinary chase resumes where it left off.
 - **Caught** (within 1.5 m across, no more than 1.8 m above or below your chest, nothing between,
   and your head out of the water): the camera is wrenched to face it for 0.3 s with a last
   scream of its own (`voice.kill`: a shriek choked into a gargle, close and almost dry, both
@@ -71,12 +72,19 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
 - **Darkness**: light dies in a ball 8 m across around its body and under each foot (`uDark`,
   `uFeet` in the world shader; it fades in over a couple of seconds so it never pops into view),
   and a camera-facing haze darkens the air around it.
-- **During a chase**: lighting fails in patches level-wide (`uPanic` in the world shader), the
-  lens widens and fringes and the picture goes dark from the edges in, in uneven waves, on every
-  heartbeat and now and then almost to black (`uFear` in post). The heartbeat is loud and closes
-  the world's sound down on each beat (the master low-pass). Letting go of the mouse shows "not
-  now", which is torn away 1 s later — no fade, the sound slams back, a scream, a hard camera
-  jolt; further pauses do nothing until the chase is over (then a refused pause happens).
+- **During a chase**: lighting fails in patches level-wide (`uPanic` in the world shader), the lens
+  widens and fringes and the picture goes dark from the edges in, in uneven waves, and now and then
+  almost to black (`uFear` in post). The camcorder, run with and knocked about, keeps losing lock: a
+  new fault on the tape every second or so (a torn band, the picture flagging sideways, lost to
+  snow, its colour gone; `breaks` in post.js), and its sound cuts out for up to 0.7 s every couple
+  of seconds and whenever the picture is snow (`cutStep` in recording.js); no fault starts once the
+  chase is over, and the sound is back the moment it ends, so the last scream at a catch is never
+  cut. The operator pants right at the mic (`audio.pant`): fast and ragged, faster the closer it is
+  and the harder you run, trembling and catching when it is close, settling slowly for a long while
+  after; it is muffled, and the camcorder's auto level dips on the loudest breaths. Not while you
+  swim or are under: the swimmer's breaths and the held breath take over. Letting go of the mouse
+  shows "not now", which is torn away 1 s later — no fade, the sound slams back, a scream, a hard
+  camera jolt; further pauses do nothing until the chase is over (then a refused pause happens).
 - **Legs**: twelve, of three kinds (6.2–7, 5–6 and 4–4.8 m), thick, and most of them reach as far
   as they can, so there is nearly always a foot on the floor or the ceiling a long way off (in a
   hall too tall for the up-reaching ones, they come down). Each foot stays planted until the body,

@@ -506,15 +506,18 @@ function frame(now) {
   if (dev && dev.noclip) dev.fog(worldMat, waterMat, FAR);
   const pu = post.final.uniforms;
   pu.uUnder.value += ((under ? 1 : 0) - pu.uUnder.value) * Math.min(1, dt * 12);
-  // the picture goes in and out while it hunts: slow uneven waves, a dip on every heartbeat, and
-  // now and then a near blackout
+  // the picture goes in and out while it hunts: slow uneven waves, and now and then a near blackout
   fear.wave += dt * (0.8 + 0.7 * monster.threat);
   fear.dropT -= dt;
   if (fear.dropT <= 0) { fear.dropT = 1.5 + Math.random() * 3.5; if (monster.panic > 0.5) fear.drop = 0.5 + Math.random() * 0.35; }
   fear.drop = Math.max(0, fear.drop - dt * 2.2);
   const wave = 0.5 + 0.5 * Math.sin(fear.wave * 2.1 + Math.sin(fear.wave * 0.77) * 2.0) * Math.sin(fear.wave * 0.53 + 1.3);
-  const dim = Math.min(0.9, monster.panic * (0.12 + 0.38 * wave * wave + 0.35 * audio.pulse) + fear.drop * monster.panic);
-  pu.uFear.value.set(monster.panic, audio.pulse * monster.panic, state.mode === 'caught' ? 0.3 : dim);
+  const dim = Math.min(0.9, monster.panic * (0.12 + 0.38 * wave * wave) + fear.drop * monster.panic);
+  pu.uFear.value.set(monster.panic, state.mode === 'caught' ? 0.3 : dim);
+  // and the camcorder, run with and knocked about, keeps losing lock: the tape breaks up, and its
+  // sound cuts out (post.js `breaks`, recording.js); never once the chase is over or you are caught
+  const chase = playing && monster.chasing ? monster.panic : 0;
+  post.fear = chase;
   // out of breath under water: from BREATH[0] s the picture goes dark in pulses, closing in from the
   // edges, each one darker and the next one sooner, black by BREATH[1]; each is a thud in your ears
   {
@@ -551,7 +554,7 @@ function frame(now) {
   {
     const r = monster.active ? rel(monster.x, monster.z) : { d: 99, pan: 0, front: 1 };
     voice.update(dt, { on: monster.chasing && !monster.camping && playing, camp: monster.camping && playing, dist: r.d, front: r.front, los: monster.los });
-    audio.heartbeat(dt, monster.panic, monster.threat);
+    audio.pant(dt, monster.panic, monster.threat, handheld.effort, playing && !player.under && !player.swimming);
   }
 
   // fades
@@ -566,7 +569,7 @@ function frame(now) {
   osd.update(raw, state.played, still);
   post.paused = still;
   post.render(scene, camera, tsec);
-  audio.record(dt, post.slip);
+  audio.record(dt, post.slip, chase, post.lost);
   if (dev && logic && !state.loading) dev.render(exitsAround());
 }
 

@@ -94,12 +94,17 @@ export const PICKUP = /* glsl */ `
 // blotches, oxide dropouts, head switching at the bottom, a field that
 // jumps a line, the tracking slipping (a band of torn lines that drifts
 // through the picture, uTrack: centre, strength, height) and, paused, the
-// bar of noise a still frame stands under.
+// bar of noise a still frame stands under. In a chase the camcorder is run
+// with and knocked about and loses lock (post.js `breaks`): uWear makes the
+// whole tape worse (0 to 1), and uBreak is what has broken right now: x the
+// lines tearing sideways (in samples), y the signal lost to snow, z the
+// colour gone.
 export const RECORD = /* glsl */ `
   varying vec2 vUv;
   uniform sampler2D tSignal;
-  uniform float uField, uJump;
+  uniform float uField, uJump, uWear;
   uniform vec3 uTrack;
+  uniform vec3 uBreak;
 
   float hash(vec2 p) {
     vec3 p3 = fract(p.xyx * vec3(.1031,.1030,.0973));
@@ -121,12 +126,12 @@ export const RECORD = /* glsl */ `
     // there pull hard sideways and fill with noise. The rest has small
     // timing errors correlated over several lines, and a curl at the top.
     float rnd = hash(vec2(line,seed)) - .5;
-    float weave = noise(vec2(line*.077, seed*.51));
-    float head = 10. + 4. * noise(vec2(31., seed*.1)) + mod(seed,2.);
+    float weave = noise(vec2(line*.077, seed*.51)) * (1. + 1.6*uWear);
+    float head = 10. + 4. * noise(vec2(31., seed*.1)) + mod(seed,2.) + 9.*uWear*hash(vec2(seed, 2.));
     float seam = 1. - smoothstep(.2, 1.6, abs(line - head));
-    float skew = exp(-.06 * (size.y - line)) * noise(vec2(17.,seed*.073));
+    float skew = exp(-.06 * (size.y - line)) * noise(vec2(17.,seed*.073)) * (1. + 2.*uWear);
     // (and the whole picture sways along its lines, slowly, as the tape stretches)
-    float sway = 1.3*sin(line*.021 + seed*.23) * noise(vec2(5., seed*.05));
+    float sway = 1.3*sin(line*.021 + seed*.23) * noise(vec2(5., seed*.05)) * (1. + 2.*uWear);
     float shift = .6*rnd + 2.2*weave + 3.4*skew + .6*noise(vec2(11.,seed*.17)) + sway;
     float bottom = 1. - smoothstep(head-1.,head+.5,line);
     shift += bottom * (10. + 9.*rnd + 14.*weave) * (1. + (head - line) / head);
@@ -134,6 +139,12 @@ export const RECORD = /* glsl */ `
     float band = uTrack.y * exp(-pow((line - uTrack.x*size.y) / uTrack.z, 2.));
     float tear = noise(vec2(line*.21, seed*.9));
     shift += band * (26.*tear + 14.*rnd + 6.*sin(line*.13 + seed));
+    // Horizontal lock lost: the whole picture tears sideways in slabs and
+    // bends, every line a little its own way, a new pattern every field.
+    if (uBreak.x != 0.) {
+      float slab = hash(vec2(floor(line / (6. + 30.*hash(vec2(seed, 5.)))), seed)) - .5;
+      shift += uBreak.x * (1.4*slab + .8*noise(vec2(line*.045, seed*.9)) + .35*rnd + .5*sin(line*.017 + seed));
+    }
     vec2 uv = (vec2(pos.x, line) + .5) * px + dx * shift;
 
     vec4 centre = texture2D(tSignal, uv);
@@ -162,22 +173,22 @@ export const RECORD = /* glsl */ `
     float phase = 1.89 * pos.x + 3.14159 * (line + seed);
     c += .045 * edge * vec2(sin(phase),cos(phase));
     // Colour noise comes in blotches smeared along the line.
-    c += .036 * vec2(noise(vec2(pos.x*.045, line*.6 + seed*13.)), noise(vec2(pos.x*.045 + 71., line*.6 + seed*7.)));
+    c += .036 * (1. + uWear) * vec2(noise(vec2(pos.x*.045, line*.6 + seed*13.)), noise(vec2(pos.x*.045 + 71., line*.6 + seed*7.)));
 
     // Luma noise from the tape runs in short streaks along each line,
     // worst in the dark (the deck's noise is after the camera's gain).
     float streak = noise(vec2(pos.x*.11, line*1.7 + seed*31.)) + .6*(hash(pos + vec2(seed, seed*3.)) - .5);
-    y += streak * mix(.095, .045, smoothstep(.05, .5, y));
+    y += streak * mix(.095, .045, smoothstep(.05, .5, y)) * (1. + 1.2*uWear);
     // The level pumps a little, field to field; the worn tape is lighter
     // and darker in slow bands; and the deck's earth hums, a soft dark
     // bar rolling up the picture.
-    y *= 1. + .02 * noise(vec2(seed*.37, 3.)) + .05 * noise(vec2(line*.012, seed*.015));
+    y *= 1. + (.02 + .07*uWear) * noise(vec2(seed*.37, 3.)) + .05 * (1. + uWear) * noise(vec2(line*.012, seed*.015));
     y *= 1. - .045 * smoothstep(.55, 1., sin(6.283 * (line/size.y + seed*.0034)));
 
     // A speck of missing oxide takes out a run of one line.
     // Split the odds: the float hash rarely resolves the last .00005.
-    float fault = step(.985, hash(vec2(seed+937.,line+17.)))
-                * step(.99 - .05*band, hash(vec2(line+41.,seed+65.)));
+    float fault = step(.985 - .03*uWear, hash(vec2(seed+937.,line+17.)))
+                * step(.99 - .05*band - .05*uWear, hash(vec2(line+41.,seed+65.)));
     float start = hash(vec2(line+291.,seed));
     float tail = (vUv.x-start) * size.x;
     float loss = fault * step(0.,tail) * exp(-max(0.,tail)*(.02 + .05*hash(vec2(line, seed+3.))));
@@ -185,6 +196,14 @@ export const RECORD = /* glsl */ `
     float torn = clamp(band * (.5 + .9*abs(tear)), 0., 1.);
     y = mix(y, .5 + snow + .25*streak, max(.75 * loss, max(seam * .4, torn * .65)));
     c *= 1. - max(loss, max(seam * .6, torn));
+    // Nothing reaching the heads: snow, a few lines still holding a ghost
+    // of the picture.
+    float lost = clamp(uBreak.y * (1.2 - .7*hash(vec2(floor(line*.5), seed+19.))), 0., 1.);
+    float grain = mix(hash(vec2(floor(pos.x*.5), line) + seed*vec2(7.,13.)), hash(vec2(floor(pos.x*.2), line+seed)), .4);
+    y = mix(y, .08 + .85*grain*grain + .2*streak, lost);
+    c *= 1. - lost;
+    // The colour killer: the deck has lost the colour, and shows none.
+    c *= 1. - uBreak.z;
     // The edges of the active line: blanking, ragged with the timing.
     float l = pos.x - 2.5 + .3*shift, r = size.x - 3. - pos.x - .3*shift;
     float blank = smoothstep(0., 2.5, l) * smoothstep(0., 2.5, r);

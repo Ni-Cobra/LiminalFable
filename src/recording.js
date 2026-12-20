@@ -9,8 +9,8 @@
 // comes up (with the camcorder's own motor and hiss in it), and anything loud slams everything
 // down and lets it creep back. The Tape is the cassette and the deck: soft, uneven saturation, a
 // transport that wavers in speed (wow and flutter), a narrow band with a head bump, hiss, now and
-// then a dropout, and a warble when the picture's tracking slips. None of it touches the
-// simulation; Math.random is fine here.
+// then a dropout, a warble when the picture's tracking slips, and in a chase the sound cutting out
+// again and again. None of it touches the simulation; Math.random is fine here.
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -87,7 +87,27 @@ export const DECK = {
   hiss: 0.0068,                     // tape hiss
   hum: 0.0011,                      // the deck's 50 Hz hum and its buzz
   drops: [4, 24],                   // s between dropouts (a speck of missing oxide under the head)
+  cuts: [0.5, 3.2],                 // s between the sound cutting out in a chase (at its height)...
+  cut: [0.05, 0.7],                 // ... for this long (mostly short), and with the picture's snow
 };
+
+// A chase: the camcorder is knocked about and its sound cuts out, every couple of seconds for up
+// to `DECK.cut[1]` and whenever the picture is lost to snow (lost > 0.5), never longer than that
+// at a stretch, and it comes back at once when the chase is over (fear 0). One step of it, pure so
+// the tests can drive it: st { next, cutT, offT, rest }; returns whether the sound is cut now.
+export function cutStep(st, dt, fear, lost = 0, random = Math.random) {
+  const [shortest, longest] = DECK.cut;
+  st.next -= dt * fear;
+  if (fear > 0.05 && st.next <= 0) {
+    if (st.cutT <= 0) st.cutT = shortest + (longest - shortest) * random() ** 1.6;
+    st.next = DECK.cuts[0] + random() * (DECK.cuts[1] - DECK.cuts[0]);
+  }
+  st.cutT -= dt; st.rest -= dt;
+  let off = fear > 0.05 && st.rest <= 0 && (st.cutT > 0 || lost > 0.5);
+  st.offT = off ? st.offT + dt : 0;
+  if (st.offT > longest) { off = false; st.offT = st.cutT = 0; st.rest = 0.2; }
+  return off;
+}
 
 export class Tape {
   constructor(ctx) {
@@ -116,7 +136,9 @@ export class Tape {
     const lp1 = filter('lowpass', DECK.top, -3), lp2 = filter('lowpass', DECK.top2, -3);
     this.loss = filter('lowpass', 18000, -3);   // closes during a dropout or a tracking slip
     this.drop = gain(1);                        // and so does the level
-    this.input.connect(sat).connect(this.transport).connect(this.mix);
+    // what the camcorder recorded; in a chase it cuts out (the tape runs on: hiss and hum)
+    this.gate = gain(1);
+    this.input.connect(sat).connect(this.transport).connect(this.gate).connect(this.mix);
     this.mix.connect(hp).connect(bump).connect(honk).connect(lp1).connect(lp2).connect(this.loss).connect(this.drop);
     // the tape's and the deck's own noise, which the pause button mutes too
     this.floor = gain(1); this.floor.connect(this.mix);
@@ -134,6 +156,7 @@ export class Tape {
     this.output = this.drop;
     this.nextDrop = 5 + Math.random() * 20;
     this.slip = 0; this.slipping = false;
+    this.cuts = { next: DECK.cuts[1] * Math.random(), cutT: 0, offT: 0, rest: 0 }; this.off = false;
   }
   // a smooth random wobble (Catmull-Rom through a point every `step` s), looping after `seconds`,
   // peak `amp`, added to a parameter (the transport's delay unless told otherwise)
@@ -166,8 +189,17 @@ export class Tape {
   }
   // Per frame. slip: how hard the picture's tracking is slipping (0..1, post.slip). Stretched tape
   // under the head: the pitch sags and comes back, the top goes, the level dips and flickers.
-  update(dt, slip = 0) {
+  // fear: how hard a chase is (0..1, 0 with none, caught or paused); lost: how much of the picture
+  // is snow (post.lost). In a chase the sound cuts out again and again (`cutStep`): the gate
+  // closes on what the camcorder recorded, and the tape runs on under it, hiss and hum.
+  update(dt, slip = 0, fear = 0, lost = 0) {
     const ctx = this.ctx, now = ctx.currentTime;
+    const off = cutStep(this.cuts, dt, fear, lost);
+    if (off !== this.off) {
+      this.off = off;
+      this.gate.gain.cancelScheduledValues(now);
+      this.gate.gain.setTargetAtTime(off ? 0 : 1, now, off ? 0.0015 : 0.004);
+    }
     this.slip += (slip - this.slip) * Math.min(1, dt * 6);
     const s = this.slip;
     this.transport.delayTime.setTargetAtTime(DECK.delay + 0.0018 * s, now, 0.18);

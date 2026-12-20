@@ -2,7 +2,8 @@
 // surface, swimming, water, far-off events, a faint tune from somewhere else, the mall's music
 // coming down from its ceiling speakers, and the pull of the exit (a drone from the pit, a chord
 // from the stair, a motor from the escalator, the tune from the house).
-// The thing that hunts you has its own voice (voice.js); what is here of it is your own pulse.
+// The thing that hunts you has its own voice (voice.js); what is here of it is your own breath,
+// panting right at the mic while it is after you.
 // Under water everything is muffled except your own body: bubbles, your pulse in your ears, your
 // throat when the breath runs out (the `body` bus, which goes round the muffling).
 // All of it is heard as the tape kept it: the camcorder's auto level, then the tape and the deck
@@ -29,7 +30,7 @@ export class GameAudio {
     this.nextEvent = 8; this.nextDrip = 2; this.nextTune = 45; this.clack = 0; this.nextHome = 1;
     this.tuneFront = Math.random() * 2 - 1;   // the far-off tune is always somewhere off that way
     this.flickWas = 1; this.ended = false; this.dead = false;
-    this.hbT = 0; this.hbLevel = 0; this.pulse = 0; this.hiss = null;
+    this.panT = 0; this.fear = 0; this.hiss = null;
     this.alc = { g: 1, hold: 0 }; this.paused = false;
   }
   start() {
@@ -74,6 +75,23 @@ export class GameAudio {
     for (let i = 0; i < w.length; i++) w[i] = Math.random() * 2 - 1;
     let acc = 0;
     for (let i = 0; i < b.length; i++) { acc = (acc + 0.02 * (Math.random() * 2 - 1)) / 1.02; b[i] = acc * 3.5; }
+    // pink (equal energy per octave): breath has body, where white noise is only hiss
+    this.pink = ctx.createBuffer(1, sr * 3, sr);
+    const pk = this.pink.getChannelData(0);
+    let p0 = 0, p1 = 0, p2 = 0, ppeak = 1e-6;
+    for (let i = 0; i < pk.length; i++) {
+      const r = Math.random() * 2 - 1;
+      p0 = 0.99765 * p0 + r * 0.099046; p1 = 0.963 * p1 + r * 0.2965164; p2 = 0.57 * p2 + r * 1.0526913;
+      pk[i] = p0 + p1 + p2 + r * 0.1848; ppeak = Math.max(ppeak, Math.abs(pk[i]));
+    }
+    for (let i = 0; i < pk.length; i++) pk[i] /= ppeak;
+    // the operator's breath goes in here: dull (it reaches the mic round the side of the case, from
+    // a mouth not quite in front of it), with the boom of a mic held that close
+    this.lungs = ctx.createGain();
+    const lhp = ctx.createBiquadFilter(); lhp.type = 'highpass'; lhp.frequency.value = 80; lhp.Q.value = 0.5;
+    const dull = ctx.createBiquadFilter(); dull.type = 'lowpass'; dull.frequency.value = 1300; dull.Q.value = 0.5;
+    const boom = ctx.createBiquadFilter(); boom.type = 'lowshelf'; boom.frequency.value = 250; boom.gain.value = 4;
+    this.lungs.connect(lhp).connect(dull).connect(boom).connect(this.master);
     this.ir = [this.makeIR(1.1, 2.6, 0.35), this.makeIR(4.2, 1.8, 0.9), this.makeIR(3.2, 2.0, 0.7), this.makeIR(2.4, 2.6, 0.45)];
     // always-there layers
     // Close, dry sounds. They go through the recording chain, never
@@ -310,9 +328,9 @@ export class GameAudio {
     this.sleeve.filter.frequency.setTargetAtTime(800 + 900 * pull, now, .1);
 
     // Air past the mic after a run. Move with the operator's chest.
-    // In the pool the player's own breath and dive events take over.
+    // In the pool the player's own breath and dive events take over; in a chase, the panting.
     const air = Math.sin(rig.breath);
-    const exertion = player.swimming || player.under ? 0 : effort * effort;
+    const exertion = player.swimming || player.under ? 0 : effort * effort * Math.max(0, 1 - 2.5 * this.fear);
     this.breathing.gain.gain.setTargetAtTime(.025 * exertion * air * air, now, .06);
     this.breathing.filter.frequency.setTargetAtTime(air < 0 ? 1360 : 640, now, .09);
 
@@ -554,10 +572,8 @@ export class GameAudio {
     set(A.buzz.gain, s.flickNear * (s.flick > 0.5 ? 0.012 : 0.0), 0.01);
     if (s.flickNear > 0.05 && (s.flick > 0.5) !== (this.flickWas > 0.5)) this.tick(s.flickNear);
     this.flickWas = s.flick;
-    // under water everything is muffled (a little, with your ears at the surface as you swim);
-    // while your heart pounds, every beat closes the world down for a moment
-    const thump = this.pulse * Math.min(1, this.hbLevel * 1.4);
-    set(this.muffle.frequency, s.under ? 380 : (s.swim ? 7000 : 20000) * Math.pow(0.04, thump * 0.85), s.under ? 0.08 : 0.015);
+    // under water everything is muffled (a little, with your ears at the surface as you swim)
+    set(this.muffle.frequency, s.under ? 380 : s.swim ? 7000 : 20000, s.under ? 0.08 : 0.015);
     set(this.rumble.gain.gain, s.under ? 0.5 : 0, 0.15);
     const fs = Math.max(0, s.fall - 5) / 25;
     set(this.wind.gain.gain, Math.min(1, fs * fs) * 0.5, 0.2);
@@ -583,7 +599,7 @@ export class GameAudio {
     }
     if (lv === 3) { this.nextHome -= dt; if (this.nextHome <= 0) this.nextHome = this.tune(A.cue) + 1.5 + Math.random() * 3; }
     if (A.music) {   // clear only out in the hallways; in a shop it comes through the wall; it stops for a chase
-      const m = s.music || 0, calm = Math.max(0, 1 - this.hbLevel * 1.6);
+      const m = s.music || 0, calm = Math.max(0, 1 - this.fear * 1.6);
       set(A.music.out.gain, (0.035 + 0.2 * Math.pow(m, 1.3)) * calm, 0.9);
       set(A.music.lp.frequency, 420 + 2700 * Math.pow(m, 1.5), 0.7);
       this.muzak(A.music, now);
@@ -643,30 +659,106 @@ export class GameAudio {
       o.onended = () => { try { M.wow.disconnect(o.detune); } catch (e) { /* already gone */ } g.disconnect(); };
     }
   }
-  // Your pulse: nothing until something is after you, then faster the closer it gets; it takes a
-  // while to settle afterwards. level 0..1 (how frightened), near 0..1 (how close it is).
-  // Sets this.pulse (1 at each beat, decaying) for whoever wants to draw it. It is meant to be
-  // heard over everything: a deep double knock, the thud of it in your ears, and a knock high
-  // enough for small speakers.
-  heartbeat(dt, level, near) {
-    this.hbLevel += (level - this.hbLevel) * Math.min(1, dt * (level > this.hbLevel ? 3 : 0.18));
-    this.pulse *= Math.exp(-dt * 7);
-    const L = this.hbLevel;
-    if (!this.ctx || this.dead || this.ended || L < 0.03) { this.hbT = 0; return; }
-    this.hbT -= dt;
-    if (this.hbT > 0) return;
-    const period = 1 / (1.2 + 1.05 * L + 0.8 * near);     // ~72 to ~180 beats a minute
-    this.hbT = period * (0.96 + Math.random() * 0.08);
-    const v = Math.min(1, L * 1.3) * (0.7 + 0.3 * near), gap = Math.min(0.21, period * 0.32);
-    // lub
-    this.tone({ f: 60, f2: 33, a: 0.008, d: 0.17, peak: 0.85 * v, dry: 1, send: 0.04 });
-    this.tone({ f: 118, f2: 64, a: 0.004, d: 0.07, peak: 0.3 * v, dry: 1, send: 0 });
-    this.burst({ brown: true, f: 170, a: 0.006, d: 0.13, peak: 0.55 * v, dry: 1, send: 0 });
-    // dub
-    this.tone({ f: 72, f2: 40, a: 0.007, d: 0.13, peak: 0.62 * v, dry: 1, send: 0.04, delay: gap });
-    this.tone({ f: 140, f2: 76, a: 0.004, d: 0.05, peak: 0.2 * v, dry: 1, send: 0, delay: gap });
-    this.burst({ brown: true, f: 150, a: 0.006, d: 0.1, peak: 0.35 * v, dry: 1, send: 0, delay: gap });
-    this.pulse = 1;
+  // ------------------------------------------------------------------ your breath, in a chase
+  // Your breath, right at the mic: nothing until something is after you, then fast, ragged and
+  // loud, faster the closer it is and the harder you run; it takes a long while to settle once it
+  // has gone. level 0..1 (how frightened: monster.panic), near 0..1 (how close: monster.threat),
+  // effort (the operator's: handheld.effort), air: your face is out of the water and the footage
+  // is playing (swimming, player.js breathes for you). It goes to the mic dry, like the handling,
+  // and dull (`lungs`): the camcorder is at your face, and its auto level dips on the loudest.
+  pant(dt, level, near, effort, air) {
+    this.fear += (level - this.fear) * Math.min(1, dt * (level > this.fear ? 3 : 0.12));
+    const L = this.fear;
+    if (!this.ctx || this.dead || this.ended || this.paused || !air || L < 0.04) { this.panT = Math.min(this.panT, 0.3); return; }
+    if ((this.panT -= dt) > 0) return;
+    const ex = Math.min(1.2, effort);
+    // breaths a second: about 0.5 as it settles, 1.3 flat out with the thing close behind
+    const rate = 0.3 + 0.42 * L + 0.3 * near + 0.25 * ex;
+    const period = (0.88 + 0.24 * Math.random()) / rate;
+    this.panT = period;
+    const v = Math.min(1, L * 1.3) * (0.7 + 0.2 * near + 0.1 * ex) * (0.8 + 0.35 * Math.random());
+    const inLen = period * (0.36 + 0.1 * Math.random()), outLen = period * (0.34 + 0.12 * Math.random());
+    this.inhale(inLen, v, near, 0);
+    this.exhale(outLen, v, near, ex, inLen + period * 0.04 * Math.random());
+  }
+  // In through the mouth: rough and rising, cut off short at the top; often in two or three
+  // catches and trembling when it is close.
+  inhale(len, v, near, delay) {
+    const catches = Math.random() < 0.12 + 0.35 * near ? 2 + Math.floor(Math.random() * 2) : 1;
+    const shake = 0.22 * near + 0.08 * Math.random(), hz = 8 + Math.random() * 5;
+    const curve = this.shape(len, (k) => {
+      let e = k < 0.85 ? Math.pow(k / 0.85, 1.4) : Math.cos((k - 0.85) / 0.15 * Math.PI / 2) ** 2;
+      if (catches > 1) e *= 0.4 + 0.6 * Math.abs(Math.sin(Math.PI * k * catches));
+      return e * (1 - shake * (0.5 + 0.5 * Math.sin(2 * Math.PI * hz * k * len)));
+    });
+    const m = 0.9 + 0.2 * Math.random();
+    if (Math.random() < 0.2 + 0.2 * near) {   // the lips coming apart
+      this.burst({ dest: this.lungs, type: 'bandpass', f: 1500 + 800 * Math.random(), q: 2, a: 0.001, d: 0.015, peak: 0.02 * v, delay });
+    }
+    this.huff({
+      delay, len, peak: 0.72 * v, curve, glide: 1.06 + 0.08 * Math.random(), body: 0.35,
+      formants: [[650 * m, 1.2, 0.7], [1250 * m, 1.5, 0.6], [2100 * m, 1.8, 0.3]],
+    });
+  }
+  // Out through the mouth, hard: a "hah", now and then with a little voice under it, and often
+  // straight onto the mic.
+  exhale(len, v, near, ex, delay) {
+    const atk = 0.06 + 0.08 * Math.random(), fall = 2.2 + 1.6 * Math.random();
+    const curve = this.shape(len, (k) => (k < atk ? Math.sin(k / atk * Math.PI / 2) : Math.exp(-(k - atk) * fall))
+      * (k > 0.75 ? (1 - k) / 0.25 : 1));
+    const m = 0.92 + 0.16 * Math.random();
+    this.huff({
+      delay, len, peak: v, curve, glide: 0.92 + 0.05 * Math.random(), body: 0.5,
+      formants: [[480 * m, 1.3, 1], [1050 * m, 1.6, 0.55], [1800 * m, 2, 0.2]],
+      voice: Math.random() < 0.1 + 0.3 * near + 0.1 * ex ? { type: 'sawtooth', f: 140 + 50 * Math.random(), f2: 0.85, amount: 0.06 + 0.08 * Math.random() } : null,
+    });
+    if (Math.random() < 0.3 + 0.3 * ex) {   // breath blowing on the mic
+      this.burst({ dest: this.lungs, brown: true, f: 140 + 100 * Math.random(), a: 0.015, d: 0.1 + 0.1 * Math.random(), peak: (0.05 + 0.1 * Math.random()) * v, delay });
+    }
+  }
+  // an envelope (0..1 over the breath, `fn` of its fraction) as a curve to set a gain by, never
+  // quite smooth: air through a mouth is rough
+  shape(len, fn) {
+    const n = Math.max(8, Math.ceil(len * 120)), c = new Float32Array(n);
+    let rough = 0;
+    for (let i = 0; i < n; i++) {
+      rough += (Math.random() - 0.5 - rough) * 0.6;
+      c[i] = Math.max(0, fn(i / (n - 1)) * (1 + 0.3 * rough));
+    }
+    c[n - 1] = 0;
+    return c;
+  }
+  // One breath: pink noise (and with o.voice a throat) through the mouth's broad resonances
+  // (o.formants: [f, q, gain]), which move by o.glide over it, with o.body of it straight through,
+  // shaped by o.curve to o.peak, into `lungs`.
+  huff(o) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime + (o.delay || 0), end = t + o.len;
+    const src = ctx.createBufferSource(); src.buffer = this.pink; src.loop = true;
+    const env = ctx.createGain(); env.gain.value = 0;
+    env.gain.setValueCurveAtTime(o.curve.map((e) => e * o.peak), t, o.len);
+    env.connect(this.lungs);
+    const direct = ctx.createGain(); direct.gain.value = o.body || 0;
+    src.connect(direct); direct.connect(env);
+    let voice = null, wob = null;
+    if (o.voice) {
+      voice = ctx.createOscillator(); voice.type = o.voice.type;
+      voice.frequency.setValueAtTime(o.voice.f, t); voice.frequency.exponentialRampToValueAtTime(o.voice.f * o.voice.f2, end);
+      wob = ctx.createOscillator(); wob.frequency.value = 5 + 4 * Math.random();   // it shakes
+      const depth = ctx.createGain(); depth.gain.value = 25 + 30 * Math.random();
+      wob.connect(depth); depth.connect(voice.detune);
+    }
+    const vg = ctx.createGain(); vg.gain.value = o.voice ? o.voice.amount : 0;
+    if (voice) voice.connect(vg);
+    for (const [f, q, g] of o.formants) {
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q;
+      bp.frequency.setValueAtTime(f, t); bp.frequency.linearRampToValueAtTime(f * o.glide, end);
+      const gg = ctx.createGain(); gg.gain.value = g;
+      src.connect(bp); if (voice) vg.connect(bp);
+      bp.connect(gg); gg.connect(env);
+    }
+    src.start(t, Math.random() * 2); src.stop(end + 0.05);
+    for (const n of [voice, wob]) if (n) { n.start(t); n.stop(end + 0.05); }
   }
   // the recording stops: everything goes at once, and only tape hiss is left
   cut() {
@@ -687,7 +779,7 @@ export class GameAudio {
   }
   // the next tape starts
   restore() {
-    this.dead = false; this.hbLevel = 0; this.pulse = 0;
+    this.dead = false; this.fear = 0; this.panT = 0;
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     if (this.hiss) { const h = this.hiss; h.g.gain.cancelScheduledValues(now); h.g.gain.setTargetAtTime(0, now, 0.1); h.src.stop(now + 1); this.hiss = null; }
@@ -720,12 +812,13 @@ export class GameAudio {
     this.bodyOut.gain.setTargetAtTime(0, now, 0.5);
     this.tape.fade(now + 5, 3.5);
   }
-  // Every frame, playing or not: the tape runs (slip: the picture's tracking slip, post.slip), and
+  // Every frame, playing or not: the tape runs (slip: the picture's tracking slip, post.slip; chase:
+  // how hard a chase is, 0 when there is none; lost: the picture lost to snow, post.lost), and
   // while the camcorder is recording its auto level listens to the mic and rides the gain. It holds
   // while paused, caught or finished, or the silence would wind it all the way up.
-  record(dt, slip) {
+  record(dt, slip, chase = 0, lost = 0) {
     if (!this.ctx) return;
-    this.tape.update(dt, slip);
+    this.tape.update(dt, slip, chase, lost);
     if (this.paused || this.dead || this.ended || dt <= 0) return;
     const b = this.earBuf;
     this.ear.getFloatTimeDomainData(b);

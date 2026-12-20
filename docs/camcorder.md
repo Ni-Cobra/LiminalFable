@@ -58,6 +58,11 @@ tune what).
   its faults (`RECORD`) act on the recorded signal: streaks, blotches, dropouts, head switching,
   the hum bar, and the tracking slips and line jumps that `post.faults` times on the CPU (paused,
   a bar of noise stands in the still frame).
+- **A chase breaks the tape.** Run with and knocked about, the camcorder keeps losing lock: a new
+  fault every second or so, acting on the recorded signal like any other (`breaks`, `uBreak`,
+  `uWear`), and its sound cutting out for up to 0.7 s at a time (`cutStep`). It all follows
+  `post.fear` (the chase, from main.js), and the sound is back the moment the chase ends, so a
+  catch's last scream is never cut.
 - **Focus is a motor.** The autofocus (`METER`, second texel) waits until the middle of the frame
   is soft enough to notice, then drives past the subject and back; in poor light it is slower,
   overshoots and hunts in bouts. The blur follows each pixel's distance from that focus (in
@@ -69,6 +74,8 @@ tune what).
   any teleport or level load `post.cut()`, or the shutter blur and the iris see a jump as motion.
 - **The microphone is in the case.** Handling sounds go to `master` dry (no room reverb) and
   stop (`quietHands`) whenever the simulation does: pause, catch, drowning, level change, noclip.
+  So does the operator's panting in a chase (`pant`), which starts no breath unless the footage
+  is playing and the face is out of the water.
   Footsteps take the floor under the landing shoe (its `step` event), not under the hips.
 - **The sound is on the same tape.** Every sound (the voice, the body bus and the hiss after a
   catch included) goes through the camcorder's auto level and then the tape and the deck
@@ -210,7 +217,7 @@ The picture goes through the chain in the order a real tape would get it:
 8. **Screen**: the black bars round the 4:3 picture (`resize` in main.js).
 
 Call `post.cut()` after any teleport or level load, or the shutter blur and the meter treat the
-jump as motion.
+jump as motion (it also drops any chase fault still running, so none carries into the next tape).
 
 ### The lens
 
@@ -291,6 +298,25 @@ Two faults are timed on the CPU (`post.faults`), because they are events rather 
 These use `Math.random`. They only affect the picture, never the simulation, so the tests do not
 need them to replay.
 
+**A chase.** While the creature chases you, main.js sets `post.fear` (its `panic`, 0 otherwise or
+once you are caught). The camcorder, run with and knocked about, keeps losing lock (`breaks`,
+numbers in `BREAK`). The first fault comes 0.4 to 1.4 s in, then one every 0.35 to 2.2 s
+(divided by `fear`), each one of these:
+
+| Fault | Share | What you see |
+| --- | --- | --- |
+| Torn band | 38% | A tracking slip (`track`) at its worst: 0.15 to 0.9 s, 12 to 112 lines tall, up to 1.5 strong (the sound's warble is capped at 1) |
+| Flagging | 26% | Horizontal lock lost (`uBreak.x`): for 0.05 to 0.4 s every line tears sideways, in slabs 6 to 36 lines tall and each line a little its own way, by up to 34 samples, a new pattern every field |
+| Snow | 20% | Nothing reaching the heads (`uBreak.y`): for 0.06 to 0.35 s the picture is snow, a few lines still holding a ghost of it; the colour comes back 0.2 to 1.2 s after the picture does, and the sound cuts out with it (`post.lost`) |
+| All at once | 16% | Snow, flagging, a tall torn band and the colour gone |
+
+One in eight also kills the colour for 0.2 to 1.2 s (`uBreak.z`), and half come with a jump of 2
+to 8 lines; ordinary line jumps come 13 times as often, up to 4 lines. Between the faults the
+whole tape is worse (`uWear`, following `fear`): weave and sway, the curl at the top, streaks and
+colour noise, level pumping, dropouts, and taller head switching. Over a chase at its height
+about two frames in five carry a fault, most often only the colour gone. Paused, `uBreak` is
+held at nothing.
+
 ### The words on the picture (`osd.js`)
 
 Two layers, both drawn with a 5×7 pixel font into 768×576 canvases. Red marks the letters and
@@ -362,6 +388,31 @@ source ─► Mic (aimed) ─► dry / room ─► master ─► mic EQ ─► m
   tape is stretched under the head: the pitch sags by up to about 1% and comes back, the top end
   closes, flutter grows fivefold and the level flickers. Paused, the deck mutes its hiss and
   hum with everything else. At the end of the footage they fade with the rest.
+- **A chase's cuts (`cutStep`, `DECK.cuts`, `DECK.cut`).** While it chases you (the `chase`
+  main.js passes to `audio.record`), the camcorder's sound cuts out every 0.5 to 3.2 s for 0.05
+  to 0.7 s (mostly short: the median is about 0.22 s), and whenever the picture is lost to snow,
+  never longer than 0.7 s at a stretch. About one second in seven of a chase is silent. The
+  `gate` closes on what the camcorder recorded, after the transport; the deck's hiss and hum run
+  on under it (measured headlessly at the output: from about −23 dB down to −54). It reopens the
+  moment the chase is over.
+- **The operator's breath (`audio.pant`).** In a chase you hear the operator panting at the mic,
+  dry like the handling and dull: everything of it goes through `lungs` (a low-pass at 1.3 kHz,
+  as from a mouth beside the case rather than in front of the mic, and +4 dB below 250 Hz, the
+  boom of a mic held that close). Each breath is pink noise, part of it straight through and part
+  through three broad resonances (white noise through narrow ones sounded like hiss, not
+  breath), under an envelope that is never quite smooth. In through the mouth: resonances that
+  rise as the mouth narrows, swelling and cut off short at the top; in two or three catches and
+  trembling at 8 to 13 Hz when it is close. Then out in a hard "hah": lower resonances, falling
+  a little, a fast attack and a decay; now and then a little voice under it at 140 to 190 Hz;
+  often blowing on the mic, a low thump. The rate, in
+  breaths a second, is `0.3 + 0.42·fear + 0.3·near + 0.25·effort` (about 1.3 flat out with it
+  close, 0.75 standing still), each breath ±12%. `fear` follows `monster.panic` up fast and down
+  slowly (0.12/s), so the breathing settles over half a minute once it has gone; the after-run
+  breath in `handling` fades out under it. Measured headlessly at the mic, breaths peak near
+  −14.5 to −15 dB (90% under −18), against rooms near −22 and the scream near −4, a little under
+  the heartbeat it replaced (−14): the auto level dips only on the loudest. It starts no breath
+  while you swim or are under (the swimmer's breaths and the held breath take over), paused,
+  caught or after the end.
 - **Keep it in range.** The low end still has to carry the pit's drone (36.7 Hz, with partials
   at 55, 73 and 78 Hz), which is why the band starts at 55 Hz with a head bump rather than at a
   real linear track's 100 Hz.
@@ -387,11 +438,14 @@ These use `Math.random`; they never touch the simulation.
 | Grain | `tape.js`, `post.js` | `PICKUP`, `uNoise` |
 | Tape wear | `tape.js` | `RECORD` (each fault is commented) |
 | Tracking slips, line jumps | `post.js` | `faults` |
+| A chase's faults on the picture | `post.js` | `BREAK`, `strike`, `breaks` |
 | Clock position, size, dates | `osd.js` | `Osd.update`, `night` |
 | Chase lens widening | `main.js` | `fovT` |
 | Auto level (sound) | `recording.js` | `ALC` |
 | How directional the mic is | `recording.js` | `MIC` |
 | Tape sound: wow, flutter, band, hiss, dropouts | `recording.js` | `DECK`, `Tape.update` |
+| A chase's sound cuts | `recording.js` | `DECK.cuts`, `DECK.cut`, `cutStep` |
+| The operator's panting | `audio.js` | `pant`, `inhale`, `exhale`, `lungs` (its tone) |
 | Mic EQ, preamp, camcorder motor | `audio.js` | `start` |
 
 After touching any of it, run `npm test`. The footage test checks:
@@ -402,11 +456,13 @@ After touching any of it, run `npm test`. The footage test checks:
 - key combinations that bend the path without shoving the body or rolling the picture;
 - quarter turns at a run, with and without fear;
 - the lens staying within `WIDE / 2` standing still;
-- the tape chain wiring (no pass samples its own target, `cut` drops history);
+- the tape chain wiring (no pass samples its own target, `cut` drops history), and a chase's
+  faults (frequent, and none once it is over);
 - the clock's nights and midnight;
 - the auto level (a room near unity, a scream clamped and held, silence crept up, the same at
-  20 to 144 fps), the mic's pattern (full ahead, falling steadily, clearly down to the side) and
-  the transport's delay and speed limits.
+  20 to 144 fps), the mic's pattern (full ahead, falling steadily, clearly down to the side),
+  the transport's delay and speed limits, and a chase's sound cuts (often, never over 0.7 s,
+  back at once when it ends, none without one, at 20 to 144 fps).
 
 If the change touches the lens or the operator's sway, also run the encounter test
 (`node --import ./test/lib/three-loader.mjs test/monster.test.mjs`), since the creature's

@@ -9,7 +9,7 @@ const { PerspectiveCamera } = await import('three');
 const { Post } = await import('../src/post.js');
 const { WIDE } = await import('../src/monster.js');
 const { night, clock } = await import('../src/osd.js');
-const { ALC, DECK, MIC, alcStep, pickup } = await import('../src/recording.js');
+const { ALC, DECK, MIC, alcStep, cutStep, pickup } = await import('../src/recording.js');
 
 const close = (x, y, eps = 1e-6) => assert.ok(Math.abs(x-y) < eps, `${x} should be near ${y}`);
 const flat = { F: [0], C: [3], wat: [-1e4], fm: [0] };
@@ -258,7 +258,25 @@ for (let i = 0; i < 4; i++) {
   }
   if (i === 2) post.cut();
 }
-console.log('OK: tape size, render targets, shutter history and cuts');
+// A chase: the camcorder keeps losing lock, a fault every second or so, and the tape is worse all
+// through; once it is over, nothing new breaks and the tape wears back to normal.
+{
+  const u = post.record.uniforms, b = u.uBreak.value, dt = 1/60;
+  let broken = 0, frames = 0;
+  post.fear = 1;
+  for (let t = 0; t < 90; t += dt, frames++) {
+    post.faults(dt);
+    if (b.x || b.y || b.z || u.uTrack.value.y > .5) broken++;
+    assert.ok(post.slip <= 1, 'the sound\'s warble stays in range');
+  }
+  assert.ok(broken / frames > .2 && broken / frames < .85, `broken ${(100*broken/frames).toFixed(0)}% of a chase`);
+  assert.ok(u.uWear.value > .9);
+  post.fear = 0;
+  for (let t = 0; t < 4; t += dt) post.faults(dt);   // (what had started runs out)
+  for (let t = 0; t < 30; t += dt) { post.faults(dt); assert.ok(!b.x && !b.y && !b.z, 'nothing breaks without a chase'); }
+  assert.ok(u.uWear.value < .01);
+}
+console.log('OK: tape size, render targets, shutter history and cuts, and a chase\'s faults');
 
 // The camcorder's clock: a night in the late nineties, running with the footage.
 for (let seed = 0; seed < 200; seed++) {
@@ -323,6 +341,27 @@ console.log('OK: shoe impacts, decay and surface differences');
   // and its speed error stays a worn tape's, not a broken one's (well under 1%)
   assert.ok(2*Math.PI*(.55*1.03*DECK.wowSine + 7.9*1.03*DECK.flutterSine) < .006);
 }
+// A chase: the sound cuts out often, never for longer than DECK.cut[1] at a stretch (the picture's
+// snow cuts it too), and it is back at once when the chase is over; without one it never cuts.
+{
+  const random = makeRng(77);
+  for (const fps of [20, 60, 144]) {
+    const st = { next: 1, cutT: 0, offT: 0, rest: 0 }, dt = 1/fps;
+    let off = 0, run = 0, longest = 0, starts = 0, was = false;
+    for (let t = 0; t < 120; t += dt) {
+      const now = cutStep(st, dt, 1, t % 7 < .3 ? 1 : 0, random);   // (and the picture lost every 7 s)
+      if (now) { off += dt; run += dt; if (!was) starts++; } else run = 0;
+      longest = Math.max(longest, run);
+      was = now;
+    }
+    assert.ok(longest <= DECK.cut[1] + 1e-9, `a cut lasts at most ${DECK.cut[1]} s (${longest.toFixed(3)} at ${fps} fps)`);
+    assert.ok(120 / starts < 3, `cuts come often (one every ${(120/starts).toFixed(2)} s)`);
+    assert.ok(off / 120 > .06 && off / 120 < .35, `but the sound is mostly there (${(100*off/120).toFixed(0)}% cut)`);
+    st.cutT = .5; st.offT = .1;
+    assert.equal(cutStep(st, dt, 0, 1, random), false, 'the chase over, the sound is back at once');
+    for (let t = 0; t < 60; t += dt) assert.equal(cutStep(st, dt, 0, 1, random), false, 'no cuts without a chase');
+  }
+}
 // The mic points where the lens does: full and clear dead ahead, falling away steadily (so a
 // sweep finds the peak), duller and far down behind; nothing when direction does not matter.
 {
@@ -339,4 +378,4 @@ console.log('OK: shoe impacts, decay and surface differences');
   assert.ok(20 * Math.log10(ahead30.gain) > -1.5, 'a sound near the middle of the frame is nearly full');
   for (const f of [-1, 0, 1]) { close(pickup(f, 0).gain, 1); close(pickup(f, 0).shelf, 0); }
 }
-console.log('OK: the camcorder\'s auto level, its mic and the tape transport');
+console.log('OK: the camcorder\'s auto level, its mic, the tape transport and a chase\'s cuts');
