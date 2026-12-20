@@ -6,8 +6,9 @@
 <title>&nbsp;</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-  #fade { position: fixed; inset: 0; background: #000; opacity: 1; pointer-events: none; }
+  /* the picture: 4:3, placed by main.js between black bars */
+  #c { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+  #fade { position: fixed; left: 0; top: 0; width: 100%; height: 100%; background: #000; opacity: 1; pointer-events: none; }
   #menu, #end {
     position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
     font: 13px/2.3 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.32em;

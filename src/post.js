@@ -89,14 +89,14 @@ export class Post {
         void main(){ gl_FragColor = vec4(contact(vUv)); }`,
     });
     this.previous = new THREE.Matrix4();
-    this.meter = new THREE.WebGLRenderTarget(1, 1, opt);
+    this.meter = new THREE.WebGLRenderTarget(2, 1, { ...opt, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.lastMeter = this.meter.clone();
     this.signal = new THREE.WebGLRenderTarget(4, 4, opt);
     this.lastSignal = this.signal.clone();
     this.tape = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
     this.measure = new THREE.ShaderMaterial({
       uniforms: {
-        tMap: { value: this.rtScene.texture }, tLast: { value: null }, uDt: { value: 0 },
+        tMap: { value: this.rtScene.texture }, tLast: { value: null }, uDt: { value: 0 }, uTime: { value: 0 },
         tDepth: this.occlusion.uniforms.tDepth, uView: this.occlusion.uniforms.uView,
       },
       vertexShader: VS, fragmentShader: METER, depthTest: false, depthWrite: false,
@@ -114,6 +114,7 @@ export class Post {
         uFear: { value: new THREE.Vector3(0, 0, 0) },   // x: being chased, y: the pulse, z: how dark the picture goes right now
         uBreath: { value: 0 },   // out of breath under water: how dark the picture goes right now (1 and over: black)
         uMilk: { value: 0 },     // down in the white of the baths' way out: the water there is not green
+        tStamp: { value: null }, // the camcorder's clock, written into the picture (osd.js)
       },
       vertexShader: VS, depthTest: false, depthWrite: false,
       fragmentShader: /* glsl */ `
@@ -128,6 +129,7 @@ export class Post {
         uniform float uShutter, uField, uNoise, uMemory;
         ${PICKUP}
         uniform float uBreath; uniform float uMilk;
+        uniform sampler2D tStamp;
         varying vec2 vUv;
         uniform sampler2D tOcclusion;
         float contact(vec2 p) {
@@ -148,18 +150,27 @@ export class Post {
           // from a staggered exposure instead of weaving two sharp frames.
           float other = mod(floor(gl_FragCoord.y) + uField, 2.);
           uv += sweep * (.13 * other - .045);
-          // A short, wide lens. Only things very close to the camera
-          // and a quick change of subject send it far out of focus.
+          // Out of focus by the difference in inverse distance from where
+          // the lens is focused (the meter's autofocus): a cheap wide lens
+          // wide open, so a near wall or a far room goes visibly soft
+          // while the motor finds them.
           float error = abs((uView.w-z)/uView.z - focus);
-          vec2 aperture = uSample * (.56 + min(2.1, error * .81));
-          vec3 c = texture2D(tMap,uv).rgb;
-          vec2 ray = vec2(.38,.92);
-          for (int i = 1; i <= 3; i++) {
-            vec2 off = sweep * (float(i) / 7.) + aperture * ray;
-            c += texture2D(tMap,uv-off).rgb + texture2D(tMap,uv+off).rgb;
-            ray = mat2(-.5,.866,-.866,-.5)*ray;
+          vec2 aperture = uSample * (.5 + min(9., error * 5.5));
+          float spin = 6.283 * fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))));
+          vec3 c = vec3(0.);
+          for (int i = 0; i < 12; i++) {
+            float k = (float(i) + .5) / 12.;
+            float a = float(i) * 2.39996 + spin;
+            c += texture2D(tMap, uv + sweep * (k - .5) + aperture * sqrt(k) * vec2(cos(a), sin(a))).rgb;
           }
-          return c / 7.;
+          return c / 12.;
+        }
+        // A CCD drains a very bright light down its column: a pale streak
+        // through the picture, above and below it.
+        vec3 smear(vec2 uv) {
+          vec3 s = vec3(0.);
+          for (int i = 0; i < 16; i++) s += max(texture2D(tBloom, vec2(uv.x, (float(i) + .5) / 16.)).rgb - 1.1, 0.);
+          return s * vec3(.9, .85, 1.) * .016;
         }
         // Video transfer with a black clamp, highlight knee, then clipping.
         vec3 video(vec3 x) {
@@ -172,8 +183,9 @@ export class Post {
           uv += uUnder * vec2(sin(uv.y * 24.0 + uTime * 2.3), cos(uv.x * 19.0 + uTime * 1.9)) * 0.004;
           vec2 d = uv - 0.5;
           float r2 = dot(d, d);
-          vec4 meter = texture2D(tMeter,vec2(.5));
-          uv += d * (.066*r2 - .034 - .0025*meter.a);
+          vec4 meter = texture2D(tMeter,vec2(.25,.5));
+          // (the picture breathes in and out a little as the lens focuses)
+          uv += d * (.066*r2 - .034 - .005*meter.a);
           vec3 c = shutter(uv, meter.a);
           if (uFear.x > .01) {
             vec2 off = d * r2 * (.03 * uFear.x + .02 * uFear.y);
@@ -181,7 +193,7 @@ export class Post {
           }
           vec3 b = texture2D(tBloom, uv).rgb;
           c *= contact(uv);
-          c += b * uBloom;
+          c += b * uBloom + smear(uv);
           // (under water everything goes green, but a light too bright to look at stays white)
           float hot = smoothstep(1.5, 4.0, max(c.r, max(c.g, c.b)));
           c = mix(c, c * uUnderCol * 1.2 + uUnderCol * 0.03, uUnder * (1.0 - uMilk) * (1.0 - hot));
@@ -194,6 +206,10 @@ export class Post {
           // holding your breath too long: it closes in from the edges with every pulse, and at the end it is all black
           c *= 1.0 - min(1.0, uBreath * mix(0.7, 1.35, smoothstep(0.0, 0.5, r2 * 1.8)));
           c = video(c);
+          // The camcorder writes its clock into the picture before it goes to tape.
+          vec2 stamp = texture2D(tStamp, vUv).rg;
+          c = mix(c, vec3(.03), stamp.g * .8);
+          c = mix(c, vec3(.93, .91, .82), stamp.r);
           float y = dot(c,vec3(.299,.587,.114));
           vec2 chroma = (c.br-y) * vec2(.564334,.713267) * mix(.48,1.,smoothstep(.0,.21,y));
           // Reuse a little of the preceding readout in static regions.
@@ -207,23 +223,56 @@ export class Post {
         }`,
     });
     this.record = new THREE.ShaderMaterial({
-      uniforms: { tSignal: { value: this.signal.texture }, uField: this.final.uniforms.uField },
+      uniforms: {
+        tSignal: { value: this.signal.texture }, uField: this.final.uniforms.uField,
+        uTrack: { value: new THREE.Vector3(.5, 0, 20) }, uJump: { value: 0 },
+      },
       vertexShader: VS, fragmentShader: RECORD, depthTest: false, depthWrite: false,
     });
+    // The deck that plays the tape back lays its own words over it (osd.js).
     this.display = new THREE.ShaderMaterial({
-      uniforms: { tMap: { value: this.tape.texture }, uBreath: this.final.uniforms.uBreath },
+      uniforms: { tMap: { value: this.tape.texture }, uBreath: this.final.uniforms.uBreath, tOsd: { value: null } },
       vertexShader: VS, depthTest: false, depthWrite: false,
       fragmentShader: /* glsl */ `
         varying vec2 vUv;
-        uniform sampler2D tMap;
+        uniform sampler2D tMap, tOsd;
         uniform float uBreath;
         void main() {
-          vec3 rgb = texture2D(tMap,vUv).rgb;
-          gl_FragColor = vec4(rgb * (1. - smoothstep(1.,1.4,uBreath)), 1.);
+          vec3 rgb = texture2D(tMap,vUv).rgb * (1. - smoothstep(1.,1.4,uBreath));
+          vec2 osd = texture2D(tOsd, vUv).rg;
+          rgb = mix(rgb, vec3(.01), osd.g * .75);
+          rgb = mix(rgb, vec3(.9, .94, .96), osd.r);
+          gl_FragColor = vec4(rgb, 1.);
         }`,
     });
+    this.paused = false;
+    this.glitch = { next: 20 + Math.random()*40, t: 0, length: 0, from: 0, to: 0, height: 20, peak: 0, jump: 0 };
   }
   cut() { this.lastTime = null; }
+  // The tape's own faults, from the CPU: now and then the tracking slips and
+  // a band of torn lines drifts through the picture for a second or two, and
+  // a field jumps a line. Paused, a bar of noise stands in the still frame.
+  faults(dt) {
+    const g = this.glitch, u = this.record.uniforms;
+    g.next -= dt;
+    if (g.next <= 0 && g.t <= 0) {
+      g.length = .4 + Math.random()*2.2; g.t = g.length;
+      g.from = Math.random(); g.to = Math.min(1, Math.max(0, g.from + (Math.random() - .5)*.8));
+      g.height = 6 + Math.random()*30; g.peak = .35 + Math.random()*.65;
+      g.next = 12 + Math.random()*50;
+    }
+    let centre = .5, strength = 0, height = 20;
+    if (g.t > 0) {
+      g.t -= dt;
+      const k = 1 - g.t/g.length;
+      centre = g.from + (g.to - g.from)*k; height = g.height;
+      strength = g.peak * Math.sin(Math.PI*Math.min(1, k)) ** .5;
+    }
+    if (this.paused) { centre = .72; strength = .85; height = 9; }
+    u.uTrack.value.set(centre, strength, height);
+    g.jump = Math.random() < dt*.25 ? (Math.random() < .5 ? -1 : 1) : 0;
+    u.uJump.value = g.jump;
+  }
   setSize(w, h) {
     this.cut();
     // The tape has a fixed bandwidth even on a high-DPI screen.
@@ -266,7 +315,7 @@ export class Post {
     const dt = this.lastTime == null ? 0 : time - this.lastTime;
     this.lastTime = time;
     const m = this.measure.uniforms;
-    m.tLast.value = dt ? this.lastMeter.texture : null; m.uDt.value = dt;
+    m.tLast.value = dt ? this.lastMeter.texture : null; m.uDt.value = dt; m.uTime.value = time;
     this.pass(this.measure, this.meter);
     u.tMeter.value = this.meter.texture;
     [this.meter, this.lastMeter] = [this.lastMeter, this.meter];
@@ -278,6 +327,7 @@ export class Post {
     u.uMemory.value = dt > 0 ? Math.exp(-dt*30) : 0;
     this.pass(this.final, this.signal);
     this.record.uniforms.tSignal.value = this.signal.texture;
+    this.faults(Math.max(0, dt));
     [this.signal, this.lastSignal] = [this.lastSignal, this.signal];
     this.pass(this.record, this.tape);
     this.pass(this.display, null);

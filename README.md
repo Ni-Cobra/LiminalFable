@@ -66,12 +66,22 @@ Each level hides a rare way out. Listen for it. Pausing works, mostly.
   `src/post.js` adds depth-based contact shadows and bloom before recording the picture.
 - `src/player.js` advances the operator, collisions and water in steps of at most 1/120 s.
   The creature tests visibility from the lens between the operator's hands.
-- `src/post.js` and `src/tape.js` simulate a PAL camcorder. The iris, white balance and focus
-  follow the scene at different speeds. Camera motion during the shutter interval comes from
-  the depth buffer and the previous view. Photon and read noise enter before gain, white balance
-  and clipping. A little of the previous field survives in still areas. The tape uses 576 active lines, staggered exposures
-  at 50 fields per second, separate brightness and colour bandwidths, line jitter, dropouts
-  and head switching. The game keeps the screen's aspect ratio and refresh rate.
+- `src/post.js` and `src/tape.js` simulate a PAL camcorder and a worn tape played back on a
+  deck. The picture is 4:3, through a wide-converted camcorder lens (52° vertical), and plays
+  between black bars on a wider screen. The iris and white balance follow the scene at
+  different speeds. The autofocus is contrast-detect: it waits until the middle of the frame
+  goes soft, drives the lens past the subject and back, and hunts in poor light. Near walls
+  and far rooms blur by how far they are from that focus. Camera motion during the shutter
+  interval comes from the depth buffer and the previous view. Photon and read noise enter before
+  gain, white balance and clipping, and a very bright light smears down its CCD column. A little
+  of the previous field survives in still areas. The tape uses 576 active lines, staggered
+  exposures at 50 fields per second, long-play brightness and colour bandwidths, ringing and a
+  faint echo, line jitter, streaky noise and colour blotches, dropouts, head switching, a hum
+  bar and fields that jump a line. Now and then the tracking slips and a band of torn lines
+  drifts through the picture.
+- `src/osd.js` draws the only text on the picture: the camcorder's date and time, which it wrote
+  into the picture as it recorded and which wears with the tape, and the playback deck's
+  PLAY and PAUSE. Each world is a different night between 1994 and 1999.
 - `src/audio.js` synthesises ambience, swimming, distant events, the mall's music and exit cues.
   The microphone picks up the case, strap and operator as well as the room. `src/footsteps.js`
   synthesises heel and forefoot impacts, surface resonance and friction for each step.
@@ -93,7 +103,10 @@ Mouse travel sets a target in `src/aim.js`. A minimum-jerk trajectory carries th
 Moving the target partway through a turn preserves the current velocity and acceleration.
 The neck leads the torso. Small glances can leave the feet in place. A big turn needs a pivot.
 
-Movement keys request a pace and direction. In `src/legs.js` a 74 kg body accelerates and brakes
+Movement keys request a pace and direction. Held together they name a direction to go. Adding
+or releasing a second key while moving bends the path into a curve with a limited sideways
+force. A sharp turn plants a foot for a cut, and with the creature behind you every change of
+direction is a cut. In `src/legs.js` a 74 kg body accelerates and brakes
 through its supporting foot. The other foot aims ahead, checks the floor and takes the load
 at contact. The hips sink into each heel strike and straighten on a spring when a foot
 lifts, so nothing in the body jumps. Running includes time with both feet off the ground.
@@ -101,7 +114,12 @@ Each footfall carries its own position-dependent floor finish, water depth and i
 strength into the audio system.
 
 `src/handheld.js` models the spine, neck, arms and two grips. Their unequal travel turns and
-rolls the case. `src/kinematics.js` solves the knees and elbows with fixed bone lengths.
+rolls the case. The operator never points the camera exactly where they look. The frame drifts
+more the harder the body works and settles when they stand still to hold a shot. Standing, they
+shift their weight from foot to foot every few seconds. Running, the arms pump and swing the
+case once a stride, harder in a chase. Every step lands a little differently, a running foot
+sometimes catches, steep angles make the wrists tremble, and seeing the creature makes them
+flinch. `src/kinematics.js` solves the knees and elbows with fixed bone lengths.
 This is a reduced model. A single collision hull keeps the walker inside the world, and
 individual limbs have no collision shapes. With `?debug=1`, inspect `__game.player.body` for the
 joint positions, support loads, gaze target and lens pose.
@@ -114,7 +132,8 @@ The design draws on [Flash and Hogan's work on reaching](https://graphics.cs.cmu
 ## Check the recording
 
 `node test/footage.test.mjs` checks turns at 20–144 fps, stopping distance, foot contacts,
-limb lengths, wall collisions, generated shoe waveforms and recording history across cuts.
+limb lengths, wall collisions, key combinations, cornering, the lens of an operator standing
+still, the camcorder's clock, generated shoe waveforms and recording history across cuts.
 It runs as part of `npm test`. For a listening check, walk the mall concourse and turn into a
 shop. Listen for changes underfoot, the strap catching on a fast stop and the room coming
 back up when you hold still.

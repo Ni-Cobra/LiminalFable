@@ -4,7 +4,12 @@
 import { Aim } from './aim.js';
 import { Legs } from './legs.js';
 import { Joint, bend, clamp, offset, point, unit, wrap } from './kinematics.js';
-import { vnoise } from './rng.js';
+import { frand, vnoise } from './rng.js';
+
+// The lens: a consumer camcorder at the wide end of its zoom, with the cheap
+// wide converter screwed on the front. Vertical field of view in degrees, and
+// the picture's shape (the tape is 4:3: main.js plays it between black bars).
+export const LENS = { fov: 52, aspect: 4/3 };
 
 const arm = side => ({
   side, shoulder: point(), elbow: point(), hand: point(), lift: new Joint(), reach: new Joint(), strain: 0,
@@ -15,6 +20,8 @@ export class Handheld {
   constructor(time = Math.random()*100) {
     this.time = time;
     this.legs = new Legs();
+    // every operator walks differently: the per-step variation is hashed with this
+    this.salt = this.legs.salt = Math.floor(time * 7919) | 0;
     this.aim = new Aim();
     this.arms = [arm(-1), arm(1)];
     this.chest = point();
@@ -24,6 +31,7 @@ export class Handheld {
     this.neck = axes();
     this.mount = axes();
     this.rotation = axes();
+    this.weight = new Joint();
   }
   reset(p) {
     this.aim.reset(p);
@@ -37,10 +45,20 @@ export class Handheld {
     }
     for (const a of this.arms) { a.lift.reset(0); a.reach.reset(0); a.strain = 0; }
     this.effort = this.breath = this.gait = this.turn = this.brake = this.impact = this.rub = 0;
+    this.weight.reset(0);
+    this.hold = this.shifts = this.flinches = this.stride = this.weightGoal = 0; this.shiftT = 2;
     this.lastX = this.lastZ = this.forceX = this.forceZ = 0;
     this.lens.x = p.x; this.lens.y = p.y + 1.62; this.lens.z = p.z;
   }
   mouse(dx, dy) { this.aim.mouse(dx, dy); }
+  // Something seen that should not be there: the body jerks back and the
+  // hands come up before the operator thinks to hold still.
+  flinch(k = 1) {
+    this.spine.x.v += .9*k;
+    this.rotation.x.v += 1.4*k;
+    this.rotation.z.v += (frand(415, this.flinches++, this.salt) - .5)*3*k;
+    this.mount.y.v += .35*k;
+  }
 
   // Eyes lead, shoulders turn, the legs catch up. Acceleration is measured
   // from resolved travel, so a shove into a door reaches the hands too.
@@ -71,16 +89,54 @@ export class Handheld {
       if (e.type === 'climb') impulse = 1.6;
       if (!impulse) continue;
       this.impact = Math.max(this.impact, impulse);
-      this.spine.x.v -= impulse*.36;
-      this.spine.z.v += (e.left ? 1 : -1)*impulse*.24;
+      // No two steps land the same: the trunk takes each one a little
+      // differently, and the case swings off its line with it.
+      const n = legs.count, odd = frand(416, n, this.salt) - .5, twist = frand(417, n, this.salt) - .5;
+      this.spine.x.v -= impulse*(.36 + .14*odd);
+      this.spine.z.v += ((e.left ? 1 : -1)*(.24 - .08*odd) + .14*twist)*impulse;
       this.mount.y.v -= impulse*.16;
+      this.rotation.y.v += twist*impulse*(.22 + .5*legs.running);
+      if (e.stumble) {
+        // A foot caught on something: the whole body lurches, the hands
+        // throw the case down and sideways before catching it.
+        const way = twist < 0 ? -1 : 1;
+        this.spine.x.v -= 1.6;
+        this.spine.z.v += 1.2*way;
+        this.mount.y.v -= .9;
+        this.rotation.x.v -= 2.2;
+        this.rotation.z.v += 3.4*way;
+        this.rotation.y.v += 1.8*way;
+      }
     }
+    // Standing still the operator settles to hold the shot, and every few
+    // seconds shifts their weight to the other foot. Moving or turning, the
+    // shot is forgotten: the frame wanders off what they look at and is
+    // pulled back now and then, more the harder the body works.
+    const looking = Math.abs(this.aim.yaw.v) + Math.abs(this.aim.pitch.v);
+    const settle = this.gait < .05 && looking < .2 && p.grounded && !p.swimming;
+    this.hold += ((settle ? 1 : 0) - this.hold) * dt * (settle ? .45 : 2.5);
+    if (settle && (this.shiftT -= dt) <= 0) {
+      this.shiftT = 3 + 7*frand(418, ++this.shifts, this.salt);
+      this.weightGoal = (frand(419, this.shifts, this.salt) < .5 ? -1 : 1) * (.4 + .6*frand(420, this.shifts, this.salt));
+    }
+    if (!settle) this.weightGoal = 0;
+    legs.lean = this.weight.drive(dt, this.weightGoal, 2.6, .95);
+    const loose = .0021 + .0055*this.gait + .011*legs.running + .006*this.effort + .03*shake - .0012*this.hold;
+    const driftYaw = loose*(noise(11,.16) + .55*noise(12,.47));
+    const driftPitch = .75*loose*(noise(13,.19) + .55*noise(14,.53));
+    // Running, the arms pump with the legs and drag the case across the
+    // line of travel, once a stride; harder with something behind you.
+    const u = legs.swing ? unit(legs.swing.age/legs.period) : 0;
+    this.stride = legs.count + u;
+    const pump = legs.running * (1 + 2.5*unit((p.boost - 1)/.2)) * this.gait;
+    const swingYaw = .009*pump*Math.sin(Math.PI*this.stride);
+    const swingRoll = .012*pump*Math.sin(Math.PI*this.stride + .7);
 
     const pelvis = legs.pelvis;
     const spine = this.spine, neck = this.neck;
     const yaw = spine.y.drive(dt, p.yaw + .11*(legs.twist.x-p.yaw) + .038*legs.sway, 20, .87);
     const lean = spine.x.drive(dt, -.008*forward - .105*legs.running - .14*p.haul + .009*breath, 14, .82);
-    const bank = spine.z.drive(dt, -.009*side + .025*legs.sway + .005*noise(3,.8), 13, .76);
+    const bank = spine.z.drive(dt, -.0045*side + .025*legs.sway + .014*this.weight.x + .005*noise(3,.8), 13, .76);
     offset(this.chest, pelvis, yaw, -.47*Math.sin(bank), .48*Math.cos(lean) + .004*breath, -.067-.48*Math.sin(lean));
     // Neck counter-rotation limits the movement transmitted to the viewfinder.
     const gaze = neck.y.drive(dt, p.yaw, 52, .9);
@@ -93,10 +149,11 @@ export class Handheld {
     // either side independently. Their differential motion torques the case.
     const r = this.rotation, mount = this.mount;
     const angularLoad = clamp(r.y.v/12,-1,1);
-    const tremor = .00055 + .001*this.effort + shake*.22;
+    // Holding the case up at the ceiling or down at the floor strains the wrists.
+    const tremor = .00055 + .001*this.effort + .0011*p.pitch*p.pitch + shake*.22;
     for (const a of this.arms) {
       offset(a.shoulder, this.chest, yaw, .188*a.side, .188*a.side*Math.sin(bank), -.085);
-      const load = a.side * (.0037*angularLoad - .0006*side) + tremor*noise(7+a.side, 12);
+      const load = a.side * (.0037*angularLoad - .00022*side) + tremor*noise(7+a.side, 12);
       const target = .27*(a.shoulder.y-p.camFeet-1.424) + .006*breath + load;
       a.lift.drive(dt, target, a.side < 0 ? 23 : 29, .72, -a.strain*6);
       // The leading grip has to pull, the other pushes. Their travel
@@ -119,11 +176,11 @@ export class Handheld {
     const previous = Math.abs(r.y.v);
     // Feed the leading hand some of the gaze velocity. Once the gaze
     // stops the wrists still have momentum and settle under their own load.
-    const desired = gaze + .006*neck.y.v + .075*(yaw-gaze) + .55*pull + .0036*noise(2,.73);
+    const desired = gaze + .006*neck.y.v + .075*(yaw-gaze) + .55*pull + .0036*noise(2,.73) + driftYaw + swingYaw;
     const v = r.y.drive(dt, desired + .004*noise(4,2) + tremor*noise(5,16), 39, .79);
-    const pitch = r.x.drive(dt, p.pitch + .16*lean + .19*rise + .002*breath + .004*noise(6,.9)
+    const pitch = r.x.drive(dt, p.pitch + .16*lean + .19*rise + .002*(1 + 2*this.effort)*breath + .004*noise(6,.9) + driftPitch
       + tremor*noise(9,18) - .009*Math.abs(angularLoad), 38, .77, 5*mount.y.v);
-    const cant = r.z.drive(dt, twist + .17*bank + swim + .009*noise(10,.49), 23, .71);
+    const cant = r.z.drive(dt, twist + .17*bank + swim + swingRoll + (.009 + .4*loose)*noise(10,.49), 23, .71);
     // Keep room for the near plane even while leaning against a jamb.
     const radius = .112*(.65 + .35*Math.cos(pitch)) + clamp(along,-.034,.024);
     offset(this.lens, p, v, clamp(.018+sideways,-.048,.048), 0, radius);

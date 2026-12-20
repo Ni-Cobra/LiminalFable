@@ -32,7 +32,7 @@ export const TUNE = {
   heading: 5,             // ... over the last so many seconds
   front: 1.75,            // never further than this (rad) from where you look as it arrives
   behind: [1.9, 2.5],     // left this far off your way (rad) for so long (s), it goes to wait somewhere else
-  seeMin: 8.5,            // it is never first seen from closer than this; unseen, it goes away instead
+  seeMin: 9.5,            // it is never first seen from closer than this; unseen, it goes away instead
   patience: [15, 20],     // how long it waits to be found before it goes away again
   notice: 0.22,           // seconds in view (any of it) before it counts as seen
   spot: [0.6, 0.2],       // then this long before it comes, looked at or not (shorter if you saw its body, not just a leg)
@@ -61,6 +61,11 @@ const POLES = [0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2, Math.PI];
 const PROBES = [[0, 0, 0], [1.8, 0.2, 0], [-1.8, 0.2, 0], [0, 0.2, 1.8], [0, 0.2, -1.8], [0, 1.0, 0]];   // around the body
 const SWING = [0.08, 0.16, 0.25, 0.33, 0.41, 0.5, 0.58, 0.66, 0.75, 0.83, 0.91, 1];   // where a step is checked on its way
 const SIZE = 1.25;        // the body
+// "out of sight" is judged from anywhere this close to the lens (m): standing still, the operator
+// still sways and breathes, and that alone must never uncover it
+export const WIDE = 0.06;
+// (at half and all of it, across and up: a leg can show through a gap narrower than WIDE)
+const SWAY = [[1, 0], [-1, 0], [0, 1], [0, -1], [.5, 0], [-.5, 0], [0, .5], [0, -.5], [.7, .7], [-.7, .7], [.7, -.7], [-.7, -.7]];
 const HAZE = 3.0;         // the dark air around it (radius, m)
 const rnd = (a, b) => a + Math.random() * (b - a);
 const wrap = (a) => a - Math.round(a / (Math.PI * 2)) * Math.PI * 2;
@@ -243,6 +248,7 @@ export class Monster {
       for (let k = 0; k < 2; k++) { const m = new THREE.Mesh(k ? strand : tail, this.matLeg); m.frustumCulled = false; g.add(m); S.m.push(m); }
       this.strands.push(S);
     }
+    this.wide = 0;   // see WIDE: set while it judges whether it would stay hidden
     this._v = new THREE.Vector3(); this._u = new THREE.Vector3(); this._w = new THREE.Vector3(); this._d = new THREE.Vector3(); this._k = new THREE.Vector3();
     this._a = new THREE.Vector3(); this._b = new THREE.Vector3(); this._n = new THREE.Vector3();
     this._m = new THREE.Vector3(); this._f = new THREE.Vector3(); this._g = new THREE.Vector3(); this._h = new THREE.Vector3(); this._j = new THREE.Vector3();
@@ -299,9 +305,30 @@ export class Monster {
     }
     return false;
   }
+  // Every cell the line crosses in plan, with the heights it has across that cell, must be open
+  // (a march in steps would slip through the corner of a wall). The cells at either end are not
+  // judged: a foot stands against a wall, an eye can be close to one.
   clear(ax, ay, az, bx, by, bz) {
-    const d = Math.hypot(bx - ax, by - ay, bz - az), n = Math.max(1, Math.ceil(d / 0.3));
-    for (let k = 1; k < n; k++) { const t = k / n; if (!this.open(ax + (bx - ax) * t, ay + (by - ay) * t, az + (bz - az) * t)) return false; }
+    const dx = bx - ax, dy = by - ay, dz = bz - az;
+    let gx = Math.floor(ax / CELL), gz = Math.floor(az / CELL);
+    const ex = Math.floor(bx / CELL), ez = Math.floor(bz / CELL);
+    const sx = dx > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;
+    const ux = Math.abs(dx) > 1e-9 ? CELL / Math.abs(dx) : Infinity, uz = Math.abs(dz) > 1e-9 ? CELL / Math.abs(dz) : Infinity;
+    let tx = ux === Infinity ? Infinity : (dx > 0 ? (gx + 1) * CELL - ax : ax - gx * CELL) / Math.abs(dx);
+    let tz = uz === Infinity ? Infinity : (dz > 0 ? (gz + 1) * CELL - az : az - gz * CELL) / Math.abs(dz);
+    let t0 = 0, first = true;
+    for (let guard = 0; guard < 4096; guard++) {
+      const last = gx === ex && gz === ez, t1 = last ? 1 : Math.min(tx, tz, 1);
+      if (!first && !last) {
+        const c = this.chunks.cell(gx, gz);
+        if (!c) return false;
+        const i = this.chunks.ci, y0 = ay + dy * t0, y1 = ay + dy * t1, lo = Math.min(y0, y1), hi = Math.max(y0, y1);
+        if (!(lo >= c.F[i] && hi <= c.C[i]) && !(c.F2 && lo >= c.F2[i] && hi <= c.C2[i])) return false;
+      }
+      if (last || t1 >= 1) return true;
+      first = false;
+      if (tx < tz) { gx += sx; t0 = tx; tx += ux; } else { gz += sz; t0 = tz; tz += uz; }
+    }
     return true;
   }
   // is a point on the player's screen (margin: how far out to the edges, 1 = the frame) with
@@ -311,7 +338,14 @@ export class Monster {
     if (v.z > -0.2 || -v.z > range) return false;
     v.applyMatrix4(cam.projectionMatrix);
     if (Math.abs(v.x) > margin || Math.abs(v.y) > margin) return false;
-    return this.clear(cam.position.x, cam.position.y, cam.position.z, x, y, z);
+    const e = cam.position;
+    if (this.clear(e.x, e.y, e.z, x, y, z)) return true;
+    if (!this.wide) return false;
+    const m = cam.matrixWorld.elements, w = this.wide;
+    for (const [a, b] of SWAY) {
+      if (this.clear(e.x + (m[0] * a + m[4] * b) * w, e.y + (m[1] * a + m[5] * b) * w, e.z + (m[2] * a + m[6] * b) * w, x, y, z)) return true;
+    }
+    return false;
   }
   // is any of it on screen: the body, or any part of any leg?
   visible(cam, range, margin = 0.96) { return this.bodyVisible(cam, range, margin) || this.legsVisible(cam, range, margin); }
@@ -448,7 +482,9 @@ export class Monster {
       let ok = s === 'done' && this.nav.path.length < 480 && !env.quiet && d >= TUNE.lurk[0] - 2 && off <= TUNE.front + 0.2 && !this.exposed(e, c.x, c.y, c.z);
       if (ok) {
         this.place(c, env, cam);
+        this.wide = WIDE;
         if (this.visible(cam, 60, 1.25)) ok = false;   // nor any of its legs
+        this.wide = 0;
       }
       if (!ok) { this.remove(); this.tryT = 0.25; return; }
       this.state = 'stalk'; this.behindT = 0;
@@ -589,7 +625,7 @@ export class Monster {
     for (let qi = 0; qi < Q.length; qi++) {
       const n = Q[qi];
       if (best && n.d >= best.d) continue;
-      if (Math.hypot(n.x - p.x, n.z - p.z) >= 6.5 && nav.bandAt(n.x, n.y, n.z)) {
+      if (Math.hypot(n.x - p.x, n.z - p.z) >= 7 && nav.bandAt(n.x, n.y, n.z)) {
         const lo = nav.lo + this.pad(), hi = nav.hi - 0.45;
         for (const y of [n.y, hover(nav.lo, nav.hi), lo + 0.2, hi - 0.4]) {
           const yy = clamp(y, lo, hi), d = n.d + Math.abs(yy - n.y);
@@ -691,6 +727,9 @@ export class Monster {
         if (Math.hypot(tx - this.x, tz - this.z) < 0.3 && inBand) this.pi = j;
       }
     }
+    // at the end of its route beside you with no straight way in (a wall too close to come down
+    // beside, the water in the way): it comes down to you there, not up into the middle of the air
+    if (ty === null && sp > 0 && Math.hypot(p.x - this.x, p.z - this.z) < 2) ty = this.chestY(p);
     // the band of air it is in now
     let lo = this.fy, hi = this.fy + this.room, pad = 0.45;   // (over water it keeps further off: TUNE.dry)
     if (nav.bandAt(this.x, this.by, this.z)) { lo = nav.lo; hi = nav.hi; pad = this.pad(); }
@@ -961,7 +1000,7 @@ export class Monster {
   // are, and where the stepping ones are going)
   hiddenAt(x, z, cam, y = this.by) {
     const ox = this.x, oz = this.z, oy = this.by;
-    this.x = x; this.z = z; this.by = y;
+    this.x = x; this.z = z; this.by = y; this.wide = WIDE;
     let hidden = !this.sees(cam, x, y, z, 60, 1.1) && !this.sees(cam, x, y + 0.35, z, 60, 1.1);
     if (hidden) {
       this.hips();
@@ -976,13 +1015,14 @@ export class Monster {
         }
       }
     }
-    this.x = ox; this.z = oz; this.by = oy;
+    this.x = ox; this.z = oz; this.by = oy; this.wide = 0;
     return hidden;
   }
   // would leg L stay out of the player's view all the way through a step to b (normal nb)?
   swingHidden(L, b, nb, cam, swing) {
     const f = this._f, n0 = this._m.copy(L.n), th0 = L.theta, lift = this.liftFor(L.foot.distanceTo(b));
     let ok = true;
+    this.wide = WIDE;
     for (const s of swing ? SWING : [1]) {
       const e = s * s * (3 - 2 * s), up = Math.sin(Math.PI * s) * lift * 0.5;
       f.lerpVectors(L.foot, b, e);
@@ -990,7 +1030,7 @@ export class Monster {
       if (s === 1) L.n.copy(nb);   // once it is down, the knee bends away from the new surface
       if (!this.legHidden(L, f, cam, 1.15, true)) { ok = false; break; }
     }
-    L.n.copy(n0); L.theta = th0;
+    L.n.copy(n0); L.theta = th0; this.wide = 0;
     return ok;
   }
   // is all of leg L out of view with its foot at f (and the knee where it would settle)?

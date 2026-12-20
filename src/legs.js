@@ -42,6 +42,8 @@ export class Legs {
     this.rise = new Joint();
     this.sag = new Joint();
     this.pelvis = point();
+    this.bent = { x: 0, z: 0, share: 0, slowing: false };
+    this.salt = 0;   // set by the operator (handheld.js): its own steps
   }
 
   reset(p) {
@@ -49,7 +51,7 @@ export class Legs {
     this.shift.reset(0);
     this.rise.reset(0);
     this.sag.reset(0);
-    this.ax = this.az = this.brace = this.sway = this.running = 0;
+    this.ax = this.az = this.brace = this.sway = this.running = this.cut = this.lean = 0;
     this.swing = null;
     this.next = this.count = 0;
     this.support = 1;
@@ -71,14 +73,18 @@ export class Legs {
   // Steering commands a ground reaction, limited by leg drive, friction
   // and how much weight the stance leg carries. Muscles take time to
   // develop force. A reversal first has to absorb the existing momentum.
+  // The keys only name the way the operator means to go: added or let go
+  // while moving, they bend the path round a curve (see `curve`), they do
+  // not stop it and start another.
   drive(dt, p, keys, speed) {
     const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
     const s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
     const amount = Math.hypot(f,s);
     const c = Math.cos(p.yaw), sn = Math.sin(p.yaw), scale = speed / Math.max(1, amount);
-    const dx = (s*c - f*sn)*scale - p.vx, dz = (-f*c - s*sn)*scale - p.vz;
+    const wx = (s*c - f*sn)*scale, wz = (-f*c - s*sn)*scale;
+    const dx = wx - p.vx, dz = wz - p.vz;
     const error = Math.hypot(dx,dz);
-    const braking = dx*p.vx + dz*p.vz < -.01;
+    let braking = dx*p.vx + dz*p.vz < -.01;
     const wet = p.swimming, air = !p.grounded;
     // A hard cut recruits the outside leg. Running under threat
     // increases available force, without buying a higher cruising speed.
@@ -86,15 +92,53 @@ export class Legs {
     const response = wet ? 6 : air ? 0 : cutting ? 15 : braking ? 11 : 8*p.boost;
     const maxForce = wet ? 840 : (cutting ? 1240 : braking ? 1040 : 800)*p.boost;
     const gain = Math.min(response, maxForce / (MASS * Math.max(.001,error)));
+    let gx = dx*gain, gz = dz*gain;
+    const bend = this.curve(dt, p, wx, wz, air);
+    if (bend) {
+      const k = bend.share;
+      gx += (bend.x - gx)*k; gz += (bend.z - gz)*k;
+      if (k > .5) braking = bend.slowing;
+    }
     const activation = 1 - Math.exp(-dt * (braking ? 35 : 22));
-    this.ax += (dx*gain - this.ax) * activation;
-    this.az += (dz*gain - this.az) * activation;
+    this.ax += (gx - this.ax) * activation;
+    this.az += (gz - this.az) * activation;
     // The push trails the centre of mass. When airborne between running
     // strides horizontal momentum carries through unchanged.
     const load = wet ? 1 : air ? 0 : this.support;
     p.vx += this.ax * load * dt;
     p.vz += this.az * load * dt;
     return amount > 0;
+  }
+
+  // Moving, a wish that still points roughly along the motion is a curve:
+  // the pace changes along the path, and the path swings round under a
+  // sideways force the stance foot can hold without sliding. That grip
+  // grows running, in fear, and with the sharpness of the turn (the
+  // outside foot plants for a cut). Past a right angle the wish is a
+  // stop and a start, the other branch of drive.
+  curve(dt, p, wx, wz, air) {
+    const v = Math.hypot(p.vx, p.vz), w = Math.hypot(wx, wz);
+    this.cut *= Math.exp(-dt*4);
+    if (air || v < .4 || w < .01) return null;
+    const tx = p.vx/v, tz = p.vz/v;
+    const along = (tx*wx + tz*wz)/w, across = (tx*wz - tz*wx)/w;
+    // Running for your life, every change of way is a cut: fear drops the
+    // care that keeps the path (and the picture) smooth.
+    const share = unit((along + .15)/.45) * (1 - unit((p.boost - 1)/.15));
+    if (!share) return null;
+    const theta = Math.atan2(across, along);
+    // Once the foot is planted for a cut it holds until the turn is done.
+    const sharp = this.cut = Math.max(this.cut, smooth(unit((Math.abs(theta) - .6)/.8)));
+    const wet = p.swimming;
+    const grip = (wet ? 3.2 : 4.6 + 1.6*this.running + (15 - 4.6 - 1.6*this.running)*sharp) * p.boost;
+    const normal = clamp(v*theta*5.5, -grip, grip);
+    const gap = w*(1 - .3*sharp) - v, slowing = gap < -.01;
+    const push = wet ? 6 : slowing ? 11 : 8*p.boost;
+    const pace = clamp(gap*push, -(wet ? 840 : 1040*p.boost)/MASS, (wet ? 840 : 800*p.boost)/MASS);
+    const b = this.bent;
+    b.x = tx*pace - tz*normal; b.z = tz*pace + tx*normal;
+    b.share = share; b.slowing = slowing;
+    return b;
   }
 
   // Transfer the impulse of a blocked step into the trunk. Remove the
@@ -140,10 +184,16 @@ export class Legs {
     this.swing = null;
     this.count++;
     const work = Math.max(0, p.speed - 2.7);
-    const force = (.32 + .68*unit(p.speed/2.5) + .18*work + .13*this.brace) * (.9 + .2*frand(413,this.count));
+    // Now and then a heavier step, and running (on a stair, or with
+    // something behind you) now and then a foot that catches.
+    const n = this.count, salt = this.salt;
+    const heavy = frand(414,n,salt) < .12 ? 1.3 : 1;
+    const risk = this.running * (.025 + .05*unit((p.boost-1)/.2) + (Math.abs(f.target.y - f.from.y) > .1 ? .04 : 0));
+    const stumble = frand(421,n,salt) < risk;
+    const force = (.32 + .68*unit(p.speed/2.5) + .18*work + .13*this.brace) * (.8 + .4*frand(413,n,salt)) * heavy * (stumble ? 1.6 : 1);
     this.rise.v -= .23 * force;
     // A shoe can already be on tile while the hips are still over carpet.
-    p.events.push({ type: 'step', left: f.side < 0, run: this.running > .4, force,
+    p.events.push({ type: 'step', left: f.side < 0, run: this.running > .4, force, stumble,
       surface: f.target.surface, depth: f.target.depth });
   }
 
@@ -174,7 +224,7 @@ export class Legs {
         || Math.abs(wrap(yaw-stance.yaw)) > .55;
       if (!this.swing && (p.speed > .35 || !f.down || reach > .235 || pivot > .55 || offBalance)) {
         this.swing = f;
-        const stride = (.946 + .44*this.running) * (.94 + .12*frand(412,this.count));
+        const stride = (.946 + .44*this.running) * (.94 + .12*frand(412,this.count,this.salt));
         this.period = clamp(stride / Math.max(p.speed,2.4), .22, .39);
         if (p.speed < 1.2 || reach < .18 || pivot > .85) this.period = .215;
         this.lift(f);
@@ -219,7 +269,8 @@ export class Legs {
       extension += f.load * clamp((d2-.055)*.29, -.018, .072);
     }
     this.sway = this.feet[1].load - this.feet[0].load;
-    const side = this.shift.drive(dt, this.sway * (.031 - .013*this.running), 15, .81);
+    // lean: the operator resting on one leg (handheld.js), a few centimetres over it
+    const side = this.shift.drive(dt, this.sway * (.031 - .013*this.running) + .014*this.lean, 15, .81);
     if (onFoot && !this.support) {
       this.rise.v -= G*dt;
       this.rise.x += dt*this.rise.v;

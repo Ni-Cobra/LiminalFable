@@ -22,6 +22,7 @@ import * as THREE from 'three';
 import { World, LEVELS } from '../src/worldgen.js';
 import { LOOK } from '../src/materials.js';
 import { SENSITIVITY } from '../src/aim.js';
+import { LENS } from '../src/handheld.js';
 import { Player, BREATH, RISE } from '../src/player.js';
 import { CELL, SWIM } from '../src/genlib.js';
 import { Monster, TUNE } from '../src/monster.js';
@@ -45,7 +46,7 @@ class Sim {
     this.cells = new Cells(this.world);
     this.player = new Player(this.cells, seed % 100);
     this.keys = {};
-    this.cam = new THREE.PerspectiveCamera(72, 16 / 9, 0.06, 260);
+    this.cam = new THREE.PerspectiveCamera(LENS.fov, LENS.aspect, 0.06, 260);
     this.cam.rotation.order = 'YXZ';
     this.monster = new Monster(new THREE.Scene(), this.cells, { uFogCol: { value: new THREE.Vector3() }, uFogDen: { value: LOOK[level].fogDen } });
     this.nav = new Nav(this.cells);           // the scripted player's own sense of direction
@@ -70,6 +71,8 @@ class Sim {
         fail(`${this.tag}: unexpected ${e.type} during silent transition ${was} -> ${m.state}`);
     }
     if (was === 'chase' && m.state === 'none' && onScreen) fail(`${this.tag}: gave up and vanished in plain view`);
+    // as in the game (main.js): seeing it makes the operator flinch
+    if (m.events.some((e) => e.type === 'seen')) p.body.flinch(1);
     this.t += DT;
     return m.events;
   }

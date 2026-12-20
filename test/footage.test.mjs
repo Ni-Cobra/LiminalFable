@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import './lib/three-loader.mjs';
 import { SENSITIVITY } from '../src/aim.js';
+import { LENS } from '../src/handheld.js';
 import { Player } from '../src/player.js';
 import { footfall, SHOE_RATE } from '../src/footsteps.js';
 import { makeRng } from '../src/rng.js';
 const { PerspectiveCamera } = await import('three');
 const { Post } = await import('../src/post.js');
+const { WIDE } = await import('../src/monster.js');
+const { night, clock } = await import('../src/osd.js');
 
 const close = (x, y, eps = 1e-6) => assert.ok(Math.abs(x-y) < eps, `${x} should be near ${y}`);
 const flat = { F: [0], C: [3], wat: [-1e4], fm: [0] };
@@ -16,7 +19,7 @@ function walker(cell = () => flat) {
   return p;
 }
 const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
-const camera = new PerspectiveCamera(72, 16/9, .06, 260);
+const camera = new PerspectiveCamera(LENS.fov, LENS.aspect, .06, 260);
 
 for (const fps of [20, 30, 60, 144]) {
   const dt = 1/fps, p = walker(), body = p.body;
@@ -65,13 +68,15 @@ for (const fps of [20, 30, 60, 144]) {
 }
 
 const player = walker(), rig = player.body;
-let lastSide, walk = 0, run = 0, roll = 0, flight = 0;
+let lastSide, walk = 0, run = 0, roll = 0, flight = 0, tripped = 0;
 for (let frame = 0; frame < 600; frame++) {
   player.update(1/60, { KeyW: frame < 480, ShiftLeft: frame >= 240 });
   rig.view(camera);
   assert.ok(Math.hypot(camera.position.x-player.x, camera.position.z-player.z) < .15);
   assert.equal(camera.position.y, player.eyeY());
-  assert.ok(Math.abs(camera.rotation.x) < .07 && Math.abs(camera.rotation.z) < .085);
+  // (level enough, except just after a running foot catches)
+  tripped = player.events.some(e => e.stumble) ? 36 : tripped - 1;
+  if (tripped <= 0) assert.ok(Math.abs(camera.rotation.x) < .07 && Math.abs(camera.rotation.z) < .085);
   roll = Math.max(roll, Math.abs(camera.rotation.z));
   const contact = player.events.find(e => e.type === 'step');
   assert.equal(rig.impact, contact?.force ?? 0);
@@ -159,6 +164,51 @@ for (const [cell, keys, turn] of [[undefined, { KeyW: true }, Math.PI/2],
   }
 }
 
+// Keys name a way to go, not a velocity. Adding or letting go of a second
+// key while moving bends the path round a curve: the body never takes the
+// sideways shove of a stop-and-start, and the picture does not lurch with
+// it. A sharp turn still recruits a planted foot, and in fear every change
+// of way is a cut, as before.
+const across = (p) => { const c = Math.cos(p.yaw), s = Math.sin(p.yaw); return Math.abs(c*p.body.forceX - s*p.body.forceZ); };
+for (const [keys, extra, shove, lurch] of [[{ KeyW: true }, 'KeyD', 7.5, .06], [{ KeyW: true, ShiftLeft: true }, 'KeyA', 9, .075]]) {
+  const p = walker();
+  for (let i = 0; i < 120; i++) p.update(1/60, keys);
+  let side = 0, roll = 0, caught = 0;
+  for (let i = 0; i < 360; i++) {
+    p.update(1/60, { ...keys, [extra]: i % 60 >= 24 });
+    p.body.view(camera);
+    // (a running foot that catches throws the picture on purpose: not counted)
+    caught = p.events.some(e => e.stumble) ? .6 : caught - 1/60;
+    side = Math.max(side, across(p));
+    if (caught <= 0) roll = Math.max(roll, Math.abs(camera.rotation.z));
+  }
+  assert.ok(side < shove, `sideways shove ${side.toFixed(1)} m/s²`);
+  assert.ok(roll < lurch, `roll ${(roll*57.3).toFixed(1)}°`);
+}
+for (const boost of [1, 1.2]) {
+  // a quarter turn of the view at a run: the path follows, a foot planted for it
+  const p = walker();
+  p.boost = boost;
+  for (let i = 0; i < 120; i++) p.update(1/60, { KeyW: true, ShiftLeft: true });
+  p.body.mouse(-Math.PI/2/SENSITIVITY, 0);
+  let t = 0;
+  while (Math.abs(Math.atan2(-p.vx, -p.vz) - Math.PI/2) > .16 && t < 2) { p.update(1/60, { KeyW: true, ShiftLeft: true }); t += 1/60; }
+  assert.ok(t < (boost > 1 ? .62 : .8), `quarter turn took ${t.toFixed(2)} s`);
+}
+
+// Standing still the operator sways, breathes and shifts their weight, but
+// the lens stays within WIDE of where it was: the creature judges what it
+// keeps out of sight from anywhere that close (monster.js).
+{
+  const p = walker(), l = p.body.lens;
+  for (let i = 0; i < 120; i++) p.update(1/60, {});
+  const x = l.x, y = l.y, z = l.z;
+  let stray = 0;
+  for (let i = 0; i < 60*40; i++) { p.update(1/60, {}); stray = Math.max(stray, Math.hypot(l.x-x, l.y-y, l.z-z)); }
+  assert.ok(stray < WIDE*.5, `lens strayed ${(stray*100).toFixed(1)} cm standing still`);
+  assert.ok(p.body.shifts >= 3);
+}
+
 // A 180° pivot at rest needs steps. The camera and shoulders turn
 // ahead of the feet, and both feet have to settle before the next move.
 const pivot = walker(), body = pivot.body;
@@ -189,9 +239,9 @@ const renderer = {
   },
 };
 const post = new Post(renderer);
-post.setSize(1920,1080);
+post.setSize(1440,1080);
 assert.equal(post.signal.height, 576);
-assert.equal(post.signal.width, 1024);
+assert.equal(post.signal.width, 768);
 for (let i = 0; i < 4; i++) {
   camera.updateMatrixWorld();
   post.render(null, camera, i/60);
@@ -208,6 +258,17 @@ for (let i = 0; i < 4; i++) {
   if (i === 2) post.cut();
 }
 console.log('OK: tape size, render targets, shutter history and cuts');
+
+// The camcorder's clock: a night in the late nineties, running with the footage.
+for (let seed = 0; seed < 200; seed++) {
+  const start = new Date(night(seed)), h = start.getUTCHours(), y = start.getUTCFullYear();
+  assert.ok((h >= 20 || h < 4) && y >= 1994 && y <= 1999);
+}
+const eve = Date.UTC(1997, 11, 31, 23, 59, 58);
+assert.deepEqual(clock(eve, 0), { time: '11:59:58 PM', date: 'DEC. 31 1997' });
+assert.deepEqual(clock(eve, 2.5), { time: '12:00:00 AM', date: 'JAN. 1 1998' });
+assert.deepEqual(clock(eve, 3600*13 + 2), { time: '1:00:00 PM', date: 'JAN. 1 1998' });
+console.log('OK: key combinations, cornering, standing still, the camcorder clock');
 
 // Check the generated waveform before panning, microphone EQ and room reverb.
 const random = makeRng(434);

@@ -10,6 +10,8 @@ import { GameAudio } from './audio.js';
 import { Monster, TUNE } from './monster.js';
 import { MonsterVoice } from './voice.js';
 import { DevTools } from './devtools.js';
+import { LENS } from './handheld.js';
+import { Osd } from './osd.js';
 
 const params = new URLSearchParams(location.search);
 const newSeed = () => (Math.random() * 0x7fffffff) | 0;
@@ -26,12 +28,17 @@ const nextEl = document.getElementById('next'), snowEl = document.getElementById
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(72, 1, 0.06, 260);
+const camera = new THREE.PerspectiveCamera(LENS.fov, LENS.aspect, 0.06, 260);
 camera.rotation.order = 'YXZ';
 const post = new Post(renderer);
 const worldMat = makeWorldMaterial(), waterMat = makeWaterMaterial();
 const chunks = new Chunks(scene, worldMat, waterMat);
 post.reflection = new Reflection(chunks);
+// the camcorder's clock in the picture, and the deck's words over it
+const osd = new Osd();
+osd.seed(SEED);
+post.final.uniforms.tStamp.value = osd.stamp.texture;
+post.display.uniforms.tOsd.value = osd.deck.texture;
 const player = new Player(chunks, Math.random()*100);
 const handheld = player.body;
 const audio = new GameAudio();
@@ -53,7 +60,7 @@ const state = {
 const CAUGHT = 0.3;   // how long the last scream in your face lasts before the tape stops
 const DROWN = 0.45;   // ... or the last breath that was water
 const breath = { t: 0, beat: 0, dark: 0 };   // out of breath under water: the pulses, and how dark the picture is
-const fear = { seedT: 0, fov: 72, jolt: 0, wave: 0, drop: 0, dropT: 3 };
+const fear = { seedT: 0, fov: LENS.fov, jolt: 0, wave: 0, drop: 0, dropT: 3 };
 const texs = [];
 let logic = null;
 const exitCache = new Map();
@@ -61,8 +68,12 @@ const sense = { lightAmt: 0, flickNear: 0, waterNear: 0, music: 0, roomH: 2.6, t
 const white = { milk: 0 };   // how far into the white of the baths' way out the eye is
 const flick = { v: 1, burst: 0, next: 2, tog: 0 };
 
+// The footage is a 4:3 tape (LENS.aspect) played back on whatever screen this is: between
+// black bars, and so is its fade
 function resize() {
-  const w = window.innerWidth, h = window.innerHeight;
+  const W = window.innerWidth, H = window.innerHeight;
+  const w = Math.max(2, Math.round(Math.min(W, H * LENS.aspect))), h = Math.max(2, Math.round(Math.min(H, W / LENS.aspect)));
+  for (const el of [canvas, fadeEl]) Object.assign(el.style, { left: `${(W - w) >> 1}px`, top: `${(H - h) >> 1}px`, width: `${w}px`, height: `${h}px` });
   renderer.setSize(w, h, false);
   const v = renderer.getDrawingBufferSize(new THREE.Vector2());
   post.setSize(v.x, v.y);
@@ -114,6 +125,7 @@ document.addEventListener('pointerlockchange', () => {
   else if (state.mode === 'play' && !DEBUG) pause();
 });
 function resume() {
+  if (state.mode !== 'play') osd.say('PLAY');
   state.mode = 'play'; state.loose = false; state.notNow = 0;
   menuEl.classList.add('hidden'); audio.suspend(false);
 }
@@ -134,6 +146,7 @@ function pause() {
 // screams and the camera is shaken
 function unpause() {
   state.mode = 'play'; state.notNow = 0;
+  osd.say('PLAY');
   state.loose = !DEBUG && document.pointerLockElement !== canvas;   // any key or click takes the mouse back
   menuEl.classList.add('hidden'); audio.suspend(false, true);
   voice.scream(1.25, 1.0);
@@ -286,7 +299,7 @@ function monsterEvents() {
     if (ev.type === 'tick') {
       const r = rel(ev.x, ev.z), pan = r.pan * Math.min(1, r.d / 3);
       voice.tick(pan, Math.max(0, 1 - r.d / 24), ev.v, ev.heavy, ev.wet);
-    } else if (ev.type === 'seen') { voice.scream(1, 1.2); flick.burst = 1.2; flick.next = 1.3; }
+    } else if (ev.type === 'seen') { voice.scream(1, 1.2); flick.burst = 1.2; flick.next = 1.3; handheld.flinch(1); fear.jolt = Math.max(fear.jolt, 0.45); }
     else if (ev.type === 'gone') voice.hush();   // it gave up while you were not looking: it is just not there any more
   }
 }
@@ -324,8 +337,10 @@ function drown() {
 function restart() {
   if (state.mode !== 'dead') return;
   if (!params.has('seed')) SEED = newSeed();
+  osd.seed(SEED);   // another tape, another night
   Object.assign(state, { mode: DEBUG ? 'play' : 'menu', white: 0, fade: 1, fadeTo: 1, played: 0, notNow: 0, denied: false, loose: false, switching: false, arriving: false, drowned: false });
   for (const k in keys) keys[k] = false;
+  if (DEBUG) osd.say('PLAY');
   deadEl.classList.remove('show');
   audio.restore();
   enter();   // the click is a gesture, so the mouse can be taken straight back
@@ -423,7 +438,7 @@ function frame(now) {
 
   // camera: a wider lens when running for your life, and it shakes when the thing is close (and
   // hard, for a moment, when a pause is torn away)
-  const fovT = 72 + monster.panic * (4 + (player.speed > 4 ? 6 : 0));
+  const fovT = LENS.fov + monster.panic * (3 + (player.speed > 4 ? 4 : 0));
   fear.fov += (fovT - fear.fov) * Math.min(1, dt * 4);
   if (Math.abs(camera.fov - fear.fov) > 0.02) { camera.fov = fear.fov; camera.updateProjectionMatrix(); }
   if (state.mode === 'play') fear.jolt = Math.max(0, fear.jolt - dt * 1.6);
@@ -546,6 +561,10 @@ function frame(now) {
   fadeEl.style.opacity = a.toFixed(3);
   fadeEl.style.background = state.white ? '#f4f4f1' : '#000';
 
+  // (paused, the deck shows a still frame under a bar of noise; before the tape first plays, nothing)
+  const still = state.mode === 'menu' && state.played > 0;
+  osd.update(raw, state.played, still);
+  post.paused = still;
   post.render(scene, camera, tsec);
   if (dev && logic && !state.loading) dev.render(exitsAround());
 }
@@ -555,7 +574,7 @@ loadLevel(START).then(() => {
   state.mode = 'menu';
   state.fadeTo = 0; state.fadeRate = 0.5;
   menuEl.classList.add('ready');
-  if (DEBUG) { state.mode = 'play'; menuEl.classList.add('hidden'); state.fade = 0; }
+  if (DEBUG) { state.mode = 'play'; menuEl.classList.add('hidden'); state.fade = 0; osd.say('PLAY'); }
 });
 requestAnimationFrame(frame);
 
@@ -578,7 +597,7 @@ function tp(x, z, yaw, pitch = 0) {
 }
 if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, state, levels: LEVELS.length, loadLevel, tp, seed: () => SEED });
 window.__game = {
-  state, player, handheld, chunks, audio, keys, sense, monster, voice, TUNE, camera, renderer, scene, post, canvas,
+  state, player, handheld, chunks, audio, keys, sense, monster, voice, TUNE, camera, renderer, scene, post, canvas, osd,
   get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,
   // put the thing `dist` metres ahead of (or behind) the player; it still has to be looked at
   summon: (dist, behind) => monster.summon({ player, camera }, dist, behind),

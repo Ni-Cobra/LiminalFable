@@ -125,7 +125,8 @@ const { Cells } = await import('./lib/cells.mjs');
 const { Reflection } = await import('../src/reflection.js');
 const { makeWorldMaterial, makeWaterMaterial } = await import('../src/materials.js');
 const { PerspectiveCamera, Vector3 } = await import('three');
-const camera = new PerspectiveCamera(72, 16 / 9, .06, 260);
+const { LENS } = await import('../src/handheld.js');
+const camera = new PerspectiveCamera(LENS.fov, LENS.aspect, .06, 260);
 function mirrors(level) {
   const cells = new Cells(new World(level, 1234));
   cells.level = level;
@@ -150,7 +151,7 @@ function mirrors(level) {
     camera.position.set(x, y, z);
     camera.rotation.set(pitch, yaw, .01, 'YXZ');
     renderer.passes = [];
-    reflection.render(renderer, null, camera, 960, 540);
+    reflection.render(renderer, null, camera, 720, 540);
     assert.equal(water.uMirrors.value, u.uMirrors.value);
     assert.equal(water.uPlanes.value, u.uPlanes.value);
     assert.deepEqual(u.uMirrors.value.filter(Boolean), renderer.passes.map(p => p[1]));
