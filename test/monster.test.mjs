@@ -6,8 +6,7 @@
 //   walk    looks, turns its back, then walks away   -> must be caught (you have to run)
 //   flee    looks, then runs along sensible routes   -> must nearly always get away
 //   dive    (level 1) waits in deep water, looks, and goes under when it comes: it must camp over
-//           the diver without giving up; a diver who stays down drowns at BREATH[1] s, one who
-//           comes up under it is caught
+//           the diver for as long as they stay down and catch them if they surface under it
 // (the ones that look wander about until they see something of it, as people exploring do, and
 // all of them hold Space in deep water, as anyone would who did not mean to go under)
 // and for every encounter: it arrives out of sight (legs included), far off and ahead (in the
@@ -23,7 +22,7 @@ import { World, LEVELS } from '../src/worldgen.js';
 import { LOOK } from '../src/materials.js';
 import { SENSITIVITY } from '../src/aim.js';
 import { LENS } from '../src/handheld.js';
-import { Player, BREATH, RISE } from '../src/player.js';
+import { Player, RISE } from '../src/player.js';
 import { CELL, SWIM } from '../src/genlib.js';
 import { Monster, TUNE } from '../src/monster.js';
 import { Nav } from '../src/nav.js';
@@ -59,7 +58,7 @@ class Sim {
   step() {
     const p = this.player, m = this.monster;
     p.boost += ((m.chasing ? TUNE.playerBoost : 1) - p.boost) * Math.min(1, DT * 4);
-    this.keys.Space = !this.diving;
+    this.keys.Space = p.swimming && !this.diving;   // on foot a press would jump
     p.update(DT, this.keys, m.threat * m.threat * .011);
     p.body.view(this.cam);
     this.cam.updateMatrixWorld();
@@ -79,6 +78,9 @@ class Sim {
   dist() { return Math.hypot(this.monster.x - this.player.x, this.monster.z - this.player.z); }
   // how far the player's eyes are under the water (negative: above it)
   sub() { const p = this.player; return p.swimming ? p.waterLevel - p.eyeY() : -1; }
+  // The shaft pool and the wells can take more than three seconds to
+  // swim up. Count the last two seconds of travel against the catch timer.
+  catchWindowStart(t) { return t + Math.max(0, this.sub()/RISE - 2); }
   // a route to the nearest water deep enough to go right under in (some 30 m round at most)
   toWater() {
     const p = this.player, cs = this.cells, nav = this.nav, gx = Math.floor(p.x / CELL), gz = Math.floor(p.z / CELL);
@@ -265,10 +267,7 @@ function encounter(level, seed, policy, k = 0) {
         sim.stop(); sim.keys.KeyW = sim.sub() > 0.5 && dv.underT < 3;
         if (comeUp && dv.upT === null && dv.underT > dv.upAt && (dv.above > 1 || dv.underT > dv.upAt + 8)) {
           sim.diving = false;
-          // In deep wells, reaching the surface can itself take over
-          // three seconds. Time the catch from the last two seconds
-          // of ascent, allowing only the unavoidable extra travel.
-          dv.upT = t + Math.max(0, sim.sub()/RISE - 2);
+          dv.upT = sim.catchWindowStart(t);
         }
       }
       sim.step();
@@ -278,7 +277,7 @@ function encounter(level, seed, policy, k = 0) {
       if (!dv.lost && m.state === 'chase' && p.under && dv.underT > 2 && !m.camping) { dv.lost = true; fail(`${tag}: not camping over a diver ${dv.underT.toFixed(1)} s under`); }
       if (m.state === 'none' && p.under) fail(`${tag}: gave up over a diver`);
       if (m.state === 'catch' && sim.sub() >= TUNE.safe) fail(`${tag}: caught a diver ${sim.sub().toFixed(2)} m under water`);
-      if (p.held >= BREATH[1]) { res.drowned = true; res.campingAtEnd = m.camping; break; }
+      if (!comeUp && p.held >= 40) break;
     }
     else if (policy === 'freeze' || t < 0.45) { sim.stop(); sim.face(m.x, m.z); sim.step(); }   // nobody turns round instantly
     else sim.travel(DT, policy !== 'walk', true);
@@ -294,12 +293,11 @@ function encounter(level, seed, policy, k = 0) {
     if (m.boost > 0 && !m.closing && d < TUNE.boostStop - 0.3 && v > TUNE.chaseSpeed + 0.2) fail(`${tag}: still lunging ${d.toFixed(1)} m away`);
   }
   res.chase = t;
-  res.outcome = res.drowned ? 'drowned' : m.state === 'catch' ? 'caught' : m.state === 'chase' ? 'still' : 'escaped';
+  res.outcome = m.state === 'catch' ? 'caught' : m.state === 'chase' ? 'still' : 'escaped';
   if (dive && dv.safe) {
     res.under = true; res.comeUp = comeUp; res.campMin = dv.campMin;
     if (dv.campMin > 2) fail(`${tag}: never came over the diver (closest ${dv.campMin.toFixed(1)} m)`);
-    if (!comeUp && res.outcome !== 'drowned') fail(`${tag}: a diver who stayed down did not drown (${res.outcome})`);
-    if (!comeUp && res.drowned && !res.campingAtEnd) fail(`${tag}: was not camping over the diver when it drowned`);
+    if (!comeUp && (p.held < 40 || !m.camping || res.outcome !== 'still')) fail(`${tag}: diver or pursuit lost before 40 s underwater`);
     if (comeUp && dv.upT !== null && dv.above > 1) {
       res.upUnder = true;
       if (res.outcome !== 'caught') fail(`${tag}: came up under it and was not caught (${res.outcome})`);
@@ -323,10 +321,10 @@ for (const level of LVS) {
     const count = (o) => saw.filter((r) => r.outcome === o).length;
     const avg = (a, f) => (a.length ? (a.reduce((s, r) => s + f(r), 0) / a.length).toFixed(1) : '-');
     console.log(`L${level} ${policy.padEnd(6)}: ${met.length}/${n} arrived (${avg(met, (r) => r.arriveDist)} m, ${avg(met, (r) => (r.off * 180) / Math.PI)} deg off the way), ${saw.length} seen at ${avg(saw, (r) => r.seenAt)} m`
-      + (saw.length ? ` -> caught ${count('caught')}, escaped ${count('escaped')}${count('drowned') ? ', drowned ' + count('drowned') : ''}${count('still') ? ', unresolved ' + count('still') : ''}; chase ${avg(saw, (r) => r.chase)} s, closest ${avg(saw, (r) => r.minDist)} m` : ''));
+      + (saw.length ? ` -> caught ${count('caught')}, escaped ${count('escaped')}${count('still') ? ', unresolved ' + count('still') : ''}; chase ${avg(saw, (r) => r.chase)} s, closest ${avg(saw, (r) => r.minDist)} m` : ''));
     if (policy === 'dive') {
       const went = saw.filter((r) => r.under), stay = went.filter((r) => !r.comeUp), up = went.filter((r) => r.upUnder);
-      console.log(`         ${went.length} got under: it camped over every one (within ${avg(went, (r) => r.campMin)} m); stayed down ${stay.length}, drowned ${stay.filter((r) => r.outcome === 'drowned').length}; came up under it ${up.length}, caught ${up.filter((r) => r.outcome === 'caught').length}`);
+      console.log(`         ${went.length} got under: it camped over every one (within ${avg(went, (r) => r.campMin)} m); stayed down ${stay.length}; came up under it ${up.length}, caught ${up.filter((r) => r.outcome === 'caught').length}`);
     }
     if (policy !== 'walk') {   // seen by a leg only, does it show itself before it comes?
       const legs = saw.filter((r) => !r.headFirst);
@@ -356,7 +354,11 @@ function plunge(seed, comeUp) {
   const r = { comeUp, outcome: 'still', safe: false, camped: false, campMin: 1e9, upT: null };
   let underT = 0, above = 0;
   for (let t = 0; t < 40; t += DT) {
-    if (comeUp && r.upT === null && underT > 5 && (above > 1 || underT > 13)) { sim.diving = false; r.upT = t; r.upAbove = above > 1; }
+    if (comeUp && r.upT === null && underT > 5 && (above > 1 || underT > 13)) {
+      sim.diving = false;
+      r.upT = sim.catchWindowStart(t);
+      r.upAbove = above > 1;
+    }
     sim.step();
     if (p.under) underT += DT;
     const sub = sim.sub();
@@ -364,13 +366,12 @@ function plunge(seed, comeUp) {
     if (m.camping) { r.camped = true; const d = sim.dist(); above = d < 1.2 ? above + DT : 0; r.campMin = Math.min(r.campMin, d); }
     if (m.state === 'chase' && r.safe && sub > TUNE.safe && !m.camping) { fail(`${tag}: not camping over a diver ${underT.toFixed(1)} s under`); break; }
     if (m.state === 'catch') { if (sub >= TUNE.safe) fail(`${tag}: caught a diver ${sub.toFixed(2)} m under water`); r.outcome = 'caught'; r.caughtAfter = r.upT === null ? null : t - r.upT; break; }
+    if (r.upAbove && !p.under) { fail(`${tag}: surfaced directly under it without being caught`); break; }
     if (m.state !== 'chase') { if (r.safe) fail(`${tag}: gave up over a diver`); r.outcome = 'gone'; break; }
-    if (p.held >= BREATH[1]) { r.outcome = 'drowned'; r.campingAtEnd = m.camping; break; }
   }
   if (!r.safe) return r;   // caught going under: nothing to say about camping
   if (r.campMin > 2) fail(`${tag}: never came over the diver (closest ${r.campMin.toFixed(1)} m)`);
-  if (!comeUp && r.outcome !== 'drowned') fail(`${tag}: a diver who stayed down did not drown (${r.outcome})`);
-  if (!comeUp && r.outcome === 'drowned' && !r.campingAtEnd) fail(`${tag}: was not camping over the diver when it drowned`);
+  if (!comeUp && (p.held < 38 || !m.camping || r.outcome !== 'still')) fail(`${tag}: diver or pursuit lost during the long dive`);
   if (comeUp && r.upAbove && (r.outcome !== 'caught' || r.caughtAfter > 3)) fail(`${tag}: came up under it and was not caught (${r.outcome})`);
   if (VERBOSE) console.log(`  ${tag}: ${r.outcome}, it came within ${r.campMin.toFixed(1)} m of the diver`);
   return r;
@@ -379,7 +380,7 @@ if (LVS.includes(1)) {
   const R = [];
   for (let k = 0; k < Math.max(4, N); k++) { const r = plunge(3000 + k * 41, k % 2 === 1); if (r) R.push(r); }
   const under = R.filter((r) => r.safe), stay = under.filter((r) => !r.comeUp), up = under.filter((r) => r.comeUp && r.upAbove);
-  console.log(`L1 plunge: chased in deep water ${R.length}x, got under ${under.length}x, it camped over ${under.filter((r) => r.camped).length}; stayed down ${stay.length}, drowned ${stay.filter((r) => r.outcome === 'drowned').length}; came up under it ${up.length}, caught ${up.filter((r) => r.outcome === 'caught').length}`);
+  console.log(`L1 plunge: chased in deep water ${R.length}x, got under ${under.length}x, it camped over ${under.filter((r) => r.camped).length}; stayed down ${stay.length}; came up under it ${up.length}, caught ${up.filter((r) => r.outcome === 'caught').length}`);
   if (!stay.length || !up.length) fail(`L1 plunge: not enough divers got under (${stay.length} stayed down, ${up.length} came up under it)`);
 }
 // Level 1's way out is a pool with the light at the bottom. Diving into it with the thing already
@@ -407,7 +408,6 @@ if (LVS.includes(1)) {
       if (m.camping) camped = true;
       if (m.state === 'catch') res = 'caught';
       else if (w.exitProgress(e, p.x, p.y, p.z).done) res = 'out';
-      else if (p.held >= BREATH[1]) res = 'drowned';
     }
     if (res !== 'out') fail(`${tag}: dived for the light with it after them and did not get out (${res || 'still going'})`);
     else { out++; if (!camped) fail(`${tag}: did not camp over a diver in the exit pool`); }

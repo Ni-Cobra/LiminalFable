@@ -18,12 +18,11 @@ Read this before changing anything; most "obvious improvements" violate one of t
    a pool in a dead hall is white at the bottom and a chord rises out of it; at the end of a hallway the escalator is the one thing still
    running, down into black; the house is the one with every light on, and the tune is coming from it).
 2. **Nothing video-gamey.** Exits are places, not objects: a hole in the carpet, a pool with
-   light at the bottom. No glowing collectibles, no jump, no inventory, no health. Swimming is not a mode
-   either, and nothing holds you up: in water too deep to stand in you go under and sink, and
-   holding Space (the one control besides moving, looking and running) swims you up and keeps
-   your head out; stay under 20 s and you drown. There is no meter for it, only the picture going
-   dark in pulses after 10 s and your own body in your ears. Transitions are physical
-   (you fall; you climb) and fade through black or white. There is exactly one creature (see
+   light at the bottom. No glowing collectibles, inventory or health. On foot Space loads a small
+   jump. In deep water a fall carries you under and you sink. Hold Space to swim up and stay at
+   the surface. To climb out, the operator sets the camcorder down on the edge and picks it up
+   again. You can keep holding Space as you walk away. There is no time limit underwater.
+   Falls and climbs between levels fade through black or white on the tape. There is exactly one creature (see
    [docs/creature.md](docs/creature.md)); it is never explained, never shown on a HUD, and being caught simply ends the
    footage. The camera is held by someone: mouse and keys are wishes passed to a simulated body,
    never the camera itself, and what you see is a camcorder's tape, never a clean render (see
@@ -65,7 +64,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    (any of it: one leg is enough), is (after one short lunge) always slower than you, and when it
    gives up it is gone while nothing of it is on screen. One deliberate exception: if you go
    under water while it hunts you, it cannot follow you in, so it camps over you, and while it
-   camps it does not give up at all (you come up into it, or you drown: a trap, by design; see
+   camps it does not give up. Surfacing within reach means getting caught (see
    [docs/creature.md](docs/creature.md)). Fairness is enforced by test (`test/monster.test.mjs`), like walkability.
 
 ## The docs
@@ -76,10 +75,10 @@ This file is the overview. The technical detail lives in `docs/`:
 | --- | --- |
 | [docs/tools.md](docs/tools.md) | Running and testing anything: every test command and its options, the debug tools (`--debug`), URL params, `window.__game`, headless visual checks, Sculta. |
 | [docs/code-map.md](docs/code-map.md) | Any file: one row per file in `src/` and `test/`, saying what it owns. |
-| [docs/world-model.md](docs/world-model.md) | The generator: cells and their F/C intervals, storeys, blocks, zones, portals, keep, exits, open and planned levels, per-cell data, lighting and distance. |
+| [docs/world-model.md](docs/world-model.md) | The generator: cells and their F/C intervals, storeys, blocks, zones, portals, keep, exits, open and planned levels, per-cell data, water, lighting and distance. |
 | [docs/levels.md](docs/levels.md) | A level: what each of the four is, which generator rules it bends, its exit, and the hooks in `LEVELS`. |
-| [docs/walkability.md](docs/walkability.md) | Anything a player can walk on or swim in: the footprint model, the swimming rule, and the things learned the hard way. |
-| [docs/creature.md](docs/creature.md) | The creature (`monster.js`, `voice.js`, `TUNE`): arrival, lurking, sight, chase, camping, the catch, darkness, legs, drowning. |
+| [docs/walkability.md](docs/walkability.md) | Anything a player can walk on, jump across or swim in. Covers the footprint model, jumping, swimming and climbing. |
+| [docs/creature.md](docs/creature.md) | The creature (`monster.js`, `voice.js`, `TUNE`): arrival, lurking, sight, chase, camping, the catch, darkness, legs. |
 | [docs/camcorder.md](docs/camcorder.md) | The operator and the picture (`aim`, `legs`, `handheld`, `post`, `tape`, `osd`): the rules first, then the numbers and where to tune them. |
 | [docs/extending.md](docs/extending.md) | Adding an archetype, a level or a surface: the checklists. |
 
@@ -92,8 +91,8 @@ go in `docs/`.
 
 ```
 node serve.mjs            # http://localhost:5173 (ES modules + worker need http, not file://)
-node serve.mjs --debug    # ... with the debug tools (M x-ray, C noclip, ←/→ level)
-npm test                  # generator, meshes, operator / tape / footsteps, routes, encounter fairness
+node serve.mjs --debug    # ... with the debug tools (M x-ray, C noclip, V clean view, ←/→ level)
+npm test                  # generator, meshes, operator / tape / footsteps, jumps / water, routes, encounter fairness
 npm run dist              # copies the game into dist/
 ```
 
@@ -118,14 +117,15 @@ Two warnings that matter more than anything in the docs:
   light baking and meshing, `worker.js` the shell around them.
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,
   `instances.js` draws the props, `nav.js` finds routes on foot and through the air.
-- **The operator**: `player.js` the walker and swimmer, `legs.js` the biped, `aim.js` the gaze,
+- **The operator**: `player.js` the walker and swimmer, `jump.js` the takeoff, `legs.js` the biped, `aim.js` the gaze,
   `handheld.js` the body holding the camera, `kinematics.js` their joints.
 - **The creature**: `monster.js` (all its numbers in `TUNE`), `voice.js`.
 - **The picture**: `materials.js` shaders and per-level look, `textures.js` the painted layers,
-  `reflection.js`, `post.js` and `tape.js` the camcorder and the tape, `osd.js` the words on it.
+  `water.js` waves and spray, `lens-water.js` drops and condensation, `reflection.js`,
+  `post.js` and `tape.js` the camcorder and the tape, `osd.js` the words on it.
 - **Sound**: `audio.js` ambience, music, microphone and body; `footsteps.js` one buffer per step;
   `recording.js` the camcorder's auto level, the tape and the deck it all plays back through.
-- **Glue**: `main.js` boot, input, pause, levels, exits, fades, chase and breath effects, death;
+- **Glue**: `main.js` boot, input, pause, levels, exits, fades, chase effects, death;
   `devtools.js` debug tools only.
 - **Tests** (`test/`): walkability per zone, meshes, the operator and the tape, routes, simulated
   encounters. See [docs/code-map.md](docs/code-map.md) for what each checks.

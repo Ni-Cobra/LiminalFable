@@ -7,8 +7,8 @@ visual checks and Sculta. Part of the agent docs; start at [AGENTS.md](../AGENTS
 
 ```
 node serve.mjs            # http://localhost:5173 (ES modules + worker need http, not file://)
-node serve.mjs --debug    # ... with the debug tools in the page (M x-ray, C noclip, ←/→ level)
-npm test                  # generator, meshes, operator / tape / footsteps, route finder, encounter fairness (must stay green)
+node serve.mjs --debug    # ... with the debug tools in the page (M x-ray, C noclip, V clean view, ←/→ level)
+npm test                  # generator, meshes, operator / tape / footsteps, jumps / water, route finder, encounter fairness (must stay green)
 npm run dist              # copies the game into dist/
 node test/gen.test.mjs 14 2,3                           # larger radius, only levels 2 and 3
 node test/gen.test.mjs dump <level> <bi> <bj> [seed]    # ASCII map of the zone at a block
@@ -18,6 +18,7 @@ node test/gen.test.mjs dump <level> <bi> <bj> [seed]    # ASCII map of the zone 
 node test/gen.test.mjs find <level> <archetype> [seed]  # blocks where an archetype occurs
 node test/nav.test.mjs [radius]                         # nav.js finds a route between every pair of portals
 node test/footage.test.mjs                              # the operator's body, steering, the tape chain, the clock, footsteps
+node test/water.test.mjs                                # takeoff, landing, plunge, buoyancy, climb, wet lens, waves and spray
 node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels]   # simulated encounters
 VERBOSE=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 4 0  # ... one line per encounter
 ```
@@ -25,8 +26,10 @@ VERBOSE=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 4 0  #
 Debug tools (`src/devtools.js`, only when the server runs with `--debug`, which sets
 `window.__DEVTOOLS` in the page): **M** draws the creature (body and every leg bone) and the exits
 through walls, with a status line in the corner; **C** toggles noclip (move keys along the view,
-Space up, X down, Shift fast; no fog, the creature waits); **←/→** load the previous / next level.
-M and C go by the letter typed, so they work on AZERTY too. They are not part of the game: keep
+Space up, X down, Shift fast; no fog, the creature waits). **V** toggles a clean view of the
+resolved scene at the current rendering resolution, with reflections, simple tone mapping
+and the same lens pose. It skips the camcorder, tape and deck passes. **←/→** load the previous
+or next level. M, C and V go by the letter typed, so they work on AZERTY too. They are not part of the game: keep
 them out of it (and `--debug` is not the same thing as `?debug=1`, which is for automation).
 
 In the game itself, while paused (not during a refused "not now"), pressing the same arrow three
@@ -36,7 +39,7 @@ shown anywhere.
 URL params: `?seed=N` fixes the world (and every "next footage" after a death; without it each
 tape is a new world), `?level=0..3` picks the level, `?monster=0` keeps the creature away,
 `?debug=1` plays without pointer lock and is meant for automation. `window.__game` exposes
-`state, player, handheld, chunks, audio, keys, logic, monster, voice, TUNE, camera, renderer, scene, post,
+`state, player, handheld, chunks, audio, keys, logic, monster, voice, TUNE, camera, renderer, scene, post, water,
 canvas, osd, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), finish(), summon(dist, behind),
 pause(), restart()`. `summon` puts the creature in front of (or behind) the player; it still has
 to be looked at before it chases.

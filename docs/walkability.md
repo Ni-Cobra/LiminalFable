@@ -7,6 +7,15 @@ to build so it passes. Design principle 6 in [AGENTS.md](../AGENTS.md).
 checks, per zone: all portals mutually reachable, and every node reachable by generous moves can
 walk (or swim) back.
 
+**Jumping** (`jump.js`, `player.js`). Routes remain walkable without jumping. One press of
+Space on foot starts a countermovement. It takes 0.36 s standing, about 0.30 s walking
+and 0.20 s sprinting. The last stride shortens at a drop. The operator looks along the
+run-up for the far bank and aims a shoe-length onto it, keeping their pace over flat ground.
+The push gives a 0.5 m rise under 9.81 m/s² gravity. Horizontal reach at takeoff height
+is capped at 3 m, or 4 m sprinting. A lower floor leaves you in free fall with the same
+momentum. The normal step allowance is disabled during flight and the plunge, so a near
+miss cannot turn into a stair step. The lowest ceiling over the body limits the arc.
+
 **Swimming** (`genlib.js`; the same rule in the test, `nav.js` and `player.js`). In water more
 than `SWIM` (1.3 m) deep over the floor, holding Space keeps you at the surface: a footprint
 stands on `support(F, wat)`, the floor or the water surface minus `SWIM`, so you float with your
@@ -16,15 +25,33 @@ Space). You swim at `SWIM_SPEED` (75%) of your pace on land (running and fear st
 wading slows you down to that and no further (`wade`). You get out of deep water by swimming
 into an edge whose floor is at most `CLIMB` (0.3 m, a riser) above the surface: in the model, a
 swim node may step to a valid node two cells off (or one) whose floor is no higher than that.
-Getting in is a drop, as anywhere.
+The model checks steady traversal. At entry a fall carries you down immediately, with drag
+increasing as the torso enters the water. Even with Space held, the first upward pull waits
+until the feet are 1.84 m down or reach the bottom, whichever comes first. Wading off a
+submerged shelf skips that plunge. The horizontal swimming pace varies with each arm pull.
 
-Let go of Space and you sink, fast (player.js: `SINK` 2 m/s, plus `SINK_K` 0.06 m/s for every
-metre under, at most 3.4), as far as the water goes; under water you move at `UNDER` (85%) of
-your swimming pace, and Space swims you back up at `RISE` 3.6 m/s. Your eyes can be under for
-`BREATH` 10 s before the picture starts to go and 20 s before you drown. So the bottom of a 6 m
-pool and back is about 3.5 s, 12 m about 7.5 s, 16 m 10 s, and the bottom of the deepest wells
-(30 m) 18 s: there and back only just, and not at all if you linger. The
-freedom to sink never traps anyone, because every cell column is one open interval (nothing
+**Climbing out** (`Player.grab`, `climbOut`). Swim into a low edge with your head clear.
+The whole landing must have room for the body. Hands take the weight, legs tuck, then the
+body moves across onto the deck. A climb onto dry tile takes 1.63 s including putting down
+and picking up the camcorder (see [camcorder.md](camcorder.md)). On a submerged shelf
+the operator keeps the case up and pulls onto the shelf in about half a second.
+The grab follows the direction of the stroke. If you reach a wall while still rising,
+you can keep pressing diagonally into it even when the wall has stopped your forward
+motion. Hold Space through the climb and walk away. Only a fresh press starts a jump.
+
+**Buoyancy** (`player.js`). A plunge and a passive descent use the same forces. As the body
+enters, buoyancy builds to 72% of its weight with the feet 1.65 m down. Drag opposes vertical
+motion and scales with speed squared. Its coefficient grows from 0.15 to 0.47 per metre
+over the first 12 m below the swimming position to model the limbs spreading out. The
+shaft drop carries about 17 m/s into the pool and slows to 2.4 m/s near the bottom.
+Letting go of Space at the surface builds to about 3.3 m/s before slowing to the same pace.
+
+Underwater you move at `UNDER` (85%) of your swimming pace. Space swims you back up at
+`RISE` (3.6 m/s). There is no time limit. `held` measures time underwater for the gasp
+when you surface. From rest, a trip to the floor and straight back takes about 3 s
+underwater in a 6 m pool, 6.7 s at 12 m and 9.5 s at 16 m. A 30 m well takes about 19 s.
+
+The freedom to sink never traps anyone, because every cell column is one open interval (nothing
 overhangs on the baths): straight up is always the way back to the surface node you came down
 from, provided nothing comes lower over deep water than a swimmer's head. `test/gen.test.mjs`
 checks that (`C - wat >= 0.45` over all water deeper than `SWIM`), and player.js stops a rising

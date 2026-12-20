@@ -2,28 +2,35 @@
 // anything up to one stair riser, and falls off everything else. A cell may have a second
 // storey; the body is in whichever of the two spaces has room for it at its current height.
 // In water too deep to stand in (genlib.js SWIM) nothing holds you up by itself: you go under and
-// sink, slowly at first and faster the deeper you are. Holding Space swims you up and keeps you
+// sink, carrying the momentum of the fall with you. Holding Space swims you up and keeps you
 // at the surface, feet SWIM under it and head clear, at SWIM_SPEED; from there you haul yourself
 // out wherever you swim into an edge no more than CLIMB above the surface. Under water you still
-// get about (a little slower), and the clock runs: you can hold your breath for BREATH seconds.
+// get about a little slower. Time submerged only affects the gasp on surfacing.
 import { CELL } from './worldgen.js';
 import { SWIM, CLIMB, wade } from './genlib.js';
 import { Handheld } from './handheld.js';
+import { LensWater } from './lens-water.js';
+import { Jump, GRAVITY } from './jump.js';
+import { clamp, unit } from './kinematics.js';
+
+function ease(x) {
+  const t = unit(x);
+  return t*t*(3-2*t);
+}
 
 const R = 0.28, HEIGHT = 1.75, STEP_UP = 0.32;
 const WALK = 2.7, RUN = 5.0;
-// Deep water: Space swims you up at RISE m/s (and holds you at the surface); without it you sink
-// at SINK m/s, SINK_K m/s faster for every metre you are under, at most SINK_MAX. Under water you
-// move at UNDER of your pace at the surface. You go down and come up fast: the bottom of a 6 m
-// pool and back is about 3.5 s, 12 m about 7.5 s, 16 m 10 s (the picture starts to go); the
-// bottom of the deepest wells (30 m) is 18 s there and back, and not coming back if you linger.
-export const RISE = 3.6, SINK = 2.0, SINK_K = 0.06, SINK_MAX = 3.4, UNDER = 0.85;
-// how long your eyes can be under water: the picture starts to go at BREATH[0] s, at BREATH[1] you drown
-export const BREATH = [10, 20];
+const SET_DOWN = .34, ON_FOOT = 1.63;
+// Buoyancy supports a fraction of the body's weight. Leave enough downward
+// force to sink to the floor of the white pool.
+const BUOYANCY = .72;
+export const RISE = 3.6, UNDER = 0.85;
 
 export class Player {
   constructor(chunks, phase = 0) {
     this.body = new Handheld(phase);
+    this.glass = new LensWater(this.body.salt);
+    this.jump = new Jump();
     this.chunks = chunks;
     this.x = 0; this.y = 0; this.z = 0;
     this.vx = 0; this.vy = 0; this.vz = 0;
@@ -38,13 +45,16 @@ export class Player {
     this.speed = 0; this.surface = 0; this.frozen = false; this.fl = 0; this.upper = false; this.roomH = 2.6;
     this.boost = 1;   // fear: main.js raises it while something is after you
     this.events = [];
-    this.ledge = null;
+    this.climb = this.ledge = null; this.plunging = false;
   }
   spawn(s) {
     this.x = s.x; this.y = s.y; this.z = s.z; this.yaw = s.yaw; this.pitch = s.falling ? -0.25 : 0;
     this.vx = this.vy = this.vz = 0;
     this.grounded = !s.falling; this.camFeet = s.y; this.stride = this.bob = this.speed = 0;
     this.events.length = 0;
+    this.jump.reset();
+    this.climb = null; this.plunging = false; this.glass.reset();
+    this.waterLevel = -1e4; this.waterDepth = this.gasp = 0; this.dryT = 9;
     this.wasInWater = false; this.swimming = false; this.haul = 0; this.wasUnder = false; this.under = false; this.held = 0;
     this.roof = 1e9; this.swimT = 0;
     this.body.reset(this);
@@ -54,12 +64,12 @@ export class Player {
   blocked(gx, gz, feet) {
     const c = this.chunks.cell(gx, gz);
     if (!c) return true;
-    const i = this.chunks.ci, f = c.F[i];
+    const i = this.chunks.ci, f = c.F[i], rise = this.jump.airborne || this.plunging ? .0001 : STEP_UP;
     if (f > 5000) return true;
-    if (f <= feet + STEP_UP && c.C[i] - Math.max(f, feet) >= HEIGHT) { this.fl = f; this.cl = c.C[i]; return false; }
+    if (f <= feet + rise && c.C[i] - Math.max(f, feet) >= HEIGHT) { this.fl = f; this.cl = c.C[i]; return false; }
     if (!c.F2) return true;
     const g = c.F2[i];
-    if (g > feet + STEP_UP || c.C2[i] - Math.max(g, feet) < HEIGHT) return true;
+    if (g > feet + rise || c.C2[i] - Math.max(g, feet) < HEIGHT) return true;
     this.fl = g; this.cl = c.C2[i];
     return false;
   }
@@ -77,7 +87,7 @@ export class Player {
   // lowest ceiling over it in this.roof). A swimmer pushed back by an edge it is swimming into, low
   // enough to climb, remembers it in this.ledge
   collide() {
-    const feet = this.y, sw = this.swimming, v = Math.hypot(this.vx, this.vz);
+    const feet = this.y, legs = this.body.legs;
     for (let it = 0; it < 3; it++) {
       let hit = false;
       const gx0 = Math.floor((this.x - R) / CELL), gx1 = Math.floor((this.x + R) / CELL);
@@ -89,11 +99,11 @@ export class Player {
         const dx = this.x - cx, dz = this.z - cz, d2 = dx * dx + dz * dz;
         if (d2 >= R * R) continue;
         hit = true;
-        if (sw && d2 > 1e-10 && v > 1e-5) {
-          const d = Math.sqrt(d2), into = -(dx * this.vx + dz * this.vz) / (d * v);
+        if (this.swimming && d2 > 1e-10) {
+          const d = Math.sqrt(d2), into = -(dx * legs.reachX + dz * legs.reachZ) / d;
           if (into > 0.45 && (!this.ledge || into > this.ledge.into)) {
             const f = this.ledgeAt(gx, gz);
-            if (f !== null) this.ledge = { f, x: cx - (dx / d) * 0.12, z: cz - (dz / d) * 0.12, into };
+            if (f !== null) this.ledge = { f, x: cx, z: cz, dx: -dx/d, dz: -dz/d, into };
           }
         }
         if (d2 > 1e-10) {
@@ -127,6 +137,70 @@ export class Player {
     this.roof = roof;
     return ground;
   }
+  // Check the whole landing before committing the hands. In particular a
+  // single low corner beside a wall isn't necessarily somewhere to stand.
+  grab(L) {
+    const x = L.x + L.dx*.31, z = L.z + L.dz*.31;
+    let stand = L.f, roof = 1e9;
+    for (let gz = Math.floor((z-R)/CELL); gz <= (z+R)/CELL; gz++)
+      for (let gx = Math.floor((x-R)/CELL); gx <= (x+R)/CELL; gx++) {
+        const dx = x - clamp(x, gx*CELL, (gx+1)*CELL), dz = z - clamp(z, gz*CELL, (gz+1)*CELL);
+        if (dx*dx + dz*dz >= R*R) continue;
+        if (this.blocked(gx, gz, L.f)) return false;
+        stand = Math.max(stand,this.fl);
+        roof = Math.min(roof,this.cl);
+      }
+    // A riser may start under the toes. Leave the case on the first
+    // tile, but check headroom from the highest part of the footprint.
+    if (stand > this.waterLevel+CLIMB+.02 || roof-stand < HEIGHT) return false;
+    const dry = L.f >= this.waterLevel - .01;
+    this.climb = { x, z, y: L.f, fromX: this.x, fromY: this.y, fromZ: this.z,
+      t: 0, dry, roof, stand, yaw: Math.atan2(-L.dx, -L.dz), hold: 0,
+      grip: dry ? this.body.planPickup(ON_FOOT) : null };
+    this.body.legs.hit(-L.dx, -L.dz, Math.hypot(this.vx, this.vz));
+    this.body.legs.ax = this.body.legs.az = 0;
+    this.vx = this.vy = this.vz = 0;   // the hands take the load
+    this.events.push({ type: 'climb', x: this.x, z: this.z, level: this.waterLevel });
+    return true;
+  }
+  climbOut(dt, firstEvent, shake) {
+    const c = this.climb, before = c.t, t = c.t += dt;
+    // On a submerged shelf there is nowhere to leave the case. Keep
+    // it up and tuck the legs under in one short pull.
+    const u = c.dry ? t : t*2.6 + SET_DOWN, g = c.grip;
+    if (g) {
+      c.hold = ease(t/SET_DOWN);
+      c.contact = t-SET_DOWN;
+      if (before < SET_DOWN && t >= SET_DOWN) this.events.push({ type: 'setDown' });
+      if (before < g.at && t >= g.at) this.events.push({
+        type: 'pickUp', lag: g.lag, slip: g.slip, slipAt: g.duration*(g.dip+.145),
+      });
+    }
+    // The last kick parts the water behind the body as a knee clears
+    // the edge. The recorder may already be on the dry side.
+    const kick = c.dry ? .74 : .4/2.6;
+    if (before < kick && t >= kick) {
+      this.events.push({ type: 'kick', level: this.waterLevel,
+        x: c.fromX+.34*Math.sin(c.yaw), z: c.fromZ+.34*Math.cos(c.yaw) });
+    }
+    const lift = ease((u-SET_DOWN)/.53), over = ease((u-SET_DOWN-.53)/.35);
+    this.haul = lift * (1 - ease((u-1.08)/.55));
+    this.y = c.fromY + (c.stand-c.fromY)*lift;
+    this.x = c.fromX + (c.x-c.fromX)*over;
+    this.z = c.fromZ + (c.z-c.fromZ)*over;
+    this.speed = 0;
+    if (over === 1) this.roof = c.roof;
+    this.swimming = lift < 1;
+    this.grounded = true;
+    this.bob *= Math.exp(-dt*9);
+    this.camFeet = this.y;
+    this.body.update(dt, this, firstEvent, shake);
+    this.glass.advance(dt,this,firstEvent);
+    if (u >= ON_FOOT) {
+      this.climb = null;
+      this.body.legs.replant(this);
+    }
+  }
   update(dt, keys, shake = 0) {
     this.events.length = 0;
     this.body.impact = 0;
@@ -150,81 +224,99 @@ export class Player {
     this.waterDepth = Math.max(0, this.waterLevel - this.y);
 
     const run = !!(keys.ShiftLeft || keys.ShiftRight), up = !!keys.Space;
-    const sp = (run ? RUN : WALK) * this.boost * wade(this.waterDepth) * (this.under ? UNDER : 1);
+    if (this.climb) {
+      this.jump.down = up;
+      this.climbOut(dt, firstEvent, shake);
+      return;
+    }
+    // An arm pulls hard as it enters and recovers during the glide.
+    // The body's inertia filters the pulse before the next stroke.
+    const stroke = this.swimming ? 1 + .14*Math.sin(this.stride*2*Math.PI) : 1;
+    const sp = (run ? RUN : WALK) * this.boost * wade(this.waterDepth) * (this.under ? UNDER : 1) * stroke;
     const moving = this.body.legs.drive(dt, this, keys, sp);
 
+    this.jump.prepare(dt, this, up || !!keys.jumpPressed, run && moving);
+    const travel = this.jump.travel(dt);
     const px = this.x, pz = this.z;
     const dist = Math.hypot(this.vx, this.vz) * dt;
     const n = Math.max(1, Math.ceil(dist / 0.12));
-    let ground = -1e9, climbed = false;
+    let ground = -1e9;
     this.ledge = null;
     for (let k = 0; k < n; k++) {
-      this.x += (this.vx * dt) / n; this.z += (this.vz * dt) / n;
+      this.x += (this.vx * travel) / n; this.z += (this.vz * travel) / n;
       ground = this.collide();
       if (this.grounded && ground > this.y && ground <= this.y + STEP_UP) this.y = ground;   // climb mid-step
       // swimming into an edge low enough to climb, near the surface: haul yourself out onto it
-      if (this.ledge && this.swimming && moving && this.y > this.waterLevel - SWIM - 0.45) {
-        const L = this.ledge;
-        this.x = L.x; this.z = L.z; this.y = L.f; this.vy = 0;
-        this.swimming = false; this.grounded = true; climbed = true;
-        this.vx *= 0.3; this.vz *= 0.3;
-        this.haul = 1;
-        this.events.push({ type: 'climb' });
-        ground = this.collide();
-        this.ledge = null;
-        break;
+      if (this.ledge && moving && !this.under && !this.plunging && this.waterDepth >= SWIM - .1
+          && this.grab(this.ledge)) {
+        this.climbOut(dt, firstEvent, shake);
+        return;
       }
       this.ledge = null;
     }
     const moved = Math.hypot(this.x - px, this.z - pz);
     this.speed = moved / Math.max(dt, 1e-5);
 
-    // vertical
-    if (climbed) { this.waterLevel = -1e4; }
-    const float = this.waterLevel - SWIM;   // where a swimmer's feet hang
-    if (!climbed && float > ground + 1e-3 && this.y <= this.waterLevel + 0.02) {
-      // too deep to stand in: hold Space and you swim up and stay up, your head just clear of the
-      // water; let go and you sink, faster the deeper you are
+    const float = this.waterLevel - SWIM;
+    const deep = float > ground + 1e-3;
+    const impact = Math.max(0, -this.vy);
+    if (deep && this.y <= this.waterLevel + .001) {
       if (!this.swimming) {
-        const v = -this.vy;
-        if (!this.wasInWater) {   // (wading on into deeper water is quieter: the strokes say it)
-          if (v > 2.5) this.events.push({ type: 'splash', v });
-          else if (this.dryT > 0.8) this.events.push({ type: 'swimIn', v: Math.max(0, v) + Math.hypot(this.vx, this.vz) * 0.3 });
-        }
+        // A fall carries the shoulders through the surface even if the
+        // swimmer is already trying to kick up. Wading off a shelf or
+        // starting at swimming depth does not force the head under.
+        this.plunging = this.waterDepth < .35 && (!this.wasInWater || impact > 1);
         this.breathT = 1.2 + Math.random();
       }
-      this.swimming = true; this.grounded = true; this.dryT = 0;
-      const want = up ? Math.max(-2, Math.min(RISE, (float - this.y) * 3.5))
-        : -Math.min(SINK_MAX, SINK + SINK_K * Math.max(0, this.waterLevel - this.y));
-      // the water's drag: it stops a plunge within a couple of metres
-      this.vy += (want - this.vy) * Math.min(1, dt * (4 + Math.abs(this.vy - want) * 0.8));
-      this.y += this.vy * dt;
-      // a ceiling over the water (there should be none lower than a swimmer's head): stop under it
-      if (this.y > this.roof - HEIGHT) { this.y = Math.max(ground, this.roof - HEIGHT); if (this.vy > 0) this.vy = 0; }
-      if (this.y < ground) { this.y = ground; if (this.vy < 0) this.vy = 0; }
-    } else if (this.y <= ground + 1e-4) {
-      if (!this.grounded && this.vy < -3) this.events.push({ type: 'land', v: -this.vy });
-      this.y = ground; this.vy = 0; this.grounded = true; this.swimming = false;
-    } else if (this.grounded && this.y - ground <= 0.45) {
-      this.y = ground; this.swimming = false;              // walking down a stair
+      this.swimming = true; this.grounded = true;
+      if (this.plunging || !up) {
+        // Displacement builds until the shoulders go under. Drag opposes
+        // motion in either direction and grows as the limbs spread out
+        // over the first metres of a dive. Keep the fall's momentum.
+        const immersed = unit(this.waterDepth/1.65);
+        const drag = .15 + .32*ease((this.waterDepth-SWIM)/12);
+        this.vy -= dt*(GRAVITY*(1-BUOYANCY*immersed) + drag*immersed*this.vy*Math.abs(this.vy));
+        if (this.y <= Math.max(ground, this.waterLevel-1.84) + .001) this.plunging = false;
+      } else {
+        // A kick takes time to arrest a fast plunge, even with Space held.
+        const want = clamp((float - this.y) * 3.5, -2, RISE);
+        this.vy += (want - this.vy) * dt * 5;
+      }
+      this.y = clamp(this.y + this.vy*dt, ground, Math.max(ground, this.roof - HEIGHT));
+      if (this.y <= ground || this.y >= this.roof - HEIGHT) this.vy = 0;
     } else {
-      this.grounded = false; this.swimming = false;
-      const drag = this.waterDepth > 0.3 ? 5 : 0;
-      this.vy -= 17 * dt;
-      this.vy -= this.vy * Math.min(1, drag * dt);
-      if (this.vy < -36) this.vy = -36;
-      this.y += this.vy * dt;
-      if (this.y <= ground) {
-        if (this.vy < -3) this.events.push({ type: 'land', v: -this.vy });
-        this.y = ground; this.vy = 0; this.grounded = true;
+      this.swimming = this.plunging = false;
+      if (this.grounded && this.y - ground <= .45) {
+        this.y = ground; this.vy = 0;
+      } else {
+        this.grounded = false;
+        this.y += (this.vy - .5*GRAVITY*dt)*dt;
+        this.vy = Math.max(-36, this.vy - GRAVITY*dt);
+        if (this.waterDepth > .3) this.vy *= Math.exp(-5*dt);
+        if (this.y > this.roof - HEIGHT) {
+          this.y = this.roof - HEIGHT; this.vy = Math.min(0, this.vy);
+        }
+        if (this.y <= ground) {
+          if (this.vy < -3 || this.jump.airborne) this.events.push({ type: 'land', v: -this.vy, x: this.x, z: this.z });
+          this.y = ground; this.vy = 0; this.grounded = true;
+        }
       }
     }
-    if (!this.swimming) this.dryT += dt;
+    if (this.grounded) this.jump.airborne = false;
+    this.jump.push(this, moving);
     this.gasp = Math.max(0, this.gasp - dt);
-    // water transitions (falling into water you can stand in)
-    const inWater = this.waterLevel > this.y + 0.04;
-    if (inWater && !this.wasInWater && !this.swimming && this.vy < -2.5) this.events.push({ type: 'splash', v: -this.vy });
-    this.wasInWater = inWater || this.swimming;
+    this.waterDepth = Math.max(0, this.waterLevel - this.y);
+    // One entry event at the waterline, including a fast fall that crossed
+    // it on the last air step. Never replay it at the bottom of the pool.
+    const inWater = this.swimming || this.waterDepth > .04;
+    if (inWater && !this.wasInWater) {
+      const v = Math.max(impact, -this.vy) + this.speed*.3;
+      if (v > 2.5 || this.dryT > .8) {
+        this.events.push({ type: v > 2.5 ? 'splash' : 'swimIn', v, x: this.x, z: this.z, level: this.waterLevel });
+      }
+    }
+    this.wasInWater = inWater;
+    this.dryT = inWater ? 0 : this.dryT + dt;
 
     // In deep water a stroke replaces a step.
     if (this.swimming) {
@@ -251,19 +343,14 @@ export class Player {
       this.bob += (want - this.bob) * Math.min(1, dt * 6);
     } else this.bob *= Math.exp(-dt*8);
 
-    // climbing out takes a moment: the view comes up after the body
-    this.haul = Math.max(0, this.haul - dt * 2.2);
-    if (this.grounded) {
-      this.camFeet += (this.y - this.camFeet) * (1 - Math.exp(-dt * (this.haul > 0 ? 7 : 15)));
-      const lag = this.haul > 0 ? 1.4 : 0.5;
-      if (this.camFeet < this.y - lag) this.camFeet = this.y - lag;
-      if (this.camFeet > this.y + 0.5) this.camFeet = this.y + 0.5;
+    if (this.grounded && !this.swimming) {
+      this.camFeet += (this.y - this.camFeet) * (1 - Math.exp(-dt*15));
+      this.camFeet = clamp(this.camFeet, this.y-.5, this.y+.5);
     } else this.camFeet = this.y;
 
     this.body.update(dt, this, firstEvent, shake);
 
-    // your eyes under the water: the clock runs. Going under, the air you let go of on the way
-    // down, and coming up for it
+    // The length of a dive sets the strength of the gasp on surfacing.
     this.under = this.waterLevel > this.eyeY();
     if (this.under) {
       if (!this.wasUnder) { this.events.push({ type: 'dive', v: Math.max(0, -this.vy) }); this.bubT = 0.5 + Math.random(); }
@@ -279,6 +366,8 @@ export class Player {
       this.held = 0;
     }
     this.wasUnder = this.under;
+    this.glass.advance(dt,this,firstEvent);
   }
+  get lensWet() { return this.glass.remaining; }
   eyeY() { return this.body.lens.y; }
 }

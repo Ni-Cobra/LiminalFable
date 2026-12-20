@@ -106,6 +106,22 @@ vec3 mirror(int slot, vec2 warp, float level) {
 }
 `;
 
+// The patch stores dH/dx, dH/dz, height and entrained air. Keep the
+// unperturbed waterline for mirror selection and for stacked cascades.
+const waveUniforms = () => ({ uWaves: { value: null }, uPatch: { value: new THREE.Vector4() } });
+const WAVES = /* glsl */ `
+uniform sampler2D uWaves;
+uniform vec4 uPatch;
+vec4 waves(vec2 pos, float level) {
+  vec2 uv = (pos-uPatch.xy)*uPatch.w;
+  float edge = max(abs(uv.x-.5),abs(uv.y-.5));
+  if (uPatch.w == 0. || abs(level-uPatch.z) > .01 || edge > .48) return vec4(0.);
+  vec4 a = textureLod(uWaves,uv,0.);
+  a.xyz = (255.*a.xyz-128.)/vec3(128.,128.,512.);
+  return a*(1.-smoothstep(.38,.48,edge));
+}
+`;
+
 const COMMON = /* glsl */ `
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -136,7 +152,7 @@ export function makeWorldMaterial() {
       // the thing: the light dies around its body (xyz, w: how much) and under each of its feet
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
       uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
-      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(),
+      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(), ...waveUniforms(),
     },
     vertexShader: /* glsl */ `
       attribute vec4 aLight; attribute vec4 aInfo;
@@ -159,6 +175,7 @@ export function makeWorldMaterial() {
       ${FARFOG}
       ${GLOW}
       ${MIRROR}
+      ${WAVES}
       void main(){
         float code = floor(vInfo.x + 0.5);
         float layer = floor(code / 4.0 + 0.01);
@@ -172,7 +189,8 @@ export function makeWorldMaterial() {
           // pattern there, pinning it at the waterline.
           vec2 entry = vW.xz + vV.xz * (wdep / max(.001,vV.y));
           vec2 drift = sin(6.7*entry + .69*uTime + 2.4*sin(entry.yx*3.3 - uTime*.6));
-          sampleUV += (.017*drift + .009*sin(entry.yx*16. - uTime)) * min(1.,wdep);
+          vec2 slope = waves(entry,vInfo.w).xy;
+          sampleUV += (.017*drift + .009*sin(entry.yx*16. - uTime) + .27*slope) * min(1.,wdep);
         }
         vec2 tuv = sampleUV * uScale[li];
         if (li == 8) tuv = vec2(vInfo.z, vInfo.y / 2.1);
@@ -275,13 +293,22 @@ export function makeWaterMaterial() {
       uWaterTint: { value: new THREE.Vector3() },
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
       uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
-      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(),
+      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(), ...waveUniforms(),
     },
     vertexShader: /* glsl */ `
       attribute vec3 aLight;
       varying vec3 vLight; varying vec3 vW; varying vec3 vV;
-      void main(){ vLight = aLight; vW = position; vV = cameraPosition - position;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      ${WAVES}
+      void main(){
+        vLight = aLight; vW = position;
+        vec3 surface = position;
+        // Flatten the coarse mesh at lens contact. The finer normal
+        // field still refracts the view right through the waterline.
+        float clear = smoothstep(.02,.24,abs(cameraPosition.y-position.y));
+        surface.y += waves(position.xz,position.y).z * clear;
+        vV = cameraPosition - surface;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(surface, 1.0);
+      }`,
     fragmentShader: /* glsl */ `
       precision highp float;
       uniform vec3 uFogCol; uniform float uFogDen; uniform float uTime; uniform vec3 uWaterTint;
@@ -292,6 +319,7 @@ export function makeWaterMaterial() {
       ${FARFOG}
       ${GLOW}
       ${MIRROR}
+      ${WAVES}
       float hgt(vec2 p){ float t = uTime;
         return sin(p.x*2.1 + t*1.1 + sin(p.y*1.3 + t*0.7)) * 0.5 + sin(p.y*2.7 - t*0.9 + sin(p.x*1.9 - t*0.6)) * 0.5
              + vn(p*3.0 + t*0.25) * 0.8; }
@@ -301,7 +329,9 @@ export function makeWaterMaterial() {
         float e = 0.06;
         float h0 = hgt(vW.xz), hx = hgt(vW.xz + vec2(e, 0.0)), hz = hgt(vW.xz + vec2(0.0, e));
         float amp = 0.029 / (1.0 + dist * 0.06);
-        vec3 n = normalize(vec3(-(hx - h0) / e * amp, 1.0, -(hz - h0) / e * amp));
+        vec4 wave = waves(vW.xz,vW.y);
+        vec2 slope = (vec2(hx,hz)-h0) * (amp/e) + 1.28*wave.xy;
+        vec3 n = normalize(vec3(-slope.x,1.,-slope.y));
         float ndv = min(1., abs(dot(n, V)));
         float fres = 0.04 + 0.96 * pow(1.0 - ndv, 4.0);
         vec3 lit = vLight;
@@ -317,14 +347,39 @@ export function makeWaterMaterial() {
         float alpha = mix(0.27, 0.96, fres);
         int slot = mirrorAt(vW.y);
         if (slot >= 0 && V.y > 0.) {
-          vec2 ripple = (viewMatrix * vec4(n.x, 0., n.z, 0.)).xy;
-          ripple.y += .48 * (h0 - .38);
+          vec3 tilt = (viewMatrix * vec4(n.x, 0., n.z, 0.)).xyz;
+          vec2 ripple = tilt.xy;
+          ripple.y += .48*(h0-.38) + wave.z*1.6 + tilt.z;
           vec3 surface = mirror(slot, ripple * vec2(.18,.12), .35 + .024*min(dist,38.));
           float f = .085 + .87 * pow(1.-clamp(ndv,0.,1.), 4.);
           alpha = .23 + .75 * f;
           col = mix(uWaterTint * lit * .19, surface, min(1., f/alpha));
         }
-        if (V.y < 0.0) { col = mix(uWaterTint * lit * 0.8, lit, 0.25 + 0.3 * vn(vW.xz * 4.0 + uTime * 0.6)); alpha = 0.55; }
+        if (V.y < 0.0) {
+          // From below the bright window overhead closes into internal
+          // reflection around 49 degrees, broken up by the same slopes.
+          float window = smoothstep(.60,.71,ndv);
+          col = mix(uWaterTint*lit*.47, lit, .12 + .5*window + .2*vn(vW.xz*4. + uTime*.6));
+          alpha = mix(.94,.32,window);
+        }
+        // Backlit crests still read against a dark pool when the lens
+        // looks straight down and there is little reflected ceiling.
+        float crest = smoothstep(.015,.14,wave.z);
+        col += lit * (.55 + 1.1*sparkle) * min(.58,length(wave.xy)) * (.17+fres);
+        col += lit * vec3(.16,.34,.36) * crest;
+        if (wave.a > .035) {
+          // A sheet of tiny bubbles tears into filaments and holes as
+          // the air escapes. Warp the pattern with the passing wave.
+          vec2 q = vW.xz + .045*wave.xy + .024*sin(vW.zx*9.+uTime*1.6);
+          q += .042*vec2(vn(q*8.+uTime*.37),vn(q.yx*11.-uTime*.29));
+          float lace = abs(2.*vn(q*15.)-1.);
+          float grain = vn(q*105.);
+          float air = .43*vn(q*6.) + .36*(1.-lace) + .21*vn(q*42.) + .12*grain;
+          float foam = .86*smoothstep(.71,1.,air+.38*wave.a)*smoothstep(.035,.38,wave.a);
+          vec3 white = lit*vec3(.66,.93,1.)*(.44+.66*grain+.42*air+.27*crest);
+          col = mix(col,white,foam);
+          alpha = mix(alpha,.98,foam);
+        }
         // over the way out the water is lit from far below: it glows, and still lets you see down
         if (glowIn(vW, 0.02) >= 0.0) {
           float sh = 0.85 + 0.15 * vn(vW.xz * 3.0 + uTime * 0.4);

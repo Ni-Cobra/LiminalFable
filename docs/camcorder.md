@@ -34,7 +34,7 @@ tune what).
 - **One clock.** The walker, the legs and the operator advance together in substeps of at most
   1/120 s (`Player.update`). Integrate in `advance`, never once per frame, or the feel changes
   with the frame rate.
-- **Nothing jumps.** Every joint is a driven spring (`Joint`) or a solved chain with fixed bone
+- **Joints move continuously.** Every joint is a driven spring (`Joint`) or a solved chain with fixed bone
   lengths (`bend`); a hard constraint that can let go (a foot lifting) must hand its velocity to a
   spring, not snap (see `sag`). A pop in the skeleton reaches the camera filtered, but it still
   reads as a mechanical hitch.
@@ -42,6 +42,7 @@ tune what).
   pose about to be drawn. Keep lens travel to a few centimetres: when the lens swayed sideways,
   the estate's doorways let a runner see round a corner early and one escape became a catch.
   Standing still it must stay within half of `WIDE` (monster.js), which the footage test holds.
+  During a climb the lens travels out of the hands onto the deck. Sight still follows that lens.
 - **The operator is never still and never the same.** The frame wanders off the gaze, more the
   harder the body works, and settles when they hold a shot; standing, they shift their weight
   every few seconds; running, the arms swing the case once a stride (harder in a chase); every
@@ -73,7 +74,7 @@ tune what).
 - **Discontinuities are cuts.** After `player.spawn` call `handheld.reset(player)`, and after
   any teleport or level load `post.cut()`, or the shutter blur and the iris see a jump as motion.
 - **The microphone is in the case.** Handling sounds go to `master` dry (no room reverb) and
-  stop (`quietHands`) whenever the simulation does: pause, catch, drowning, level change, noclip.
+  stop (`quietHands`) whenever the simulation does: pause, catch, level change, noclip.
   So does the operator's panting in a chase (`pant`), which starts no breath unless the footage
   is playing and the face is out of the water.
   Footsteps take the floor under the landing shoe (its `step` event), not under the hips.
@@ -165,6 +166,29 @@ down by the planted legs at once, because bone cannot stretch. It sinks ahead of
 straightens on a spring (`sag`), so no constraint ever lets go in a single substep. Each `step`
 event carries the floor under that shoe, so footsteps sound from the foot, not the hips.
 
+A jump loads the knees and tips the trunk forward. At rest the hips dip by up to 21 cm,
+at a sprint 8.5 cm. The wrists lag as the legs extend and the knees absorb the landing.
+See [walkability.md](walkability.md) for the takeoff timing, range and water entry.
+
+### Leaving the pool
+
+`Player.grab` commits to a landing and `climbOut` advances the reach, pull and recovery on the
+same clock as the body. On a dry edge the operator sets the recorder on the tile 0.34 s into
+the climb. The lens sits 11.5 cm above the tile, facing inland. A brief rebound settles and
+the hands brace on the edge. Gaze can turn while the case stays put. The last kick at
+0.74 s sends a wave back across the pool.
+
+`Handheld.planPickup` uses the operator's salt and pickup count to choose the leading hand,
+the timing of each grip and how far the wrists will turn. The first hand lifts a corner
+0.97–1.08 s into the climb. The second catches the weight 70–160 ms later. In `liftCase`
+a spring takes the unequal load and rolls back as the grip settles. Sometimes the grip
+slips during the lift and the lens dips. The knees finish straightening at 1.63 s on
+every climb so the time to start running again stays consistent.
+
+`audio.setDown`, `kick` and `pickUp` follow the shell knock, kick and grip. The second
+contact and any slip use the same timing as the hands. If caught, `release` starts with the actual
+orientation of the recorder, including when it is on the tile.
+
 ### What makes the operator vary (`handheld.js`, `legs.js`)
 
 The operator is never still and never the same twice. Each behaviour responds to what the
@@ -186,7 +210,7 @@ player is doing:
 continuous wander from `vnoise(time)`, never from `Math.random`, so the tests replay exactly.
 `salt` is drawn once per operator, so each session walks a little differently.
 
-**The lens stays close.** It sits within 4.8 cm sideways and about 11 cm ahead of the player's
+**While carried, the lens stays close.** It sits within 4.8 cm sideways and about 11 cm ahead of the player's
 centre. The creature's sight tests treat anything within `WIDE` (6 cm, monster.js) of the lens
 as seen. Standing still, the lens must stray less than `WIDE / 2`, and the footage test checks
 that over 40 s. When the lens used to sway further, a runner could see round the estate's door
@@ -203,18 +227,27 @@ The picture goes through the chain in the order a real tape would get it:
 3. **Contact shading** from depth at half resolution.
 4. **Meter** (`METER`, a 2×1 ping-pong target): exposure, white balance and the autofocus.
 5. **Camera** (`final`, rendered at 576 lines, 768 samples wide):
-    1. lens distortion that breathes with focus;
+    1. the rush of water across the glass at entry (`uWash`, up to 0.22 s depending on
+       dive speed), refraction and softening from water on the glass (`wetLens`)
+       and lens distortion that breathes with focus
     2. shutter blur and depth of field;
     3. contact shading, bloom, CCD smear, and the fear fringe;
     4. the underwater tint and the vignette;
     5. sensor noise before gain (`PICKUP`), then exposure and white balance;
-    6. the fear and breath darkening;
-    7. video transfer with knee and clip;
+    6. the picture dimming during a chase,
+    7. video transfer with knee and clip, then the transition fade (`uFade`),
     8. the camcorder's clock written in (`tStamp`);
     9. a little of the previous field kept in still areas.
 6. **Tape** (`RECORD`): the worn long-play tape and its faults.
 7. **Deck** (`display`): PLAY or PAUSE over the playback (`tOsd`), clean.
 8. **Screen**: the black bars round the 4:3 picture (`resize` in main.js).
+
+A negative `uFade` takes the signal towards black, a positive one towards white.
+The clock and the tape noise remain visible even at the brightest point of the
+dive and during the fade into the next level.
+
+With the debug server, **V** offers a clean inspection view after step 1. It displays the
+scene with simple tone mapping. Switching back clears the camera history.
 
 Call `post.cut()` after any teleport or level load, or the shutter blur and the meter treat the
 jump as motion (it also drops any chase fault still running, so none carries into the next tape).
@@ -230,6 +263,31 @@ constant changes it everywhere. During a chase the lens widens by 3°, or by 7°
 
 Barrel distortion is fixed at `.066·r² − .034`. The picture also magnifies slightly
 (`.005 × focus`) as the lens focuses closer, so it breathes as the autofocus works.
+
+### Water on the glass (`lens-water.js`, `wetLens`)
+
+A dive rinses the lens. On surfacing, a sheet drains from the top down over 1.2 s,
+leaving 270–310 beads of different sizes. Pockets of water on the rim feed the
+same paths for another 2.6–3.1 s. Pulling up onto a dry edge throws a smaller sheet
+and 145–175 more drops onto the same glass, up to 420 at once. The rim drips for
+another 1.65–2.15 s. A stroke can flick a little spray onto the side of the lens
+nearest the hand.
+
+`Player.advance` passes the new events and the pose of the case to `player.glass`.
+At 60 Hz, gravity pulls along the glass according to its pitch and roll. The smaller
+beads cling until a jolt or a passing drop frees them. Larger ones take up water
+as they run, stretch into tails and leave smaller beads behind. While the camcorder
+rests on the deck, turning the operator's head cannot shake a drop loose. Setting
+the case down jolts the water, and the next tug depends on how securely the operator
+picks it up. Mist fades over 6 s. Beads last about 3–8 s unless collected or shed
+sooner. Fine spray dries first, and a bead splitting off a running drop inherits
+at most the remaining lifetime of its parent.
+
+For each wet frame, `paint` writes a 384 × 288 texture. Red holds the thickness of
+the water and green marks the tracks cleared through the mist. `wetLens` bends the
+view according to the slope of the water. Drops soften the focus and catch reflections
+of the room, while condensation spreads light most near the rim. The clock goes on
+afterwards, so it stays legible. The debug **V** view skips these effects.
 
 ### Autofocus and depth of field (`METER`, `shutter`)
 
@@ -433,6 +491,7 @@ These use `Math.random`; they never touch the simulation.
 | Stride swing | `handheld.js` | `pump`, `swingYaw`, `swingRoll` |
 | Flinch | `handheld.js` | `flinch` |
 | Autofocus speed and hunting | `tape.js` | `w`, `zeta`, `hunt`, the lock threshold in `METER` |
+| Water on the glass | `lens-water.js`, `post.js` | `emerge`, `step`, `paint`, `wetLens` |
 | Depth of field strength | `post.js` | `aperture` in `shutter` |
 | Exposure and white balance | `tape.js` | `stops`, `balance`, `rate` in `METER` |
 | Grain | `tape.js`, `post.js` | `PICKUP`, `uNoise` |

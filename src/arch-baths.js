@@ -3,14 +3,14 @@
 // corridors round a plunge pool (or a sump), rows of changing cubicles, channels stepping down weir
 // by weir, halls round a diving well that goes down further than the light does. Rarer, the big
 // rooms: round pools under domes, canals, curved halls, a flooded cistern. And the level's own
-// arrival (a deep pool under the shaft you fell down) and exit (a stair into white).
+// arrival (a deep pool under the shaft you fell down) and exit (a pool of white light).
 //
 // Most of the water is too deep to stand in (genlib.js SWIM): you swim it (holding Space keeps you
 // at the surface; let go and you sink), and climb out wherever the edge is low enough. So deep
 // water may have sheer sides, while water you can stand in is reached by risers (or lies next to
 // deep water), and nothing you can drop into is a trap. How deep it goes under that does not
 // matter to the walkability model (you can always swim straight back up: nothing overhangs, and
-// no ceiling comes lower than a swimmer's head), only to your breath (player.js BREATH).
+// no ceiling comes lower than a swimmer's head).
 import { vnoise } from './rng.js';
 import { piece } from './setpieces.js';
 import { B, STEP, NOWATER, LAYER, SWIM, CLIMB, support, distField, fillTraps, addWater } from './genlib.js';
@@ -999,7 +999,7 @@ BATHS.startpool = {
   H: () => 4.6,
   gen(c) {
     const { base } = c;
-    const x0 = 19, z0 = 20, w = 24, d = 20, dN = 18;   // 3.6 m: you go right under, and come up holding Space
+    const x0 = 19, z0 = 20, w = 24, d = 20, dN = 80;   // 16 m below the deck, under the shaft
     for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) pool(c, c.i(x, z), dN);
     // two flights of steps into it, each going down until the water is over your head
     for (let k = 1; k <= SHELF; k++) for (let t = 0; t < 6; t++) c.F[c.i(x0 + k - 1, z0 + 7 + t)] = base - k * STEP;
@@ -1018,8 +1018,7 @@ BATHS.startpool = {
 // ceiling over it, and is the one bright thing in the place (the chord comes up out of it too).
 // Looking down it is a tiled shaft that goes on into nothing but white (the shaders make the bottom
 // of it pure light: materials.js `uGlow`), and going down, the water itself turns white around you.
-// You leave by sinking into it (it is EXIT_DEPTH deep, well inside one breath), and the picture
-// goes white on the way (World.exitProgress).
+// Sink towards the light and the picture fades to white (World.exitProgress).
 export const EXIT_DEPTH = 100, EXIT_HALF = 5;   // risers (20 m); half the pool's width, in cells
 BATHS.descent = {
   H: () => 5.0,

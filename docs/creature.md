@@ -1,7 +1,7 @@
 # The thing
 
 How the creature arrives, lurks, is spotted, moves, chases, camps over a diver, catches, and what
-the world does around it; plus drowning. Its fairness rules are design principle 8 in
+the world does around it. Its fairness rules are design principle 8 in
 [AGENTS.md](../AGENTS.md); `test/monster.test.mjs` enforces them.
 
 One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at the top of that file.
@@ -60,10 +60,10 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   shake it). Its screams stop; instead it waits in a quieter register (voice.js `wait`), its feet
   tapping restlessly on the water. While it camps the chase's give-up rules are suspended (it does
   not tire, lose sight, get stuck or leave), and the chase goes on: no pausing, the tape breaking up
-  and its sound cutting out, the failing lights (but no panting: you are holding your breath). It
-  ends one of three ways: your head comes up within its reach (caught, as usual); you stay down
-  until you drown (`BREATH`); or you come up out of its reach (rare: it keeps up), and `campHold`
-  0.6 s later the ordinary chase resumes where it left off.
+  and its sound cutting out, the failing lights and no panting. You can stay
+  submerged indefinitely, and it keeps waiting. Surface within its reach and it catches
+  you. Surface out of reach and the ordinary chase resumes after `campHold` (0.6 s).
+  You can still escape through the light at the bottom of the exit pool.
 - **Caught** (within 1.5 m across, no more than 1.8 m above or below your chest, nothing between,
   and your head out of the water): the camera is wrenched to face it for 0.3 s with a last
   scream of its own (`voice.kill`: a shriek choked into a gargle, close and almost dry, both
@@ -92,15 +92,10 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   for floor, wall or ceiling and steps there (the hip must reach it in a clear line), never with
   both neighbours in the air. Knees bend toward open air (a few candidate planes are tested
   against the cells).
-- **Drowning** is not the creature's doing: 20 s with your eyes under water (`BREATH`, player.js;
-  coming up resets it) and the footage ends the same way, without the scream: a last breath that
-  is water (`audio.drown`), then the audio cut and the end-of-footage card. From 10 s the picture
-  goes dark in pulses from the edges in (`uBreath`), each a thud in your ears (`audio.strain`),
-  faster and darker until it is black at 20 s.
 - Change `TUNE`, then run the encounter test: it fails if a frozen or walking player escapes, if
   runners mostly do not, if the spotted delay is off, if it is in reach and does not catch, if it
   ever has someone whose head is under water, if it does not camp over a diver or gives up over
-  one, if a diver who stays down does not drown or one who comes up under it is not caught, or if
+  one, if someone who comes up under it is not caught, or if
   any fairness rule breaks. It also reports how often a creature seen only by a leg got its body
   on screen before it came.
 

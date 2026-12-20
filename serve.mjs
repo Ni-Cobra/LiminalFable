@@ -1,5 +1,5 @@
 // Tiny static server (ES modules and workers need http://, not file://).  node serve.mjs [--debug] [port]
-// --debug turns on the debug tools in the page (src/devtools.js: M x-ray, C noclip, arrows change level).
+// --debug turns on the debug tools in the page (src/devtools.js: M x-ray, C noclip, V clean view, arrows change level).
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -24,4 +24,4 @@ createServer(async (req, res) => {
   } catch (e) {
     res.writeHead(404); res.end('not found');
   }
-}).listen(port, () => console.log(`open http://localhost:${port}` + (debug ? '  (debug tools: M x-ray, C noclip, \u2190/\u2192 level)' : '')));
+}).listen(port, () => console.log(`open http://localhost:${port}` + (debug ? '  (debug tools: M x-ray, C noclip, V clean view, \u2190/\u2192 level)' : '')));

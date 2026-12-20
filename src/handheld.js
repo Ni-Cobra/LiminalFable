@@ -22,6 +22,7 @@ export class Handheld {
     this.legs = new Legs();
     // every operator walks differently: the per-step variation is hashed with this
     this.salt = this.legs.salt = Math.floor(time * 7919) | 0;
+    this.pickups = 0;
     this.aim = new Aim();
     this.arms = [arm(-1), arm(1)];
     this.chest = point();
@@ -46,11 +47,45 @@ export class Handheld {
     for (const a of this.arms) { a.lift.reset(0); a.reach.reset(0); a.strain = 0; }
     this.effort = this.breath = this.gait = this.turn = this.brake = this.impact = this.rub = 0;
     this.weight.reset(0);
+    this.rest = null;
     this.hold = this.shifts = this.flinches = this.stride = this.weightGoal = 0; this.shiftT = 2;
     this.lastX = this.lastZ = this.forceX = this.forceZ = 0;
     this.lens.x = p.x; this.lens.y = p.y + 1.62; this.lens.z = p.z;
   }
   mouse(dx, dy) { this.aim.mouse(dx, dy); }
+  // Choose the grip once per recovery. Either hand can get there first.
+  // A poor grip takes longer to find and sometimes slips under load.
+  planPickup(finish) {
+    const n = ++this.pickups, rand = i => frand(428, n, this.salt, i);
+    const lag = .07+.09*rand(0), slip = Math.max(0, 2*rand(1)-1);
+    const at = .97+.085*rand(2)+.025*slip;
+    return {
+      at, duration: finish-at,
+      lead: rand(4) < .66 ? 1 : -1, lag, slip,
+      tilt: .13+.14*rand(5), sweep: .06+.15*rand(6), dip: .28+.2*rand(7),
+      wrist: new Joint(), bank: 0, pan: 0, pitch: 0, side: 0, forward: 0,
+    };
+  }
+  liftCase(dt, c) {
+    const g = c.grip, t = c.t-g.at;
+    if (t <= 0) return;
+    const u = unit(t/g.duration);
+    const smooth = x => unit(x)**2*(3-2*unit(x));
+    const hook = smooth(t/.11), support = smooth((t-g.lag)/.085);
+    const raise = smooth((t-.72*g.lag)/(g.duration-.72*g.lag));
+    // The first grip tips the recorder up off one corner. When the palm
+    // slides under the lens the wrists counter the roll and overcorrect.
+    const slip = g.slip*Math.sin(Math.PI*unit((u-g.dip)/.29))**2;
+    const load = g.wrist.drive(dt, hook-support+.7*slip, 28, .46);
+    const arc = 4*raise*(1-raise), settle = 1-smooth((u-.72)/.28);
+    const torque = g.lead*load*settle;
+    c.hold = 1 - (.12*hook + .88*raise - .095*slip);
+    g.bank = g.tilt*torque - g.lead*.085*arc;
+    g.pan = g.sweep*(.53*torque - g.lead*arc);
+    g.pitch = -.12*torque - g.dip*.52*arc - .13*slip;
+    g.side = .03*torque + g.lead*.055*arc;
+    g.forward = .026*hook*settle - .066*arc;
+  }
   // Something seen that should not be there: the body jerks back and the
   // hands come up before the operator thinks to hold still.
   flinch(k = 1) {
@@ -85,8 +120,20 @@ export class Handheld {
       let impulse = 0;
       if (e.type === 'step') impulse = e.force;
       if (e.type === 'land' || e.type === 'splash') impulse = Math.min(3, e.v*.26);
-      if (e.type === 'stroke') impulse = e.v*.52;
+      if (e.type === 'splash') {
+        this.rotation.x.v -= 2.4*unit(e.v/12);
+        this.mount.y.v -= .55*unit(e.v/12);
+      }
+      if (e.type === 'stroke') {
+        impulse = e.v*.68;
+        this.rotation.z.v += (e.left ? 1 : -1)*1.1*impulse;
+      }
       if (e.type === 'climb') impulse = 1.6;
+      if (e.type === 'jump') {
+        this.mount.y.v -= .44;
+        this.rotation.x.v += .74;
+      }
+      if (e.type === 'land') legs.rise.v -= .36*e.v;
       if (!impulse) continue;
       this.impact = Math.max(this.impact, impulse);
       // No two steps land the same: the trunk takes each one a little
@@ -135,7 +182,7 @@ export class Handheld {
     const pelvis = legs.pelvis;
     const spine = this.spine, neck = this.neck;
     const yaw = spine.y.drive(dt, p.yaw + .11*(legs.twist.x-p.yaw) + .038*legs.sway, 20, .87);
-    const lean = spine.x.drive(dt, -.008*forward - .105*legs.running - .14*p.haul + .009*breath, 14, .82);
+    const lean = spine.x.drive(dt, -.008*forward - .105*legs.running - .58*p.haul - .8*p.jump.crouch + .009*breath, 14, .82);
     const bank = spine.z.drive(dt, -.0045*side + .025*legs.sway + .014*this.weight.x + .005*noise(3,.8), 13, .76);
     offset(this.chest, pelvis, yaw, -.47*Math.sin(bank), .48*Math.cos(lean) + .004*breath, -.067-.48*Math.sin(lean));
     // Neck counter-rotation limits the movement transmitted to the viewfinder.
@@ -186,15 +233,42 @@ export class Handheld {
     offset(this.lens, p, v, clamp(.018+sideways,-.048,.048), 0, radius);
     this.lens.y = Math.min(p.roof-.082, p.camFeet + 1.62 + clamp(height + .095*Math.sin(pitch),-.225,.076));
 
+    // Reach over the coping, then settle the case on its base. Resolve
+    // yaw once per reach so a turn through pi can't flip the case.
+    const c = p.climb;
+    this.rest = c?.dry ? c : null;
+    if (this.rest) {
+      const t = c.contact;
+      c.knock = t < 0 ? 0 : Math.exp(-32*t)*Math.sin(85*t);
+      this.liftCase(dt,c);
+      const l = this.lens, k = c.hold;
+      l.x += (c.x - l.x)*k;
+      l.z += (c.z - l.z)*k;
+      l.y += (c.y + .115 + .011*c.knock - l.y)*k;
+      l.y += 4*k*(1-k)*Math.max(0,c.y+.1-l.y);
+      offset(l,l,c.yaw,c.grip.side,0,c.grip.forward);
+      if (c.target === undefined || k === 1) c.target = v + wrap(c.yaw-v);
+    }
+    const pose = this.rest && this.caseAngles();
+    const caseYaw = pose ? pose.y : v, tiltX = pose ? pose.x : pitch, rollZ = pose ? pose.z : cant;
     // Rotate each grip point with the case, then close the arm chains.
     // Extension away from a relaxed elbow loads the grip on the next step.
     for (const a of this.arms) {
       const under = a.side < 0;
       const dx = a.side*.086, dy = under ? -.12 : -.098, dz = under ? -.012 : -.056;
-      const up = dx*Math.sin(cant) + dy*Math.cos(cant);
-      offset(a.hand, this.lens, v, dx*Math.cos(cant)-dy*Math.sin(cant),
-        up*Math.cos(pitch)+dz*Math.sin(pitch), dz*Math.cos(pitch)-up*Math.sin(pitch));
+      const up = dx*Math.sin(rollZ) + dy*Math.cos(rollZ);
+      offset(a.hand, this.lens, caseYaw, dx*Math.cos(rollZ)-dy*Math.sin(rollZ),
+        up*Math.cos(tiltX)+dz*Math.sin(tiltX), dz*Math.cos(tiltX)-up*Math.sin(tiltX));
       const q = a.shoulder, w = a.hand;
+      if (this.rest) {
+        // Release the grips and brace both palms on the coping.
+        const take = c.grip.at + (a.side === c.grip.lead ? 0 : c.grip.lag);
+        const palm = unit(c.contact*9)*unit((take-c.t)*8);
+        const side = a.side*.23;
+        w.x += (c.x + side*Math.cos(c.yaw) + .19*Math.sin(c.yaw) - w.x)*palm;
+        w.z += (c.z - side*Math.sin(c.yaw) + .19*Math.cos(c.yaw) - w.z)*palm;
+        w.y += (c.y+.027 - w.y)*palm;
+      }
       a.strain = unit((Math.hypot(w.x-q.x,w.y-q.y,w.z-q.z) - .29)/.31);
       bend(q, a.elbow, w, .324, .303, a.side*.27*cy - .32*sy, -1, -a.side*.27*sy - .32*cy);
     }
@@ -205,22 +279,38 @@ export class Handheld {
   }
 
   // The walker stops at a catch. Carry the last wrist velocities into
-  // the wrench towards the creature, or let the grip fall slack underwater.
-  release(dt, p, drowned) {
+  // the wrench towards the creature.
+  release(dt, p) {
+    if (this.rest) {
+      const { x, y, z } = this.caseAngles();
+      this.rotation.x.reset(x); this.rotation.y.reset(y); this.rotation.z.reset(z);
+      this.rest = null;
+    }
     const r = this.rotation, n = Math.ceil(dt*120);
     for (let i = 0; i < n; i++) {
       const h = dt/n, t = this.time += h;
       const yaw = r.y.x + wrap(p.yaw - r.y.x);
       const jerk = vnoise(731, t*24, 19) - .5;
-      r.y.drive(h, yaw + .067*jerk, drowned ? 9 : 42, .76);
-      r.x.drive(h, p.pitch + (drowned ? -.31 : .09*jerk), drowned ? 9 : 35, .69);
-      r.z.drive(h, (drowned ? -.28 : .13) + .09*jerk, 15, .55);
+      r.y.drive(h, yaw + .067*jerk, 42, .76);
+      r.x.drive(h, p.pitch + .09*jerk, 35, .69);
+      r.z.drive(h, .13 + .09*jerk, 15, .55);
     }
   }
 
+  caseAngles() {
+    const r = this.rotation, c = this.rest, k = c.hold;
+    return {
+      x: r.x.x + (.028 + .06*c.knock - r.x.x)*k + c.grip.pitch,
+      y: r.y.x + (c.target - r.y.x)*k + c.grip.pan,
+      z: r.z.x + (-.034 + .04*c.knock - r.z.x)*k + c.grip.bank,
+    };
+  }
   view(camera) {
     const l = this.lens, r = this.rotation;
     camera.position.set(l.x, l.y, l.z);
-    camera.rotation.set(r.x.x, r.y.x, r.z.x, 'YXZ');
+    if (this.rest) {
+      const a = this.caseAngles();
+      camera.rotation.set(a.x, a.y, a.z, 'YXZ');
+    } else camera.rotation.set(r.x.x, r.y.x, r.z.x, 'YXZ');
   }
 }

@@ -225,7 +225,7 @@ assert.ok(body.legs.count >= 2 && body.legs.feet.every(f => f.down));
 close(pivot.speed, 0);
 // The wrench at a catch takes the short way across the angle seam.
 pivot.yaw = -Math.PI + .1;
-body.release(.05, pivot, false);
+body.release(.05, pivot);
 close(body.rotation.y.x, Math.PI+.1, .1);
 console.log('OK: gaze, grip settling, planted feet, limb lengths, acceleration, braking and collisions');
 

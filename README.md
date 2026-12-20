@@ -24,8 +24,14 @@ There is no bundling step; `dist/` is just the files the browser needs, without 
 
 ## Controls
 
-`WASD` / `ZQSD` (or arrows) move · mouse look · `Shift` run · `Space` swim (hold it in deep water,
-or you sink) · click to enter, `Esc` to release the mouse.
+`WASD` / `ZQSD` (or arrows) move · mouse look · `Shift` run · `Space` jump on foot or
+hold to swim up · click to enter, `Esc` to release the mouse.
+
+Allow a moment for the knees to bend. A jump rises 0.5 m and can carry you up to 3 m
+across a gap, or 4 m at a sprint. Falling into deep water takes you under even with
+Space held. You can stay underwater as long as you like. Hold Space to come back up,
+swim into a low edge and keep moving to climb out. You can keep Space held until
+you're on dry ground. Release it and press again to jump.
 
 Each level hides a rare way out. Listen for it. Pausing works, mostly.
 
@@ -64,8 +70,18 @@ Each level hides a rare way out. Listen for it. Pausing works, mostly.
   floors. It mirrors static scenery at up to four heights, so several pools in a cascade
   can reflect their lights together. The creature stays out of the mirrors to avoid giving it away.
   `src/post.js` adds depth-based contact shadows and bloom before recording the picture.
-- `src/player.js` advances the operator, collisions and water in steps of at most 1/120 s.
-  The creature tests visibility from the lens between the operator's hands.
+- `src/water.js` propagates waves on a small patch of the pool around you. A fall throws
+  up a sheet of water and spray. The drops land and start smaller ripples of their own.
+  Each arm pulls a trail of foam through the water. A last kick sends another wave
+  across the pool while the camcorder rests on the tile.
+- `src/lens-water.js` tracks water on the glass. When you surface, a sheet drains away
+  and drops run together, leaving clear tracks through the condensation. Tilting the
+  camcorder as you pick it up changes which way they run.
+- `src/player.js` advances the operator, collisions and swimming in steps of at most 1/120 s.
+  Buoyancy and drag slow the plunge as you sink into the 16 m arrival pool.
+  `src/jump.js` measures the gap during the last stride and sets the push at takeoff.
+  The creature tests visibility from the lens, even while the camcorder rests on the tiles
+  as you climb out.
 - `src/post.js` and `src/tape.js` simulate a PAL camcorder and a worn tape played back on a
   deck. The picture is 4:3, through a wide-converted camcorder lens (52° vertical), and plays
   between black bars on a wider screen. The iris and white balance follow the scene at
@@ -101,6 +117,8 @@ Each level hides a rare way out. Listen for it. Pausing works, mostly.
 
 Debug: `?seed=1234` fixes the world, `?level=0..3` picks the level, `?monster=0` keeps the
 creature away, `?debug=1` skips the pointer lock (and exposes `window.__game`).
+With `node serve.mjs --debug`, press **V** to switch between the tape and a clean view
+of the scene. The camera follows the same motion in both views.
 
 ## The camera operator
 
@@ -114,7 +132,7 @@ force. A sharp turn plants a foot for a cut, and with the creature behind you ev
 direction is a cut. In `src/legs.js` a 74 kg body accelerates and brakes
 through its supporting foot. The other foot aims ahead, checks the floor and takes the load
 at contact. The hips sink into each heel strike and straighten on a spring when a foot
-lifts, so nothing in the body jumps. Running includes time with both feet off the ground.
+lifts. Running includes time with both feet off the ground.
 Each footfall carries its own position-dependent floor finish, water depth and impact
 strength into the audio system.
 

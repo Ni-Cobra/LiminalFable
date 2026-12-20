@@ -82,6 +82,12 @@ export class Legs {
     const amount = Math.hypot(f,s);
     const c = Math.cos(p.yaw), sn = Math.sin(p.yaw), scale = speed / Math.max(1, amount);
     const wx = (s*c - f*sn)*scale, wz = (-f*c - s*sn)*scale;
+    // The edge takes away velocity into the wall, even while the
+    // swimmer is still reaching for it. Keep the intended direction.
+    if (p.swimming) {
+      this.reachX = amount ? wx/speed : 0;
+      this.reachZ = amount ? wz/speed : 0;
+    }
     const dx = wx - p.vx, dz = wz - p.vz;
     const error = Math.hypot(dx,dz);
     let braking = dx*p.vx + dz*p.vz < -.01;
@@ -194,7 +200,7 @@ export class Legs {
     this.rise.v -= .23 * force;
     // A shoe can already be on tile while the hips are still over carpet.
     p.events.push({ type: 'step', left: f.side < 0, run: this.running > .4, force, stumble,
-      surface: f.target.surface, depth: f.target.depth });
+      x: f.plant.x, z: f.plant.z, surface: f.target.surface, depth: f.target.depth });
   }
 
   step(dt, p) {
@@ -205,7 +211,7 @@ export class Legs {
     // Small glances can be taken up by the neck and spine alone.
     const free = .36 * (1 - unit(p.speed/2));
     this.twist.drive(dt, yaw + turn - clamp(turn,-free,free), 14, .91);
-    const onFoot = p.grounded && !p.swimming;
+    const onFoot = p.grounded && !p.swimming && !p.climb;
     if (!onFoot) {
       this.swing = null;
       this.support = 0;
@@ -277,7 +283,7 @@ export class Legs {
     } else this.rise.drive(dt, -extension, 28, .77);
     this.rise.x = clamp(this.rise.x, -.135, .045);
     offset(this.pelvis, p, this.twist.x, side, .934 + this.rise.x, 0);
-    this.pelvis.y += p.camFeet - p.y + p.bob;
+    this.pelvis.y += p.camFeet - p.y + p.bob - p.jump.crouch - .54*p.haul;
     const stand = this.pelvis.y;
     // A fixed ankle limits pelvis height. Solve both constraints before
     // bending either knee. If a stair has put the old support entirely

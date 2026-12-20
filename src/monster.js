@@ -16,7 +16,7 @@
 // cannot reach a head under water. If you go under while it hunts you, it comes over the water
 // above you and waits there, low over the surface, following you wherever you swim, and it does
 // not tire, lose you or give up while it waits (the one exception to the rules above). Come up
-// within its reach and it has you; stay down and you drown.
+// within its reach and it has you. Stay down and it keeps waiting.
 import * as THREE from 'three';
 import { CELL } from './worldgen.js';
 import { wade } from './genlib.js';

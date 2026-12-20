@@ -2,7 +2,8 @@
 // window.__DEVTOOLS in the page). Nothing here is part of the game.
 //   M        see the creature (body and every leg bone) and the exits through walls
 //   C        noclip: fly through anything (move keys along the view, space up, X down, shift fast); no fog
-// M and C go by the letter typed (so M is M on an AZERTY keyboard too); the rest by key position.
+//   V        clean view: the scene before the camcorder, tape and deck
+// M, C and V go by the letter typed (so M is M on an AZERTY keyboard too); the rest by key position.
 //   ← / →    previous / next level
 import * as THREE from 'three';
 
@@ -10,8 +11,22 @@ const FLY = 9, FAST = 30;
 
 export class DevTools {
   constructor(g) {
-    this.g = g;               // { player, chunks, monster, camera, renderer, state, levels, loadLevel, exits, tp }
-    this.xray = false; this.noclip = false;
+    this.g = g;               // { player, chunks, monster, camera, renderer, post, state, levels, loadLevel, tp }
+    this.xray = false; this.noclip = false; this.clean = false;
+    // Inspect the resolved HDR scene at native resolution. Compress bright
+    // fixtures and convert linear light to the display colour space.
+    this.preview = new THREE.ShaderMaterial({
+      uniforms: { tScene: { value: g.post.rtScene.texture } },
+      depthWrite: false, depthTest: false,
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy,0.,1.); }`,
+      fragmentShader: `
+        uniform sampler2D tScene; varying vec2 vUv;
+        void main(){
+          vec3 c = texture2D(tScene,vUv).rgb;
+          gl_FragColor = vec4(c/(1.+c),1.);
+          #include <colorspace_fragment>
+        }`,
+    });
     this.scene = new THREE.Scene();
     const mat = (c) => new THREE.LineBasicMaterial({ color: c, depthTest: false, depthWrite: false, transparent: true });
     // the creature: a ring round its body and a polyline down each leg
@@ -44,7 +59,8 @@ export class DevTools {
   key(e) {
     const g = this.g, st = g.state;
     const k = (e.key || '').toLowerCase();
-    if (e.repeat && (k === 'm' || k === 'c' || e.code === 'ArrowLeft' || e.code === 'ArrowRight')) return true;
+    if (e.repeat && (k === 'm' || k === 'c' || k === 'v' || e.code === 'ArrowLeft' || e.code === 'ArrowRight')) return true;
+    if (k === 'v') { this.clean = !this.clean; g.post.cut(); this.hudT = 0; return true; }
     if (k === 'm') { this.xray = !this.xray; return true; }
     if (k === 'c') { this.setNoclip(!this.noclip); return true; }
     if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
@@ -106,7 +122,7 @@ export class DevTools {
     if (this.hudT <= 0) {
       this.hudT = 0.25;
       const e = exitList[0];
-      this.hud.textContent = `debug  level ${g.state.level}  seed ${g.seed()}  ${this.xray ? 'XRAY' : 'xray'}[M]  ${this.noclip ? 'NOCLIP' : 'noclip'}[C]  level[←/→]` +
+      this.hud.textContent = `debug  level ${g.state.level}  seed ${g.seed()}  ${this.xray ? 'XRAY' : 'xray'}[M]  ${this.noclip ? 'NOCLIP' : 'noclip'}[C]  ${this.clean ? 'CLEAN' : 'clean'}[V]  level[←/→]` +
         `\ncreature ${m.state}${m.active ? ' ' + Math.hypot(m.x - g.player.x, m.z - g.player.z).toFixed(0) + ' m' : ''}` +
         (e ? `  exit ${Math.hypot(e.x - g.player.x, e.z - g.player.z).toFixed(0)} m` : '');
     }

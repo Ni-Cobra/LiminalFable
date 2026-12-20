@@ -2,6 +2,7 @@
 // -> contact shading, camera exposure and shutter -> tape -> display.
 import * as THREE from 'three';
 import { METER, PICKUP, RECORD } from './tape.js';
+import { WIDTH as GLASS_W, HEIGHT as GLASS_H } from './lens-water.js';
 
 const VS = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
@@ -114,6 +115,8 @@ export class Post {
       },
       vertexShader: VS, fragmentShader: METER, depthTest: false, depthWrite: false,
     });
+    const glass = new THREE.DataTexture(new Uint8Array(2*GLASS_W*GLASS_H), GLASS_W, GLASS_H, THREE.RGFormat);
+    glass.minFilter = glass.magFilter = THREE.LinearFilter;
     this.final = new THREE.ShaderMaterial({
       uniforms: {
         tDepth: this.occlusion.uniforms.tDepth, uView: this.occlusion.uniforms.uView,
@@ -123,9 +126,10 @@ export class Post {
         tOcclusion: { value: this.rtContact.texture },
         tMap: { value: null }, tBloom: { value: null }, uTime: { value: 0 }, uExposure: { value: 1 },
         uNoise: { value: 0.033 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uBloom: { value: 0.6 },
-        uUnder: { value: 0 }, uUnderCol: { value: new THREE.Vector3(0.35, 0.8, 0.85) },
+        uWet: { value: 0 }, uWash: { value: 0 }, uUnder: { value: 0 }, uUnderCol: { value: new THREE.Vector3(0.35, 0.8, 0.85) },
+        tGlass: { value: glass }, uSheet: { value: 0 }, uDropSeed: { value: 0 }, uMist: { value: 0 },
         uFear: { value: new THREE.Vector2(0, 0) },   // x: being chased, y: how dark the picture goes right now
-        uBreath: { value: 0 },   // out of breath under water: how dark the picture goes right now (1 and over: black)
+        uFade: { value: 0 },     // signed transition, negative to black and positive to white
         uMilk: { value: 0 },     // down in the white of the baths' way out: the water there is not green
         tStamp: { value: null }, // the camcorder's clock, written into the picture (osd.js)
       },
@@ -141,7 +145,7 @@ export class Post {
         uniform sampler2D tField;
         uniform float uShutter, uField, uNoise, uMemory;
         ${PICKUP}
-        uniform float uBreath; uniform float uMilk;
+        uniform float uFade, uMilk;
         uniform sampler2D tStamp;
         varying vec2 vUv;
         uniform sampler2D tOcclusion;
@@ -153,7 +157,7 @@ export class Post {
         }
         // Reproject with the resolved depth: a door jamb passing the lens
         // smears much more than the far wall. Bound the shutter on fast pans.
-        vec3 shutter(vec2 uv, float focus) {
+        vec3 shutter(vec2 uv, float focus, float water) {
           float z = texture2D(tDepth,uv).r;
           vec4 old = uPrevious * vec4(vec3(uv,z) * 2. - 1., 1.);
           vec2 sweep = (uv - (.5 * old.xy / max(.01, old.w) + .5)) * uShutter;
@@ -168,7 +172,8 @@ export class Post {
           // wide open, so a near wall or a far room goes visibly soft
           // while the motor finds them.
           float error = abs((uView.w-z)/uView.z - focus);
-          vec2 aperture = uSample * (.5 + min(9., error * 5.5));
+          // A bead touching the front element is far inside close focus.
+          vec2 aperture = uSample * (.5 + min(9., error * 5.5) + 5.5*water);
           float spin = 6.283 * fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))));
           vec3 c = vec3(0.);
           for (int i = 0; i < 12; i++) {
@@ -185,6 +190,52 @@ export class Post {
           for (int i = 0; i < 16; i++) s += max(texture2D(tBloom, vec2(uv.x, (float(i) + .5) / 16.)).rgb - 1.1, 0.);
           return s * vec3(.9, .85, 1.) * .016;
         }
+        // The thickness and local slope of the film determine how far
+        // the rays bend. This happens before the clock goes on the tape.
+        uniform sampler2D tGlass;
+        uniform float uWet, uWash, uSheet, uDropSeed, uMist;
+        float glassNoise(vec2 p) {
+          vec2 f = fract(p);
+          f = f*f*(3.-2.*f);
+          float id = dot(floor(p),vec2(.06711056,.00583715));
+          vec4 n = fract(52.982*fract(id+vec4(0.,.06711056,.00583715,.07294771)));
+          return mix(mix(n.x,n.y,f.x),mix(n.z,n.w,f.x),f.y);
+        }
+        vec4 wetLens(vec2 uv) {
+          vec2 px = 1.15 / vec2(textureSize(tGlass,0));
+          vec2 glass = texture2D(tGlass,uv).rg;
+          float h = glass.r;
+          float l = texture2D(tGlass,uv-vec2(px.x,0.)).r;
+          float r = texture2D(tGlass,uv+vec2(px.x,0.)).r;
+          float b = texture2D(tGlass,uv-vec2(0.,px.y)).r;
+          float t = texture2D(tGlass,uv+vec2(0.,px.y)).r;
+          vec2 slope = vec2(r-l,t-b)*4.7;
+          float wet = smoothstep(.001,.095,.48*h+.13*(l+r+t+b));
+          vec2 q = uv*vec2(1.33,1.) + uDropSeed;
+          float mist = 0.;
+          if (uMist > 0.) {
+            // Condensation scatters light, especially at the cold edges.
+            // Keep its fine grain fixed on the glass between exposures.
+            float cloud = .66*glassNoise(q*4.)+.34*glassNoise(q*17.);
+            float dew = glassNoise(q*211.);
+            float edge = smoothstep(.16,.65,length((uv-.5)*vec2(1.33,1.)));
+            mist = uMist*smoothstep(.2,.94,cloud+.42*edge)*(.36+.64*dew);
+            mist *= (1.-.7*smoothstep(.02,.8,glass.g))*(1.-.6*wet);
+            slope += mist*.12*(vec2(dew,glassNoise(q.yx*236.))-.5);
+          }
+          if (uSheet > 0.) {
+            // The top clears first. Narrow fingers of water hang on
+            // longer, leaving beads and their paths on the glass.
+            vec2 p = q + vec2(0.,1.3*(1.-uSheet));
+            float edge = 1.53*uSheet-.28+.38*(glassNoise(p*vec2(14.,1.))-.5)
+                       + .18*(glassNoise(p*vec2(41.,3.))-.5);
+            float film = smoothstep(-.06,.08,edge-uv.y)*sqrt(uSheet);
+            vec2 folds = vec2(glassNoise(p*vec2(15.,6.)),glassNoise(p.yx*vec2(8.,13.)));
+            slope += film*(folds-.5)*1.58;
+            wet = max(wet,film);
+          }
+          return vec4(slope,wet,mist);
+        }
         // Video transfer with a black clamp, highlight knee, then clipping.
         vec3 video(vec3 x) {
           x = max(vec3(0.), (x - .004) * 1.65);
@@ -193,13 +244,25 @@ export class Post {
         }
         void main(){
           vec2 uv = vUv;
+          vec4 wet = vec4(0.);
+          if (uWet > 0.) {
+            wet = wetLens(uv);
+            uv += wet.xy*vec2(.034,.045);
+          }
+          // A fast entry sweeps a turbulent sheet up the front glass
+          // before the air clears and the lens is wholly under water.
+          if (uWash > 0.) {
+            vec2 p = uv + vec2(0.,uWash*1.35);
+            vec2 film = sin(p.yx*19.+2.6*sin(p*22.+sin(p.yx*47.)));
+            uv += uWash*(.032*film + .008*sin(p*84.+film*4.));
+          }
           uv += uUnder * vec2(sin(uv.y * 24.0 + uTime * 2.3), cos(uv.x * 19.0 + uTime * 1.9)) * 0.004;
           vec2 d = uv - 0.5;
           float r2 = dot(d, d);
           vec4 meter = texture2D(tMeter,vec2(.25,.5));
           // (the picture breathes in and out a little as the lens focuses)
           uv += d * (.066*r2 - .034 - .005*meter.a);
-          vec3 c = shutter(uv, meter.a);
+          vec3 c = shutter(uv, meter.a, wet.z+wet.w*1.6);
           if (uFear.x > .01) {
             vec2 off = d * r2 * .03 * uFear.x;
             c.rb = mix(c.rb, vec2(texture2D(tMap,uv-off).r, texture2D(tMap,uv+off).b), .7);
@@ -207,6 +270,20 @@ export class Post {
           vec3 b = texture2D(tBloom, uv).rgb;
           c *= contact(uv);
           c += b * uBloom + smear(uv);
+          if (wet.w > 0.) {
+            vec3 haze = .5*(texture2D(tBloom,uv*.86+.07).rgb+b);
+            c = mix(c,c*.68+vec3(.043,.051,.054)+haze*.7,wet.w);
+          }
+          if (wet.z > 0.) {
+            // A soft reflection of the room in each curved rim.
+            vec2 n = wet.xy;
+            vec2 ray = clamp(vUv - n*vec2(.34,.45),.002,.998);
+            vec3 light = texture2D(tMap,ray).rgb + texture2D(tBloom,ray).rgb;
+            float rim = min(1.,dot(n,n));
+            float glint = pow(max(0.,dot(normalize(vec3(n,.6)),vec3(.3,-.74,.6))),12.);
+            c *= 1.-.2*rim;
+            c += wet.z * ((.04+.22*rim)*light + (.066+.26*light)*glint);
+          }
           // (under water everything goes green, but a light too bright to look at stays white)
           float hot = smoothstep(1.5, 4.0, max(c.r, max(c.g, c.b)));
           c = mix(c, c * uUnderCol * 1.2 + uUnderCol * 0.03, uUnder * (1.0 - uMilk) * (1.0 - hot));
@@ -216,9 +293,10 @@ export class Post {
           c = pickup(c * uExposure) * uTint * exp2(vec3(meter.r,0.,meter.g) + meter.b);
           // running for your life, the picture goes in and out: dark from the edges in, in waves
           c *= 1.0 - uFear.y * mix(0.45, 1.0, smoothstep(0.0, 0.42, r2 * 1.6));
-          // holding your breath too long: it closes in from the edges with every pulse, and at the end it is all black
-          c *= 1.0 - min(1.0, uBreath * mix(0.7, 1.35, smoothstep(0.0, 0.5, r2 * 1.8)));
           c = video(c);
+          // The camera fader acts on the video signal. Even at full
+          // white the clock and the tape's line noise still come through.
+          c = mix(c, vec3(.96,.96,.945)*step(0.,uFade), abs(uFade));
           // The camcorder writes its clock into the picture before it goes to tape.
           vec2 stamp = texture2D(tStamp, vUv).rg;
           c = mix(c, vec3(.03), stamp.g * .8);
@@ -245,14 +323,13 @@ export class Post {
     });
     // The deck that plays the tape back lays its own words over it (osd.js).
     this.display = new THREE.ShaderMaterial({
-      uniforms: { tMap: { value: this.tape.texture }, uBreath: this.final.uniforms.uBreath, tOsd: { value: null } },
+      uniforms: { tMap: { value: this.tape.texture }, tOsd: { value: null } },
       vertexShader: VS, depthTest: false, depthWrite: false,
       fragmentShader: /* glsl */ `
         varying vec2 vUv;
         uniform sampler2D tMap, tOsd;
-        uniform float uBreath;
         void main() {
-          vec3 rgb = texture2D(tMap,vUv).rgb * (1. - smoothstep(1.,1.4,uBreath));
+          vec3 rgb = texture2D(tMap,vUv).rgb;
           vec2 osd = texture2D(tOsd, vUv).rg;
           rgb = mix(rgb, vec3(.01), osd.g * .75);
           rgb = mix(rgb, vec3(.9, .94, .96), osd.r);
@@ -361,11 +438,16 @@ export class Post {
     this.r.setRenderTarget(target);
     this.r.render(this.scene, this.cam);
   }
-  render(scene, camera, time) {
+  render(scene, camera, time, preview = null) {
     const r = this.r;
     this.reflection?.render(r, scene, camera, this.rtScene.width, this.rtScene.height);
     r.setRenderTarget(this.rtScene);
     r.render(scene, camera);
+    if (preview) {
+      this.slip = this.lost = 0;
+      this.pass(preview, null);
+      return;
+    }
     this.bright.uniforms.tMap.value = this.rtScene.texture;
     this.pass(this.bright, this.rtA);
     for (let i = 0; i < 2; i++) {
@@ -376,6 +458,14 @@ export class Post {
       this.pass(this.blur, this.rtA);
     }
     const u = this.final.uniforms;
+    if (u.uWet.value > 0.) {
+      const texture = u.tGlass.value;
+      this.glass.paint(texture.image.data);
+      texture.needsUpdate = true;
+      u.uSheet.value = this.glass.sheet;
+      u.uMist.value = this.glass.mist;
+      u.uDropSeed.value = this.glass.seed;
+    }
     const a = camera.projectionMatrix.elements;
     this.occlusion.uniforms.uView.value.set(1/a[0], 1/a[5], camera.near * camera.far / (camera.far-camera.near), camera.far / (camera.far-camera.near));
     this.pass(this.occlusion, this.rtContact);

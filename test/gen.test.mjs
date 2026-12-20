@@ -9,12 +9,11 @@
 // swimmer's head, or a body swimming back up could be held under.
 import { World, LEVELS, B, STEP, PIT_DEPTH, NOWATER } from '../src/worldgen.js';
 import { SWIM, CLIMB, support } from '../src/genlib.js';
-import { Player, BREATH } from '../src/player.js';
+import { Player } from '../src/player.js';
 import { Cells } from './lib/cells.mjs';
 
 // The level 1 exit is a pool with the light at the bottom: someone who lets go of Space at its
-// surface and just sinks must get to the end of it (World.exitProgress done) on one breath, before
-// the picture even starts to go (BREATH[0]). Returns the breath it took, or an error.
+// surface should reach the bottom promptly. Check the duration of the descent.
 function diveExit(w, e) {
   const p = new Player(new Cells(w)), DT = 1 / 60;
   p.spawn({ x: e.x + 0.1, z: e.z + 0.1, y: e.y - SWIM, yaw: 0, falling: false });
@@ -26,8 +25,7 @@ function diveExit(w, e) {
     p.update(DT, keys);
     const pr = w.exitProgress(e, p.x, p.y, p.z);
     fade = Math.max(fade, pr.fade);
-    if (pr.done) return p.held < BREATH[0] ? { held: p.held } : { err: `took ${p.held.toFixed(1)} s of breath` };
-    if (p.held >= BREATH[1]) return { err: 'drowned on the way down' };
+    if (pr.done) return p.held < 10 ? { held: p.held } : { err: `descent took ${p.held.toFixed(1)} s` };
   }
   return { err: `never got there (fade ${fade.toFixed(2)}, stopped at ${(e.y - p.y).toFixed(1)} m under)` };
 }
@@ -218,7 +216,7 @@ if (args[0] === 'dump') {
         n++;
         if (d.err) { bad++; console.log(`seed ${seed} L1 exit ${x.bi},${x.bj}: ${d.err}`); } else worst = Math.max(worst, d.held);
       }
-      dive = `, ${n} exit pools dived, worst ${worst.toFixed(1)} s of breath`;
+      dive = `, ${n} exit pools dived, worst ${worst.toFixed(1)} s under water`;
     }
     console.log(`seed ${seed} L${level}: ${seen.size} zones in ${(performance.now() - t0).toFixed(0)}ms, reachable ${(100 * reach / open).toFixed(1)}%${w.cfg.layers ? ` (${(100 * reach2 / reach).toFixed(0)}% of it upstairs)` : ''}, start->nearest exit ${Math.min(...e).toFixed(0)}m${dive}`, JSON.stringify(counts));
   }

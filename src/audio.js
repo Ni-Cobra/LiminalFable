@@ -4,8 +4,7 @@
 // from the stair, a motor from the escalator, the tune from the house).
 // The thing that hunts you has its own voice (voice.js); what is here of it is your own breath,
 // panting right at the mic while it is after you.
-// Under water everything is muffled except your own body: bubbles, your pulse in your ears, your
-// throat when the breath runs out (the `body` bus, which goes round the muffling).
+// The dive and bubbles reach you directly through the body bus, bypassing the muffling.
 // All of it is heard as the tape kept it: the camcorder's auto level, then the tape and the deck
 // (recording.js).
 
@@ -319,6 +318,7 @@ export class GameAudio {
   }
   handling(dt, rig, player) {
     if (!this.ctx || this.dead || this.ended) return;
+    if (rig.rest?.hold === 1) { this.quietHands(); return; }
     const now = this.ctx.currentTime;
     const { turn, brake, gait, effort, impact } = rig;
     const pull = Math.min(1, rig.rub + .48 * turn + .38 * brake);
@@ -403,6 +403,30 @@ export class GameAudio {
     this.tone({ f: 110, f2: 55, a: 0.02, d: 0.35, peak: 0.1 * k, send: 0.4 });
     for (let i = 0; i < 4; i++) this.tone({ f: 700 + Math.random() * 1200, f2: 450, ft: 0.06, a: 0.003, d: 0.06, peak: 0.01 * k, pan: Math.random() - 0.5, send: 0.9, delay: 0.2 + Math.random() * 0.6 });
   }
+  // The recorder itself touches the tile. The shell knock couples
+  // straight into the mic, with a smaller latch rattle on the rebound.
+  setDown() {
+    this.burst({ dest: this.master, brown: true, f: 420, f2: 90, a: .002, d: .23, peak: .33 });
+    this.tone({ f: 345, f2: 156, a: .001, d: .105, peak: .14, send: .55 });
+    for (const delay of [.006, .029, .054]) this.burst({ dest: this.master, type: 'bandpass',
+      f: 2450, f2: 1250, q: 1.8, a: .001, d: .055, peak: .135*Math.exp(-32*delay), delay });
+    // Heave a knee onto the edge while the case is still on the floor.
+    this.burst({ f: 390, f2: 160, a: .016, d: .3, peak: .12, delay: .39, send: .48 });
+    this.burst({ type: 'bandpass', f: 610, f2: 1050, a: .08, d: .44, peak: .054, delay: .16 });
+  }
+  pickUp({ lag, slip, slipAt }) {
+    this.burst({ dest: this.master, type: 'bandpass', f: 1430, f2: 450, a: .03, d: .16, peak: .055 });
+    // The second hand catches the weight. A slipping grip squeaks
+    // against the plastic right as the lens dips.
+    this.burst({ dest: this.master, brown: true, f: 150, f2: 360, a: .018, d: .24, peak: .17, delay: lag });
+    if (slip > 0) this.burst({ dest: this.master, type: 'bandpass', f: 1230, f2: 620, q: 1.5,
+      a: .012, d: .11, peak: .085*slip, delay: slipAt });
+    this.breath(true);
+  }
+  kick() {
+    this.burst({ type: 'bandpass', f: 260, f2: 660, a: .012, d: .32, peak: .09, send: .58 });
+    this.burst({ type: 'highpass', f: 1700, f2: 3100, a: .055, d: .5, peak: .038, delay: .034, send: .72 });
+  }
   // hauling yourself out: a sheet of water runs off you, then it drips for a while
   climbOut() {
     this.burst({ type: 'bandpass', f: 700, f2: 1800, q: 0.6, a: 0.05, d: 0.9, peak: 0.065, send: 0.6 });
@@ -438,25 +462,6 @@ export class GameAudio {
       this.tone({ dest: this.body, f, f2: f * (1.3 + Math.random() * 0.5), ft: 0.04 + Math.random() * 0.04, a: 0.003, d: 0.05 + Math.random() * 0.06, peak: 0.02 + Math.random() * 0.03, delay: t });
       t += 0.03 + Math.random() * 0.12;
     }
-  }
-  // the breath running out (k: 0..1, how near the end): your pulse in your ears; then your throat
-  // clenching against the water, and air getting away from you
-  strain(k) {
-    if (!this.ctx) return;
-    const b = this.body;
-    this.tone({ dest: b, f: 52, f2: 34, a: 0.01, d: 0.16, peak: 0.22 + 0.33 * k });
-    this.burst({ dest: b, brown: true, f: 140, a: 0.008, d: 0.12, peak: 0.1 + 0.2 * k });
-    if (k > 0.35 && Math.random() < 0.3 + k * 0.5) this.tone({ dest: b, type: 'sawtooth', f: 95 + Math.random() * 40, f2: 80, a: 0.03, d: 0.12 + k * 0.15, peak: 0.02 + 0.04 * k, lp: 420, delay: 0.12 });
-    if (k > 0.55 && Math.random() < k * 0.6) this.bubbles(1 + Math.floor(Math.random() * 3 * k), 0, 0.2);
-  }
-  // the last of it: you breathe in, and it is water
-  drown() {
-    if (!this.ctx) return;
-    const b = this.body;
-    this.bubbles(10 + Math.floor(Math.random() * 6), 0, 0);
-    this.burst({ dest: b, brown: true, f: 600, f2: 150, a: 0.02, d: 0.5, peak: 0.42 });
-    this.tone({ dest: b, type: 'sawtooth', f: 140, f2: 60, a: 0.01, d: 0.35, peak: 0.07, lp: 600 });
-    this.tone({ dest: b, f: 60, f2: 30, a: 0.005, d: 0.4, peak: 0.45 });
   }
   tick(near) {
     this.burst({ type: 'bandpass', f: 3800 + Math.random() * 2500, q: 2, a: 0.001, d: 0.03, peak: 0.07 * near, pan: Math.random() - 0.5, send: 0.2 });

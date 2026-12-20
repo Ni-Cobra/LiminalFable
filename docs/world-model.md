@@ -74,6 +74,29 @@ bathroom tile, kitchen lino and concrete) and paints 9 as pebbledash, since it h
 dark layer.
 
 
+## Water surface
+
+The cell's `wat` stays the reference for collision, submersion, navigation, reflections and
+the exit. `water.js` follows the player with a 12 m square patch of the active waterline.
+Its 144×144 samples advance at 60 Hz with a damped wave equation. Ripples reflect at
+dry cells and different waterlines. The outer margin absorbs them, and moving the patch
+copies the overlapping rows in world coordinates. The patch sleeps after five quiet seconds.
+
+The water and tile shaders sample the same texture of slopes, height and foam for surface
+displacement, reflections and the distortion of submerged tiles. Impact speed controls a
+short-lived sheet of water and spray. Smaller impacts around the rim break up the first
+wave. A hard plunge carries air down with the swimmer.
+It escapes in a trail of bubbles that lose their downward momentum and rise past the lens.
+Up to 384 drops and bubbles share an instanced mesh. Larger drops disturb the surface
+again when they land.
+
+At swimming depth the chest pushes a bow wave ahead and the hips leave a trough behind.
+The wave solver samples this wake every 15 cm along the swimmer's path on its own clock.
+Each arm catches water 75 cm ahead, sweeps out and pulls back over 0.32 s. The hands
+and the final kick disturb the water separately during a climb. Steep crests and direct
+impacts produce foam. Each 60 Hz step carries it down the local slope and lets some air
+escape. The shader breaks up the remaining foam into smaller streaks and patches.
+
 ## Lighting and distance
 
 - Lighting is baked per block from fixtures within 13 m; there are no runtime lights. Brightness
