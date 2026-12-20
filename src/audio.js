@@ -5,8 +5,11 @@
 // The thing that hunts you has its own voice (voice.js); what is here of it is your own pulse.
 // Under water everything is muffled except your own body: bubbles, your pulse in your ears, your
 // throat when the breath runs out (the `body` bus, which goes round the muffling).
+// All of it is heard as the tape kept it: the camcorder's auto level, then the tape and the deck
+// (recording.js).
 
 import { footfall, SHOE_RATE } from './footsteps.js';
+import { Tape, Mic, alcStep } from './recording.js';
 
 // The mall's PA, somewhere far above: a slow, soft progression on an electric piano over a pad
 // (F major, with the minor iv where it should resolve), now and then a few notes of a tune. MIDI
@@ -24,9 +27,10 @@ export class GameAudio {
     this.ctx = null; this.level = -1; this.pending = null;
     this.amb = null; this.t = 0;
     this.nextEvent = 8; this.nextDrip = 2; this.nextTune = 45; this.clack = 0; this.nextHome = 1;
-    this.tunePan = Math.random() * 1.6 - 0.8;
+    this.tuneFront = Math.random() * 2 - 1;   // the far-off tune is always somewhere off that way
     this.flickWas = 1; this.ended = false; this.dead = false;
     this.hbT = 0; this.hbLevel = 0; this.pulse = 0; this.hiss = null;
+    this.alc = { g: 1, hold: 0 }; this.paused = false;
   }
   start() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
@@ -45,9 +49,14 @@ export class GameAudio {
     const top = ctx.createBiquadFilter(); top.type = 'lowpass'; top.frequency.value = 9700; top.Q.value = -3;
     const preamp = ctx.createWaveShaper();
     preamp.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i - 512) / 400) / 1.28);
+    // the camcorder's auto level rides this gain from what the mic hears (record())
     this.mic = ctx.createGain();
     this.master.connect(low).connect(presence).connect(top).connect(this.mic).connect(preamp).connect(this.muffle);
-    this.muffle.connect(comp); comp.connect(ctx.destination);
+    this.ear = ctx.createAnalyser(); this.ear.fftSize = 2048; this.earBuf = new Float32Array(2048);
+    top.connect(this.ear);
+    // and everything goes onto the tape, and comes back off it
+    this.tape = new Tape(ctx);
+    this.muffle.connect(comp); comp.connect(this.tape.input); this.tape.output.connect(ctx.destination);
     // your own body (under water): close, dull, and not behind the water the way the rest is
     this.body = ctx.createGain();
     const blp = ctx.createBiquadFilter(); blp.type = 'lowpass'; blp.frequency.value = 1400; blp.Q.value = 0.5;
@@ -81,10 +90,11 @@ export class GameAudio {
     this.master.gain.setTargetAtTime(0.9, ctx.currentTime, 0.8);
     if (this.pending !== null) this.setLevel(this.pending);
   }
+  // one channel: the room reaches one mic (two decorrelated channels would lose 3 dB in the mono mix)
   makeIR(len, pow, bright) {
     const ctx = this.ctx, sr = ctx.sampleRate, n = Math.floor(len * sr);
-    const buf = ctx.createBuffer(2, n, sr);
-    for (let ch = 0; ch < 2; ch++) {
+    const buf = ctx.createBuffer(1, n, sr);
+    for (let ch = 0; ch < 1; ch++) {
       const d = buf.getChannelData(ch);
       let lp = 0;
       for (let i = 0; i < n; i++) {
@@ -130,12 +140,11 @@ export class GameAudio {
     const rs = ctx.createGain(); rs.gain.value = 1; rs.connect(this.send);
     const A = (this.amb = { out, srcs: [], rs });
     const keep = (h) => { A.srcs.push(h.src); return h; };
-    const pan = () => (ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain());
-    // exit cue bus
+    // exit cue bus, heard through the mic from wherever the exit is (update() aims it)
     A.cue = ctx.createGain(); A.cue.gain.value = 0;
-    A.cuePan = pan();
-    A.cue.connect(A.cuePan); A.cuePan.connect(out);
-    const cueSend = ctx.createGain(); cueSend.gain.value = [0.5, 1.1, 0.9, 0.7][level]; A.cuePan.connect(cueSend); cueSend.connect(rs);
+    A.cueMic = new Mic(ctx);
+    A.cue.connect(A.cueMic.input); A.cueMic.output.connect(out);
+    const cueSend = ctx.createGain(); cueSend.gain.value = [0.5, 1.1, 0.9, 0.7][level]; A.cueMic.output.connect(cueSend); cueSend.connect(rs);
     // failing tube buzz
     A.buzz = ctx.createGain(); A.buzz.gain.value = 0;
     const bz = ctx.createBiquadFilter(); bz.type = 'bandpass'; bz.frequency.value = 2100; bz.Q.value = 2.5;
@@ -227,10 +236,10 @@ export class GameAudio {
       const cricket = (f, rate, slow, where) => {
         const fast = ctx.createGain(); fast.gain.value = 0.5; keep(this.osc('square', rate, 0.5, fast.gain));
         const gate = ctx.createGain(); gate.gain.value = 0.5; keep(this.osc('square', slow, 0.5, gate.gain));
-        const p = pan(); if (p.pan) p.pan.value = where;
+        const p = ctx.createGain(); p.gain.value = where;   // (how near: they are all round, not anywhere)
         keep(this.osc('sine', f, 0.0028, fast)); fast.connect(gate); gate.connect(p); p.connect(air);
       };
-      cricket(4350, 15.5, 0.43, -0.7); cricket(4720, 13.2, 0.29, 0.6); cricket(3980, 17, 0.19, 0.1);
+      cricket(4350, 15.5, 0.43, 0.6); cricket(4720, 13.2, 0.29, 0.65); cricket(3980, 17, 0.19, 0.9);
       // street lights: a ballast buzz that follows them
       A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
       const bl = ctx.createBiquadFilter(); bl.type = 'lowpass'; bl.frequency.value = 800; bl.connect(A.hum);
@@ -245,13 +254,16 @@ export class GameAudio {
     }
   }
   // ------------------------------------------------------------------ one-shots
-  out(pan, dry, send) {
-    const ctx = this.ctx;
-    const p = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
-    if (p.pan) p.pan.value = Math.max(-1, Math.min(1, pan));
-    const d = ctx.createGain(); d.gain.value = dry; p.connect(d); d.connect(this.dry);
-    const s = ctx.createGain(); s.gain.value = send; p.connect(s); s.connect(this.send);
-    return p;
+  // Where a one-shot comes from, as the mic hears it: o.front (the cosine off the lens) and o.off
+  // (how much that matters) when it has a place. A sound that only says left or right (o.pan) is
+  // somewhere off to that side, ahead or behind. Returns the node to feed.
+  out(o) {
+    const ctx = this.ctx, m = new Mic(ctx), pan = Math.max(-1, Math.min(1, o.pan || 0));
+    if (o.front !== undefined) m.aim(o.front, o.off ?? 1);
+    else m.aim((Math.random() < 0.5 ? -1 : 1) * Math.sqrt(1 - pan * pan), Math.min(1, Math.abs(pan) * 1.5));
+    const d = ctx.createGain(); d.gain.value = o.dry ?? 1; m.output.connect(d); d.connect(this.dry);
+    const s = ctx.createGain(); s.gain.value = o.send ?? 0.3; m.output.connect(s); s.connect(this.send);
+    return m.input;
   }
   burst(o) {
     if (!this.ctx) return;
@@ -263,7 +275,7 @@ export class GameAudio {
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.peak), t + o.a);
     g.gain.exponentialRampToValueAtTime(0.0001, t + o.a + o.d);
-    src.connect(f); f.connect(g); g.connect(o.dest || this.out(o.pan || 0, o.dry ?? 1, o.send ?? 0.3));
+    src.connect(f); f.connect(g); g.connect(o.dest || this.out(o));
     src.start(t, Math.random() * 2); src.stop(t + o.a + o.d + 0.05);
   }
   tone(o) {
@@ -278,7 +290,7 @@ export class GameAudio {
     g.gain.exponentialRampToValueAtTime(0.0001, t + o.a + o.d);
     let head = g;
     if (o.lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.lp; g.connect(f); head = f; }
-    src.connect(g); head.connect(o.dest || this.out(o.pan || 0, o.dry ?? 1, o.send ?? 0.3));
+    src.connect(g); head.connect(o.dest || this.out(o));
     src.start(t); src.stop(t + o.a + o.d + 0.05);
   }
   // Do not leave a rub or a breath hanging when simulation stops.
@@ -291,11 +303,6 @@ export class GameAudio {
     if (!this.ctx || this.dead || this.ended) return;
     const now = this.ctx.currentTime;
     const { turn, brake, gait, effort, impact } = rig;
-    const motion = Math.min(1, .52 * gait + .3 * effort + turn + brake * .45);
-    // Auto level slowly opens the room up when you hold still. The
-    // compressor after the mic catches loud sounds independently.
-    const gain = 1.15 - .31 * motion;
-    this.mic.gain.setTargetAtTime(gain, now, gain < this.mic.gain.value ? .065 : .82);
     const pull = Math.min(1, rig.rub + .48 * turn + .38 * brake);
     this.rub.gain.gain.setTargetAtTime(.052 * pull, now, .045);
     this.rub.filter.frequency.setTargetAtTime(92 + 72 * pull, now, .07);
@@ -328,7 +335,7 @@ export class GameAudio {
     const src = this.ctx.createBufferSource();
     src.buffer = this.ctx.createBuffer(1, SHOE_RATE * .4, SHOE_RATE);
     const send = footfall(src.buffer.getChannelData(0), kind, run, left, force * (1 - .88 * deep));
-    src.connect(this.out(pan, 1, send));
+    src.connect(this.out({ pan, dry: 1, send }));
     src.start();
     if (kind === 'water') {
       // The tile disappears under the splash as the water deepens.
@@ -519,7 +526,7 @@ export class GameAudio {
     const sc = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33];
     let i = 2 + Math.floor(Math.random() * 3), t = 0;
     const n = 14 + Math.floor(Math.random() * 12);
-    const o = dest ? { dest, peak: 0.13, lp: 2400, wow: 5 } : { pan: this.tunePan, dry: 0.12, send: 1.5, peak: 0.011, lp: 650, wow: 14 };
+    const o = dest ? { dest, peak: 0.13, lp: 2400, wow: 5 } : { front: this.tuneFront, off: 0.6, dry: 0.12, send: 1.5, peak: 0.011, lp: 650, wow: 14 };
     for (let k = 0; k < n; k++) {
       i = Math.max(0, Math.min(sc.length - 1, i + Math.floor(Math.random() * 5) - 2));
       const d = [0.45, 0.45, 0.9, 0.9, 1.35][Math.floor(Math.random() * 5)];
@@ -534,13 +541,14 @@ export class GameAudio {
     if (!this.ctx || !this.amb || this.ended || this.dead) return;
     const ctx = this.ctx, now = ctx.currentTime, A = this.amb;
     const set = (p, v, tc = 0.25) => p.setTargetAtTime(v, now, tc);
-    // exit cue: louder and more centred as you face / approach it
+    // exit cue: louder as you approach it, and full and clear when the camera faces it (the mic
+    // points where the lens does); close to it, it is all round you
     const cv = Math.max(0, 1 - s.exitDist / 60);
     const lv = this.level;
-    const cg = cv * cv * [0.8, 0.55, 0.6, 0.75][lv] * (s.exitFront < 0 ? 0.75 : 1);
-    const cp = Math.max(-1, Math.min(1, s.exitPan * Math.min(1, s.exitDist / 4)));
+    const cg = cv * cv * [0.8, 0.55, 0.6, 0.75][lv];
+    const near = Math.min(1, s.exitDist / 4);
     set(A.cue.gain, cg, 0.4);
-    if (A.cuePan.pan) set(A.cuePan.pan, cp, 0.15);
+    A.cueMic.aim(s.exitFront, near, now, 0.12);
     if (A.hum) set(A.hum.gain, 0.15 + 0.85 * s.lightAmt, 0.5);
     if (A.water) set(A.water.gain, 0.05 + 0.4 * s.waterNear + (s.swim ? 0.2 : 0), 0.6);   // in it, it laps round you
     set(A.buzz.gain, s.flickNear * (s.flick > 0.5 ? 0.012 : 0.0), 0.01);
@@ -568,8 +576,8 @@ export class GameAudio {
       if (this.clack <= 0) {
         this.clack = 0.43;
         if (cg > 0.004) {
-          this.burst({ type: 'bandpass', f: 1500, q: 3, a: 0.002, d: 0.05, peak: 0.22 * cg, pan: cp, send: 0.9 });
-          this.tone({ f: 94, f2: 68, a: 0.004, d: 0.09, peak: 0.3 * cg, pan: cp, send: 0.6 });
+          this.burst({ type: 'bandpass', f: 1500, q: 3, a: 0.002, d: 0.05, peak: 0.22 * cg, front: s.exitFront, off: near, send: 0.9 });
+          this.tone({ f: 94, f2: 68, a: 0.004, d: 0.09, peak: 0.3 * cg, front: s.exitFront, off: near, send: 0.6 });
         }
       }
     }
@@ -674,7 +682,7 @@ export class GameAudio {
     const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 1800;
     const g = ctx.createGain(); g.gain.value = 0;
     g.gain.setValueAtTime(0.05, now + 0.012); g.gain.exponentialRampToValueAtTime(0.004, now + 0.5);
-    src.connect(f); f.connect(g); g.connect(ctx.destination); src.start(now);
+    src.connect(f); f.connect(g); g.connect(this.tape.input); src.start(now);
     this.hiss = { src, g };
   }
   // the next tape starts
@@ -693,6 +701,7 @@ export class GameAudio {
   // paused: almost silent. hard: back at once, no fade
   suspend(on, hard = false) {
     if (!this.ctx || this.ended || this.dead) return;
+    this.paused = on; this.tape.pause(on);
     if (on) this.quietHands();
     const now = this.ctx.currentTime;
     for (const g of [this.master.gain, this.bodyOut.gain]) {
@@ -706,8 +715,23 @@ export class GameAudio {
     this.ended = true;
     const now = this.ctx.currentTime;
     this.muffle.frequency.setTargetAtTime(20000, now, 0.1);
-    if (this.amb) { this.amb.cue.gain.setTargetAtTime(0.5, now, 1.5); this.amb.cuePan.pan && this.amb.cuePan.pan.setTargetAtTime(0, now, 1); }
+    if (this.amb) { this.amb.cue.gain.setTargetAtTime(0.5, now, 1.5); this.amb.cueMic.aim(1, 0, now, 1); }
     this.master.gain.setTargetAtTime(0, now + 5, 3.5);
     this.bodyOut.gain.setTargetAtTime(0, now, 0.5);
+    this.tape.fade(now + 5, 3.5);
+  }
+  // Every frame, playing or not: the tape runs (slip: the picture's tracking slip, post.slip), and
+  // while the camcorder is recording its auto level listens to the mic and rides the gain. It holds
+  // while paused, caught or finished, or the silence would wind it all the way up.
+  record(dt, slip) {
+    if (!this.ctx) return;
+    this.tape.update(dt, slip);
+    if (this.paused || this.dead || this.ended || dt <= 0) return;
+    const b = this.earBuf;
+    this.ear.getFloatTimeDomainData(b);
+    let sum = 0;
+    for (let i = 0; i < b.length; i++) sum += b[i] * b[i];
+    this.heard = Math.sqrt(sum / b.length);   // RMS at the mic
+    this.mic.gain.setTargetAtTime(alcStep(this.alc, this.heard, dt), this.ctx.currentTime, 0.015);
   }
 }

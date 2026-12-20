@@ -245,7 +245,7 @@ export class Post {
           gl_FragColor = vec4(rgb, 1.);
         }`,
     });
-    this.paused = false;
+    this.paused = false; this.slip = 0;   // slip: the tracking slip's strength, for the sound
     this.glitch = { next: 20 + Math.random()*40, t: 0, length: 0, from: 0, to: 0, height: 20, peak: 0, jump: 0 };
   }
   cut() { this.lastTime = null; }
@@ -268,6 +268,7 @@ export class Post {
       centre = g.from + (g.to - g.from)*k; height = g.height;
       strength = g.peak * Math.sin(Math.PI*Math.min(1, k)) ** .5;
     }
+    this.slip = strength;
     if (this.paused) { centre = .72; strength = .85; height = 9; }
     u.uTrack.value.set(centre, strength, height);
     g.jump = Math.random() < dt*.25 ? (Math.random() < .5 ? -1 : 1) : 0;

@@ -85,6 +85,11 @@ Each level hides a rare way out. Listen for it. Pausing works, mostly.
 - `src/audio.js` synthesises ambience, swimming, distant events, the mall's music and exit cues.
   The microphone picks up the case, strap and operator as well as the room. `src/footsteps.js`
   synthesises heel and forefoot impacts, surface resonance and friction for each step.
+- `src/recording.js` is what the sound goes through after the microphone: a mic that hears
+  best where the lens points (the tape is mono, so you find a sound by turning the camera to it),
+  the camcorder's automatic level control, which pumps after anything loud and brings a quiet
+  room up, and a worn tape played back on a deck (saturation, wow and flutter, a narrow boxy
+  band, hiss and hum, dropouts, and a warble whenever the picture's tracking slips).
 - `src/monster.js`, `src/nav.js`, `src/voice.js` — the creature: a floating body that carries a
   darkness with it, whose twelve legs (up to 7 m) find their own footing on floors, walls and
   ceilings (procedural foot placement and IK), route finding through the air it can fly in, and

@@ -291,14 +291,14 @@ function finish() {
 // where a sound at (x, z) is, relative to the way the player faces
 function rel(x, z) {
   const dx = x - camera.position.x, dz = z - camera.position.z, d = Math.hypot(dx, dz) || 1;
-  return { d, pan: (dx * Math.cos(camera.rotation.y) - dz * Math.sin(camera.rotation.y)) / d, front: (-dx * Math.sin(camera.rotation.y) - dz * Math.cos(camera.rotation.y)) / d };
+  return { d, front: (-dx * Math.sin(camera.rotation.y) - dz * Math.cos(camera.rotation.y)) / d };   // front: cosine off the lens, for the mic
 }
 function monsterEvents() {
   for (const ev of monster.events) {
     if (ev.type === 'catch') { caught(); continue; }
     if (ev.type === 'tick') {
-      const r = rel(ev.x, ev.z), pan = r.pan * Math.min(1, r.d / 3);
-      voice.tick(pan, Math.max(0, 1 - r.d / 24), ev.v, ev.heavy, ev.wet);
+      const r = rel(ev.x, ev.z);
+      voice.tick({ front: r.front, off: Math.min(1, r.d / 3) }, Math.max(0, 1 - r.d / 24), ev.v, ev.heavy, ev.wet);
     } else if (ev.type === 'seen') { voice.scream(1, 1.2); flick.burst = 1.2; flick.next = 1.3; handheld.flinch(1); fear.jolt = Math.max(fear.jolt, 0.45); }
     else if (ev.type === 'gone') voice.hush();   // it gave up while you were not looking: it is just not there any more
   }
@@ -543,14 +543,14 @@ function frame(now) {
     const depth = state.level <= 1 ? Math.max(0, e.base - player.y) : 0;   // (down the pit, down to the light)
     audio.update(dt, {
       exitDist: Math.max(0, ex.d - depth * 0.5),
-      exitPan: source.pan, exitFront: source.front,
+      exitFront: source.front,
       lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear, music: sense.music,
       under, swim: player.swimming, fall: player.grounded ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
     });
   }
   {
     const r = monster.active ? rel(monster.x, monster.z) : { d: 99, pan: 0, front: 1 };
-    voice.update(dt, { on: monster.chasing && !monster.camping && playing, camp: monster.camping && playing, dist: r.d, pan: r.pan, front: r.front, los: monster.los });
+    voice.update(dt, { on: monster.chasing && !monster.camping && playing, camp: monster.camping && playing, dist: r.d, front: r.front, los: monster.los });
     audio.heartbeat(dt, monster.panic, monster.threat);
   }
 
@@ -566,6 +566,7 @@ function frame(now) {
   osd.update(raw, state.played, still);
   post.paused = still;
   post.render(scene, camera, tsec);
+  audio.record(dt, post.slip);
   if (dev && logic && !state.loading) dev.render(exitsAround());
 }
 

@@ -9,6 +9,7 @@ const { PerspectiveCamera } = await import('three');
 const { Post } = await import('../src/post.js');
 const { WIDE } = await import('../src/monster.js');
 const { night, clock } = await import('../src/osd.js');
+const { ALC, DECK, MIC, alcStep, pickup } = await import('../src/recording.js');
 
 const close = (x, y, eps = 1e-6) => assert.ok(Math.abs(x-y) < eps, `${x} should be near ${y}`);
 const flat = { F: [0], C: [3], wat: [-1e4], fm: [0] };
@@ -292,3 +293,50 @@ for (const kind of ['carpet', 'lino', 'hard', 'wood', 'metal', 'grass', 'asphalt
 }
 assert.ok(textures.hard > textures.carpet * 2 && textures.metal > textures.wood * 2);
 console.log('OK: shoe impacts, decay and surface differences');
+
+// The camcorder's auto level: a room left about where it was, a scream clamped at once and held,
+// silence crept up slowly, never outside its range, and the same at any frame rate.
+{
+  const run = (fps, plan) => {
+    const st = { g: 1, hold: 0 }, dt = 1/fps, out = [];
+    let t = 0;
+    for (const [secs, env] of plan) for (const end = t + secs; t < end - 1e-9; t += dt) out.push([t, alcStep(st, env, dt)]);
+    return { st, out };
+  };
+  const ends = [20, 60, 144].map((fps) => {
+    const room = run(fps, [[6, .085]]).st.g;
+    assert.ok(room > .9 && room < 1.15, `a lit room is left near unity (${room})`);
+    const bang = run(fps, [[6, .085], [.15, .6]]).st.g;
+    assert.ok(bang < .7, `a scream clamps within 0.15 s (${bang})`);
+    const held = run(fps, [[6, .085], [.5, .6], [.5, .085]]).st.g;
+    assert.ok(held < .75, `and the gain holds a moment after it (${held})`);
+    const { st, out } = run(fps, [[2, .6], [1, .002], [12, .002]]);
+    assert.ok(out.every(([, g]) => g >= ALC.min - 1e-9 && g <= ALC.max + 1e-9));
+    const early = out.find(([t]) => t >= 3)[1];
+    assert.ok(early < .9, `silence creeps up after the hold, it does not jump (${early})`);
+    close(st.g, ALC.max, .02);
+    return held;
+  });
+  close(ends[0], ends[2], .03);
+  // the transport's delay never reaches zero, even with a slip and the flutter at its worst
+  assert.ok(DECK.delay - DECK.wow - DECK.wowSine - 5*DECK.flutter - DECK.flutterSine > .004);
+  // and its speed error stays a worn tape's, not a broken one's (well under 1%)
+  assert.ok(2*Math.PI*(.55*1.03*DECK.wowSine + 7.9*1.03*DECK.flutterSine) < .006);
+}
+// The mic points where the lens does: full and clear dead ahead, falling away steadily (so a
+// sweep finds the peak), duller and far down behind; nothing when direction does not matter.
+{
+  close(pickup(1).gain, 1); close(pickup(1).shelf, 0);
+  close(pickup(-1).gain, MIC.back); close(pickup(-1).shelf, MIC.shelf);
+  let last = pickup(1);
+  for (let a = 5; a <= 180; a += 5) {
+    const p = pickup(Math.cos(a * Math.PI / 180));
+    assert.ok(p.gain < last.gain && p.shelf < last.shelf, `the pickup falls away steadily (${a}°)`);
+    last = p;
+  }
+  const side = pickup(0), ahead30 = pickup(Math.cos(Math.PI / 6));
+  assert.ok(20 * Math.log10(side.gain) < -4, 'a sound to the side is clearly down');
+  assert.ok(20 * Math.log10(ahead30.gain) > -1.5, 'a sound near the middle of the frame is nearly full');
+  for (const f of [-1, 0, 1]) { close(pickup(f, 0).gain, 1); close(pickup(f, 0).shelf, 0); }
+}
+console.log('OK: the camcorder\'s auto level, its mic and the tape transport');

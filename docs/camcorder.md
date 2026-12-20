@@ -10,9 +10,9 @@ There are two halves:
 
 - **The operator** (`aim.js`, `legs.js`, `handheld.js`, `kinematics.js`) turns mouse and keys
   into a body that walks, turns and holds a case, and that body places the lens.
-- **The camcorder and the tape** (`post.js`, `tape.js`, `osd.js`) turn the rendered scene into
-  what a cheap camera would record, what a worn tape would keep of it, and what a deck shows
-  when it plays it back.
+- **The camcorder and the tape** (`post.js`, `tape.js`, `osd.js`, and for the sound
+  `recording.js`) turn the rendered scene and the synthesised sound into what a cheap camera
+  would record, what a worn tape would keep of it, and what a deck shows and plays back.
 
 ## The rules
 
@@ -70,6 +70,16 @@ tune what).
 - **The microphone is in the case.** Handling sounds go to `master` dry (no room reverb) and
   stop (`quietHands`) whenever the simulation does: pause, catch, drowning, level change, noclip.
   Footsteps take the floor under the landing shoe (its `step` event), not under the hips.
+- **The sound is on the same tape.** Every sound (the voice, the body bus and the hiss after a
+  catch included) goes through the camcorder's auto level and then the tape and the deck
+  (`recording.js`). The auto level listens to the mic, never to the game state: walking dips it
+  because footsteps are loud, not because you move. Keep the levels it leaves where they were
+  measured (see below), or the per-level balance and the exit cues move with it.
+- **The tape is mono and the mic points where the lens does.** There is no left and right: a
+  sound is located by turning the camera until it is loudest and clearest (`Mic`, `pickup`).
+  Nothing may use a `StereoPanner`; a sound with a place gets a `Mic` aimed with the cosine
+  between the lens and it (`front`) and how much direction matters (`off`, falling to 0 close
+  by). The exit cues depend on this: a pattern too broad to find the peak in makes them useless.
 
 ## The operator
 
@@ -300,6 +310,64 @@ green their dark edge; the shader picks the colours.
 This is the only text on the picture. Design principle 1 in AGENTS.md allows exactly these two
 and nothing more.
 
+### The sound on the tape (`recording.js`)
+
+The microphone itself (EQ, preamp, handling noise, the camcorder's own motor and hiss) is built
+in `audio.js`. What happens after it:
+
+```
+source ─► Mic (aimed) ─► dry / room ─► master ─► mic EQ ─► mic (ALC gain) ─► preamp ─► muffle ─►
+                                                    └─► ear (analyser) ─► record() ─► alcStep ─┘
+      ─► compressor ─► Tape (mono) ─► speakers          body bus ─► compressor
+```
+
+- **The mic's pattern (`MIC`, `pickup`, `Mic`).** Each placed source (the exit cue, the
+  creature's voice and its leg ticks, the escalator's steps, every one-shot) goes through a
+  `Mic`: a gain and a high shelf at 1.6 kHz, set from `front` (cosine between the lens and the
+  source, from `rel` in main.js) and `off`. The pattern is a cardioid raised to 1.6, sharper than
+  a cardioid so a sweep finds the peak: 30° off is under 1.5 dB down, 90° off is 5 dB down with
+  9 dB of the top gone, straight behind is 10.5 dB down with 15 dB gone. `off` falls to 0 within
+  4 m of the exit and 3 m of the creature (it is all round you there) and is 0 for its last
+  scream. One-shots that only give an old `pan` are put off to that side, ahead or behind at
+  random. `MIC.trim` (0.707) is what an equal-power panner left a centred sound at, so the balance
+  held when the panners went. The room impulse responses are one channel: two decorrelated
+  channels would lose 3 dB in the mono mix. Measured headlessly, facing the exit gave the cue at
+  full, side-on 4.6 to 6.5 dB down, behind 10.5 dB down.
+
+- **The auto level (`ALC`, `alcStep`).** Feed-forward from the RMS the analyser `ear` hears
+  before the gain, once a frame (`audio.record`, called from main.js after `post.render`). It
+  takes out half of any change in level from `ref`, clamps within 45 ms (attack), holds for 0.7 s
+  after the last moment it was too loud (judged before the clamp to its range, so a long scream
+  keeps it held), then creeps back up (2.4 s). The range is −5 dB to +5 dB. It holds while paused, caught or finished, or the silence would wind it all the way up.
+  It replaced a guess from the operator's motion. That guess was right in spirit, and the real
+  one gives the same walking dip.
+- **What it was tuned against.** Measured headlessly at the mic (RMS over 43 ms): rooms near
+  −22 dB on levels 0 and 1 and −29 dB on 2 and 3; a footstep 3 to 5 dB over the room; the scream
+  near −4 dB. So a lit office stays near unity, the quieter levels come up 2 to 3 dB, and a scream
+  takes everything down about 5 dB, holds, and lets the room creep back. At the speakers, with
+  the mono tape, the rooms come out within about 1.5 dB of the stereo chain before it. The
+  scream peaks about 2 dB lower on average, because the tape squashes and dulls it (it varies by
+  ±1.5 dB from scream to scream anyway): `DECK.drive` is the knob if it needs to be louder.
+- **The tape (`Tape`, `DECK`).** One channel from its input on. In order: saturation, soft but
+  audible on anything loud and slightly asymmetric (unity gain for small signals, about 6 dB
+  squashed at full scale); the transport, a delay line whose length wanders, which bends the
+  pitch: slow random wow plus a 0.55 Hz eccentric reel (about 0.4%), fast random flutter plus
+  the capstan at 7.9 Hz (about 0.15%), and scrape flutter near 80 Hz that puts a grain on
+  anything held; the tape's and deck's own noise (`floor`), joined after the transport: hiss,
+  and the deck's hum at 50 Hz with a little buzz at 150 and 250; the replay band (high-pass
+  55 Hz, a +3 dB head bump at 100 Hz, a +3.5 dB boxy middle at 1.5 kHz, two low-passes at 5 and
+  6.2 kHz); and the loss and level stages that dropouts and slips close.
+- **Faults.** Every 4 to 24 s a dropout: 25 to 145 ms of sound dull and down 4 to 14 dB. While
+  the picture's tracking slips (`post.slip`, the strength `faults` gives the torn band), the
+  tape is stretched under the head: the pitch sags by up to about 1% and comes back, the top end
+  closes, flutter grows fivefold and the level flickers. Paused, the deck mutes its hiss and
+  hum with everything else. At the end of the footage they fade with the rest.
+- **Keep it in range.** The low end still has to carry the pit's drone (36.7 Hz, with partials
+  at 55, 73 and 78 Hz), which is why the band starts at 55 Hz with a head bump rather than at a
+  real linear track's 100 Hz.
+
+These use `Math.random`; they never touch the simulation.
+
 ## Where to tune it
 
 | To change | File | Look for |
@@ -321,6 +389,10 @@ and nothing more.
 | Tracking slips, line jumps | `post.js` | `faults` |
 | Clock position, size, dates | `osd.js` | `Osd.update`, `night` |
 | Chase lens widening | `main.js` | `fovT` |
+| Auto level (sound) | `recording.js` | `ALC` |
+| How directional the mic is | `recording.js` | `MIC` |
+| Tape sound: wow, flutter, band, hiss, dropouts | `recording.js` | `DECK`, `Tape.update` |
+| Mic EQ, preamp, camcorder motor | `audio.js` | `start` |
 
 After touching any of it, run `npm test`. The footage test checks:
 
@@ -331,7 +403,10 @@ After touching any of it, run `npm test`. The footage test checks:
 - quarter turns at a run, with and without fear;
 - the lens staying within `WIDE / 2` standing still;
 - the tape chain wiring (no pass samples its own target, `cut` drops history);
-- the clock's nights and midnight.
+- the clock's nights and midnight;
+- the auto level (a room near unity, a scream clamped and held, silence crept up, the same at
+  20 to 144 fps), the mic's pattern (full ahead, falling steadily, clearly down to the side) and
+  the transport's delay and speed limits.
 
 If the change touches the lens or the operator's sway, also run the encounter test
 (`node --import ./test/lib/three-loader.mjs test/monster.test.mjs`), since the creature's
@@ -339,5 +414,7 @@ fairness depends on what the lens can see.
 
 To look at the picture, run `node serve.mjs` and play. Headless Chromium can take screenshots
 (see [tools.md](tools.md): `?debug=1`, software GL, never pointer lock), but only of still frames: the
-wobble, hum bar, tracking slips and focus hunting only show in motion. Audio cannot be checked
-headlessly at all.
+wobble, hum bar, tracking slips and focus hunting only show in motion. Audio cannot be heard
+headlessly. Levels can be read (an `AnalyserNode` with `--autoplay-policy=no-user-gesture-required`
+and `audio.start()` from `page.evaluate`), which is how the auto level was tuned, but whether it
+sounds right needs ears.

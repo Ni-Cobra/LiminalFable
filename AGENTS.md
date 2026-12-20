@@ -50,7 +50,9 @@ Read this before changing anything; most "obvious improvements" violate one of t
    anything you can drop into must be walkable back out of (the exit pit excepted). This is
    enforced by test, not by hope — see [docs/walkability.md](docs/walkability.md).
 7. **Atmosphere is half the game.** Sound is synthesised and reactive (hum follows nearby
-   lights, reverb follows ceiling height, footsteps follow the surface). Keep it quiet, sparse
+   lights, reverb follows ceiling height, footsteps follow the surface), and it is what a cheap
+   camcorder put on a worn tape: mono, so a sound is found by turning the camera to it (the mic
+   hears best where the lens points; see [docs/camcorder.md](docs/camcorder.md)). Keep it quiet, sparse
    and slightly uneasy. No music beyond the faint far-away tune on level 0, the mall's slow muzak
    coming down from its ceiling speakers (clear only out in the hallways, through the walls in the
    shops, gone during a chase), and the level 0 tune heard clearly, coming from the exit house,
@@ -121,7 +123,8 @@ Two warnings that matter more than anything in the docs:
 - **The creature**: `monster.js` (all its numbers in `TUNE`), `voice.js`.
 - **The picture**: `materials.js` shaders and per-level look, `textures.js` the painted layers,
   `reflection.js`, `post.js` and `tape.js` the camcorder and the tape, `osd.js` the words on it.
-- **Sound**: `audio.js` ambience, music, microphone and body; `footsteps.js` one buffer per step.
+- **Sound**: `audio.js` ambience, music, microphone and body; `footsteps.js` one buffer per step;
+  `recording.js` the camcorder's auto level, the tape and the deck it all plays back through.
 - **Glue**: `main.js` boot, input, pause, levels, exits, fades, chase and breath effects, death;
   `devtools.js` debug tools only.
 - **Tests** (`test/`): walkability per zone, meshes, the operator and the tape, routes, simulated

@@ -13,6 +13,8 @@
 // something trying to talk, soft coos, a thin whine, a hum with its mouth shut, a long inhale,
 // wet clicks, a tap on the surface — all of it drawn at random as it goes, never a pattern.
 
+import { Mic } from './recording.js';
+
 const R = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 function weighted(pairs) {
@@ -60,13 +62,14 @@ export class MonsterVoice {
     const combLp = filter('lowpass', 2400, 0.6), fb = gain(0.6), combOut = gain(0.3);
     dull.connect(comb); comb.connect(combLp); combLp.connect(fb); fb.connect(comb); combLp.connect(combOut); combOut.connect(this.mix);
 
-    // loudness (bus), distance (lp), direction (pan); then dry, the room, and its own reverb
+    // loudness (bus), distance (lp), direction (the mic, which hears it best where the lens points);
+    // then dry, the room, and its own reverb
     this.bus = gain(0);
     this.lp = filter('lowpass', 16000, 0.7);
-    this.pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+    this.mic = new Mic(ctx);
     this.wet = gain(0.6);
-    this.mix.connect(this.bus); this.bus.connect(this.lp); this.lp.connect(this.pan);
-    this.pan.connect(this.au.dry); this.pan.connect(this.wet); this.wet.connect(this.au.send);
+    this.mix.connect(this.bus); this.bus.connect(this.lp); this.lp.connect(this.mic.input);
+    this.mic.output.connect(this.au.dry); this.mic.output.connect(this.wet); this.wet.connect(this.au.send);
     this.verb = gain(0.6);
     const pre = ctx.createDelay(0.2); pre.delayTime.value = 0.045;
     const conv = ctx.createConvolver(); conv.buffer = this.au.makeIR(4.8, 1.5, 0.22);
@@ -320,7 +323,7 @@ export class MonsterVoice {
     return D;
   }
 
-  // called every frame. s: { on, camp, dist, pan, front, los }
+  // called every frame. s: { on, camp, dist, front, los }
   update(dt, s) {
     if (!this.ensure()) return;
     const ctx = this.ctx, now = ctx.currentTime;
@@ -335,11 +338,11 @@ export class MonsterVoice {
     const g = sounding ? (s.camp ? 0.6 : Math.max(0.22, Math.min(1, 1.3 / (1 + s.dist / 8))) * 0.85) : 0;
     this.bus.gain.setTargetAtTime(g, now, sounding ? 0.06 : 0.25);
     this.lp.frequency.setTargetAtTime(Math.max(900, (s.los ? 12000 : 2400) - s.dist * (s.los ? 160 : 30)) * (s.front < -0.3 ? 0.7 : 1), now, 0.1);
-    if (this.pan.pan) this.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, s.pan * Math.min(1, s.dist / 3))), now, 0.08);
+    this.mic.aim(s.front, Math.min(1, s.dist / 3), now, 0.08);
     // further off, more of it is the halls ringing with it
     this.wet.gain.setTargetAtTime(Math.min(1.4, 0.5 + s.dist * 0.035), now, 0.2);
     this.verb.gain.setTargetAtTime(Math.min(1.3, 0.55 + s.dist * 0.03), now, 0.2);
-    if (s.camp) { this.wait(now, s.pan); return; }
+    if (s.camp) { this.wait(now, s.front); return; }
     if (!s.on) return;
     for (const T of this.throats) {
       let guard = 0;
@@ -355,7 +358,7 @@ export class MonsterVoice {
   }
   // waiting over the water: one sound at a time from one throat, long silences between, and now
   // and then (on a clock of their own) a few wet clicks or a tap on the surface
-  wait(now, pan) {
+  wait(now, front) {
     if (now >= this.campNext) {
       let kind = weighted(CAMP);
       if (kind === this.campLast && Math.random() < 0.7) kind = weighted(CAMP);
@@ -368,12 +371,12 @@ export class MonsterVoice {
       T.next = t0 + D; T.after = null;
       this.campNext = t0 + D + (Math.random() < 0.25 ? R(0.15, 0.7) : R(1.4, 5));
     }
-    if (now >= this.wetNext) this.wetNext = now + this.wetCue(Math.random() < 0.7 ? 'clicks' : 'tap', pan) + R(1.5, 7);
+    if (now >= this.wetNext) this.wetNext = now + this.wetCue(Math.random() < 0.7 ? 'clicks' : 'tap', front) + R(1.5, 7);
   }
   // small wet sounds, close: clicks in a throat (or something like one), or something touching the
   // water just over you; returns how long it lasts
-  wetCue(kind, pan) {
-    const au = this.au, o = { pan: Math.max(-1, Math.min(1, pan + R(-0.3, 0.3))), dry: 0.9, send: 0.5 };
+  wetCue(kind, front) {
+    const au = this.au, o = { front: front + R(-0.3, 0.3), off: 0.5, dry: 0.9, send: 0.5 };   // close: direction matters less
     let t = 0;
     if (kind === 'clicks') {
       for (let k = 2 + Math.floor(Math.random() * 7); k > 0; k--) {
@@ -416,7 +419,7 @@ export class MonsterVoice {
     this.keep = now + len + 0.3; this.close = now + len + 1;
     const to = (p, v, tc) => { p.cancelScheduledValues(now); p.setTargetAtTime(v, now, tc); };
     to(this.wet.gain, 0.04, 0.008); to(this.verb.gain, 0.03, 0.008); to(this.lp.frequency, 15000, 0.01);
-    if (this.pan.pan) to(this.pan.pan, 0, 0.01);
+    this.mic.aim(1, 0, now, 0.01, true);
     to(this.bus.gain, 1.25, 0.005);
     try {
       const [A, B, C] = this.throats;
@@ -434,17 +437,17 @@ export class MonsterVoice {
 
   // one foot coming down; heavy: how long the leg is (0..1); the long ones land like a weight.
   // wet: it came down on water (it stands on it): a soft plop instead
-  tick(pan, near, v, heavy = 0.5, wet = false) {
+  tick(aim, near, v, heavy = 0.5, wet = false) {   // aim: { front, off }, for the mic
     const au = this.au;
     if (!au.ctx || near <= 0.02) return;
     if (wet) {
       const f = R(380, 900);
-      au.tone({ f, f2: f * 0.45, ft: 0.05, a: 0.002, d: 0.08, peak: 0.08 * near * v, pan, send: 0.6 });
-      au.burst({ type: 'bandpass', f: R(900, 1800), q: 1.5, a: 0.003, d: 0.12, peak: 0.04 * near * v, pan, send: 0.6 });
+      au.tone({ f, f2: f * 0.45, ft: 0.05, a: 0.002, d: 0.08, peak: 0.08 * near * v, ...aim, send: 0.6 });
+      au.burst({ type: 'bandpass', f: R(900, 1800), q: 1.5, a: 0.003, d: 0.12, peak: 0.04 * near * v, ...aim, send: 0.6 });
       return;
     }
-    au.burst({ type: 'bandpass', f: R(1600, 3200), q: 3, a: 0.001, d: 0.018, peak: 0.1 * near * v, pan, send: 0.5 });
-    au.tone({ f: R(70, 120) * (1.25 - heavy * 0.5), f2: 45, a: 0.002, d: 0.05 + heavy * 0.06, peak: (0.1 + 0.08 * heavy) * near * v, pan, send: 0.5 });
-    if (heavy > 0.75) au.burst({ brown: true, f: 220, a: 0.003, d: 0.09, peak: 0.12 * near * v, pan, send: 0.6 });
+    au.burst({ type: 'bandpass', f: R(1600, 3200), q: 3, a: 0.001, d: 0.018, peak: 0.1 * near * v, ...aim, send: 0.5 });
+    au.tone({ f: R(70, 120) * (1.25 - heavy * 0.5), f2: 45, a: 0.002, d: 0.05 + heavy * 0.06, peak: (0.1 + 0.08 * heavy) * near * v, ...aim, send: 0.5 });
+    if (heavy > 0.75) au.burst({ brown: true, f: 220, a: 0.003, d: 0.09, peak: 0.12 * near * v, ...aim, send: 0.6 });
   }
 }
