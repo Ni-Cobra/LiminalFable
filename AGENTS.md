@@ -150,3 +150,6 @@ every light on; the last level). See [docs/levels.md](docs/levels.md).
 - Lighting is baked; there are no runtime lights. Level 0 is meant to be dingy, not bright.
 - Nothing may write the camera or the player's velocity directly in play, and anything that
   integrates goes in `Player.advance` (see [docs/camcorder.md](docs/camcorder.md)).
+- Git: when asked to make a change, commit it when done, on `master`. Never create branches.
+  Further adjustments to that change in the same session go into it with `git commit --amend`,
+  not as new commits.
