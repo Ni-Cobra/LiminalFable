@@ -99,14 +99,13 @@ function sheath(start, end) {
 function darkMaterial(fog, writhe) {
   return new THREE.ShaderMaterial({
     uniforms: {
-      uTime: { value: 0 }, uWrithe: { value: writhe }, uFogCol: fog.uFogCol, uFogDen: fog.uFogDen, uSheen: { value: 0.5 },
+      uTime: { value: 0 }, uWrithe: { value: writhe }, 
       uFarCol: fog.uFarCol || { value: new THREE.Vector3() }, uFar: fog.uFar || { value: new THREE.Vector2(...FAR) },
     },
     vertexShader: /* glsl */ `
       uniform float uTime; uniform float uWrithe;
-      varying vec3 vW; varying vec3 vV; varying vec3 vSkin;
+      varying vec3 vV;
       void main(){
-        vSkin = position;
         vec3 p = position;
         if (uWrithe > 0.0) {
           vec3 n = normalize(position);
@@ -116,31 +115,21 @@ function darkMaterial(fog, writhe) {
           float c = pow(abs(sin(dot(n, vec3(11.0, 13.0, -9.0)) + t * 6.3)), 6.0);
           float fold = sin(n.z * 49. + n.x * 5. + b) * smoothstep(.1,.8,n.z);
           p *= 1. + .044 * fold;
-          // Keep the front plate still where the eyes sit.
+          // (the front plate keeps still)
           p += n * uWrithe * smoothstep(-.62, -.13, n.z) * (a * 0.5 + b * 0.22 + c * 0.4);
         }
         vec4 w = modelMatrix * vec4(p, 1.0);
-        vW = w.xyz; vV = cameraPosition - w.xyz;
+        vV = cameraPosition - w.xyz;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: /* glsl */ `
       precision highp float;
-      uniform vec3 uFogCol; uniform float uFogDen; uniform float uSheen; uniform vec3 uFarCol; uniform vec2 uFar;
-      varying vec3 vW; varying vec3 vV; varying vec3 vSkin;
+      uniform vec3 uFarCol; uniform vec2 uFar;
+      varying vec3 vV;
       void main(){
-        // darker than anything else in the picture: it takes almost no light and only half the fog
-        vec3 N = normalize(cross(dFdx(vW), dFdy(vW)));
-        float dist = length(vV);
-        vec3 V = vV / max(dist, 1e-4);
-        float rim = pow(max(0.,1.0 - abs(dot(N, V))), 3.0);
-        float thread = sin(vSkin.y * 206. + 2. * sin(vSkin.z * 118.) + vSkin.x * 41.);
-        float glint = pow(max(0.,dot(reflect(-V,N),vec3(.18,.958,.22))), 22.);
-        vec3 col = vec3(.0011,.001,.0013) + uFogCol * uSheen *
-          (.066 * rim + .15 * glint) * (.8 + .2 * thread);
-        float f = 1.0 - exp(-pow(dist * uFogDen, 2.0));
-        col = mix(col, uFogCol * 0.035, f * 0.55);
-        col = mix(col, uFarCol, smoothstep(uFar.x, uFar.y, dist));   // but far off, it goes where the world goes
-        gl_FragColor = vec4(col, 1.0);
+        // pure black: no light, no shade, no fog, nothing on its skin; only its outline moves.
+        // Far off, past where the world is drawn, it goes where the world goes
+        gl_FragColor = vec4(uFarCol * smoothstep(uFar.x, uFar.y, length(vV)), 1.0);
       }`,
   });
 }
@@ -173,7 +162,7 @@ export class Monster {
     this.events = [];
     this.state = 'none'; this.cool = 60; this.tryT = 0;
     this.x = 0; this.z = 0; this.by = 0; this.fy = 0; this.room = 2.6; this.yaw = 0; this.vx = 0; this.vz = 0; this.speed = 0;
-    this.panic = 0; this.threat = 0; this.dist = 1e9; this.los = false; this.vis = false; this.hidden = false; this.eye = 0;
+    this.panic = 0; this.threat = 0; this.dist = 1e9; this.los = false; this.vis = false; this.hidden = false;
     this.aura = 0; this.auraPos = new THREE.Vector3();   // read by main.js for the world shader; it outlasts the body
     this.time = Math.random() * 100;
     this.path = null; this.pi = 0; this.steer = 0; this.direct = false; this.cam = null;
@@ -200,17 +189,6 @@ export class Monster {
     this.hump = new THREE.Mesh(new THREE.IcosahedronGeometry(0.27, 8), this.matBody);
     this.hump.position.set(0.09, 0.2, 0.33); this.hump.scale.set(1.1, 0.8, 1.2); this.hump.rotation.set(0.7, 1.9, 0.3); this.hump.frustumCulled = false;
     this.core.add(this.hump);
-    // eyes: closed until it knows you have seen it
-    this.eyes = [];
-    const eyeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 0.47, 0.37) });
-    const eyeGeo = new THREE.SphereGeometry(1, 8, 6);
-    for (const [ex, ey, r] of [[-0.13, 0.1, 0.024], [0.1, 0.13, 0.03], [0.2, 0.02, 0.018], [-0.22, -0.02, 0.02], [0.02, 0.0, 0.016], [-0.06, 0.22, 0.014], [0.15, 0.21, 0.012]]) {
-      const m = new THREE.Mesh(eyeGeo, eyeMat);
-      const { x, y, z } = this.body.scale, radius = this.body.geometry.parameters.radius;
-      const ez = -z * Math.sqrt(radius ** 2 - (ex / x) ** 2 - (ey / y) ** 2);
-      m.position.set(ex, ey, ez); m.userData.r = r; m.scale.setScalar(0.0001); m.frustumCulled = false;
-      this.core.add(m); this.eyes.push(m);
-    }
     g.add(this.core);
     this.haze = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), hazeMaterial(fog));
     this.haze.scale.setScalar(HAZE * 2); this.haze.frustumCulled = false; this.haze.renderOrder = 2;
@@ -430,7 +408,7 @@ export class Monster {
     this.vx = this.vz = 0; this.speed = 0;
     this.path = null; this.pi = 0; this.direct = false;
     this.seenT = 0; this.age = 0; this.planT = 0; this.losT = 0; this.tickT = 0; this.stuckT = 0;
-    this.eye = 0; this.hidden = false;
+    this.hidden = false;
     this.group.visible = true;
     this.hips();
     for (const L of this.legs) {
@@ -826,9 +804,6 @@ export class Monster {
     this.matBody.uniforms.uWrithe.value += ((chase ? 0.18 : 0.12) - this.matBody.uniforms.uWrithe.value) * Math.min(1, dt * 3);
     this.core.position.set(this.x, cy0, this.z);
     this.core.rotation.set(Math.sin(t * 1.7) * 0.12 - Math.min(0.35, this.speed * 0.05), this.yaw, Math.sin(t * 2.9) * 0.1, 'YXZ');
-    const woke = chase || this.state === 'spot';   // it has seen you see it
-    this.eye += ((woke ? 1 : 0) - this.eye) * Math.min(1, dt * (woke ? 14 : 2));
-    for (const e of this.eyes) e.scale.setScalar(Math.max(0.0001, e.userData.r * this.eye * (1 + 0.15 * Math.sin(t * 9 + e.position.x * 40))));
     this.auraPos.set(this.x, cy0, this.z);
     if (this.cam) this.haze.quaternion.copy(this.cam.quaternion);
     this.haze.position.set(this.x, cy0, this.z);
@@ -1061,11 +1036,9 @@ export class Monster {
     this.x += (cam.position.x + f.x * 0.66 - this.x) * k; this.z += (cam.position.z + f.z * 0.66 - this.z) * k;
     this.by += (cam.position.y + f.y * 0.66 - 0.05 - this.by) * k;
     this.yaw = Math.atan2(-(cam.position.x - this.x), -(cam.position.z - this.z));
-    this.eye = 1;
     this.core.position.set(this.x, this.by, this.z);
     this.core.rotation.set(0.2, this.yaw, Math.sin(this.time * 40) * 0.2, 'YXZ');
     this.matBody.uniforms.uTime.value = this.time * 3; this.matBody.uniforms.uWrithe.value = 0.24;
-    for (const e of this.eyes) e.scale.setScalar(e.userData.r * 1.5);
     this.haze.position.copy(this.core.position); this.haze.quaternion.copy(cam.quaternion);
     this.auraPos.copy(this.core.position);
     this.hips();

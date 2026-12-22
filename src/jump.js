@@ -16,6 +16,54 @@ function drop(p, dx, dz, distance) {
   return f < p.y - .45;
 }
 
+// Touch screens have no Space bar, so there the operator jumps by themselves when the way they
+// are going asks for it (main.js, through `keys.jumpPressed`, a wish like any other):
+// - a rise too high to step up (STEP_UP) and low enough to land on (RISE_MAX), met at a pace
+//   that carries the body onto it: the knees start to load once the takeoff point, after the
+//   run-up the loading takes, is just far enough back for the feet to clear the lip;
+// - a drop of more than 0.45 m with a bank at about the same height on the far side, within
+//   the reach of the push; none where `noGap` (by a way out, which is a drop you mean to take).
+// Never a wall, nothing without a bank to land on, and never standing or slow: routes never
+// need a jump, so when in doubt it walks.
+const STEP_UP = .32, RISE_MAX = .45, R = .28, TALL = 1.75;
+export function autoJump(p, run, noGap = false) {
+  const j = p.jump;
+  if (!p.grounded || p.swimming || p.climb || j.loading || j.airborne || j.down || p.waterDepth >= SWIM) return false;
+  const v = Math.hypot(p.vx, p.vz);
+  if (v < .8) return false;
+  const dx = p.vx/v, dz = p.vz/v, ci = p.chunks.ci;
+  const lead = v * (run ? .2 : .36 - .06*unit(v/2.7));   // ground covered while the knees load
+  const at = (d) => {
+    const c = p.chunks.cell(Math.floor((p.x + dx*d)/CELL), Math.floor((p.z + dz*d)/CELL));
+    if (!c) return null;
+    if (c.F2 && c.F2[ci] <= p.y + HEIGHT) return { f: c.F2[ci], c: c.C2[ci] };
+    return { f: c.F[ci], c: c.C[ci] };
+  };
+  const rise = (h) => (LIFT - Math.sqrt(LIFT*LIFT - 2*GRAVITY*h)) / GRAVITY;   // time for the feet to clear h
+  const far = lead + v*rise(RISE_MAX) + R + .3;
+  for (let d = .05; d <= far; d += .05) {
+    const g = at(d);
+    if (!g || g.f > 5000) return false;
+    const h = g.f - p.y;
+    if (h > STEP_UP) {
+      if (h > RISE_MAX || g.c - g.f < TALL || p.roof - p.y < TALL + h + .05) return false;   // a wall, or no room
+      const need = lead + v*rise(h) + R;
+      return d >= need - .05 && d <= need + .3;
+    }
+    if (h < -.45) {
+      if (noGap || d > lead + .2) return false;
+      // a bank on the far side, a shoe-length on, within the push's reach from about here
+      for (let e = d + .25; e <= d + (run ? 4 : 3) - .1; e += .0625) {
+        const b = at(e);
+        if (!b || b.f > 5000) return false;
+        if (b.f >= p.y - .45 && b.f <= p.y + STEP_UP && b.c - b.f >= TALL) return true;
+      }
+      return false;
+    }
+  }
+  return false;
+}
+
 export class Jump {
   constructor() { this.reset(); }
   reset() {

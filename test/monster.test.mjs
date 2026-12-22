@@ -272,7 +272,7 @@ function encounter(level, seed, policy, k = 0) {
       }
       sim.step();
       if (p.under) dv.underT += DT;
-      if (sim.sub() > TUNE.safe + 0.05) dv.safe = true;   // its head out of reach (caught on the way under does not count)
+      if (dv.phase === 'under' && sim.sub() > TUNE.safe + 0.05) dv.safe = true;   // its head out of reach, having gone under on purpose (caught on the way under, or a plunge through a channel on the way to the water, does not count)
       if (m.camping) { const d = sim.dist(); dv.above = d < 1.2 ? dv.above + DT : 0; dv.campMin = Math.min(dv.campMin, d); }
       if (!dv.lost && m.state === 'chase' && p.under && dv.underT > 2 && !m.camping) { dv.lost = true; fail(`${tag}: not camping over a diver ${dv.underT.toFixed(1)} s under`); }
       if (m.state === 'none' && p.under) fail(`${tag}: gave up over a diver`);

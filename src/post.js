@@ -330,7 +330,8 @@ export class Post {
         uniform sampler2D tMap, tOsd;
         void main() {
           vec3 rgb = texture2D(tMap,vUv).rgb;
-          vec2 osd = texture2D(tOsd, vUv).rg;
+          vec3 osd = texture2D(tOsd, vUv).rgb;
+          rgb = mix(rgb, vec3(.01), osd.b);
           rgb = mix(rgb, vec3(.01), osd.g * .75);
           rgb = mix(rgb, vec3(.9, .94, .96), osd.r);
           gl_FragColor = vec4(rgb, 1.);

@@ -4,7 +4,7 @@
 export const CELL = 0.5;      // metres per cell
 export const B = 48;          // cells per block
 export const STEP = 0.2;      // stair rise
-export const RG = 5;          // blocks per exit region
+export const RG = 4;          // blocks per exit region
 export const SOLID = 1e4;
 export const NOWATER = -1e4;
 export const PIT_DEPTH = 90;

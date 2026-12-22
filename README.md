@@ -33,7 +33,12 @@ Space held. You can stay underwater as long as you like. Hold Space to come back
 swim into a low edge and keep moving to climb out. You can keep Space held until
 you're on dry ground. Release it and press again to jump.
 
-Each level hides a rare way out. Listen for it. Pausing works, mostly.
+On a touch screen: hold the arrows at the bottom left of the picture to move, drag anywhere
+else to look, tap the top left to pause. You run unless you stop, jumps happen by themselves,
+and in deep water you swim up while you move (let go and you sink).
+
+Each level hides a rare way out. Listen for it. Pausing works, mostly. If you are caught, the
+next tape starts on the same level.
 
 ## How the world is built
 

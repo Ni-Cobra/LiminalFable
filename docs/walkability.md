@@ -15,6 +15,10 @@ The push gives a 0.5 m rise under 9.81 m/s² gravity. Horizontal reach at takeof
 is capped at 3 m, or 4 m sprinting. A lower floor leaves you in free fall with the same
 momentum. The normal step allowance is disabled during flight and the plunge, so a near
 miss cannot turn into a stair step. The lowest ceiling over the body limits the arc.
+On a touch screen there is no Space: `autoJump` presses it for you, for a rise of 0.32–0.45 m
+met at a pace that carries you onto it, or a drop with a bank at about the same height within
+the push's reach (never by a way out); otherwise you walk, which routes never need more than.
+There, deep water is swum up while you move and sunk in when you let go.
 
 **Swimming** (`genlib.js`; the same rule in the test, `nav.js` and `player.js`). In water more
 than `SWIM` (1.3 m) deep over the floor, holding Space keeps you at the surface: a footprint

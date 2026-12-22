@@ -33,10 +33,10 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
 - Cells `[18, 44)²` of a single-block zone are always keep-free — exits live there (not on the
   estate, whose exits and start are in a courtyard's middle blocks; its exit house plans itself
   from `groupSides`).
-- **Exits**: one per 5×5-block region (`exitBlock`), except that regions whose exit would lie
-  within 7 blocks of the start have none (`START_CLEAR`; `exitBlock` / `exitInfo` return null
+- **Exits**: one per 4×4-block region (`exitBlock`, `RG`), except that regions whose exit would lie
+  within 5.6 blocks of the start have none (`START_CLEAR`; `exitBlock` / `exitInfo` return null
   there, so scan two regions around a point, as `nearestExit` does). The start is a block whose
-  nearest remaining exit is 7–8.5 blocks (about 160–200 m) away (`_pickStart`). The exit block and the start block are
+  nearest remaining exit is 5.6–6.8 blocks (about 135–165 m) away (`_pickStart`). The exit block and the start block are
   forced to be 1×1 zones with dedicated archetypes (`pitroom`/`descent`/`escalator`/`home` and
   `maze`/`startpool`/`hallway`/`wake`). `exitSpot` / `exitInfo` are pure, so the main thread
   knows exit positions without generating, and `World.exitProgress(exit, x, y, z)` says how far

@@ -2,37 +2,22 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>&nbsp;</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  /* a touch screen drives the game, not the page: no scrolling, zooming or holding for a menu */
+  body { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
   /* the picture: 4:3, placed by main.js between black bars */
   #c { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: block; }
 
-  #menu, #end {
+  #end {
     position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-    font: 13px/2.3 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.32em;
-    text-transform: lowercase; user-select: none; -webkit-user-select: none;
+    font: 13px/2.3 ui-monospace, "SF Mono", Menlo, Consolas, monospace; text-transform: lowercase;
+    user-select: none; -webkit-user-select: none;
+    color: #8d8d8a; opacity: 0; pointer-events: none; transition: opacity 4s; letter-spacing: 0.5em;
   }
-  #menu { color: #cdbf8f; background: rgba(4, 3, 1, 0.62); cursor: pointer; transition: opacity 0.6s; }
-  #menu.hidden { opacity: 0; pointer-events: none; }
-  #menu table { border-spacing: 2.4em 0; }
-  #menu td:first-child { text-align: right; color: #f1e6bd; }
-  #menu td:last-child { opacity: 0.6; }
-  #menu .go { opacity: 0; transition: opacity 1.2s; }
-  #menu.ready .go { opacity: 1; animation: breathe 2.6s ease-in-out infinite; }
-  @keyframes breathe { 50% { opacity: 0.35; } }
-  #end { color: #8d8d8a; opacity: 0; pointer-events: none; transition: opacity 4s; letter-spacing: 0.5em; }
   #end.show { opacity: 1; }
-  /* a pause while something is after you */
-  #menu .nn { display: none; color: #f1e6bd; }
-  #menu.chase table { display: none; }
-  #menu.chase .nn { display: block; animation: tremble 0.09s steps(1) infinite; }
-  #menu.chase { cursor: default; transition: none; }   /* no fade in, no fade out: it is torn away */
-  @keyframes tremble {
-    0% { transform: translate(1px, 0); } 25% { transform: translate(-2px, 1px); }
-    50% { transform: translate(1px, -1px); } 75% { transform: translate(-1px, 2px); }
-  }
   /* where the footage stops */
   #dead {
     position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: #000;
@@ -56,19 +41,6 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="menu">
-  <table>
-    <tr><td>w a s d &nbsp;/&nbsp; z q s d</td><td>move</td></tr>
-    <tr><td>mouse</td><td>look</td></tr>
-    <tr><td>shift</td><td>run</td></tr>
-    <tr><td>space</td><td>jump / hold to swim</td></tr>
-    <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
-    <tr><td>headphones</td><td>required</td></tr>
-    <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
-    <tr class="go"><td>click</td><td>&nbsp;</td></tr>
-  </table>
-  <div class="nn">not now</div>
-</div>
 <div id="end">thank you for playing</div>
 <div id="dead">
   <canvas id="snow" width="192" height="108"></canvas>

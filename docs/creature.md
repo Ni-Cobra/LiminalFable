@@ -24,7 +24,7 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   get within 9 m without seeing it, if it has been more than ~110° off your way for 2.5 s (you
   went another way), or after 15–35 s (longer if it is far off), it leaves with a skitter and
   soon waits somewhere else ahead.
-- **Spotted** (`state: spot`): once seen, its eyes open and the chase starts 0.6 s later, or 0.2 s
+- **Spotted** (`state: spot`): once seen, the chase starts 0.6 s later, or 0.2 s
   if its body (its head) was in view at that moment; looking away does not stop the clock. Seen
   only by a leg, it uses those 0.6 s to scuttle (up to 12 m/s, at most 6.5 m of the way, never
   within 7 m of you) to the nearest place where its body is well inside your view: a
@@ -82,11 +82,13 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   cut. The operator pants right at the mic (`audio.pant`): fast and ragged, faster the closer it is
   and the harder you run, trembling and catching when it is close, settling slowly for a long while
   after; it is muffled, and the camcorder's auto level dips on the loudest breaths. Not while you
-  swim or are under: the swimmer's breaths and the held breath take over. Letting go of the mouse
-  shows "not now", which is torn away 1 s later — no fade, the sound slams back, a scream, a hard
-  camera jolt; further pauses do nothing until the chase is over (then a refused pause happens).
-- **Model**. The eyes sit on the ellipsoid of the head. The skin shader fades out its
-  motion across the front plate to hold them in place. The leg sheaths and hanging
+  swim or are under: the swimmer's breaths and the held breath take over. There is no pausing:
+  letting go of the mouse (or tapping the top left) clicks the deck's button, the deck says ERROR
+  for half a second and goes back to PLAY, and nothing stopped; if the mouse is still free when
+  the chase is over, the pause happens then.
+- **Model**. Pure black (`darkMaterial`): no light, shade, fog or detail on any of it, and no
+  eyes; only its outline moves (the body writhes, the front plate keeps still), and past where
+  the world is drawn it fades into the far colour like everything else. The leg sheaths and hanging
   strands close at both ends, including the fine tips that lift off the floor.
 - **Legs**: twelve, of three kinds (6.2–7, 5–6 and 4–4.8 m), thick, and most of them reach as far
   as they can, so there is nearly always a foot on the floor or the ceiling a long way off (in a

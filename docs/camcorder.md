@@ -239,7 +239,7 @@ The picture goes through the chain in the order a real tape would get it:
     8. the camcorder's clock written in (`tStamp`);
     9. a little of the previous field kept in still areas.
 6. **Tape** (`RECORD`): the worn long-play tape and its faults.
-7. **Deck** (`display`): PLAY or PAUSE over the playback (`tOsd`), clean.
+7. **Deck** (`display`): its words, page of controls and arrows over the playback (`tOsd`), clean.
 8. **Screen**: the black bars round the 4:3 picture (`resize` in main.js).
 
 A negative `uFade` takes the signal towards black, a positive one towards white.
@@ -378,7 +378,7 @@ held at nothing.
 ### The words on the picture (`osd.js`)
 
 Two layers, both drawn with a 5×7 pixel font into 768×576 canvases. Red marks the letters and
-green their dark edge; the shader picks the colours.
+green their dark edge, blue how far the picture under them is dimmed; the shader picks the colours.
 
 - **The camcorder's clock**, bottom right, on two lines: `9:41:07 PM` and `DEC. 31 1997`. The
   camcorder writes it into the picture before it goes to tape (`final`), so it softens, bleeds
@@ -387,11 +387,17 @@ green their dark edge; the shader picks the colours.
   and 1999, starting between 8 pm and 4 am. The clock runs with the footage (`state.played`),
   so it stops while paused and rolls over midnight.
 - **The deck's words**, top left, laid over the playback (`display`) and so perfectly clean:
-  `PLAY ▶` for 4 s when the tape starts or resumes, and `PAUSE ❚❚` for as long as it is paused.
-  While paused, a bar of tracking noise stands across the upper part of the still frame, as on a
-  real deck.
+  `PLAY ▶` for 4 s when the tape starts or resumes, `PAUSE ❚❚` for as long as it is paused, and
+  `ERROR` for 0.5 s (then `PLAY ▶` again) when a pause is refused in a chase. Every press makes
+  the deck's button sound (`audio.button`, straight to the speakers, not on the tape). While
+  paused, a bar of tracking noise stands across the upper part of the still frame, as on a real
+  deck. Before the tape first plays, and 0.4 s into a pause, the deck dims the picture and shows
+  its page of controls (`CONTROLS`: keyboard and mouse, or the touch version), with `CLICK` or
+  `TAP` blinking under it once it can start. On a touch screen it also draws the four arrows at
+  the bottom left (`PAD`, the held ones brighter) while playing, and a faint pause mark top left
+  where a tap pauses. The deck's timing (the page's delay, the blink) runs on real seconds.
 
-This is the only text on the picture. Design principle 1 in AGENTS.md allows exactly these two
+This is the only text on the picture. Design principle 1 in AGENTS.md allows exactly these
 and nothing more.
 
 ### The sound on the tape (`recording.js`)
@@ -499,6 +505,7 @@ These use `Math.random`; they never touch the simulation.
 | Tracking slips, line jumps | `post.js` | `faults` |
 | A chase's faults on the picture | `post.js` | `BREAK`, `strike`, `breaks` |
 | Clock position, size, dates | `osd.js` | `Osd.update`, `night` |
+| The deck's page of controls, arrows | `osd.js` | `CONTROLS`, `PAD`, `Osd.update` |
 | Chase lens widening | `main.js` | `fovT` |
 | Auto level (sound) | `recording.js` | `ALC` |
 | How directional the mic is | `recording.js` | `MIC` |

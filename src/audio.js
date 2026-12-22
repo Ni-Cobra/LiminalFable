@@ -26,7 +26,7 @@ export class GameAudio {
   constructor() {
     this.ctx = null; this.level = -1; this.pending = null;
     this.amb = null; this.t = 0;
-    this.nextEvent = 8; this.nextDrip = 2; this.nextTune = 45; this.clack = 0; this.nextHome = 1;
+    this.nextEvent = 8; this.nextDrip = 2; this.nextTune = 45; this.clack = 0; this.nextHome = 1; this.throb = 0;
     this.tuneFront = Math.random() * 2 - 1;   // the far-off tune is always somewhere off that way
     this.flickWas = 1; this.ended = false; this.dead = false;
     this.panT = 0; this.fear = 0; this.hiss = null;
@@ -57,6 +57,8 @@ export class GameAudio {
     // and everything goes onto the tape, and comes back off it
     this.tape = new Tape(ctx);
     this.muffle.connect(comp); comp.connect(this.tape.input); this.tape.output.connect(ctx.destination);
+    // the deck's own buttons, in the room with you: not on the tape, so not muted by its pause
+    this.deckOut = ctx.createGain(); this.deckOut.gain.value = 0.6; this.deckOut.connect(ctx.destination);
     // your own body (under water): close, dull, and not behind the water the way the rest is
     this.body = ctx.createGain();
     const blp = ctx.createBiquadFilter(); blp.type = 'lowpass'; blp.frequency.value = 1400; blp.Q.value = 0.5;
@@ -180,13 +182,15 @@ export class GameAudio {
       void amo;
       keep(this.loop(this.brown, 'lowpass', 150, 0.4, 0.5, out));
       keep(this.loop(this.white, 'bandpass', 2200, 0.3, 0.0035, out));
-      // the pit: a very low chord and air moving somewhere below
-      const cl = ctx.createBiquadFilter(); cl.type = 'lowpass'; cl.frequency.value = 120; cl.connect(A.cue);
+      // the pit: a very low chord and air moving somewhere below, coming up in slow throbs
+      // (update() swells and lets go of A.pulse)
+      A.pulse = ctx.createGain(); A.pulse.gain.value = 0.04; A.pulse.connect(A.cue);
+      const cl = ctx.createBiquadFilter(); cl.type = 'lowpass'; cl.frequency.value = 120; cl.connect(A.pulse);
       keep(this.osc('sawtooth', 36.71, 0.5, cl)); keep(this.osc('sawtooth', 36.95, 0.4, cl)); keep(this.osc('sine', 55, 0.35, cl));
-      keep(this.osc('sine', 77.8, 0.12, A.cue));
-      const howl = keep(this.loop(this.white, 'bandpass', 230, 7, 0.35, A.cue));
+      keep(this.osc('sine', 77.8, 0.12, A.pulse));
+      const howl = keep(this.loop(this.white, 'bandpass', 230, 7, 0.35, A.pulse));
       keep(this.osc('sine', 0.08, 70, howl.filter.frequency));
-      keep(this.loop(this.brown, 'lowpass', 70, 0.5, 0.9, A.cue));
+      keep(this.loop(this.brown, 'lowpass', 70, 0.5, 0.9, A.pulse));
     } else if (level === 1) {
       // the room tone, as if heard through more tile and more water: low, soft and far off
       const bed = ctx.createBiquadFilter(); bed.type = 'lowpass'; bed.frequency.value = 650; bed.Q.value = 0.3;
@@ -566,9 +570,9 @@ export class GameAudio {
     const set = (p, v, tc = 0.25) => p.setTargetAtTime(v, now, tc);
     // exit cue: louder as you approach it, and full and clear when the camera faces it (the mic
     // points where the lens does); close to it, it is all round you
-    const cv = Math.max(0, 1 - s.exitDist / 60);
     const lv = this.level;
-    const cg = cv * cv * [0.8, 0.55, 0.6, 0.75][lv];
+    const cv = Math.max(0, 1 - s.exitDist / (lv === 0 ? 75 : 60));
+    const cg = cv * cv * [1.7, 0.55, 0.6, 0.75][lv];   // (the pit's is loud, but only in its throbs)
     const near = Math.min(1, s.exitDist / 4);
     set(A.cue.gain, cg, 0.4);
     A.cueMic.aim(s.exitFront, near, now, 0.12);
@@ -592,6 +596,16 @@ export class GameAudio {
     if (this.nextEvent <= 0) { this.event(); this.nextEvent = [9, 7, 10, 9][lv] + Math.random() * [24, 16, 22, 20][lv]; }
     if (lv === 1) { this.nextDrip -= dt; if (this.nextDrip <= 0) { this.drip(); this.nextDrip = 0.6 + Math.random() * 4.5; } }
     if (lv === 0) { this.nextTune -= dt; if (this.nextTune <= 0) { this.tune(); this.nextTune = 75 + Math.random() * 90; } }
+    if (A.pulse) {   // the pit throbs: a quick swell, a slower fall, nearly nothing, about every 1.2 s
+      this.throb -= dt;
+      if (this.throb <= 0) {
+        this.throb = 1.15 + Math.random() * 0.15;
+        const g = A.pulse.gain;
+        g.cancelScheduledValues(now);
+        g.setTargetAtTime(1, now, 0.05);
+        g.setTargetAtTime(0.04, now + 0.3, 0.2);
+      }
+    }
     if (lv === 2) {   // steps of the running escalator going over the comb, as loud as its motor
       this.clack -= dt;
       if (this.clack <= 0) {
@@ -795,6 +809,16 @@ export class GameAudio {
     this.muffle.frequency.setTargetAtTime(20000, now, 0.1);
   }
   duck(v, tc = 0.6) { if (this.ctx) this.dry.gain.setTargetAtTime(v, this.ctx.currentTime, tc); }
+  // a button on the deck pressed (PLAY, PAUSE, or one it refuses): the plastic key, then the
+  // mechanism behind it. Heard however the tape is doing
+  button() {
+    if (!this.ctx) return;
+    const dest = this.deckOut;
+    this.burst({ type: 'bandpass', f: 3200 + Math.random() * 600, q: 1.6, a: 0.001, d: 0.012, peak: 0.5, dest });
+    this.tone({ type: 'triangle', f: 1900, f2: 1500, a: 0.001, d: 0.01, peak: 0.08, dest });
+    this.burst({ type: 'bandpass', f: 900, q: 1.2, a: 0.002, d: 0.05, peak: 0.28, dest, delay: 0.045 });
+    this.tone({ f: 130, f2: 70, a: 0.003, d: 0.09, peak: 0.3, dest, delay: 0.045 });
+  }
   // paused: almost silent. hard: back at once, no fade
   suspend(on, hard = false) {
     if (!this.ctx || this.ended || this.dead) return;

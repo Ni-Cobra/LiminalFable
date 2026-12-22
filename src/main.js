@@ -13,6 +13,7 @@ import { MonsterVoice } from './voice.js';
 import { DevTools } from './devtools.js';
 import { LENS } from './handheld.js';
 import { Osd } from './osd.js';
+import { Touch } from './touch.js';
 
 const params = new URLSearchParams(location.search);
 const newSeed = () => (Math.random() * 0x7fffffff) | 0;
@@ -22,7 +23,7 @@ let dev = null;   // debug tools (devtools.js), only when the server runs with -
 const START = Math.max(0, Math.min(LEVELS.length - 1, +(params.get('level') || 0) | 0));
 
 const canvas = document.getElementById('c');
-const menuEl = document.getElementById('menu'), endEl = document.getElementById('end');
+const endEl = document.getElementById('end');
 const deadEl = document.getElementById('dead'), tapeEl = document.getElementById('tape'), tcEl = document.getElementById('tc');
 const nextEl = document.getElementById('next'), snowEl = document.getElementById('snow');
 
@@ -53,11 +54,13 @@ const voice = new MonsterVoice(audio);
 const state = {
   mode: 'boot', level: 0, loading: true, switching: false, arriving: false, fade: 1, fadeTo: 1, fadeRate: 0.6, white: 0, time: 0,
   played: 0,          // seconds of footage on this tape
-  notNow: 0,          // a pause during a chase lasts this much longer
-  denied: false,      // ... and there is only one of those per chase
   loose: false,       // playing without the mouse captured (a pause that was refused)
+  refused: -1,        // when the deck last refused a pause (s, wall clock)
+  menuAt: 0,          // when the deck was last paused (s, wall clock; its page of controls comes up a moment later)
+  exitD: 1e9,         // how far the nearest way out was, last frame
   caughtT: 0,
 };
+const wall = () => performance.now() / 1000;   // the deck's own timing runs on real seconds, whatever the frame rate
 const CAUGHT = 0.3;   // how long the last scream in your face lasts before the tape stops
 const fear = { seedT: 0, fov: LENS.fov, jolt: 0, wave: 0, drop: 0, dropT: 3 };
 const texs = [];
@@ -90,7 +93,8 @@ window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
   if (state.loose && e.code !== 'Escape') enter();
-  if (state.mode === 'menu' && state.notNow <= 0 && !e.repeat) skipKey(e.code);
+  if (e.code === 'Escape' && state.loose && state.mode === 'play' && !e.repeat) pause();   // (the mouse is already free: the key asks)
+  if (state.mode === 'menu' && !e.repeat) skipKey(e.code);
 });
 // paused, the same arrow three times running takes you to the previous / next level
 const skip = { code: '', n: 0 };
@@ -106,7 +110,16 @@ function skipKey(code) {
 }
 window.addEventListener('mousedown', () => { if (state.loose) enter(); });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
-window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; touch.release(); });
+// a touch screen: the deck's arrows, drags and taps (touch.js)
+const touch = new Touch(canvas, {
+  mode: () => state.mode,
+  look: (dx, dy) => { if (state.mode === 'play' && !state.loading) handheld.mouse(dx, dy); },
+  pause: () => pause(),
+  tap: () => enter(),
+});
+// (a phone put away is a pause asked for)
+document.addEventListener('visibilitychange', () => { if (document.hidden && touch.on && state.mode === 'play') pause(); });
 document.addEventListener('mousemove', (e) => {
   if (state.mode !== 'play' || state.loading || (document.pointerLockElement !== canvas && !state.loose)) return;
   handheld.mouse(e.movementX, e.movementY);
@@ -114,44 +127,46 @@ document.addEventListener('mousemove', (e) => {
 function enter() {
   if (state.mode !== 'menu' && state.mode !== 'play') return;
   audio.start();
+  if (touch.on) {   // no mouse to take: the tap itself is the PLAY button (and the screen is the picture's)
+    const d = document.documentElement;
+    if (!DEBUG && !document.fullscreenElement && d.requestFullscreen) {
+      d.requestFullscreen().then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
+    }
+    if (state.mode === 'menu') resume();
+    return;
+  }
   if (DEBUG) return;   // automation never takes the mouse (headless Chromium leaks memory fast once it has it)
   const p = canvas.requestPointerLock && canvas.requestPointerLock();
   if (p && p.catch) p.catch(() => {});
 }
-menuEl.addEventListener('click', enter);
-canvas.addEventListener('click', enter);
+window.addEventListener('click', (e) => { if (!(e.target.closest && e.target.closest('button'))) enter(); });
 document.addEventListener('pointerlockchange', () => {
   if (state.mode !== 'menu' && state.mode !== 'play') return;
   if (document.pointerLockElement === canvas) resume();
   else if (state.mode === 'play' && !DEBUG) pause();
 });
+// Every press of a button on the deck makes its sound: PLAY, PAUSE, and one it refuses.
 function resume() {
-  if (state.mode !== 'play') osd.say('PLAY');
-  state.mode = 'play'; state.loose = false; state.notNow = 0;
-  menuEl.classList.add('hidden'); audio.suspend(false);
+  if (state.mode !== 'play') { osd.say('PLAY'); audio.button(); }
+  state.mode = 'play'; state.loose = false;
+  audio.suspend(false);
 }
-// Letting go of the mouse pauses the game — unless something is after you. Then the pause says
-// "not now" and is torn away a second later, and there is no second one until the chase is over.
+// Letting go of the mouse (or a tap at the top left) pauses the deck: a still frame, the sound
+// almost gone, and its page of controls. Unless something is after you: then the button clicks,
+// the deck says ERROR for half a second and goes back to PLAY, and the chase never stopped.
 function pause() {
+  if (state.mode !== 'play') return;
   if (monster.chasing) {
-    if (state.denied) { state.loose = true; return; }
-    state.denied = true; state.notNow = 1;
-    menuEl.classList.add('chase');
+    state.loose = !touch.on && !DEBUG && document.pointerLockElement !== canvas;   // any key or click takes the mouse back
+    if (wall() - state.refused > .3) { state.refused = wall(); audio.button(); osd.say('ERROR', .5, 'PLAY'); }
+    return;
   }
-  state.mode = 'menu'; menuEl.classList.remove('hidden'); audio.suspend(true);
+  audio.button();
+  state.mode = 'menu'; state.menuAt = wall(); audio.suspend(true);
   for (const k in keys) keys[k] = false;
+  touch.release();
   handheld.aim.reset(player);
   skip.n = 0;
-}
-// ... and it is not a fade back in: the picture is simply there again, the sound slams back, it
-// screams and the camera is shaken
-function unpause() {
-  state.mode = 'play'; state.notNow = 0;
-  osd.say('PLAY');
-  state.loose = !DEBUG && document.pointerLockElement !== canvas;   // any key or click takes the mouse back
-  menuEl.classList.add('hidden'); audio.suspend(false, true);
-  voice.scream(1.25, 1.0);
-  fear.jolt = 1; flick.burst = 0.5; flick.next = 0.6;
 }
 
 // ---------------------------------------------------------------- levels
@@ -285,7 +300,6 @@ function finish() {
   state.white = 1; state.fade = 1; state.fadeTo = 1;
   audio.end(); voice.hush(); monster.remove();
   if (document.exitPointerLock) document.exitPointerLock();
-  menuEl.classList.add('hidden');
   setTimeout(() => endEl.classList.add('show'), 2600);
 }
 
@@ -325,7 +339,6 @@ function die() {
   tapeEl.textContent = two(n);
   tcEl.textContent = `${two(t / 3600)}:${two((t / 60) % 60)}:${two(t % 60)}:${two((t % 1) * 25)}`;
   deadEl.classList.add('show');
-  menuEl.classList.add('hidden'); menuEl.classList.remove('chase');
   if (document.exitPointerLock) document.exitPointerLock();
 }
 // the next tape: another world, from the beginning
@@ -333,14 +346,14 @@ function restart() {
   if (state.mode !== 'dead') return;
   if (!params.has('seed')) SEED = newSeed();
   osd.seed(SEED);   // another tape, another night
-  Object.assign(state, { mode: DEBUG ? 'play' : 'menu', white: 0, fade: 1, fadeTo: 1, played: 0, notNow: 0, denied: false, loose: false, switching: false, arriving: false });
+  Object.assign(state, { mode: DEBUG ? 'play' : 'menu', menuAt: wall(), white: 0, fade: 1, fadeTo: 1, played: 0, loose: false, switching: false, arriving: false });
   for (const k in keys) keys[k] = false;
+  touch.release();
   if (DEBUG) osd.say('PLAY');
   deadEl.classList.remove('show');
   audio.restore();
   enter();   // the click is a gesture, so the mouse can be taken straight back
-  setTimeout(() => { if (state.mode === 'menu') menuEl.classList.remove('hidden'); }, 500);
-  loadLevel(START).then(() => { state.fadeTo = 0; state.fadeRate = 0.5; });
+  loadLevel(state.level).then(() => { state.fadeTo = 0; state.fadeRate = 0.5; });   // (from the level it stopped on)
 }
 nextEl.addEventListener('click', restart);
 // tape noise behind the end card
@@ -383,7 +396,6 @@ function frame(now) {
   if (!DEBUG) adapt(raw);
   state.time += dt;
   let extraFade = 0;
-  if (state.notNow > 0 && state.mode === 'menu') { state.notNow -= raw; if (state.notNow <= 0) unpause(); }
 
   const playing = !state.loading && state.mode === 'play';
   if (playing) {
@@ -392,7 +404,11 @@ function frame(now) {
     if (dev?.noclip) {
       handheld.aim.advance(dt, player);
       dev.fly(dt, keys);
-    } else player.update(dt, keys, monster.threat ** 2 * .011 + fear.jolt ** 2 * .09);
+    } else {
+      // (on a touch screen: the arrows, running, jumps taken by themselves, but none over a gap by a way out)
+      const input = touch.on ? touch.input(player, keys, state.exitD < 30) : keys;
+      player.update(dt, input, monster.threat ** 2 * .011 + fear.jolt ** 2 * .09);
+    }
     keys.jumpPressed = false;
     water.update(dt, player, (.12 + sense.lightAmt) * (1 - .85*monster.panic));
     const kind = surfaceKind();
@@ -419,6 +435,7 @@ function frame(now) {
   let ex = { e: null, d: 1e9 };
   if (logic && !state.loading) {
     ex = nearestExit();
+    state.exitD = ex.d;
     // every exit is a place you go through (down a pit, up a stair, down an escalator, into a
     // lit room); the screen fades with how far through you are, then you are somewhere else
     const pr = logic.exitProgress(ex.e, player.x, player.y, player.z);
@@ -462,10 +479,10 @@ function frame(now) {
     // (it can only be seen as far as you can see: not far, under water)
     monster.update(dt, { player, camera, quiet, noSpawn: ex.d < 30, fogDen: Math.max(LOOK[state.level].fogDen, worldMat.uniforms.uFogDen.value) });
     monsterEvents();
-    if (!monster.chasing && state.denied && state.mode === 'play') {
-      // the chase is over: pausing works again (and a pause that was refused happens now)
-      state.denied = false; menuEl.classList.remove('chase');
-      if (state.loose) { state.loose = false; if (document.pointerLockElement !== canvas) pause(); }
+    if (!monster.chasing && state.loose && state.mode === 'play') {
+      // the chase is over, and the mouse is still free: the pause that was refused happens now
+      state.loose = false;
+      if (document.pointerLockElement !== canvas) pause();
     }
   }
   if (state.mode === 'caught') {
@@ -475,7 +492,7 @@ function frame(now) {
   }
 
   sense.timer -= dt;
-  if (sense.timer <= 0 && !state.loading) { sense.timer = 0.2; updateSense(); monster.matBody.uniforms.uSheen.value = monster.matLeg.uniforms.uSheen.value = 0.04 + 0.8 * sense.lightAmt; }
+  if (sense.timer <= 0 && !state.loading) { sense.timer = 0.2; updateSense(); }
   updateFlicker(dt);
   // while it hunts, the lighting of the whole level fails in patches, a few times a second
   const panic = worldMat.uniforms.uPanic.value;
@@ -554,7 +571,15 @@ function frame(now) {
 
   // (paused, the deck shows a still frame under a bar of noise; before the tape first plays, nothing)
   const still = state.mode === 'menu' && state.played > 0;
-  osd.update(raw, state.played, still);
+  // the deck's page of controls: before the tape first plays, and a moment into a pause; the
+  // word that starts it blinks once it can
+  const page = state.mode === 'boot' || (state.mode === 'menu' && wall() - state.menuAt > .4) ? (touch.on ? 'touch' : 'keys') : null;
+  const blink = page && state.mode === 'menu' && wall() % 1.3 < .9;
+  osd.update(raw, state.played, still, {
+    page, go: blink ? (touch.on ? 'TAP' : 'CLICK') : null,
+    pad: touch.on && state.mode === 'play' ? touch.pad : null,
+    mark: touch.on && state.mode === 'play',
+  });
   post.paused = still;
   post.render(scene, camera, tsec, dev?.clean ? dev.preview : null);
   audio.record(dt, post.slip, chase, post.lost);
@@ -565,8 +590,7 @@ function frame(now) {
 loadLevel(START).then(() => {
   state.mode = 'menu';
   state.fadeTo = 0; state.fadeRate = 0.5;
-  menuEl.classList.add('ready');
-  if (DEBUG) { state.mode = 'play'; menuEl.classList.add('hidden'); state.fade = 0; osd.say('PLAY'); }
+  if (DEBUG) { state.mode = 'play'; state.fade = 0; osd.say('PLAY'); }
 });
 requestAnimationFrame(frame);
 
@@ -589,7 +613,7 @@ function tp(x, z, yaw, pitch = 0) {
 }
 if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, post, state, levels: LEVELS.length, loadLevel, tp, seed: () => SEED });
 window.__game = {
-  state, player, handheld, chunks, audio, keys, sense, monster, voice, TUNE, camera, renderer, scene, post, water, canvas, osd,
+  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, canvas, osd,
   get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,
   // put the thing `dist` metres ahead of (or behind) the player; it still has to be looked at
   summon: (dist, behind) => monster.summon({ player, camera }, dist, behind),

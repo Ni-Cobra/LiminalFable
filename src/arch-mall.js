@@ -52,7 +52,7 @@ export function hallPlan(world, rx, rz) {
   if (h) return h;
   const r = makeRng(hash(world.seed, rx, rz, 611));
   const ax = (rx + rz) & 1;                                    // 0: runs along x, 1: along z
-  const len = r.weighted([[5, 30], [4, 34], [3, 24], [2, 12]]);
+  const len = r.weighted([[4, 42], [3, 36], [2, 22]]);         // blocks (at most the region's P)
   const a0 = r.int(0, P - len), row = r.int(1, P - 2);         // never in the region's border row
   const w = r.int(16, 26);
   h = {

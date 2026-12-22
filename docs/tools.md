@@ -32,14 +32,14 @@ and the same lens pose. It skips the camcorder, tape and deck passes. **←/→*
 or next level. M, C and V go by the letter typed, so they work on AZERTY too. They are not part of the game: keep
 them out of it (and `--debug` is not the same thing as `?debug=1`, which is for automation).
 
-In the game itself, while paused (not during a refused "not now"), pressing the same arrow three
+In the game itself, while paused, pressing the same arrow three
 times running (←←← or →→→) loads the previous / next level (`skipKey` in main.js). It is not
 shown anywhere.
 
 URL params: `?seed=N` fixes the world (and every "next footage" after a death; without it each
 tape is a new world), `?level=0..3` picks the level, `?monster=0` keeps the creature away,
 `?debug=1` plays without pointer lock and is meant for automation. `window.__game` exposes
-`state, player, handheld, chunks, audio, keys, logic, monster, voice, TUNE, camera, renderer, scene, post, water,
+`state, player, handheld, chunks, audio, keys, touch, logic, monster, voice, TUNE, camera, renderer, scene, post, water,
 canvas, osd, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), finish(), summon(dist, behind),
 pause(), restart()`. `summon` puts the creature in front of (or behind) the player; it still has
 to be looked at before it chases.

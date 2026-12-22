@@ -1,7 +1,7 @@
 # Agent guide — Liminal Fable
 
 A short first-person liminal-space game in three.js. Four endless procedural levels (carpet
-offices, tiled baths, a shopping mall, a housing estate); each hides a rare exit, about 170 m from
+offices, tiled baths, a shopping mall, a housing estate); each hides a rare exit, about 140 m from
 where you start, and something with twelve legs hunts you on the way. No assets:
 geometry, textures, lighting and audio are all generated at runtime.
 No build step, no dependencies beyond the vendored `vendor/three.module.min.js` (r170).
@@ -10,11 +10,13 @@ No build step, no dependencies beyond the vendored `vendor/three.module.min.js` 
 
 Read this before changing anything; most "obvious improvements" violate one of these.
 
-1. **The game speaks for itself.** The only text is the controls screen, "not now" (a pause
-   refused during a chase), the end-of-footage card and the final "thank you for playing", and
-   on the picture itself only what a tape played back would carry: the camcorder's date and time
-   burned into the footage, and the deck's PLAY / PAUSE (`osd.js`). No title, HUD, markers, objectives, prompts, tutorials or pickups.
-   The player is guided by light and sound alone (the pit sits in a dead-lit room and drones;
+1. **The game speaks for itself.** The only text is the end-of-footage card and the final "thank
+   you for playing", and on the picture itself only what a tape played back would carry: the
+   camcorder's date and time burned into the footage, and the deck's own (`osd.js`): PLAY / PAUSE,
+   ERROR (a pause refused during a chase: the button clicks and nothing stops), its page of
+   controls before the tape plays and while it is paused, and on a touch screen the four arrows
+   you walk with. No title, HUD, markers, objectives, prompts, tutorials or pickups.
+   The player is guided by light and sound alone (the pit sits in a dead-lit room and throbs;
    a pool in a dead hall is white at the bottom and a chord rises out of it; at the end of a hallway the escalator is the one thing still
    running, down into black; the house is the one with every light on, and the tune is coming from it).
 2. **Nothing video-gamey.** Exits are places, not objects: a hole in the carpet, a pool with
@@ -22,9 +24,11 @@ Read this before changing anything; most "obvious improvements" violate one of t
    jump. In deep water a fall carries you under and you sink. Hold Space to swim up and stay at
    the surface. To climb out, the operator sets the camcorder down on the edge and picks it up
    again. You can keep holding Space as you walk away. There is no time limit underwater.
+   On a touch screen (`touch.js`) the same body runs by default, jumps by itself when the way
+   ahead asks for it, and swims up while you move.
    Falls and climbs between levels fade through black or white on the tape. There is exactly one creature (see
    [docs/creature.md](docs/creature.md)); it is never explained, never shown on a HUD, and being caught simply ends the
-   footage. The camera is held by someone: mouse and keys are wishes passed to a simulated body,
+   footage (the next tape starts on the level it stopped on). The camera is held by someone: mouse and keys are wishes passed to a simulated body,
    never the camera itself, and what you see is a camcorder's tape, never a clean render (see
    [docs/camcorder.md](docs/camcorder.md)).
 3. **Never author a level by hand.** Everything derives from `(seed, coordinates)` through hashes.
@@ -125,7 +129,8 @@ Two warnings that matter more than anything in the docs:
   `post.js` and `tape.js` the camcorder and the tape, `osd.js` the words on it.
 - **Sound**: `audio.js` ambience, music, microphone and body; `footsteps.js` one buffer per step;
   `recording.js` the camcorder's auto level, the tape and the deck it all plays back through.
-- **Glue**: `main.js` boot, input, pause, levels, exits, fades, chase effects, death;
+- **Glue**: `main.js` boot, input, pause, levels, exits, fades, chase effects, death; `touch.js`
+  touch screens (the deck's arrows, drags and taps, turned into the same wishes);
   `devtools.js` debug tools only.
 - **Tests** (`test/`): walkability per zone, meshes, the operator and the tape, routes, simulated
   encounters. See [docs/code-map.md](docs/code-map.md) for what each checks.

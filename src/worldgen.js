@@ -27,7 +27,7 @@ import { ESTATE, streets, estatePortal, estateBand, estateForced, estateExit, es
 
 import { officeFurniture, records } from './setpieces.js';
 
-const START_CLEAR = 7, START_FAR = 8.5;   // blocks (24 m): 1.7x the old 4-5
+const START_CLEAR = 5.6, START_FAR = 6.8;   // blocks (24 m): about 135-165 m
 export { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER };
 
 // portals: [kind, weight, min width, max width]; patterns: weights of 1x1, 2x2, 2x1, 1x2 zones
@@ -586,7 +586,7 @@ export class World {
     const e = this.exitBlock(Math.floor(bi / RG), Math.floor(bj / RG));
     return !!e && e[0] === bi && e[1] === bj;
   }
-  // the start is a block START_CLEAR to START_FAR blocks (about 170-205 m) from the nearest exit
+  // the start is a block START_CLEAR to START_FAR blocks (about 135-165 m) from the nearest exit
   // that is left once the ones closer than that have been taken away (and, on a level with
   // `startable`, a block it allows)
   _pickStart() {

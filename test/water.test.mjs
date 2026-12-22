@@ -376,4 +376,42 @@ for (const wet of [false,true]) {
   }
   assert.ok(kicked && hands.size === 2);
 }
-console.log('OK: jump timing and reach, plunge, buoyancy, deep dives, climb and case, lens runoff, waves and spray');
+// Touch screens jump by themselves (autoJump): onto a rise too high to step, across a gap with a
+// bank in reach; never at a riser, a wall, a ledge with nothing beyond, or a gap by a way out.
+{
+  const { autoJump } = await import('../src/jump.js');
+  const at = (f, w = NOWATER) => ({ F: [f], C: [Math.max(4, 4 + f)], wat: [w], fm: [1] });
+  const course = (cell, run, noGap, fps) => {
+    const p = new Player({ cell, ci: 0 }, 4);
+    p.spawn({ x: .25, z: 6, y: 0, yaw: 0, falling: false });
+    let jumps = 0;
+    for (let i = 0; i < 5 * fps; i++) {
+      const keys = { KeyW: true, ShiftLeft: run, Space: p.swimming };
+      keys.jumpPressed = autoJump(p, run, noGap);
+      p.update(1 / fps, keys);
+      if (events(p).includes('jump')) jumps++;
+    }
+    return { p, jumps };
+  };
+  for (const fps of [20, 60, 144]) for (const run of [false, true]) {
+    const tag = `${run ? 'running' : 'walking'} at ${fps} fps`;
+    assert.equal(course(() => floor, run, false, fps).jumps, 0, 'flat floor, ' + tag);
+    for (const h of [.2, .6]) {
+      const r = course((x, z) => z < -2 ? at(h) : floor, run, false, fps);
+      assert.equal(r.jumps, 0, `riser or wall ${h} m, ${tag}`);
+    }
+    for (const h of [.36, .42]) {
+      const r = course((x, z) => z < -2 ? at(h) : floor, run, false, fps);
+      assert.ok(r.jumps === 1 && Math.abs(r.p.y - h) < .01 && r.p.z < -3, `onto ${h} m, ${tag}`);
+    }
+    for (const g of [1.5, 2.5]) {
+      const pool = (x, z) => z < -2 && z >= -2 - 2 * g ? water : floor;
+      const r = course(pool, run, false, fps);
+      assert.ok(r.jumps === 1 && !r.p.swimming && r.p.z < -2 - 2 * g, `across ${g} m, ${tag}`);
+      assert.equal(course(pool, run, true, fps).jumps, 0, `no jump by a way out, ${tag}`);
+    }
+    const ledge = course((x, z) => z < -2 ? at(-1) : floor, run, false, fps);
+    assert.ok(ledge.jumps === 0 && Math.abs(ledge.p.y + 1) < .01, 'off a ledge with nothing beyond, ' + tag);
+  }
+}
+console.log('OK: jump timing and reach, touch auto-jumps, plunge, buoyancy, deep dives, climb and case, lens runoff, waves and spray');
