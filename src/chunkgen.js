@@ -6,7 +6,8 @@
 // A cell has one open interval [F, C] and, on some levels, a second one [F2, C2] above it.
 import { B, CELL, LAYER, DOOR_H, NOWATER } from './genlib.js';
 
-import { fitOut } from './details.js';
+import { fitOut, panelInset } from './details.js';
+import { hash } from './rng.js';
 
 const PAD = 36;   // context cells around the block
 const BM = 8;     // bounce margin (= diffusion iterations)
@@ -23,11 +24,38 @@ class Buf {
   done() { return this.a.slice(0, this.n); }
 }
 
+// Coarse silhouettes for parts well above a plinth, and the empty air above
+// a swivel seat. Only the intervening ray samples see these heights.
+function blockers(reg) {
+  const { F, w, x0, z0 } = reg;
+  const cast = F.slice();
+  for (const p of reg.props) {
+    if (p.name !== 'desk' && p.name !== 'chair' && p.name !== 'planter') continue;
+    const cx = p.x + p.w / 2 - x0, cz = p.z + p.d / 2 - z0;
+    const set = (x, z, h) => {
+      if (x < 0 || z < 0 || x >= w || z >= reg.h) return;
+      const i = Math.floor(x) + Math.floor(z) * w;
+      if (Math.abs(F[i] - p.y - p.h) < .01) cast[i] = p.y + h;
+    };
+    if (p.name === 'desk') {
+      // The CRT is off centre, against the back of the desk.
+      const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
+      set(cx - .56 * c - .42 * s, cz + .56 * s - .42 * c, 1.35);
+    } else {
+      for (const x of [cx - .5, cx + .5]) for (const z of [cz - .5, cz + .5])
+        set(x, z, p.name === 'chair' ? .54 : 1.55);
+    }
+  }
+  return cast;
+}
+
 export function buildChunk(world, bi, bj) {
   const lv = world.level, cfg = world.cfg;
+  const inset = panelInset(lv);
   const RW = B + 2 * PAD, x0 = bi * B - PAD, z0 = bj * B - PAD;
   const reg = world.fillRegion(x0, z0, RW, RW);
   const { F, C, fm, wm, cm, wat, emi, emc, dd } = reg;
+  const cast = lv === 0 || lv === 2 ? blockers(reg) : F;
   const lights = world.lightsIn(x0, z0, x0 + RW, z0 + RW);
   // is there a second storey anywhere around here?
   let two = false;
@@ -43,6 +71,9 @@ export function buildChunk(world, bi, bj) {
   // First directional moment of incident light. Nearby fixtures pull the
   // vector toward themselves, many equal sources soften its length.
   const moment = L.map(() => new Float32Array(TN * 4));
+  // Extra direct light on the upper wall. Keep its colour and flicker out
+  // of the bounce and reuse the visibility test for the main pool.
+  const spill = L.map(() => new Float32Array(TN * 4));
   const R2 = LR * LR;
   for (const l of lights) {
     const lx = l.x - x0, lz = l.z - z0;
@@ -68,14 +99,19 @@ export function buildChunk(world, bi, bj) {
         const ty = !k && cfg.water && wat[i] > f ? Math.max(f, wat[i] - 2.5) + 0.3 : f + 0.3;
         let E;
         if (l.omni) E = l.pow / (dm2 + (cfg.water ? (l.y - ty) * (l.y - ty) : 0) + 2.5);
-        else { const h = Math.max(0.8, l.y - f); E = (l.pow * h) / Math.pow(dm2 + h * h, 1.5); }
+        else {
+          const h = Math.max(.8, l.y - f), hh = h * h, r2 = dm2 + hh;
+          // A soft central lobe inside the broad spill from the diffuser.
+          const cone = hh / (hh + 3.5 * dm2);
+          E = (l.pow * h) * (.76 + .68 * cone * cone) / (r2 * Math.sqrt(r2));
+        }
         E *= wnd * wnd;
         if (E < 0.004) continue;
         let vis = true;
         for (let s = 1; s < steps; s++) {
           const t = s / steps;
           const j = Math.floor(lx + dx * t) + Math.floor(lz + dz * t) * RW;
-          const fj = F[j];
+          const fj = j === i ? F[j] : cast[j];
           if (fj > 5000) { vis = false; break; }
           if (l.omni && !two) continue;
           const y = sy + (ty - sy) * t;
@@ -91,6 +127,12 @@ export function buildChunk(world, bi, bj) {
         m[u] -= dx * CELL * delta; m[u + 1] += dy * delta; m[u + 2] -= dz * CELL * delta; m[u + 3] += weight;
         if (l.flick) Lk[3][q] += E;
         else { Lk[0][q] += E * col[0]; Lk[1][q] += E * col[1]; Lk[2][q] += E * col[2]; }
+        if (!l.omni && dm2 < 9 && Math.abs(LC[k][i] - l.y) < .8) {
+          const edge = 1 - dm2 / 9, add = Math.min(E, .65) * 1.85 * edge * edge;
+          const p = spill[k];
+          if (l.flick) p[u + 3] += add;
+          else { p[u] += add * col[0]; p[u + 1] += add * col[1]; p[u + 2] += add * col[2]; }
+        }
       }
     }
   }
@@ -184,10 +226,11 @@ export function buildChunk(world, bi, bj) {
   // ---------------- light at a grid vertex, seen from height y: the average of the spaces around
   // the vertex that contain y (so a floor is not lit by the room above or below it)
   const cl = new Float32Array(20);   // 4 corners x (r, g, b, flicker, occlusion)
-  const angles = new Float32Array(12), underProp = new Float32Array(4);
+  const angles = new Float32Array(12), underProp = new Float32Array(4), upper = new Float32Array(16);
   const AOT = [1, .83, .59, .42, .33];
   const corner = (ci, vx, vz, y) => {
     let covered = 0, n = 0, r = 0, g = 0, b = 0, fl = 0, dx = 0, dy = 0, dz = 0, sum = .002;
+    let sr = 0, sg = 0, sb = 0, sf = 0;
     for (let oz = -1; oz <= 0; oz++) for (let ox = -1; ox <= 0; ox++) {
       const tx = vx + ox + BM, tz = vz + oz + BM, ri = tx + T0 + (tz + T0) * RW;
       let la;
@@ -195,8 +238,13 @@ export function buildChunk(world, bi, bj) {
       else if (two && F2[ri] < 5000 && y >= F2[ri] && y <= C2[ri]) la = 1;
       else continue;
       const f = fin[la], k = tx + tz * TW;
-      if (la ? collision.F2[ri] > F2[ri] + .1 : collision.F[ri] > F[ri] + .1) covered++;
       const m = moment[la], u = k * 4;
+      if (la ? collision.F2[ri] > F2[ri] + .1 : collision.F[ri] > F[ri] + .1) {
+        // Contact is strongest on the side facing away from the lamps.
+        covered += 1 + ((ox + .5) * m[u] + (oz + .5) * m[u + 2]) / (m[u + 3] + .002);
+      }
+      const p = spill[la];
+      sr += p[u]; sg += p[u + 1]; sb += p[u + 2]; sf += p[u + 3];
       dx += m[u]; dy += m[u + 1]; dz += m[u + 2]; sum += m[u + 3];
       n++; r += f[0][k]; g += f[1][k]; b += f[2][k]; fl += f[3][k];
     }
@@ -204,6 +252,8 @@ export function buildChunk(world, bi, bj) {
     if (n) { cl[o] = r / n; cl[o + 1] = g / n; cl[o + 2] = b / n; cl[o + 3] = fl / n; }
     else cl[o] = cl[o + 1] = cl[o + 2] = cl[o + 3] = 0;
     cl[o + 4] = AOT[4 - n];
+    const j = ci * 4, scale = n ? 1 / n : 0;
+    upper[j] = sr * scale; upper[j + 1] = sg * scale; upper[j + 2] = sb * scale; upper[j + 3] = sf * scale;
     underProp[ci] = 1 / (1 + covered * .75);
     angles[ci * 3] = dx / sum; angles[ci * 3 + 1] = dy / sum; angles[ci * 3 + 2] = dz / sum;
   };
@@ -223,7 +273,15 @@ export function buildChunk(world, bi, bj) {
     nv++;
   };
   // corners: 0 = (xa, za), 1 = (xb, za), 2 = (xa, zb), 3 = (xb, zb)
-  const vl = (x, y, z, ci, m, h, hc) => { const o = ci * 5; vert(x, y, z, cl[o] * m, cl[o + 1] * m, cl[o + 2] * m, cl[o + 3] * m, h, hc, ci); };
+  const vl = (x, y, z, ci, m, h, hc) => {
+    const o = ci * 5;
+    if (h === 0 && cl[o + 4] < .5) m *= .72;   // dirt in a closed inside corner
+    vert(x, y, z, cl[o] * m, cl[o + 1] * m, cl[o + 2] * m, cl[o + 3] * m, h, hc, ci);
+    if (hc < 2) {
+      const falloff = 1 - hc * .5;
+      for (let j = 0; j < 4; j++) lig.a[lig.n - 4 + j] += upper[ci * 4 + j] * falloff;
+    }
+  };
   const vo = (x, y, z, ci, m) => vl(x, y, z, ci, m * cl[ci * 5 + 4], 100, 100);
   const face = (code, wl) => {
     const b0 = fv;
@@ -239,14 +297,39 @@ export function buildChunk(world, bi, bj) {
     fv = nv;
   };
   const wx0 = bi * B * CELL, wz0 = bj * B * CELL;
+  // One old leak in a quarter of the 5 m squares. Leave room for the whole mark
+  // inside its square. The same coordinates on the carpet pick out the damp below.
+  // Horizontal faces have no use for the two wall heights in aInfo.
+  const leak = (x, z) => {
+    const sx = Math.floor(x / 10), sz = Math.floor(z / 10);
+    const bits = hash(world.seed, sx, sz, 931 + lv);
+    if ((bits & 7) > 1) return;
+    const u = (x - sx * 10) * CELL - 1.25 - ((bits >> 3) & 255) * (2.5 / 255);
+    const v = (z - sz * 10) * CELL - 1.25 - ((bits >> 11) & 255) * (2.5 / 255);
+    if (u > 1.25 || v > 1.25 || u < -1.75 || v < -1.75) return;
+    const rx = .33 + ((bits >> 19) & 63) * .009, rz = .26 + ((bits >> 25) & 63) * .01;
+    for (let i = 0; i < 4; i++) {
+      inf.a[(fv + i) * 4 + 1] = (u + (pos.a[(fv + i) * 3] - x * CELL)) / rx;
+      inf.a[(fv + i) * 4 + 2] = (v + (pos.a[(fv + i) * 3 + 2] - z * CELL)) / rz;
+    }
+  };
+  const ends = [[2, 0], [1, 3], [0, 1], [3, 2]];
+  const hot = ci => upper[4 * ci] + upper[4 * ci + 1] + upper[4 * ci + 2] + upper[4 * ci + 3] > .01;
   // wall strip for cell (x,z) facing direction d, from yb to yt
   const strip = (x, z, d, yb, yt, layer, hb, ht, cb, ct, mb, mt, wl) => {
-    const xa = wx0 + x * CELL, xb = xa + CELL, za = wz0 + z * CELL, zb = za + CELL;
-    if (d === 0) { vl(xa, yb, zb, 2, mb, hb, cb); vl(xa, yb, za, 0, mb, hb, cb); vl(xa, yt, za, 0, mt, ht, ct); vl(xa, yt, zb, 2, mt, ht, ct); }
-    else if (d === 1) { vl(xb, yb, za, 1, mb, hb, cb); vl(xb, yb, zb, 3, mb, hb, cb); vl(xb, yt, zb, 3, mt, ht, ct); vl(xb, yt, za, 1, mt, ht, ct); }
-    else if (d === 2) { vl(xa, yb, za, 0, mb, hb, cb); vl(xb, yb, za, 1, mb, hb, cb); vl(xb, yt, za, 1, mt, ht, ct); vl(xa, yt, za, 0, mt, ht, ct); }
-    else { vl(xb, yb, zb, 3, mb, hb, cb); vl(xa, yb, zb, 2, mb, hb, cb); vl(xa, yt, zb, 2, mt, ht, ct); vl(xb, yt, zb, 3, mt, ht, ct); }
-    face(layer * 4 + (d < 2 ? 1 : 2), wl);
+    const a = ends[d][0], b = ends[d][1], code = layer * 4 + (d < 2 ? 1 : 2);
+    const xa = wx0 + (x + (a & 1)) * CELL, za = wz0 + (z + (a >> 1)) * CELL;
+    const xb = wx0 + (x + (b & 1)) * CELL, zb = wz0 + (z + (b >> 1)) * CELL;
+    vl(xa, yb, za, a, mb, hb, cb); vl(xb, yb, zb, b, mb, hb, cb);
+    // Only subdivide where a nearby panel can actually reach the wall.
+    if (ct === 0 && cb > 2.01 && (hot(a) || hot(b))) {
+      const y = yt - 2, h = ht === 100 ? 100 : ht - 2;
+      vl(xb, y, zb, b, mt, h, 2); vl(xa, y, za, a, mt, h, 2);
+      face(code, wl);
+      vl(xa, y, za, a, mt, h, 2); vl(xb, y, zb, b, mt, h, 2);
+    }
+    vl(xb, yt, zb, b, mt, ht, ct); vl(xa, yt, za, a, mt, ht, ct);
+    face(code, wl);
   };
   const NB = [[-1, 0], [1, 0], [0, -1], [0, 1]];
   const lcol = cfg.lightCols;
@@ -305,6 +388,9 @@ export function buildChunk(world, bi, bj) {
       const yr = Math.min(b - .01, Math.max(wl, a) + .75);
       corner(0, x, z, yr); corner(1, x + 1, z, yr); corner(2, x, z + 1, yr); corner(3, x + 1, z + 1, yr);
       const e = LEM[k][ri], ec = LEC[k][ri];
+      const ceiling = LCM[k][ri];
+      // Also under a panel, so the damp patch on the carpet is not cut short.
+      const stains = (lv === 0 || lv === 2) && (ceiling === 4 || ceiling === 5);
       let er = 0, eg = 0, eb = 0, ea = 0;
       if (e > 0) {
         const c3 = lcol[ec & 15];
@@ -319,6 +405,7 @@ export function buildChunk(world, bi, bj) {
       } else {
         vo(xa, a, za, 0, underProp[0]); vo(xa, a, zb, 2, underProp[2]);
         vo(xb, a, zb, 3, underProp[3]); vo(xb, a, za, 1, underProp[1]);
+        if (stains && lv === 0 && LFM[k][ri] <= 1) leak(bi * B + x, bj * B + z);
         face(LFM[k][ri] * 4, wl);
       }
       // walls: whatever part of [a, b] the neighbour's open space does not cover
@@ -352,16 +439,31 @@ export function buildChunk(world, bi, bj) {
       // Sample ceilings from their own side of a header or deck, independent
       // of changes to the floor below.
       if (e > 0 && !(ec & 64)) {
-        vert(xa, b, za, er, eg, eb, ea, 100, 100); vert(xb, b, za, er, eg, eb, ea, 100, 100);
-        vert(xb, b, zb, er, eg, eb, ea, 100, 100); vert(xa, b, zb, er, eg, eb, ea, 100, 100);
+        const y = b + inset;
+        if (y > yMax) yMax = y;
+        vert(xa, y, za, er, eg, eb, ea, 100, 100); vert(xb, y, za, er, eg, eb, ea, 100, 100);
+        vert(xb, y, zb, er, eg, eb, ea, 100, 100); vert(xa, y, zb, er, eg, eb, ea, 100, 100);
         face(LAYER.LIGHT * 4, wl);
+        // Close the recess wherever the panel does not carry on. Up close the
+        // frame (details.js) covers this, but distance drops the frame.
+        if (inset) for (let d = 0; d < 4; d++) {
+          const rj = ri + NB[d][0] + NB[d][1] * RW;
+          if (LEM[k][rj] > 0 && !(LEC[k][rj] & 64) && LC[k][rj] === b) continue;
+          strip(x, z, d, b, y, ceiling, 100, 100, 100, 100, .5, .5, wl);
+        }
       } else {
         const ceilingY = b - .03;
         corner(0, x, z, ceilingY); corner(1, x + 1, z, ceilingY);
         corner(2, x, z + 1, ceilingY); corner(3, x + 1, z + 1, ceilingY);
-        const m = .66;
+        // Replacement ceiling tiles are still pale among the older ones.
+        let m = .66;
+        if (stains && ceiling === 4) {
+          const age = hash(world.seed, bi * B + x, bj * B + z, 939) & 255;
+          m *= age < 12 ? 1.18 : age > 242 ? .76 : .94 + age * .00047;
+        }
         vo(xa, b, za, 0, m); vo(xb, b, za, 1, m); vo(xb, b, zb, 3, m); vo(xa, b, zb, 2, m);
-        face(LCM[k][ri] * 4, wl);
+        if (stains) leak(bi * B + x, bj * B + z);
+        face(ceiling * 4, wl);
       }
     }
   }
@@ -382,7 +484,9 @@ export function buildChunk(world, bi, bj) {
   const zd = world.zoneAt(bi, bj);
   const out = {
     bi, bj, boxes, rods, glass, leaves, counts, direction: direction.done(),
-    pos: pos.done(), light: lig.done(), info: inf.done(), index: idx.done(),
+    pos: pos.done(), light: lig.done(), info: inf.done(),
+    // Even with the extra wall strips, most blocks fit in short indices.
+    index: nv < 65536 ? new Uint16Array(idx.a.subarray(0, idx.n)) : idx.done(),
     wpos: wpos.done(), wlight: wlig.done(), windex: widx.done(),
     F: cF, C: cC, wat: cW, fm: cM, F2: cF2, C2: cC2, fm2: cM2, lights: lg,
     yMin: Math.max(yMin, -200), yMax,

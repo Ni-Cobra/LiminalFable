@@ -11,6 +11,9 @@ const linear = Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
 const normals = [PI / 2, -PI / 2, 0, PI];
 // Position, size, orientation (xyzw), finish, baked light and incident light.
 export const INSTANCE_FLOATS = 22;
+// The diffuser sits inside the frame. The mesher lifts the luminous face by
+// the same amount, leaving the collision ceiling and the light source alone.
+export const panelInset = level => level === 0 || level === 2 ? .055 : 0;
 
 // Put the largest silhouettes first. At a distance the renderer can drop the
 // tail of a batch without another draw call or a second copy of the geometry.
@@ -36,6 +39,7 @@ function batch(parts, counts) {
 export function fitOut(world, reg, bi, bj, lighting) {
   const { w: stride, x0, z0, F, C, F2, fm, fm2, wat, emi, emc, dd } = reg;
   const { level, seed } = world, bx = bi * B, bz = bj * B;
+  const inset = panelInset(level);
   const boxes = [], rods = [], glass = [], leaves = [];
   let px, py, pz, yaw, co, si, light;
   const origin = (x, y, z, angle, i, k) => {
@@ -126,11 +130,11 @@ export function fitOut(world, reg, bi, bj, lighting) {
   const offsets = [-1, 1, -stride, stride];
   const door = (start, end) => {
     // Leaf and panels are textured. A real jamb and latch throw a shadow over them.
-    const trim = level === 0 ? 0x624633 : level === 2 ? 0x787b79 : porcelain;
-    rail(2.067, .022, .077, .048, trim, 1);
-    if (start) emit(-.213, 1.022, .021, .073, 2.044, .048, trim, 1);
+    const trim = level === 0 ? 0x705038 : level === 2 ? 0x787b79 : 0xcac1ab;
+    rail(2.067, .029, .077, .063, trim, 1);
+    if (start) emit(-.213, 1.022, .025, .073, 2.044, .056, trim, 1);
     if (end) {
-      emit(.213, 1.022, .021, .073, 2.044, .048, trim, 1);
+      emit(.213, 1.022, .025, .073, 2.044, .056, trim, 1);
       emit(.104, .99, .016, .052, .143, .03, nickel, metal);
       tube(.104, 1, .05, .016, .055, PI / 2);
       emit(.047, 1, .082, .15, .02, .026, 0xb7a06e, metal);
@@ -206,7 +210,8 @@ export function fitOut(world, reg, bi, bj, lighting) {
           const j = i + offsets[s];
           if (e[j] && !(ec[j] & 64) && (k ? reg.C2[j] : C[j]) === c) continue;
           origin(X, c, Z, normals[s], i, k);
-          rail(-.029, -.232, .065, .036, 0x807d72, metal);
+          if (inset) rail(inset / 2 - .007, -.231, inset + .036, .041, 0x68665e, metal);
+          else rail(-.029, -.232, .065, .036, 0x807d72, metal);
           if (level === 1 && C[j] < c - .25 && C[j] > c - 2 && C[j] > Math.max(f, wat[i]) + 2.2) {
             // Return a folded aluminium lip along the bottom of a light well.
             rail(C[j] - c - .018, -.229, .052, .106, 0xa5aaa7, metal);
@@ -343,8 +348,8 @@ export function fitOut(world, reg, bi, bj, lighting) {
           wallOrigin();
           const q = frand(seed, x, z, 717 + s + 4 * k);
           if (interior || level === 2) {
-            const color = level === 0 ? 0x514333 : level === 2 ? 0x56514c : 0xbfb39b;
-            rail(.061, .012, .122, .028, color, level === 2 ? metal : 1);
+            const color = level === 0 ? 0x604832 : level === 2 ? 0x56514c : 0xb9aa8c;
+            rail(.061, .014, .122, .034, color, level === 2 ? metal : 1);
           }
           if ((interior || level === 2) && h > 2.24 && q < .093 && !dd[i] && !k && !occupied.has(i)) {
             const clear = q < .011 && F[j] > 5000 && pair.every(t =>

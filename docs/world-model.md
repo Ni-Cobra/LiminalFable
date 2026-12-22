@@ -121,8 +121,34 @@ escape. The shader breaks up the remaining foam into smaller streaks and patches
 - Lighting is baked per block from fixtures within 13 m; there are no runtime lights. Brightness
   is tuned by `GAIN`/`AMBIENT`/`BOUNCE` in chunkgen and `exposure` in `LOOK`. Level 0 is meant to
   be dingy, not bright.
+- A ceiling panel throws a soft central pool inside a broad spill. Within 3 m of a panel the upper
+  wall gets extra direct light (`spill` in chunkgen), fading over the top 2 m. The mesher splits a
+  wall 2 m below the ceiling only where a panel reaches it. On levels 0 and 2 the bake does not see
+  the plinths of desks, chairs and planters as they are. `blockers` raises a desk's monitor cell and
+  a planter's foliage, and lowers a chair to its seat. The darkening at the foot of a plinth is
+  strongest on the side away from the lamps.
 - Distance: on top of each level's own fog, everything (world, water, the creature) fades into
   the level's background colour `LOOK[n].clear` between `FAR` (66 and 110 m, materials.js), short
   of the 120 m the streamed blocks always reach, so the edge of the loaded world is never seen.
   Keep `clear` a dim version of the level's haze (about a tenth of it), not black, or a long
-  view ends in a hole.
+  view ends in a hole. Blocks wholly past `FAR[1]` (plus 2 m for the lens) are not drawn
+  (`Chunks.update`, except in noclip). A reflected ray is never shorter than the direct one, so
+  reflections lose nothing by this.
+
+## Wear and trim
+
+Wear comes from rules, never from placement.
+
+- **Leaks.** On levels 0 and 2, one 5 m square in four has an old leak over a tile or plaster
+  ceiling (`leak` in chunkgen, from a hash of the square). The mesher writes the mark's local
+  coordinates into `aInfo.yz` of the ceiling, and on level 0 of the carpet below. Horizontal faces
+  have no other use for those two values. The shader draws a brown tide mark on the ceiling and a
+  dark damp patch on the carpet. A few ceiling tiles are pale replacements and a few have gone dark.
+- **Walls.** Dirt gathers low on walls, most where the damp and runoff noise agree, and at the
+  foot of closed inside corners (the mesher darkens those vertices). On level 1 a band of dirty
+  grout follows the waterline.
+- **Tiles** (`tiles` in textures.js) sit slightly out of line. Each one is shifted and turned
+  inside its joint. The alpha of the surface texture holds grout coverage.
+- **Trim.** On levels 0 and 2 the light panels are recessed 5.5 cm (`panelInset` in details.js)
+  in a frame. The mesher also closes the recess, because the frame is dropped with distance. Door
+  frames and skirting stand a little further off the wall. Wooden props are scuffed at shoe height.

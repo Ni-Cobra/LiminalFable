@@ -103,18 +103,25 @@ export class Chunks {
     c.F2 = m.F2 || null; c.C2 = m.C2 || null; c.fm2 = m.fm2 || null;   // second storey, where there is one
   }
   // request what is missing (nearest first), drop what is far
-  update(x, z) {
-    const pbi = Math.floor(x / (B * CELL)), pbj = Math.floor(z / (B * CELL));
+  update(x, z, viewLimit = Infinity) {
+    const side = B * CELL;
+    const pbi = Math.floor(x / side), pbj = Math.floor(z / side);
     this.pbi = pbi; this.pbj = pbj;
     if (this.level < 0 || this.onStart) return;
     for (const [k, c] of this.map) {
       if (c.details) {
-        const far = Math.hypot((c.bi + .5) * B * CELL - x, (c.bj + .5) * B * CELL - z);
+        const dx = Math.abs((c.bi + .5) * side - x), dz = Math.abs((c.bj + .5) * side - z);
+        // Both the eye and its reflections see only the clear colour beyond
+        // the far fade. Keep a margin for the lens moving around the operator.
+        const near = Math.hypot(Math.max(0, dx - side / 2), Math.max(0, dz - side / 2));
+        c.mesh.visible = near <= viewLimit + 2;
+        if (c.water) c.water.visible = c.mesh.visible;
+        const far = Math.hypot(dx, dz);
         const tier = far < 40 ? 0 : far < 66 ? 1 : 2;
         for (const mesh of c.details) {
           const g = mesh.geometry;
           g.instanceCount = g.userData.counts[tier];
-          mesh.visible = far < 124 && g.instanceCount > 0;
+          mesh.visible = c.mesh.visible && far < 124 && g.instanceCount > 0;
         }
       }
       if (Math.max(Math.abs(c.bi - pbi), Math.abs(c.bj - pbj)) > RADIUS + 1) { this.drop(c); this.map.delete(k); if (!c.F) this.inflight = Math.max(0, this.inflight - 1); }
@@ -123,7 +130,6 @@ export class Chunks {
     // On a fresh tape the longest halls can be seen before the outer blocks
     // have arrived. Measure to the nearest missing edge (including in-flight
     // blocks), using the player's actual position within the current block.
-    const side = B * CELL;
     let reach = (RADIUS * side) ** 2;
     for (let dj = -RADIUS; dj <= RADIUS; dj++) for (let di = -RADIUS; di <= RADIUS; di++) {
       const key = pbi + di + ',' + (pbj + dj);

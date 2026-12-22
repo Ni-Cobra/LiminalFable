@@ -75,7 +75,7 @@ This file is the overview. The technical detail lives in `docs/`:
 | --- | --- |
 | [docs/tools.md](docs/tools.md) | Running and testing anything: every test command and its options, the debug tools (`--debug`), URL params, `window.__game`, headless visual checks, Sculta. |
 | [docs/code-map.md](docs/code-map.md) | Any file: one row per file in `src/` and `test/`, saying what it owns. |
-| [docs/world-model.md](docs/world-model.md) | The generator: cells and their F/C intervals, storeys, blocks, zones, portals, keep, exits, open and planned levels, per-cell data, water, lighting and distance. |
+| [docs/world-model.md](docs/world-model.md) | The generator: cells and their F/C intervals, storeys, blocks, zones, portals, keep, exits, open and planned levels, per-cell data, water, lighting and distance, wear and trim. |
 | [docs/levels.md](docs/levels.md) | A level: what each of the four is, which generator rules it bends, its exit, and the hooks in `LEVELS`. |
 | [docs/walkability.md](docs/walkability.md) | Anything a player can walk on, jump across or swim in. Covers the footprint model, jumping, swimming and climbing. |
 | [docs/creature.md](docs/creature.md) | The creature (`monster.js`, `voice.js`, `TUNE`): arrival, lurking, sight, chase, camping, the catch, darkness, legs. |

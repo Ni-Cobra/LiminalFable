@@ -414,7 +414,7 @@ function frame(now) {
       else if (ev.type === 'bubbles') audio.bubbles(ev.n, ev.deep);
     }
   }
-  chunks.update(player.x, player.z);
+  chunks.update(player.x, player.z, dev?.noclip ? Infinity : FAR[1]);
 
   let ex = { e: null, d: 1e9 };
   if (logic && !state.loading) {

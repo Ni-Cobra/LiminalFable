@@ -37,18 +37,31 @@ const plaster = (base, seed, amt = .15) => (x, y) => {
   const grit = rnd(x, y, seed) - .5;
   return mul(base, 1 + amt * (fbm(x, y, 5, seed) - .5) + .074 * grit + .074 * (tn(x, y, 80, 80, seed) - .5));
 };
-const tiles = (n, base, grout, vary, seed, alt) => (x, y) => {
-  const px = S / n, tx = Math.floor(x / px), ty = Math.floor(y / px);
-  const fx = x - tx * px + .5, fy = y - ty * px + .5;
-  const edge = Math.min(fx, px - fx, fy, px - fy);
-  const grain = rnd(x, y, seed), wear = tn(x, y, 24, 24, seed);
-  const gap = Math.max(.94, px * .011) + .53 * (wear - .5);
-  if (edge < gap) return mul(grout, .58 + .28 * grain + .26 * wear);
-  const c = alt && ((tx + ty) & 1) ? alt : base;
-  const glaze = 1 + (.08 + vary) * (rnd(tx, ty, seed) - .5) + .07 * (wear - .5);
-  const lip = Math.min(1, (edge - gap) * .52);
-  return mul(c, glaze * (.82 + lip * .18) * (.98 + grain * .04));
-};
+function tiles(n, base, grout, vary, seed, alt) {
+  // Keep the displacement inside the joint, including at the texture wrap.
+  const px = S / n, half = px / 2, joint = Math.max(1.16, px * .011);
+  const laid = Array.from({ length: n * n }, (_, i) => ({
+    x: (rnd(i, 1, seed + 5) - .5) * joint * .78,
+    y: (rnd(i, 2, seed + 5) - .5) * joint * .78,
+    tilt: (rnd(i, 3, seed + 5) - .5) * .88 * joint / half,
+  }));
+  return (x, y) => {
+    const tx = Math.floor(x / px), ty = Math.floor(y / px), tile = laid[tx + ty * n];
+    const u = x - tx * px + .5 - half - tile.x, v = y - ty * px + .5 - half - tile.y;
+    const edge = half - Math.max(Math.abs(u + tile.tilt * v), Math.abs(v - tile.tilt * u));
+    const grain = rnd(x, y, seed), wear = tn(x, y, 24, 24, seed);
+    const gap = joint + .4 * (wear - .5);
+    if (edge < gap) {
+      const fill = mul(grout, .47 + .26 * grain + .44 * wear);
+      fill[3] = 1;
+      return fill;
+    }
+    const c = alt && ((tx + ty) & 1) ? alt : base;
+    const glaze = 1 + (.08 + vary) * (rnd(tx, ty, seed) - .5) + .07 * (wear - .5);
+    const lip = Math.min(1, (edge - gap) * .52);
+    return mul(c, glaze * (.78 + lip * .22) * (.98 + grain * .04));
+  };
+}
 
 // Embossed, half-drop wallpaper with a botanical repeat.
 const paper = (base, seed, density, amount) => (x, y) => {
@@ -345,7 +358,7 @@ export function buildTextureArray(level, renderer) {
   const relief = new Uint8Array(data.length);
   const heights = new Float32Array(S * S);
   // Per-layer microsurface roughness. The second array holds tangent slopes,
-  // local roughness and height, mipmapped in linear space.
+  // local roughness and grout coverage, mipmapped in linear space.
   const rough = [
     [.95,.96,.78,.82,.91,.84,.48,.41,.53,.9,.51],
     [.28,.23,.22,.23,.84,.79,.19,.28,.8,.9,.39],
@@ -366,17 +379,18 @@ export function buildTextureArray(level, renderer) {
       data[o++] = Math.max(0, Math.min(255, c[1] * 255));
       data[o++] = Math.max(0, Math.min(255, c[2] * 255));
       data[o++] = 255;
+      relief[o - 1] = c[3] ? 255 : 0;
       heights[x + y * S] = (c[0] + 2 * c[1] + c[2]) * .25;
     }
     o = l * S * S * 4;
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const i = x + y * S, h = heights[i];
+      const i = x + y * S;
       const dx = heights[((x + 1) & 511) + y * S] - heights[((x - 1) & 511) + y * S];
       const dy = heights[x + ((y + 1) & 511) * S] - heights[x + ((y - 1) & 511) * S];
       relief[o++] = byte(.5 - dx * depth);
       relief[o++] = byte(.5 - dy * depth);
       relief[o++] = byte(polish + .11 * (rnd(x, y, l) - .5) + .36 * (Math.abs(dx) + Math.abs(dy)));
-      relief[o++] = byte(h);
+      o++;  // coverage from the paint pass
     }
   }
   const color = texture(data, THREE.SRGBColorSpace, renderer);

@@ -209,8 +209,26 @@ export function makeWorldMaterial() {
           float damp = vn(uv * vec2(.8,.45) + g * .33);
           float runoff = axis < .5 ? vn(uv * 3.6) : vn(uv * vec2(14.,.77) + vn(uv * vec2(6.,1.2)) * .42);
           float mask = smoothstep(.62,.85,damp * .63 + g * .3 + runoff * .17);
-          float seam = axis < .5 || li == 8 ? 0. : exp(-min(vInfo.y, vInfo.z) * 4.);
-          float aged = mask * (axis < .5 ? .31 : .17 + .13 * runoff) + seam * .14 * runoff;
+          float aged = mask * (axis < .5 ? .31 : .17 + .13 * runoff);
+          if (axis < .5) {
+            // A brown tide mark around an old leak. The carpet has a softer,
+            // darker patch directly below it. Reuse the grain to break the rim.
+            if (abs(vInfo.y) < 2. && abs(vInfo.z) < 2.) {
+              float r = length(vInfo.yz) + .43*(runoff-.5) + .3*(damp-.5);
+              if (N.y < 0.) {
+                float ring = 1. - smoothstep(.015,.106,abs(r-.87));
+                float stain = .33 * (1.-smoothstep(.72,.97,r)) + .44 * ring;
+                alb *= 1. - vec3(.54,.87,1.15) * stain;
+              } else aged += .43 * (1. - smoothstep(.24,1.05,r));
+            }
+          } else if (li != 8) {
+            float low = 1. - smoothstep(.1, .2 + .44 * g, vInfo.y);
+            aged += low * (.04 + .52 * runoff * damp) + .14 * runoff * (1.-smoothstep(0.,.42,vInfo.z));
+            if (uLevel == 1 && abs(wdep) < .24) {
+              float line = abs(wdep + .035 + .032 * (runoff - .5));
+              aged += (1. - smoothstep(.012,.14,line)) * (.19 + .18 * g + .29 * micro.a);
+            }
+          }
           alb *= (.78 + .38 * g) * (1. - aged * vec3(.82,.93,1.));
           roughness = clamp(roughness + (g - .5) * .21 - .24 * mask, .1, 1.);
           if (uLevel == 0 && li == 2) {
@@ -455,7 +473,13 @@ export function makeDetailMaterial(uniforms, curved, glass, leaf) {
         vec3 color = vFinish.rgb;
         vec2 p = vec2(vP.x + vP.z, vP.y - vP.z);
         float noise = vn(p * 180.);
-        if (mat == 1.) color *= .71 + .54 * vn(vec2(p.x*7., p.y*105. + vn(p*11.)*2.));
+        if (mat == 1.) {
+          float grain = vn(vec2(p.x*7., p.y*105. + vn(p*11.)*2.));
+          color *= .71 + .54 * grain;
+          // Pale scratches in the varnish at shoe height.
+          float wear = (1. - smoothstep(.06,.24,vW.y - vIncident.w)) * smoothstep(.64,.86,grain*.72 + noise*.28);
+          color = mix(color, vec3(.32,.23,.15), .52 * wear);
+        }
         if (mat == 6.) color *= .63 + .27 * vn(vec2(190.*vP.x, 3.*vP.y)) + .44*smoothstep(-.5,.4,vP.y);
         if (mat == 3.) {
           // A welt follows the perimeter of each upholstered face.
