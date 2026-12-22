@@ -74,6 +74,25 @@ bathroom tile, kitchen lino and concrete) and paints 9 as pebbledash, since it h
 dark layer.
 
 
+## Furniture and loose objects
+
+The light bake and collision keep the raised cells of each floor-standing piece.
+For drawing, `fitOut` uncovers the original floor on both sides of a block seam.
+Only the block containing the centre emits the model. The same rule applies to
+objects resting on the furniture, even if they sit in the neighbouring block.
+
+`props.js` composes the rotation of a whole object with each part's local yaw and
+pitch. Each instance carries a centre, size, unit quaternion (xyzw), colour and
+finish, baked light and incident light, in that order. The shader uses the same
+rotation for the chamfered positions and normals.
+
+Radios, push-button phones, fans, flasks and suitcases can stand upright on
+furniture. Some objects in the offices, mall and estate sink into the floor or
+a solid wall. In the offices they can also hang out of the ceiling. These are
+visual details with no collision cells. The rotated bounds limit the exposed
+part to 15 cm above the floor or out from the wall, and 59 cm below a ceiling
+over 2.94 m high. An upright flask by the skirting stays close to the wall.
+
 ## Water surface
 
 The cell's `wat` stays the reference for collision, submersion, navigation, reflections and

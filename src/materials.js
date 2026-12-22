@@ -417,20 +417,20 @@ export function makeDetailMaterial(uniforms, curved, glass, leaf) {
   return new THREE.ShaderMaterial({
     uniforms, transparent: glass, depthWrite: !glass, side: leaf ? THREE.DoubleSide : THREE.FrontSide,
     vertexShader: /* glsl */ `
-      attribute vec4 aOrigin, aSize, aFinish, aLight, aIncident;
+      attribute vec3 aOrigin, aSize;
+      attribute vec4 aRotation, aFinish, aLight, aIncident;
       varying vec3 vW, vN, vP, vLocal;
       varying vec4 vFinish, vLight, vIncident;
       vec3 rotatePart(vec3 p){
-        float sy = sin(aOrigin.w), cy = cos(aOrigin.w), sx = sin(aSize.w), cx = cos(aSize.w);
-        vec2 yz = mat2(cx,sx,-sx,cx) * p.yz;
-        return vec3(cy*p.x + sy*yz.y, yz.x, cy*yz.y - sy*p.x);
+        vec3 t = 2. * cross(aRotation.xyz, p);
+        return p + aRotation.w * t + cross(aRotation.xyz, t);
       }
       void main(){
-        vec3 s = aSize.xyz;
+        vec3 s = aSize;
         float bevel = ${curved ? '0.0' : 'min(aFinish.a == 3.0 ? .042 : .009, min(s.x, min(s.y, s.z)) * .19)'};
         vP = position * (s - 2.0 * bevel) + normal * bevel;
         vLocal = vP * (2. / s);
-        vW = aOrigin.xyz + rotatePart(vP);
+        vW = aOrigin + rotatePart(vP);
         vN = rotatePart(aFinish.a == 3. ? normal + .26 * vLocal : normalize(normal / s));
         vFinish = aFinish; vLight = aLight; vIncident = aIncident;
         gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);

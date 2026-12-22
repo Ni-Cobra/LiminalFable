@@ -113,7 +113,7 @@ Two warnings that matter more than anything in the docs:
 - **Generator** (pure, no three.js or DOM; runs in a worker and in Node): `rng.js` hashes,
   `genlib.js` shared pieces and the swimming rule, `worldgen.js` levels, zones, portals, exits and
   the start, `arch-baths.js` / `arch-mall.js` / `arch-estate.js` each level's own archetypes and
-  plan, `setpieces.js` / `models.js` / `details.js` props and their assemblies, `chunkgen.js`
+  plan, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `chunkgen.js`
   light baking and meshing, `worker.js` the shell around them.
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,
   `instances.js` draws the props, `nav.js` finds routes on foot and through the air.

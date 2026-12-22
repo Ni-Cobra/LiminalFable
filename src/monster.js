@@ -82,8 +82,9 @@ const alt = (n) => hover(n.y, n.h);
 // A chitin sheath with a corded root and a fine overlapping cuff at the
 // joint. The axis still runs from y=0 to 1, exactly the segment tested by IK.
 function sheath(start, end) {
-  const section = [[0,.77],[.035,.97],[.08,1],[.12,.87],[.135,.94],[.15,.82],
-    [.28,.86],[.53,.73],[.78,.74],[.89,.8],[.91,1],[.94,.97],[.945,.84],[1,.8]];
+  // Return to the axis at both ends, including the exposed tip of the foot.
+  const section = [[0,0],[0,.77],[.035,.97],[.08,1],[.12,.87],[.135,.94],[.15,.82],
+    [.28,.86],[.53,.73],[.78,.74],[.89,.8],[.91,1],[.94,.97],[.945,.84],[1,.8],[1,0]];
   const profile = section.map(([y, scale]) => new THREE.Vector2((start + (end - start) * y) * scale, y));
   const g = new THREE.LatheGeometry(profile, 12);
   const a = g.attributes.position;
@@ -115,7 +116,8 @@ function darkMaterial(fog, writhe) {
           float c = pow(abs(sin(dot(n, vec3(11.0, 13.0, -9.0)) + t * 6.3)), 6.0);
           float fold = sin(n.z * 49. + n.x * 5. + b) * smoothstep(.1,.8,n.z);
           p *= 1. + .044 * fold;
-          p += n * uWrithe * (a * 0.5 + b * 0.22 + c * 0.4);
+          // Keep the front plate still where the eyes sit.
+          p += n * uWrithe * smoothstep(-.62, -.13, n.z) * (a * 0.5 + b * 0.22 + c * 0.4);
         }
         vec4 w = modelMatrix * vec4(p, 1.0);
         vW = w.xyz; vV = cameraPosition - w.xyz;
@@ -204,7 +206,8 @@ export class Monster {
     const eyeGeo = new THREE.SphereGeometry(1, 8, 6);
     for (const [ex, ey, r] of [[-0.13, 0.1, 0.024], [0.1, 0.13, 0.03], [0.2, 0.02, 0.018], [-0.22, -0.02, 0.02], [0.02, 0.0, 0.016], [-0.06, 0.22, 0.014], [0.15, 0.21, 0.012]]) {
       const m = new THREE.Mesh(eyeGeo, eyeMat);
-      const ez = -Math.sqrt(Math.max(0, 1 - (ex / 0.42) ** 2 - (ey / 0.35) ** 2)) * 0.56;
+      const { x, y, z } = this.body.scale, radius = this.body.geometry.parameters.radius;
+      const ez = -z * Math.sqrt(radius ** 2 - (ex / x) ** 2 - (ey / y) ** 2);
       m.position.set(ex, ey, ez); m.userData.r = r; m.scale.setScalar(0.0001); m.frustumCulled = false;
       this.core.add(m); this.eyes.push(m);
     }
@@ -216,7 +219,7 @@ export class Monster {
     // legs: three bones each (the third is a kink in the shin, bent the wrong way), no two alike.
     // Most are very long and reach as far as they can, so there is always a foot on the floor or
     // the ceiling a long way from the body.
-    const cyl = (r0, r1) => { const g = new THREE.CylinderGeometry(r1, r0, 1, 7, 1, true); g.translate(0, 0.5, 0); return g; };
+    const cyl = (r0, r1) => { const g = new THREE.CylinderGeometry(r1, r0, 1, 7); g.translate(0, 0.5, 0); return g; };
     const femur = sheath(0.13, 0.086), tibia = sheath(0.086, 0.056), tarsus = sheath(0.056, 0.007), strand = cyl(0.016, 0.002), tail = cyl(0.024, 0.003);
     const knob = new THREE.IcosahedronGeometry(0.1, 2);
     this.legs = [];

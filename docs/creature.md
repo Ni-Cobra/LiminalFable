@@ -85,6 +85,9 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   swim or are under: the swimmer's breaths and the held breath take over. Letting go of the mouse
   shows "not now", which is torn away 1 s later — no fade, the sound slams back, a scream, a hard
   camera jolt; further pauses do nothing until the chase is over (then a refused pause happens).
+- **Model**. The eyes sit on the ellipsoid of the head. The skin shader fades out its
+  motion across the front plate to hold them in place. The leg sheaths and hanging
+  strands close at both ends, including the fine tips that lift off the floor.
 - **Legs**: twelve, of three kinds (6.2–7, 5–6 and 4–4.8 m), thick, and most of them reach as far
   as they can, so there is nearly always a foot on the floor or the ceiling a long way off (in a
   hall too tall for the up-reaching ones, they come down). Each foot stays planted until the body,

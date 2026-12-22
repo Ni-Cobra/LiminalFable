@@ -3,21 +3,25 @@
 import { B, CELL, LAYER } from './genlib.js';
 import { frand, hash, makeRng } from './rng.js';
 import { model } from './models.js';
+import { rotation, compose, loose } from './props.js';
 
 const PI = Math.PI, pair = [-1, 1];
 const metal = 2, ink = 0x252728, nickel = 0xb5b7b3, porcelain = 0xdcd9c9;
 const linear = Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
 const normals = [PI / 2, -PI / 2, 0, PI];
-export const INSTANCE_FLOATS = 20;
+// Position, size, orientation (xyzw), finish, baked light and incident light.
+export const INSTANCE_FLOATS = 22;
 
 // Put the largest silhouettes first. At a distance the renderer can drop the
 // tail of a batch without another draw call or a second copy of the geometry.
 function batch(parts, counts) {
   const n = parts.length / INSTANCE_FLOATS, tier = new Uint8Array(n), sizes = [0, 0, 0];
   for (let j = 0, i = 0; j < n; j++, i += INSTANCE_FLOATS) {
-    const w = parts[i + 4], h = parts[i + 5], d = parts[i + 6];
+    const w = parts[i + 3], h = parts[i + 4], d = parts[i + 5];
     const area = w * h + h * d + d * w;
-    tier[j] = area > .35 || parts[i + 11] === 6 ? 0 : area > .028 ? 1 : 2;
+    // Keep thin legs, stanchions and suspension rods under the silhouettes.
+    const support = w >= .02 && h > 1.4 * w && (h > .3 || (w === d && h >= .12));
+    tier[j] = area > .23 || parts[i + 13] === 6 || support ? 0 : area > .022 ? 1 : 2;
     sizes[tier[j]]++;
   }
   const data = new Float32Array(parts.length), offsets = [0, sizes[0], sizes[0] + sizes[1]];
@@ -38,10 +42,11 @@ export function fitOut(world, reg, bi, bj, lighting) {
     px = x; py = y; pz = z; yaw = angle; co = Math.cos(yaw); si = Math.sin(yaw);
     light = lighting(i, k);
   };
-  const emit = (x, y, z, w, h, d, color, mat = 0, turn = 0, pitch = 0, round = false) => {
+  const emit = (x, y, z, w, h, d, color, mat = 0, turn = 0, pitch = 0, round = false, local) => {
     const target = mat === 5 ? glass : mat === 6 ? leaves : round ? rods : boxes;
-    target.push(px + co * x + si * z, py + y, pz + co * z - si * x, yaw + turn,
-      w, h, d, pitch, linear[color >> 16], linear[color >> 8 & 255], linear[color & 255], mat,
+    const q = local ? compose(rotation(yaw), local) : rotation(yaw + turn, pitch);
+    target.push(px + co * x + si * z, py + y, pz + co * z - si * x, w, h, d,
+      q[0], q[1], q[2], q[3], linear[color >> 16], linear[color >> 8 & 255], linear[color & 255], mat,
       light[0], light[1], light[2], light[3], light[4], light[5], light[6], light[7]);
   };
   const tube = (x, y, z, radius, length, pitch = 0, turn = 0, color = nickel) =>
@@ -66,10 +71,22 @@ export function fitOut(world, reg, bi, bj, lighting) {
           const j = Math.floor(x + co * dx) - x0 + (Math.floor(z - si * dx) - z0) * stride;
           row.push(lighting(j, F2 && Math.abs(F2[j] - p.y - p.h) < .01 ? 1 : 0, p.y));
         }
-        model(p.name, width * CELL, depth * CELL, p.h, rng, (u, ...rest) => {
+        const part = (u, ...rest) => {
           light = row[Math.max(0, Math.min(width - 1, Math.floor(u / CELL + width / 2)))];
           emit(u, ...rest);
-        });
+        };
+        if (p.name === 'chair') {
+          // A swivel chair can face any direction within its square plinth.
+          yaw += rng.range(-PI, PI);
+          co = Math.cos(yaw); si = Math.sin(yaw);
+        }
+        model(p.name, width * CELL, depth * CELL, p.h, rng, part);
+        if (p.name === 'desk' && rng() < .58)
+          loose(rng.pick(['phone', 'fan', 'flask']), 'upright', rng, part, -.78, p.h, -.12);
+        if (width >= 2 && (p.name === 'table' || p.name === 'counter' || p.name === 'chest') && rng() < .25)
+          loose(rng.pick(['radio', 'phone', 'flask', 'fan']), 'upright', rng, part, -.18 * width * CELL, p.h);
+        if (p.name === 'bench' && width >= 3 && rng() < .22)
+          loose(rng.pick(['suitcase', 'radio', 'flask']), 'upright', rng, part, rng.range(-.29, .29), p.h);
       }
     }
     if (p.floor == null) continue;
@@ -94,11 +111,11 @@ export function fitOut(world, reg, bi, bj, lighting) {
     const key = [yaw, transverse, py + y, h, d, color, mat].join('/');
     const i = runs.get(key);
     if (i !== undefined) {
-      const len = boxes[i + 4];
+      const len = boxes[i + 3];
       if (len < 2 && Math.abs(boxes[i + dir] + len / 2 + CELL / 2 - t) < .001) {
         boxes[i + dir] += CELL / 2;
-        boxes[i + 4] += CELL;
-        for (let j = 0; j < 8; j++) boxes[i + 12 + j] += (light[j] - boxes[i + 12 + j]) * CELL / (len + CELL);
+        boxes[i + 3] += CELL;
+        for (let j = 0; j < 8; j++) boxes[i + 14 + j] += (light[j] - boxes[i + 14 + j]) * CELL / (len + CELL);
         return;
       }
     }
@@ -111,9 +128,9 @@ export function fitOut(world, reg, bi, bj, lighting) {
     // Leaf and panels are textured. A real jamb and latch throw a shadow over them.
     const trim = level === 0 ? 0x624633 : level === 2 ? 0x787b79 : porcelain;
     rail(2.067, .022, .077, .048, trim, 1);
-    if (start) emit(-.213, 1.015, .021, .073, 2.03, .048, trim, 1);
+    if (start) emit(-.213, 1.022, .021, .073, 2.044, .048, trim, 1);
     if (end) {
-      emit(.213, 1.015, .021, .073, 2.03, .048, trim, 1);
+      emit(.213, 1.022, .021, .073, 2.044, .048, trim, 1);
       emit(.104, .99, .016, .052, .143, .03, nickel, metal);
       tube(.104, 1, .05, .016, .055, PI / 2);
       emit(.047, 1, .082, .15, .02, .026, 0xb7a06e, metal);
@@ -134,7 +151,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
     if (q < .017 && height > 2.45) {
       // Stopped clocks, all showing the same time. No lettering on the dial.
       const y = Math.min(2.46, height - .32);
-      tube(0, y, .039, .213, .077, PI / 2, 0, ink);
+      tube(0, y, .037, .213, .08, PI / 2, 0, ink);
       tube(0, y, .072, .188, .019, PI / 2, 0, porcelain);
       const hand = (a, r, length, radius, z) =>
         tube(Math.sin(a) * r, y + Math.cos(a) * r, z, radius, length, a, PI / 2, ink);
@@ -148,8 +165,8 @@ export function fitOut(world, reg, bi, bj, lighting) {
       emit(-.06, 1.38, .121, .048, .32, .058, ink);
       for (const s of pair) emit(-.06, 1.38 + s * .123, .143, .079, .097, .082, ink);
       for (let j = 0; j < 5; j++) emit(.05, 1.416 + .014 * j, .094, .08, .005, .006, ink);
-      emit(.049, 1.31, .105, .055, .074, .022, porcelain);
-      tube(-.06, .595, .041, .009, 1.19, 0, 0, ink);
+      emit(.049, 1.31, .101, .055, .074, .022, porcelain);
+      tube(-.06, .605, .041, .009, 1.21, 0, 0, ink);
     } else if (q < .093) {
       const y = q < .062 ? .316 : 1.18;
       emit(0, y, .01, .137, .09, .021, porcelain);
@@ -168,7 +185,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
       tube(x, .003, -.202, .066, .018);
       for (let j = 0; j < 9; j++) {
         const a = (j + .5) * PI / 9;
-        tube(x, .58 + Math.sin(a) * .174, -.028 - Math.cos(a) * .174, .025, .071, a);
+        tube(x, .58 + Math.sin(a) * .174, -.028 - Math.cos(a) * .174, .025, .081, a);
       }
     }
     for (let j = 0; j < 5; j++) emit(0, -.18 - .302 * j, .146, .619, .039, .1, nickel, metal);
@@ -201,29 +218,23 @@ export function fitOut(world, reg, bi, bj, lighting) {
           }
         }
       }
-      // A ceiling tile left hanging on its T bar. Occasionally the castors
-      // of an entire office chair protrude from the ceiling at an angle.
+      // A ceiling tile hanging from its T bar, or the underside of an object
+      // caught in the ceiling. Keep the entire footprint clear of lights.
       if (level === 0 && !e[i] && h > 2.57 && cm === 4 && frand(seed, x, z, 897) < .007) {
-        origin(X, c, Z, 0, i, k);
-        const angle = .62;
+        const a = frand(seed, x, z, 899) * .68 + .27;
+        origin(X, c, Z, PI / 2 * (hash(seed, x, z, 900) % 4), i, k);
         emit(0, 0, 0, .477, .017, .477, ink);
-        emit(0, -.145, -.039, .467, .033, .477, 0xb1a990, 0, 0, angle);
-        tube(.172, -.076, .125, .003, .154, 0, 0, ink);
-      } else if (level === 0 && !e[i] && h > 2.86 && frand(seed, x, z, 898) < .00086 &&
-                 offsets.every(q => C[i + q] === c && !emi[i + q])) {
-        origin(X, c - .536, Z, PI * frand(seed, x, z, 899), i, k);
-        const a = -.53;
-        model('chair', 1, 1, .91, makeRng(hash(seed, x, z)), (u, v, t, w, height, d, color, mat, turn = 0, pitch = 0, round) => {
-          // Rotate the hub, spokes and castors as one. For a cylinder only its
-          // axis matters. Tilt that vector before recovering yaw and pitch.
-          if (round && turn) {
-            const dx = Math.sin(turn) * Math.sin(pitch), dy = Math.cos(pitch), dz = Math.cos(turn) * Math.sin(pitch);
-            turn = Math.atan2(dx, dz * Math.cos(a) + dy * Math.sin(a));
-            pitch = Math.acos(dy * Math.cos(a) - dz * Math.sin(a));
-          } else pitch += a;
-          emit(u, v * Math.cos(a) - t * Math.sin(a), t * Math.cos(a) + v * Math.sin(a),
-            w, height, d, color, mat, turn, pitch, round);
-        });
+        const drop = .238 * Math.sin(a), shift = .238 * (1 - Math.cos(a));
+        emit(0, -drop, -shift, .467, .033, .477, 0xb1a990, 0, 0, a);
+        tube(.172, -drop * .83, .16 * Math.cos(a) - shift, .003, drop * 1.68, 0, 0, ink);
+      } else if (level === 0 && !e[i] && h > 2.94 && frand(seed, x, z, 898) < .0013 &&
+                 [-1, 0, 1].every(v => [-1, 0, 1].every(u => {
+                   const t = i + u + v * stride;
+                   return C[t] === c && F[t] === f && !emi[t] && !occupied.has(t);
+                 }))) {
+        origin(X, c, Z, 0, i, k);
+        const r = makeRng(hash(seed, x, z, 901));
+        loose(r.pick(['chair', 'chair', 'cartons', 'suitcase', 'fan', 'radio']), 'ceiling', r, emit);
       } else if (!e[i] && inside && h > 2.34 && level !== 3 && frand(seed, x, z, 701) < .009) {
         origin(X, c, Z, 0, i, k);
         vent();
@@ -300,7 +311,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
             !dd[i] && (x + z) % 7 === 0 && !dd[i - along] && !dd[i + along]) {
           wallOrigin();
           tube(0, h/2 + .05, .095, .052, h - .1, 0, 0, 0x484441);
-          tube(0, .096, .128, .054, .12, .73, 0, 0x484441);
+          tube(0, .096, .128, .054, .14, -.73, 0, 0x484441);
           for (let t = .31; t < h; t += 1.47) {
             tube(0, t, .095, .062, .046, 0, 0, 0x67635c);
             emit(0, t, .04, .044, .036, .081, ink, metal);
@@ -335,17 +346,19 @@ export function fitOut(world, reg, bi, bj, lighting) {
             const color = level === 0 ? 0x514333 : level === 2 ? 0x56514c : 0xbfb39b;
             rail(.061, .012, .122, .028, color, level === 2 ? metal : 1);
           }
-          if (interior && h > 2.24 && q < .093 && !dd[i] && !k && !occupied.has(i)) {
-            if (level === 0 && q < .0019 && F[j] > 5000) {
-              // The top drawers have sunk into the wallpaper, the bottom one
-              // into the carpet. Keep the exposed lip within the wall clearance.
-              const a = -.158;
-              model('files', .5, .36, 1.36, makeRng(hash(seed, x, z)), (u, v, t, w, height, d, color, mat) => {
-                emit(u, -.32 + v * Math.cos(a) - t * Math.sin(a), t * Math.cos(a) + v * Math.sin(a),
-                  w, height, d, color, mat, 0, a);
-              });
-            } else if (q < .011 && pair.every(t => F[j + t * along] > 5000 && F[i + t * along] === f && !dd[i + t * along] && !occupied.has(i + t * along))) rad();
-            else wallObject(q, h);
+          if ((interior || level === 2) && h > 2.24 && q < .093 && !dd[i] && !k && !occupied.has(i)) {
+            const clear = q < .011 && F[j] > 5000 && pair.every(t =>
+              F[j + t * along] > 5000 && F[i + t * along] === f && !dd[i + t * along] && !occupied.has(i + t * along));
+            if (clear && q < (level === 0 ? .008 : .003)) {
+              const r = makeRng(hash(seed, x, z, 914 + s));
+              const placement = r();
+              if (placement < .4) {
+                loose(r.pick(['files', 'suitcase', 'radio', 'fan', 'phone']), 'wall', r, emit);
+              } else if (placement < .78) {
+                loose(r.pick(['suitcase', 'radio', 'phone', 'flask', 'fan']), 'floor', r, emit, 0, 0, .21);
+              } else loose('flask', 'upright', r, emit, 0, 0, .102);
+            } else if (interior && clear) rad();
+            else if (interior) wallObject(q, h);
           }
           if (level === 2 && (fl === 0 || fl === 1)) {
             rail(.266, .012, .45, .029, 0x56493d, metal);
@@ -357,7 +370,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
           const trim = level === 0 ? 0x755a3c : level === 2 ? 0x6f7072 : 0xd7cdb5;
           rail(C[j] - f + .036, .01, .077, .05, trim, 1);
           for (const t of pair) if (F[j + along * t] > f + 2.1)
-            emit(.25 * t, (C[j] - f) / 2, .009, .074, C[j] - f, .056, trim, 1);
+            emit(.25 * t, (C[j] - f) / 2 + .009, .009, .074, C[j] - f + .018, .056, trim, 1);
         }
       }
     }

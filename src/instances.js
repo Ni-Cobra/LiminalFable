@@ -19,6 +19,10 @@ function die() {
       pos.push(...n.map(v => v / 2));
       norm.push(...n.map((v, k) => k === j ? v : 0));
     }
+  }
+  // Edge quads reach forward to the next corner. All vertices must exist
+  // before tri() can decide which winding faces out.
+  for (let i = 0; i < 8; i++) {
     tri(i * 3, i * 3 + 1, i * 3 + 2);
     for (let j = 0; j < 3; j++) if (!(i & 1 << j)) {
       const a = i * 3, b = (i | 1 << j) * 3, s = (j + 1) % 3, t = (j + 2) % 3;
@@ -59,8 +63,11 @@ export function instanceFactory(uniforms) {
     g.setIndex(base.index);
     const a = new THREE.InstancedInterleavedBuffer(data, INSTANCE_FLOATS);
     a.onUpload(function () { this.array = null; });
-    for (const [j, key] of ['aOrigin', 'aSize', 'aFinish', 'aLight', 'aIncident'].entries())
-      g.setAttribute(key, new THREE.InterleavedBufferAttribute(a, 4, 4 * j));
+    let offset = 0;
+    for (const [key, size] of [['aOrigin', 3], ['aSize', 3], ['aRotation', 4], ['aFinish', 4], ['aLight', 4], ['aIncident', 4]]) {
+      g.setAttribute(key, new THREE.InterleavedBufferAttribute(a, size, offset));
+      offset += size;
+    }
     g.instanceCount = counts[0];
     g.userData.counts = counts;
     g.boundingSphere = bounds.clone();

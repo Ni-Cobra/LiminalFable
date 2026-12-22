@@ -4,8 +4,68 @@ import assert from 'node:assert/strict';
 import { World, B, CELL } from '../src/worldgen.js';
 import { buildChunk } from '../src/chunkgen.js';
 import { INSTANCE_FLOATS } from '../src/details.js';
+import { loose, rotation, compose } from '../src/props.js';
+import { makeRng } from '../src/rng.js';
 import './lib/three-loader.mjs';
 const { buildTextureArray, UV_SCALE, NL } = await import('../src/textures.js');
+
+// The studio bevels its own solids. Test the actual instanced die too. Every
+// chamfer must face out, and each directed edge needs an opposite neighbour.
+const { instanceFactory } = await import('../src/instances.js');
+const { Vector3, Sphere, Quaternion, Euler, PerspectiveCamera } = await import('three');
+const mesh = instanceFactory({})(new Float32Array(INSTANCE_FLOATS), 0, new Sphere(), [1, 1, 1]);
+const { attributes, index } = mesh.geometry;
+const corner = i => new Vector3().fromBufferAttribute(attributes.position, i).multiplyScalar(.9)
+  .addScaledVector(new Vector3().fromBufferAttribute(attributes.normal, i), .05);
+const edges = new Set();
+for (let i = 0; i < index.count; i += 3) {
+  const [a, b, c] = index.array.subarray(i, i + 3);
+  const normal = corner(b).sub(corner(a)).cross(corner(c).sub(corner(a)));
+  assert.ok(normal.dot(corner(a)) > 0, 'inward or empty bevel ' + [a, b, c]);
+  for (const [u, v] of [[a, b], [b, c], [c, a]]) {
+    assert.ok(!edges.has(u + '/' + v));
+    edges.add(u + '/' + v);
+  }
+}
+assert.equal(edges.size, 44 * 3);
+for (const edge of edges) assert.ok(edges.has(edge.split('/').reverse().join('/')), 'open edge ' + edge);
+
+// Independently project each rotated part onto the surface normal. Check
+// how much is exposed and how much is behind the wall or under the floor.
+const pose = new Quaternion().setFromEuler(new Euler(.39, -1.32, 0, 'YXZ'));
+pose.multiply(new Quaternion().setFromEuler(new Euler(-.27, .61, 0, 'YXZ')));
+assert.ok(pose.angleTo(new Quaternion(...compose(rotation(-1.32, .39), rotation(.61, -.27)))) < 1e-6);
+const samples = {
+  upright: ['radio', 'phone', 'flask', 'fan', 'suitcase'],
+  floor: ['radio', 'phone', 'flask', 'fan', 'suitcase'],
+  wall: ['files', 'suitcase', 'phone', 'radio', 'fan'],
+  ceiling: ['chair', 'cartons', 'suitcase', 'fan', 'radio'],
+};
+for (const [surface, names] of Object.entries(samples)) for (const name of names) {
+  const turns = new Set();
+  for (let seed = 0; seed < 64; seed++) {
+    let lo = Infinity, hi = -Infinity;
+    loose(name, surface, makeRng(seed), (x, y, z, w, h, d, color, mat, yaw, pitch, round, q) => {
+      const wall = surface === 'wall', centre = wall ? z : y;
+      const axis = wall ? new Vector3(0, 0, 1) : new Vector3(0, 1, 0);
+      axis.applyQuaternion(new Quaternion(...q).invert());
+      const a = w * axis.x, b = h * axis.y, c = d * axis.z;
+      const extent = (Math.abs(b) + (round ? Math.hypot(a, c) : Math.abs(a) + Math.abs(c))) / 2;
+      if (lo === Infinity) turns.add(q.join('/'));
+      lo = Math.min(lo, centre - extent);
+      hi = Math.max(hi, centre + extent);
+    });
+    if (lo === Infinity) continue;  // pose too deep for a partition or slab
+    const id = name + ' on ' + surface + ' seed ' + seed;
+    if (surface === 'upright') assert.ok(Math.abs(lo) < 1e-6, id);
+    else assert.ok(lo < 0 && hi > 0, id);
+    if (surface === 'floor') assert.ok(hi <= .15001 && lo >= -.39001, id);
+    if (surface === 'wall') assert.ok(hi <= .15001 && lo >= -.49001, id);
+    if (surface === 'ceiling') assert.ok(lo >= -.59001, id);
+  }
+  assert.ok(turns.size >= 8, name + ' lacks varied poses on ' + surface);
+}
+console.log('OK: closed outward bevels and loose prop rotations, contact and clearance');
 
 let blocks = 0, instances = 0, seams = 0, upper = 0;
 const visited = new Set();
@@ -27,7 +87,8 @@ function check(world, bi, bj, repeat) {
     assert.equal(data.length, near * INSTANCE_FLOATS);
     assert.ok(near >= mid && mid >= far && far >= 0);
     for (let i = 0; i < data.length; i += INSTANCE_FLOATS) {
-      assert.ok(data[i + 4] > 0 && data[i + 5] > 0 && data[i + 6] > 0, id + ' invalid ' + name);
+      assert.ok(Math.abs(Math.hypot(data[i + 6], data[i + 7], data[i + 8], data[i + 9]) - 1) < 1e-6, id + ' rotation');
+      assert.ok(data[i + 3] > 0 && data[i + 4] > 0 && data[i + 5] > 0, id + ' invalid ' + name);
     }
     instances += near;
   }
@@ -124,7 +185,6 @@ console.log('OK: ' + blocks + ' render blocks, ' + instances + ' instances, ' + 
 const { Cells } = await import('./lib/cells.mjs');
 const { Reflection } = await import('../src/reflection.js');
 const { makeWorldMaterial, makeWaterMaterial } = await import('../src/materials.js');
-const { PerspectiveCamera, Vector3 } = await import('three');
 const { LENS } = await import('../src/handheld.js');
 const camera = new PerspectiveCamera(LENS.fov, LENS.aspect, .06, 260);
 function mirrors(level) {
