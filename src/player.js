@@ -1,16 +1,17 @@
-// First-person walker over the cell field: a circle that slides along blocked cells, climbs
-// anything up to one stair riser, and falls off everything else. A cell may have a second
-// storey; the body is in whichever of the two spaces has room for it at its current height.
+// First-person walker over the cell field: a circle that slides along blocked cells, steps up
+// anything no higher than STEP_UP (half a metre), and falls off everything else. A cell may have
+// several storeys; the body is in whichever of its spaces has room for it at its current height.
 // In water too deep to stand in (genlib.js SWIM) nothing holds you up by itself: you go under and
 // sink, carrying the momentum of the fall with you. Holding Space swims you up and keeps you
 // at the surface, feet SWIM under it and head clear, at SWIM_SPEED; from there you haul yourself
 // out wherever you swim into an edge no more than CLIMB above the surface. Under water you still
 // get about a little slower. Time submerged only affects the gasp on surfacing.
 import { CELL } from './worldgen.js';
-import { SWIM, CLIMB, wade } from './genlib.js';
+import { SWIM, CLIMB, STEP_UP, BODY as HEIGHT, wade, storeyAt, floorOf, ceilOf, finishOf } from './genlib.js';
 import { Handheld } from './handheld.js';
 import { LensWater } from './lens-water.js';
 import { Jump, GRAVITY } from './jump.js';
+import { Climber } from './climb.js';
 import { clamp, unit } from './kinematics.js';
 
 function ease(x) {
@@ -18,7 +19,7 @@ function ease(x) {
   return t*t*(3-2*t);
 }
 
-const R = 0.28, HEIGHT = 1.75, STEP_UP = 0.32;
+const R = 0.28;
 const WALK = 2.7, RUN = 5.0;
 const SET_DOWN = .34, ON_FOOT = 1.63;
 // Buoyancy supports a fraction of the body's weight. Leave enough downward
@@ -31,18 +32,20 @@ export class Player {
     this.body = new Handheld(phase);
     this.glass = new LensWater(this.body.salt);
     this.jump = new Jump();
+    this.climber = new Climber();   // on a wall with holds on it
+    this.climber.salt = this.body.salt;
     this.chunks = chunks;
     this.x = 0; this.y = 0; this.z = 0;
     this.vx = 0; this.vy = 0; this.vz = 0;
     this.yaw = 0; this.pitch = 0;
     this.grounded = false;
-    this.camFeet = 0; this.bob = 0; this.stride = 0;
+    this.camFeet = 0; this.camRise = 0; this.bob = 0; this.stride = 0;
     this.waterLevel = -1e4; this.waterDepth = 0; this.under = false;
     this.swimming = false;   // in water too deep to stand in (at the surface or under it)
     this.swimT = 0; this.dryT = 9; this.breathT = 2; this.treadT = 1; this.haul = 0; this.wasUnder = false;
     this.held = 0;           // seconds your eyes have been under water (0 at the surface)
     this.bubT = 1; this.roof = 1e9; this.cl = 1e9; this.gasp = 0;
-    this.speed = 0; this.surface = 0; this.frozen = false; this.fl = 0; this.upper = false; this.roomH = 2.6;
+    this.speed = 0; this.surface = 0; this.frozen = false; this.fl = 0; this.storey = 0; this.roomH = 2.6;
     this.boost = 1;   // fear: main.js raises it while something is after you
     this.events = [];
     this.climb = this.ledge = null; this.plunging = false;
@@ -50,9 +53,9 @@ export class Player {
   spawn(s) {
     this.x = s.x; this.y = s.y; this.z = s.z; this.yaw = s.yaw; this.pitch = s.falling ? -0.25 : 0;
     this.vx = this.vy = this.vz = 0;
-    this.grounded = !s.falling; this.camFeet = s.y; this.stride = this.bob = this.speed = 0;
+    this.grounded = !s.falling; this.camFeet = s.y; this.camRise = this.stride = this.bob = this.speed = 0;
     this.events.length = 0;
-    this.jump.reset();
+    this.jump.reset(); this.climber.reset();
     this.climb = null; this.plunging = false; this.glass.reset();
     this.waterLevel = -1e4; this.waterDepth = this.gasp = 0; this.dryT = 9;
     this.wasInWater = false; this.swimming = false; this.haul = 0; this.wasUnder = false; this.under = false; this.held = 0;
@@ -64,14 +67,14 @@ export class Player {
   blocked(gx, gz, feet) {
     const c = this.chunks.cell(gx, gz);
     if (!c) return true;
-    const i = this.chunks.ci, f = c.F[i], rise = this.jump.airborne || this.plunging ? .0001 : STEP_UP;
-    if (f > 5000) return true;
-    if (f <= feet + rise && c.C[i] - Math.max(f, feet) >= HEIGHT) { this.fl = f; this.cl = c.C[i]; return false; }
-    if (!c.F2) return true;
-    const g = c.F2[i];
-    if (g > feet + rise || c.C2[i] - Math.max(g, feet) < HEIGHT) return true;
-    this.fl = g; this.cl = c.C2[i];
-    return false;
+    const i = this.chunks.ci, rise = this.jump.airborne || this.plunging ? .0001 : this.grounded ? STEP_UP : .26;
+    if (c.F[i] > 5000) return true;
+    for (let k = 0, n = 1 + (c.decks ? c.decks.length : 0); k < n; k++) {
+      const f = floorOf(c, i, k), h = ceilOf(c, i, k);
+      if (f > feet + rise) return true;
+      if (h - Math.max(f, feet) >= HEIGHT) { this.fl = f; this.cl = h; return false; }
+    }
+    return true;
   }
   // could a swimmer haul itself out onto this cell (a floor no more than CLIMB above the water,
   // with room to stand)? returns that floor or null
@@ -79,8 +82,10 @@ export class Player {
     const c = this.chunks.cell(gx, gz);
     if (!c) return null;
     const i = this.chunks.ci, top = this.waterLevel + CLIMB + 0.02;
-    if (c.F[i] <= top && c.C[i] - c.F[i] >= HEIGHT) return c.F[i];
-    if (c.F2 && c.F2[i] <= top && c.C2[i] - c.F2[i] >= HEIGHT) return c.F2[i];
+    for (let k = 0, n = 1 + (c.decks ? c.decks.length : 0); k < n; k++) {
+      const f = floorOf(c, i, k);
+      if (f <= top && ceilOf(c, i, k) - f >= HEIGHT) return f;
+    }
     return null;
   }
   // push the circle out of blocked cells; returns the highest floor it rests on (and leaves the
@@ -201,6 +206,13 @@ export class Player {
       this.body.legs.replant(this);
     }
   }
+  // The feet are on a step at once; the weight follows them up it. A step can be half a metre, so it
+  // starts from rest and settles, and never snaps. w: how quickly (rad/s)
+  follow(dt, w) {
+    const off = this.camFeet - this.y, k = this.camRise + w*off, e = Math.exp(-w*dt);
+    this.camFeet = clamp(this.y + (off + k*dt)*e, this.y-.5, this.y+.5);
+    this.camRise = (this.camRise - w*k*dt)*e;
+  }
   update(dt, keys, shake = 0) {
     this.events.length = 0;
     this.body.impact = 0;
@@ -217,10 +229,10 @@ export class Player {
     this.frozen = !here;
     if (!here) return;
     const hi = this.chunks.ci;
-    this.upper = !!here.F2 && here.F2[hi] < 5000 && this.y >= here.F2[hi] - STEP_UP;   // on the second storey
-    this.surface = this.upper ? here.fm2[hi] : here.fm[hi];
-    this.waterLevel = this.upper ? -1e4 : here.wat[hi];
-    this.roomH = this.upper ? here.C2[hi] - here.F2[hi] : here.C[hi] - here.F[hi];
+    const k = this.storey = storeyAt(here, hi, this.y, STEP_UP);
+    this.surface = finishOf(here, hi, k);
+    this.waterLevel = k ? -1e4 : here.wat[hi];
+    this.roomH = ceilOf(here, hi, k) - floorOf(here, hi, k);
     this.waterDepth = Math.max(0, this.waterLevel - this.y);
 
     const run = !!(keys.ShiftLeft || keys.ShiftRight), up = !!keys.Space;
@@ -229,11 +241,26 @@ export class Player {
       this.climbOut(dt, firstEvent, shake);
       return;
     }
+    if (this.climber.on) {
+      this.jump.down = up || !!keys.jumpPressed;
+      this.climber.advance(dt, this, keys);
+      this.bob *= Math.exp(-dt*8);
+      this.follow(dt, 22);   // (the feet may catch a ledge beside the wall)
+      this.body.update(dt, this, firstEvent, shake);
+      this.glass.advance(dt, this, firstEvent);
+      return;
+    }
     // An arm pulls hard as it enters and recovers during the glide.
     // The body's inertia filters the pulse before the next stroke.
     const stroke = this.swimming ? 1 + .14*Math.sin(this.stride*2*Math.PI) : 1;
     const sp = (run ? RUN : WALK) * this.boost * wade(this.waterDepth) * (this.under ? UNDER : 1) * stroke;
     const moving = this.body.legs.drive(dt, this, keys, sp);
+    if (this.climber.prepare(dt, this, keys, this.body.legs.wishX, this.body.legs.wishZ)) {
+      this.jump.down = true;
+      this.body.update(dt, this, firstEvent, shake);
+      this.glass.advance(dt, this, firstEvent);
+      return;
+    }
 
     this.jump.prepare(dt, this, up || !!keys.jumpPressed, run && moving);
     const travel = this.jump.travel(dt);
@@ -286,7 +313,7 @@ export class Player {
       if (this.y <= ground || this.y >= this.roof - HEIGHT) this.vy = 0;
     } else {
       this.swimming = this.plunging = false;
-      if (this.grounded && this.y - ground <= .45) {
+      if (this.grounded && this.y - ground <= STEP_UP) {
         this.y = ground; this.vy = 0;
       } else {
         this.grounded = false;
@@ -344,9 +371,8 @@ export class Player {
     } else this.bob *= Math.exp(-dt*8);
 
     if (this.grounded && !this.swimming) {
-      this.camFeet += (this.y - this.camFeet) * (1 - Math.exp(-dt*15));
-      this.camFeet = clamp(this.camFeet, this.y-.5, this.y+.5);
-    } else this.camFeet = this.y;
+      this.follow(dt, 14);
+    } else { this.camFeet = this.y; this.camRise = 0; }
 
     this.body.update(dt, this, firstEvent, shake);
 

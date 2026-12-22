@@ -3,8 +3,8 @@
 //      sills, pool rims, light wells and decks all cast shadows), then diffused for bounce
 //   2. meshing: floor, ceiling and the wall strips wherever a neighbour's open space does not
 //      cover a cell's own, with the light stored per vertex
-// A cell has one open interval [F, C] and, on some levels, a second one [F2, C2] above it.
-import { B, CELL, LAYER, DOOR_H, NOWATER } from './genlib.js';
+// A cell has one open interval [F, C] and, on some levels, more above it (`decks`, genlib.js).
+import { B, CELL, LAYER, DOOR_H, NOWATER, STOREYS } from './genlib.js';
 
 import { fitOut, panelInset } from './details.js';
 import { hash } from './rng.js';
@@ -12,9 +12,9 @@ import { hash } from './rng.js';
 const PAD = 36;   // context cells around the block
 const BM = 8;     // bounce margin (= diffusion iterations)
 const LR = 27;    // light reach in cells
-const AMBIENT = [[0.016, 0.014, 0.009], [0.022, 0.03, 0.034], [0.015, 0.014, 0.013], [0.011, 0.014, 0.026]];
-const BOUNCE = [0.39, 0.5, 0.42, 0.34];
-const GAIN = [0.38, 0.365, 0.305, 0.56];     // overall fixture output per level
+const AMBIENT = [[0.016, 0.014, 0.009], [0.022, 0.03, 0.034], [0.015, 0.014, 0.013], [0.019, 0.02, 0.022], [0.011, 0.014, 0.026]];
+const BOUNCE = [0.39, 0.5, 0.42, 0.44, 0.34];
+const GAIN = [0.38, 0.365, 0.305, 0.36, 0.56];     // overall fixture output per level
 
 class Buf {
   constructor(n, T = Float32Array) { this.a = new T(n); this.n = 0; this.T = T; }
@@ -57,12 +57,12 @@ export function buildChunk(world, bi, bj) {
   const { F, C, fm, wm, cm, wat, emi, emc, dd } = reg;
   const cast = lv === 0 || lv === 2 ? blockers(reg) : F;
   const lights = world.lightsIn(x0, z0, x0 + RW, z0 + RW);
-  // is there a second storey anywhere around here?
-  let two = false;
-  if (reg.F2) for (let i = 0; i < reg.F2.length; i++) if (reg.F2[i] < 5000) { two = true; break; }
-  const F2 = two ? reg.F2 : null, C2 = two ? reg.C2 : null;
-  const NL = two ? 2 : 1;
-  const LF = [F, F2], LC = [C, C2], LFM = [fm, reg.fm2], LWM = [wm, reg.wm2], LCM = [cm, reg.cm2], LEM = [emi, reg.emi2], LEC = [emc, reg.emc2];
+  // how many spaces has the most crowded cell around here?
+  let NL = 1;
+  if (reg.decks) while (NL <= reg.decks.length && reg.decks[NL - 1].F.some((f) => f < 5000)) NL++;
+  const two = NL > 1;
+  const all = [reg, ...(reg.decks || []).slice(0, NL - 1)];
+  const LF = all.map((d) => d.F), LC = all.map((d) => d.C), LFM = all.map((d) => d.fm), LWM = all.map((d) => d.wm), LCM = all.map((d) => d.cm), LEM = all.map((d) => d.emi), LEC = all.map((d) => d.emc);
 
   // ---------------- direct light, per storey
   const T0 = PAD - BM, TW = B + 2 * BM, TN = TW * TW;
@@ -90,8 +90,8 @@ export function buildChunk(world, bi, bj) {
       const wnd = 1 - d2 / R2;
       const steps = Math.ceil(Math.sqrt(d2) * 2);
       for (let k = 0; k < NL; k++) {
-        const f = k ? F2[i] : F[i];
-        if (f > 5000) continue;
+        const f = LF[k][i];
+        if (f > 5000) break;
         if (!l.omni && l.y < f) continue;    // a ceiling panel lights nothing above itself
         // deep water is lit where the light from above still reaches (the shader takes it away with
         // depth below that); and on a level with water, a lamp down in it lights less of what is
@@ -104,6 +104,8 @@ export function buildChunk(world, bi, bj) {
           // A soft central lobe inside the broad spill from the diffuser.
           const cone = hh / (hh + 3.5 * dm2);
           E = (l.pow * h) * (.76 + .68 * cone * cone) / (r2 * Math.sqrt(r2));
+          // where floors are metres apart under one roof, the ones right under a lamp would burn out
+          if (cfg.tall) E /= 1 + E * E * .16;
         }
         E *= wnd * wnd;
         if (E < 0.004) continue;
@@ -116,7 +118,9 @@ export function buildChunk(world, bi, bj) {
           if (l.omni && !two) continue;
           const y = sy + (ty - sy) * t;
           if (y <= C[j] && (l.omni || y >= fj - 0.02)) continue;
-          if (two && y >= F2[j] - 0.02 && y <= C2[j]) continue;
+          let q = 1;
+          while (q < NL && !(y >= LF[q][j] - 0.02 && y <= LC[q][j])) q++;
+          if (q < NL) continue;
           vis = false; break;
         }
         if (!vis) continue;
@@ -168,45 +172,43 @@ export function buildChunk(world, bi, bj) {
       fin[0].push(o);
     }
   } else {
-    // two storeys: light spreads between any two neighbouring spaces that overlap in height
+    // storeys: light spreads between any two neighbouring spaces that overlap in height
+    // (conn: for each side of a space, which of the spaces next door it opens onto)
     const OFF = [-1, 1, -TW, TW];
-    const conn = new Uint8Array(TN * 2);
+    const conn = new Uint16Array(TN * NL);
     for (let z = 0; z < TW; z++) for (let x = 0; x < TW; x++) {
       const k = x + z * TW, ri = x + T0 + (z + T0) * RW;
-      for (let la = 0; la < 2; la++) {
+      for (let la = 0; la < NL; la++) {
         if (!open[la][k]) continue;
         const fa = LF[la][ri], ca = LC[la][ri];
         let m = 0;
         for (let d = 0; d < 4; d++) {
           if ((d === 0 && x === 0) || (d === 1 && x === TW - 1) || (d === 2 && z === 0) || (d === 3 && z === TW - 1)) continue;
           const nk = k + OFF[d], rj = ri + (d < 2 ? OFF[d] : d === 2 ? -RW : RW);
-          for (let lb = 0; lb < 2; lb++) {
+          for (let lb = 0; lb < NL; lb++) {
             if (!open[lb][nk]) continue;
-            if (Math.min(ca, LC[lb][rj]) - Math.max(fa, LF[lb][rj]) >= 0.5) m |= 1 << (d * 2 + lb);
+            if (Math.min(ca, LC[lb][rj]) - Math.max(fa, LF[lb][rj]) >= 0.5) m |= 1 << (d * STOREYS + lb);
           }
         }
-        conn[k * 2 + la] = m;
+        conn[k * NL + la] = m;
       }
     }
     for (let ch = 0; ch < 4; ch++) {
-      let a = [Float32Array.from(L[0][ch]), Float32Array.from(L[1][ch])], b = [new Float32Array(TN), new Float32Array(TN)];
+      let a = L.map((l) => Float32Array.from(l[ch])), b = L.map(() => new Float32Array(TN));
       for (let it = 0; it < BM; it++) {
-        for (let k = 0; k < TN; k++) for (let la = 0; la < 2; la++) {
+        for (let k = 0; k < TN; k++) for (let la = 0; la < NL; la++) {
           if (!open[la][k]) { b[la][k] = 0; continue; }
           let s = a[la][k] * 2, n = 2;
-          const m = conn[k * 2 + la];
+          const m = conn[k * NL + la];
           if (m) for (let d = 0; d < 4; d++) {
-            const q = (m >> (d * 2)) & 3;
-            if (!q) continue;
             const nk = k + OFF[d];
-            if (q & 1) { s += a[0][nk]; n++; }
-            if (q & 2) { s += a[1][nk]; n++; }
+            for (let q = (m >> (d * STOREYS)) & 15, lb = 0; q; q >>= 1, lb++) if (q & 1) { s += a[lb][nk]; n++; }
           }
           b[la][k] = s / n;
         }
         const t = a; a = b; b = t;
       }
-      for (let la = 0; la < 2; la++) {
+      for (let la = 0; la < NL; la++) {
         const d = L[la][ch], o = new Float32Array(TN), op = open[la], al = a[la];
         for (let k = 0; k < TN; k++) o[k] = op[k] ? d[k] * 0.85 + al[k] * bk + (ch < 3 ? amb[ch] : 0) : 0;
         fin[la].push(o);
@@ -214,14 +216,14 @@ export function buildChunk(world, bi, bj) {
     }
   }
   // Keep the original plinths for collisions. Render real furniture in their place.
-  const collision = { F: F.slice(), fm: fm.slice(), F2: F2?.slice(), fm2: reg.fm2?.slice() };
+  const collision = all.map((d) => ({ F: d.F.slice(), fm: d.fm.slice() }));
   const lighting = (i, k, floor = LF[k][i]) => {
     const q = i % RW - T0 + (Math.floor(i / RW) - T0) * TW;
     const m = moment[k], u = q * 4, weight = m[u + 3] + .002;
     const l = fin[k];
     return [l[0][q], l[1][q], l[2][q], l[3][q], m[u] / weight, m[u + 1] / weight, m[u + 2] / weight, floor];
   };
-  const { boxes, rods, glass, leaves, counts } = fitOut(world, reg, bi, bj, lighting);
+  const { boxes, rods, glass, leaves, holds, balls, counts } = fitOut(world, reg, bi, bj, lighting);
 
   // ---------------- light at a grid vertex, seen from height y: the average of the spaces around
   // the vertex that contain y (so a floor is not lit by the room above or below it)
@@ -233,13 +235,12 @@ export function buildChunk(world, bi, bj) {
     let sr = 0, sg = 0, sb = 0, sf = 0;
     for (let oz = -1; oz <= 0; oz++) for (let ox = -1; ox <= 0; ox++) {
       const tx = vx + ox + BM, tz = vz + oz + BM, ri = tx + T0 + (tz + T0) * RW;
-      let la;
-      if (F[ri] < 5000 && y >= F[ri] && y <= C[ri]) la = 0;
-      else if (two && F2[ri] < 5000 && y >= F2[ri] && y <= C2[ri]) la = 1;
-      else continue;
+      let la = 0;
+      while (la < NL && !(LF[la][ri] < 5000 && y >= LF[la][ri] && y <= LC[la][ri])) la++;
+      if (la === NL) continue;
       const f = fin[la], k = tx + tz * TW;
       const m = moment[la], u = k * 4;
-      if (la ? collision.F2[ri] > F2[ri] + .1 : collision.F[ri] > F[ri] + .1) {
+      if (collision[la].F[ri] > LF[la][ri] + .1) {
         // Contact is strongest on the side facing away from the lamps.
         covered += 1 + ((ox + .5) * m[u] + (oz + .5) * m[u + 2]) / (m[u + 3] + .002);
       }
@@ -333,7 +334,8 @@ export function buildChunk(world, bi, bj) {
   };
   const NB = [[-1, 0], [1, 0], [0, -1], [0, 1]];
   const lcol = cfg.lightCols;
-  const DEEP = cfg.layers ? 12 : 3.5;   // a wall this far down into a hole is a shaft
+  // a wall this far down into a hole is a shaft, and this far up over a door is lost in the dark
+  const DEEP = cfg.tall ? 1e9 : cfg.layers ? 12 : 3.5, HIGH = cfg.tall ? 1e9 : 9;
   let yMin = 1e9, yMax = -1e9;
 
   // state of the wall being emitted (set by the loop below)
@@ -363,7 +365,7 @@ export function buildChunk(world, bi, bj) {
         if (hgt > 9) { strip(cx, cz, cd, t - 9, t - 3, cwm, 100, 100, 100, 100, 0.015, 0.22, cwl); strip(cx, cz, cd, s, t - 9, cwm, 100, 100, 100, 100, 0, 0.015, cwl); }
         else strip(cx, cz, cd, s, t - 3, cwm, 0, hgt - 3, 100, 100, 0.08, 0.22, cwl);
       } else strip(cx, cz, cd, s, t, cwm, 0, hgt, atCeil ? hgt : 100, atCeil ? 0 : 100, 1, 1, cwl);
-    } else if (atCeil && hgt > 9) {
+    } else if (atCeil && hgt > HIGH) {
       strip(cx, cz, cd, s, s + 3, cwm, 100, 100, 100, 100, 0.6, 0.12, cwl);
       strip(cx, cz, cd, s + 3, s + 9, cwm, 100, 100, 100, 100, 0.12, 0, cwl);
       strip(cx, cz, cd, s + 9, t, cwm, 100, 100, 100, 100, 0, 0, cwl);
@@ -371,16 +373,16 @@ export function buildChunk(world, bi, bj) {
     else strip(cx, cz, cd, s, t, cwm, 100, 100, 100, 100, 1, 1, cwl);   // the edge of a deck
   };
 
-  let blockTwo = false;
+  let top = 0;   // the highest space of the block
   for (let z = 0; z < B; z++) for (let x = 0; x < B; x++) {
     const ri = x + PAD + (z + PAD) * RW;
     if (F[ri] > 5000) continue;
     const xa = wx0 + x * CELL, xb = xa + CELL, za = wz0 + z * CELL, zb = za + CELL;
     for (let k = 0; k < NL; k++) {
-      const a = k ? F2[ri] : F[ri];
-      if (a > 5000) continue;
-      const b = k ? C2[ri] : C[ri];
-      if (k) blockTwo = true;
+      const a = LF[k][ri];
+      if (a > 5000) break;
+      const b = LC[k][ri];
+      if (k > top) top = k;
       if (a < yMin) yMin = a;
       if (b > yMax) yMax = b;
       const wl = k ? NOWATER : wat[ri];
@@ -413,16 +415,11 @@ export function buildChunk(world, bi, bj) {
       cglow = e > 0.1 && !(ec & 64) ? 2.2 : 1;
       for (let d = 0; d < 4; d++) {
         const rj = ri + NB[d][0] + NB[d][1] * RW;
-        const Fn = F[rj];
-        cd = d; crj = rj; csolid = Fn > 5000;
+        cd = d; crj = rj; csolid = F[rj] > 5000;
         let s = a;
-        if (!csolid) {
-          const Cn = C[rj];
-          if (Fn < b && Cn > s) { if (Fn > s + 1e-3) wall(s, Fn, 0); if (Cn > s) s = Cn; }
-          if (two && s < b - 1e-3) {
-            const Gn = F2[rj], Hn = C2[rj];
-            if (Gn < b && Hn > s) { if (Gn > s + 1e-3) wall(s, Gn, 1); if (Hn > s) s = Hn; }
-          }
+        if (!csolid) for (let q = 0; q < NL && s < b - 1e-3; q++) {
+          const Fn = LF[q][rj], Cn = LC[q][rj];
+          if (Fn < b && Cn > s) { if (Fn > s + 1e-3) wall(s, Fn, q); if (Cn > s) s = Cn; }
         }
         if (s < b - 1e-3) wall(s, b, -1);
       }
@@ -470,14 +467,11 @@ export function buildChunk(world, bi, bj) {
 
   // ---------------- collision / gameplay data for the main thread
   const n = B * B;
-  const cF = new Float32Array(n), cC = new Float32Array(n), cW = new Float32Array(n), cM = new Uint8Array(n);
-  const cF2 = blockTwo ? new Float32Array(n) : null, cC2 = blockTwo ? new Float32Array(n) : null, cM2 = blockTwo ? new Uint8Array(n) : null;
-  for (let z = 0; z < B; z++) {
-    const s = PAD + (z + PAD) * RW;
-    cF.set(collision.F.subarray(s, s + B), z * B); cC.set(C.subarray(s, s + B), z * B);
-    cW.set(wat.subarray(s, s + B), z * B); cM.set(collision.fm.subarray(s, s + B), z * B);
-    if (blockTwo) { cF2.set(collision.F2.subarray(s, s + B), z * B); cC2.set(C2.subarray(s, s + B), z * B); cM2.set(collision.fm2.subarray(s, s + B), z * B); }
-  }
+  const crop = (a) => {
+    const o = new a.constructor(n);
+    for (let z = 0; z < B; z++) { const q = PAD + (z + PAD) * RW; o.set(a.subarray(q, q + B), z * B); }
+    return o;
+  };
   // how bright each cell is (0..255 for 0..1; a flickering light counts for half): the camcorder's
   // lamp comes on by it (lamp.js)
   const glow = (k) => {
@@ -488,22 +482,25 @@ export function buildChunk(world, bi, bj) {
     }
     return out;
   };
-  const lit = glow(0), lit2 = blockTwo ? glow(1) : null;
+  // every space of the block's cells, from the bottom up (`hold`: the walls you can climb)
+  const spaces = all.slice(0, top + 1).map((d, k) => ({
+    F: crop(collision[k].F), C: crop(d.C), fm: crop(collision[k].fm), lit: glow(k), hold: d.hold ? crop(d.hold) : null,
+  }));
   const mine = lights.filter((l) => l.x >= bi * B && l.x < bi * B + B && l.z >= bj * B && l.z < bj * B + B);
   const lg = new Float32Array(mine.length * 4);
   mine.forEach((l, k) => { lg[k * 4] = l.x * CELL; lg[k * 4 + 1] = l.y; lg[k * 4 + 2] = l.z * CELL; lg[k * 4 + 3] = l.flick ? 1 : 0; });
   const zd = world.zoneAt(bi, bj);
   const out = {
-    bi, bj, boxes, rods, glass, leaves, counts, direction: direction.done(),
+    bi, bj, boxes, rods, glass, leaves, holds, balls, counts, direction: direction.done(),
     pos: pos.done(), light: lig.done(), info: inf.done(),
     // Even with the extra wall strips, most blocks fit in short indices.
     index: nv < 65536 ? new Uint16Array(idx.a.subarray(0, idx.n)) : idx.done(),
     wpos: wpos.done(), wlight: wlig.done(), windex: widx.done(),
-    F: cF, C: cC, wat: cW, fm: cM, F2: cF2, C2: cC2, fm2: cM2, lit, lit2, lights: lg,
+    ...spaces[0], wat: crop(wat), decks: top ? spaces.slice(1) : null, lights: lg,
     yMin: Math.max(yMin, -200), yMax,
     zone: { arch: zd.arch, H: world.getData(zd).H, base: zd.base, big: zd.bw * zd.bh, flood: zd.flood },
   };
-  out.transfer = [leaves.buffer, glass.buffer, out.direction.buffer, boxes.buffer, rods.buffer, out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, cF.buffer, cC.buffer, cW.buffer, cM.buffer, lit.buffer, lg.buffer];
-  if (blockTwo) out.transfer.push(cF2.buffer, cC2.buffer, cM2.buffer, lit2.buffer);
+  out.transfer = [holds.buffer, balls.buffer, leaves.buffer, glass.buffer, out.direction.buffer, boxes.buffer, rods.buffer, out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, out.wat.buffer, lg.buffer];
+  for (const d of spaces) for (const a of Object.values(d)) if (a) out.transfer.push(a.buffer);
   return out;
 }

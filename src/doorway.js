@@ -4,7 +4,7 @@
 // Only the wish bends (legs.js `drive`): the same legs push the same body, and the gaze stays put.
 // It never happens towards a drop, away from the side they are already heading for, at furniture
 // (you may be walking up to it), along a wall, in the air or in deep water.
-import { CELL } from './genlib.js';
+import { CELL, STEP_UP, openTo } from './genlib.js';
 import { clamp, wrap } from './kinematics.js';
 
 const R = .28, EYE = 1.6;
@@ -101,14 +101,14 @@ export class Doorway {
     const c = p.chunks.cell(gx, gz);
     if (!c) return false;
     const i = p.chunks.ci, e = y + EYE;
-    return !(c.F[i] < e && c.C[i] > e) && !(c.F2 && c.F2[i] < e && c.C2[i] > e);
+    return !openTo(c, i, e, e);
   }
   // one column of cells, from the body's row on: 0 blocked before the wall, 1 clear up to it,
   // 2 clear on through (stairs count as clear, a drop does not)
   column(p, alongX, b, from, row, way) {
     let y = p.y;
     for (let a = from; a !== row + way*DEPTH; a += way) {
-      if (p.blocked(alongX ? a : b, alongX ? b : a, y) || p.fl < y - .45) return (row - a)*way > 0 ? 0 : 1;
+      if (p.blocked(alongX ? a : b, alongX ? b : a, y) || p.fl < y - STEP_UP) return (row - a)*way > 0 ? 0 : 1;
       y = p.fl;
     }
     return 2;

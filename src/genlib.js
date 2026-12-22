@@ -10,6 +10,12 @@ export const NOWATER = -1e4;
 export const PIT_DEPTH = 90;
 export const DOOR_H = 2.1;
 export const SLAB = 0.4;      // thickness of the deck between two storeys
+export const STOREYS = 4;     // the most open spaces a cell can have, one above the other (`layers` in LEVELS)
+
+// The body (player.js, nav.js, the tests): how tall it stands, and the highest thing it steps onto
+// without a jump or its hands. The generator's own stairs rise STEP at a time.
+export const BODY = 1.75, STEP_UP = 0.5;
+export const CLIMB_OVER = 1.61;   // (levels with `climbs`) zones further apart in height than this are joined by a wall to climb
 
 // texture layers shared by convention between levels
 export const LAYER = { PLASTER: 5, DOOR: 8, DARK: 9, SPECIAL: 10, SKY: 11, LIGHT: 15 };
@@ -25,6 +31,121 @@ export const SWIM = 1.3, CLIMB = 0.3, SWIM_SPEED = 0.75;
 export const support = (f, w) => (w - SWIM > f ? w - SWIM : f);
 // your pace in water this deep, as a share of your pace on land
 export const wade = (depth) => Math.max(SWIM_SPEED, 1 - 0.5 * Math.min(1, depth / 1.1));
+
+// ------------------------------------------------------------------------------------------
+// The open spaces of a cell. A block (or a region, or a zone) has the first space of each of its
+// cells in F / C and, where a level has storeys, the ones above it in `decks`: a list of
+// { F, C, fm, ... }, from the bottom up. A cell without a second space has F = SOLID there, and in
+// every deck above. k counts spaces from 0.
+// ------------------------------------------------------------------------------------------
+export const floorOf = (c, i, k) => (k ? c.decks[k - 1].F[i] : c.F[i]);
+export const ceilOf = (c, i, k) => (k ? c.decks[k - 1].C[i] : c.C[i]);
+export const finishOf = (c, i, k) => (k ? c.decks[k - 1].fm[i] : c.fm[i]);
+// the space of cell i a body with its feet at y is in: the highest whose floor is no more than
+// `rise` above them (0 if there is none)
+export function storeyAt(c, i, y, rise = 0) {
+  let k = 0;
+  if (c.decks) for (let n = 0; n < c.decks.length && c.decks[n].F[i] <= y + rise; n++) k = n + 1;
+  return k;
+}
+// is every height from lo to hi open in cell i?
+export function openTo(c, i, lo, hi) {
+  if (lo >= c.F[i] && hi <= c.C[i]) return true;
+  if (c.decks) for (const d of c.decks) if (lo >= d.F[i] && hi <= d.C[i]) return true;
+  return false;
+}
+
+// Climbing walls. `hold` (one per space, like F) has a bit for every side of a cell on which the
+// wall is covered in holds: 1 W, 2 E, 4 N, 8 S (the order of SIDES). Where the wall of cell j ends,
+// for someone at its foot at height h in the cell beside it: the lowest floor of j above them,
+// with nothing open in between; null if there is none (it goes up to the ceiling) or if it is no
+// higher than a step.
+export const SIDES = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+export function wallTop(c, j, h) {
+  for (let k = 0, n = 1 + (c.decks ? c.decks.length : 0); k < n; k++) {
+    const f = floorOf(c, j, k);
+    if (f > 5000) return null;
+    if (ceilOf(c, j, k) <= h + 0.1) continue;   // under their feet
+    return f > h + STEP_UP + 1e-3 ? f : null;
+  }
+  return null;
+}
+export const holdOf = (c, i, k) => (k ? c.decks[k - 1].hold : c.hold)?.[i] || 0;
+
+// Where a body can stand on the four cells (x..x+1, z..z+1) (a 2x2 footprint): at most STOREYS places,
+// one above the other. `cells` is anything with the `cell(gx, gz)` / `ci` lookup of Chunks. Fills S
+// (see `newStances`) and returns how many there are. Each stands on the highest thing under it (a
+// floor, or water too deep to stand in), every two cells side by side no more than a step apart,
+// with room over it. S.at[n]: the space it is in in each of the cells, two bits a cell: a body
+// never changes storey inside a cell. `fly`: bands of air at least that tall instead, for something
+// that is carried through them.
+export const newStances = () => ({
+  n: 0, stand: new Float32Array(STOREYS), head: new Float32Array(STOREYS), swim: new Uint8Array(STOREYS), at: new Uint8Array(STOREYS),
+  f: new Float64Array(STOREYS * 4), c: new Float64Array(STOREYS * 4), w: new Uint8Array(4), m: new Uint8Array(4),
+});
+const PAIRS = [[0, 1], [2, 3], [0, 2], [1, 3]];
+export function stances(S, cells, x, z, fly = 0) {
+  S.n = 0;
+  for (let k = 0; k < 4; k++) {
+    const c = cells.cell(x + (k & 1), z + (k >> 1)), i = cells.ci;
+    if (!c || c.F[i] > 5000) return 0;
+    const wet = c.wat[i];
+    S.f[k * STOREYS] = fly ? Math.max(c.F[i], wet) : support(c.F[i], wet); S.c[k * STOREYS] = c.C[i];
+    S.w[k] = S.f[k * STOREYS] > c.F[i] + 1e-3 ? 1 : 0;
+    let m = 1;
+    if (c.decks) for (const d of c.decks) { if (d.F[i] > 5000) break; S.f[k * STOREYS + m] = d.F[i]; S.c[k * STOREYS + m] = d.C[i]; m++; }
+    S.m[k] = m;
+  }
+  let last = -1e9;
+  while (S.n < STOREYS) {
+    // the next floor up, among the four cells
+    let y = 1e9;
+    for (let k = 0; k < 4; k++) for (let m = 0; m < S.m[k]; m++) { const f = S.f[k * STOREYS + m]; if (f > last + 1e-3 && f < y) y = f; }
+    if (y > 5000) break;
+    last = y;
+    let ok = true, hi = 1e9, swim = 0, at = 0;
+    for (let k = 0; k < 4 && ok; k++) {
+      let m = -1;
+      for (let q = 0; q < S.m[k] && S.f[k * STOREYS + q] <= y + 1e-3; q++) m = q;
+      if (m < 0) { ok = false; break; }
+      at |= m << (k * 2);
+      if (S.c[k * STOREYS + m] < hi) hi = S.c[k * STOREYS + m];
+      if (!m && S.w[k] && S.f[k * STOREYS] > y - 1e-3) swim = 1;
+    }
+    if (!ok || hi - y < (fly || BODY)) continue;
+    if (!fly) for (const [a, b] of PAIRS) if (Math.abs(S.f[a * STOREYS + ((at >> (a * 2)) & 3)] - S.f[b * STOREYS + ((at >> (b * 2)) & 3)]) > STEP_UP + 1e-3) { ok = false; break; }
+    if (!ok) continue;
+    S.stand[S.n] = y; S.head[S.n] = hi; S.swim[S.n] = swim; S.at[S.n] = at;
+    S.n++;
+  }
+  return S.n;
+}
+// are two footprints (dx, dz) cells apart in the same space of every cell they share? (a, b: their
+// S.at)
+export function sameSpaces(a, b, dx, dz) {
+  for (let k = 0; k < 4; k++) {
+    const u = (k & 1) - dx, v = (k >> 1) - dz;
+    if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && ((a >> (k * 2)) & 3) !== ((b >> ((u + v * 2) * 2)) & 3)) return false;
+  }
+  return true;
+}
+// Can a body standing at height y on footprint (x, z) (in spaces `at`) climb the wall on side d of it?
+// Both its cells must have holds on that side. Returns the height the wall ends at, or null. Whether
+// there is somewhere to stand up there is for the caller to check (the footprint two cells on).
+const FACING = [[0, 2], [1, 3], [0, 1], [2, 3]];
+export function climbTop(cells, x, z, at, y, d) {
+  let top = null;
+  for (const k of FACING[d]) {
+    const gx = x + (k & 1), gz = z + (k >> 1);
+    let c = cells.cell(gx, gz);
+    if (!c || !((holdOf(c, cells.ci, (at >> (k * 2)) & 3) >> d) & 1)) return null;
+    c = cells.cell(gx + SIDES[d][0], gz + SIDES[d][1]);
+    const t = c ? wallTop(c, cells.ci, y) : null;
+    if (t === null || (top !== null && Math.abs(t - top) > STEP_UP)) return null;
+    top = top === null ? t : Math.max(top, t);
+  }
+  return top;
+}
 
 // ------------------------------------------------------------------------------------------
 // Zone generation context
@@ -47,16 +168,20 @@ export class Ctx {
     this.keep = new Uint8Array(n);
     this.pending = [];
     this.props = [];
-    // second storey (only on levels that use it): an optional open interval [F2, C2] above C
+    this.marks = [];   // lines painted on the floor: { x0, z0, x1, z1 (global cells), w (metres), colour, lift }
+    this.hold = this.cfg.climbs ? new Uint8Array(n) : null;
+    // the spaces above the first (only on levels with `layers`: how many a cell may have in all)
+    this.decks = null;
     this.F2 = this.C2 = this.fm2 = this.wm2 = this.cm2 = this.emi2 = this.emc2 = null;
-    if (this.cfg.layers) {
-      this.F2 = new Float32Array(n).fill(SOLID);
-      this.C2 = new Float32Array(n).fill(SOLID);
-      this.fm2 = new Uint8Array(n).fill(zd.pal.floor2);
-      this.wm2 = new Uint8Array(n).fill(zd.pal.wall);
-      this.cm2 = new Uint8Array(n).fill(zd.pal.ceil);
-      this.emi2 = new Float32Array(n);
-      this.emc2 = new Uint8Array(n);
+    if (this.cfg.layers > 1) {
+      this.decks = Array.from({ length: this.cfg.layers - 1 }, () => ({
+        F: new Float32Array(n).fill(SOLID), C: new Float32Array(n).fill(SOLID),
+        fm: new Uint8Array(n).fill(zd.pal.floor2), wm: new Uint8Array(n).fill(zd.pal.wall), cm: new Uint8Array(n).fill(zd.pal.ceil),
+        emi: new Float32Array(n), emc: new Uint8Array(n), hold: this.cfg.climbs ? new Uint8Array(n) : null,
+      }));
+      // (the second space by its own names, for the archetypes that only ever have two)
+      const d = this.decks[0];
+      this.F2 = d.F; this.C2 = d.C; this.fm2 = d.fm; this.wm2 = d.wm; this.cm2 = d.cm; this.emi2 = d.emi; this.emc2 = d.emc;
     }
   }
   i(x, z) { return x + z * this.W; }
@@ -66,15 +191,34 @@ export class Ctx {
     if (!this.inb(x, z)) return;
     const i = x + z * this.W;
     this.F[i] = SOLID; this.C[i] = SOLID;
-    if (this.F2) { this.F2[i] = SOLID; this.C2[i] = SOLID; }
+    this.bare(i);
+  }
+  // nothing above the first space of cell i, and no holds on its walls
+  bare(i) {
+    if (this.decks) for (const d of this.decks) { d.F[i] = SOLID; d.C[i] = SOLID; if (d.hold) d.hold[i] = 0; }
+    if (this.hold) this.hold[i] = 0;
   }
   fillSolid(x0, z0, x1, z1) { for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) this.setSolid(x, z); }
-  // one open interval from f to c (drops any second storey)
+  // one open interval from f to c (drops anything above it)
   single(x, z, f, c) {
     const i = x + z * this.W;
     this.F[i] = f; this.C[i] = c;
-    if (this.F2) { this.F2[i] = SOLID; this.C2[i] = SOLID; }
+    this.bare(i);
   }
+  // the whole column at once: spaces [[floor, ceiling, { f, w, c } finishes], ...] from the bottom up
+  // (none: solid)
+  column(x, z, list) {
+    if (!list.length) return this.setSolid(x, z);
+    const i = x + z * this.W;
+    this.bare(i);
+    list.forEach(([f, c, m], k) => {
+      const d = k ? this.decks[k - 1] : this;
+      d.F[i] = f; d.C[i] = c;
+      if (m) { d.fm[i] = m.f; d.wm[i] = m.w; d.cm[i] = m.c; }
+    });
+  }
+  // holds on side `dir` (0 W, 1 E, 2 N, 3 S) of the walls of space k of cell (x, z)
+  setHold(x, z, k, dir) { (k ? this.decks[k - 1] : this).hold[x + z * this.W] |= 1 << dir; }
   // put a deck over the cell: the lower space keeps its floor and ends under the slab,
   // a second space runs from f2 up to c2
   deck(x, z, f2, c2, under = f2 - SLAB) {
@@ -97,7 +241,8 @@ export class Ctx {
     for (let z = 1; z < D; z++) for (let x = 1; x < W; x++)
       if (x <= wd || z <= wd || x >= W - wd || z >= D - wd) this.keep[x + z * W] = this.keep[x + z * W] || 1;
   }
-  // queue a light fixture (validated once the geometry is final); o.up puts it in the second storey
+  // queue a light fixture (validated once the geometry is final); o.up: which space above the first
+  // it hangs in (true: the second)
   light(x, z, w, d, o = {}) { this.pending.push({ x, z, w, d, ...o }); }
   panel(x, z, o = {}) {
     const s = o.size || this.zd.lsize;

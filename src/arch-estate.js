@@ -1,4 +1,5 @@
-// Level 3 — the estate. A housing estate at night under a ceiling painted as sky. There are no
+// Level 4 — the estate (kept, but not one of the levels the game plays any more: PLAYED in
+// worldgen.js). A housing estate at night under a ceiling painted as sky. There are no
 // walls between zones: a road runs along every zone edge and each zone is a street block. The
 // estate is a grid of courtyards, 4x4 blocks each, and on every line between two courtyards stands
 // a range of two-storey flats thirty metres deep (see `rangePlan`). There is no way straight
@@ -46,9 +47,9 @@ const FACE = 3;                              // a row of shallow rooms along the
 
 // which sides of a zone (W, E, N, S) stand on a range line
 export const groupSides = (zd) => [onLine(zd.bx), onLine(zd.bx + zd.bw), onLine(zd.bz), onLine(zd.bz + zd.bh)];
-// keep widths per side (World._generate, `band` in LEVELS[3]): the range's blocks are all keep
+// keep widths per side (World._generate, `band` in LEVELS[4]): the range's blocks are all keep
 export const estateBand = (world, zd) => groupSides(zd).map((g) => (g ? BAND : ROAD));
-// LEVELS[3] hooks: the range's blocks are the level's own; the way out and the start are in courtyards
+// LEVELS[4] hooks: the range's blocks are the level's own; the way out and the start are in courtyards
 export const estateForced = (world, bi, bj) => (rangeBlock(bi, bj) ? 'range' : null);
 export const estateStartable = (world, bi, bj) => !rangeBlock(bi, bj);
 export function estateExit(world, rx, rz) {
@@ -530,7 +531,7 @@ function courtStyle(world, I, J) {
   });
 }
 
-// LEVELS[3] `portal`: an edge on a line is crossed through its range (the plan's door through the
+// LEVELS[4] `portal`: an edge on a line is crossed through its range (the plan's door through the
 // middle of that block's length, downstairs or up: `up`, `from` the face whose stair leads to it,
 // -1 both), any other block edge is open street (somewhere along it that is street: not the range
 // or the pavement in front of one)
@@ -702,9 +703,10 @@ function yard(c) {
   }
 }
 
+const STREET = { roof: ROOF, sky: LAYER.SKY, plaster: LAYER.PLASTER, soffit: SOFFIT, siding: CLAP, floor: CARPET, path: PAVE };
 // A building shell in a (u, v) frame mapped to cells by P: outer walls, rooms under a roof slab,
-// eaves one cell out. Returns helpers to cut openings and add inner walls.
-function shell(c, P, o) {
+// eaves one cell out, in materials m. Returns helpers to cut openings and add inner walls.
+function shell(c, P, o, m = STREET) {
   const { hu0, hv0, hw, hd, fl, roof, siding, floor, ceil = 2.5 } = o;
   const top = c.base + c.H, eave = fl + ceil + 0.3;
   const rh = (u, v) => {
@@ -712,12 +714,12 @@ function shell(c, P, o) {
     const d = roof === 'gu' ? dv : roof === 'gv' ? du : roof === 'hip' ? Math.min(du, dv) : 0;
     return Math.min(top - 0.4, eave + Math.max(0, d) * 0.3);
   };
-  const wallCell = (u, v) => { const [x, z] = P(u, v), i = c.i(x, z); c.single(x, z, rh(u, v), top); c.fm[i] = ROOF; c.wm[i] = siding; c.cm[i] = LAYER.SKY; };
+  const wallCell = (u, v) => { const [x, z] = P(u, v), i = c.i(x, z); c.single(x, z, rh(u, v), top); c.fm[i] = m.roof; c.wm[i] = siding; c.cm[i] = m.sky; };
   const room = (u, v, f0, c0) => {
     const [x, z] = P(u, v), i = c.i(x, z);
     c.F[i] = f0; c.C[i] = c0; c.F2[i] = rh(u, v); c.C2[i] = top;
-    c.fm[i] = f0 > fl + 0.01 ? LAYER.PLASTER : floor; c.wm[i] = LAYER.PLASTER; c.cm[i] = SOFFIT;
-    c.fm2[i] = ROOF; c.wm2[i] = siding; c.cm2[i] = LAYER.SKY; c.dd[i] = 0;
+    c.fm[i] = f0 > fl + 0.01 ? m.plaster : floor; c.wm[i] = m.plaster; c.cm[i] = m.soffit;
+    c.fm2[i] = m.roof; c.wm2[i] = siding; c.cm2[i] = m.sky; c.dd[i] = 0;
   };
   for (let v = hv0 - 1; v <= hv0 + hd; v++) for (let u = hu0 - 1; u <= hu0 + hw; u++) {
     const out = u < hu0 || u >= hu0 + hw || v < hv0 || v >= hv0 + hd;
@@ -725,7 +727,7 @@ function shell(c, P, o) {
       const [x, z] = P(u, v), i = c.i(x, z), R = rh(u, v);
       if (c.F[i] > R - 2.3) continue;                       // something taller already stands here
       c.deck(x, z, R, top, R - 0.2);
-      c.fm2[i] = ROOF; c.cm[i] = SOFFIT; c.wm[i] = siding; c.wm2[i] = siding; c.cm2[i] = LAYER.SKY;
+      c.fm2[i] = m.roof; c.cm[i] = m.soffit; c.wm[i] = siding; c.wm2[i] = siding; c.cm2[i] = m.sky;
     } else if (u === hu0 || u === hu0 + hw - 1 || v === hv0 || v === hv0 + hd - 1) wallCell(u, v);
     else room(u, v, fl, fl + ceil);
   }
@@ -1062,57 +1064,63 @@ ESTATE.hall = {
 
 // The way out: the one house where somebody left everything on. Fixed plan, so the main thread
 // knows where the light is without generating anything.
-const HOME = { hu0: 3, hv0: 3, hw: 16, hd: 17, du: 10, hall: 9, len: 5 };
+export const HOME = { hu0: 3, hv0: 3, hw: 16, hd: 17, du: 10, hall: 9, len: 5 };
 // the house's frame for a house facing side `dir` of block (bi, bj): its plot is the block's
 const homeMap = (dir, bi, bj) => {
   const f = frameOf(groupSides({ bx: bi, bz: bj, bw: 1, bh: 1 }), B, B);
   return (u, v) => (dir === 2 ? [f.x0 + u, f.z0 + v] : dir === 3 ? [f.x0 + u, f.z1 - 1 - v] : dir === 0 ? [f.x0 + v, f.z0 + u] : [f.x1 - 1 - v, f.z0 + u]);
 };
+// The house with every light on, its front door open, on ground at height `lawn`: a hallway straight
+// ahead, and across the back the lit room (the way out). Level 3 ends in the same one (arch-sports.js).
+export function litHouse(c, P, lawn, m = STREET) {
+  const h = HOME, I = (u, v) => { const [x, z] = P(u, v); return c.i(x, z); };
+  const fl = lawn + STEP;
+  const S = shell(c, P, { hu0: h.hu0, hv0: h.hv0, hw: h.hw, hd: h.hd, fl, roof: 'gu', siding: m.siding, floor: m.floor }, m);
+  const u1 = h.hu0 + h.hw - 1, v1 = h.hv0 + h.hd - 1;
+  // a hallway straight ahead of the door, a closed room either side of it, the lit room across the back
+  for (let v = h.hv0 + 1; v < h.hall; v++) { S.wallCell(h.du - 2, v); S.wallCell(h.du + 3, v); }
+  for (let u = h.hu0 + 1; u < u1; u++) if (u < h.du || u > h.du + 1) S.wallCell(u, h.hall);
+  for (let k = 0; k < 2; k++) {
+    S.room(h.du + k, h.hv0, fl, fl + 2.1);
+    S.room(h.du + k, h.hall, fl, fl + 2.1);
+    const i = I(h.du + k, h.hv0 - 1);
+    c.F[i] = fl; c.fm[i] = m.path;
+    for (let v = 0; v < h.hv0 - 1; v++) c.fm[I(h.du + k, v)] = m.path;
+  }
+  // the lit room: everything in it is the colour of the light
+  for (let v = h.hall + 1; v < v1; v++) for (let u = h.hu0 + 1; u < u1; u++) { const i = I(u, v); c.fm[i] = LAYER.SPECIAL; c.wm[i] = LAYER.SPECIAL; c.cm[i] = LAYER.SPECIAL; }
+  const win = (u, v) => S.room(u, v, fl + 0.9, fl + 2.1);
+  for (const u of [h.hu0 + 2, h.hu0 + 3, h.hu0 + 4, u1 - 4, u1 - 3, u1 - 2]) win(u, h.hv0);           // front rooms
+  for (let u = h.hu0 + 3; u < u1 - 3; u += 5) { win(u, v1); win(u + 1, v1); win(u + 2, v1); }          // the back
+  for (const v of [h.hall + 3, h.hall + 4, h.hall + 5]) { win(h.hu0, v); win(u1, v); }
+  for (const v of [h.hv0 + 3, h.hv0 + 4]) { win(h.hu0, v); win(u1, v); }
+  const warm = { E: 0.9, stay: true, flick: false, col: m.lamp ?? 0 };
+  S.lamp(h.hu0 + 3, h.hv0 + 3, warm); S.lamp(u1 - 4, h.hv0 + 3, warm);
+  S.lamp(h.du, h.hv0 + 3, { ...warm, E: 0.6 });
+  S.strip(h.du, h.hv0 - 1, { ...warm, E: 0.6 });
+  for (let u = h.hu0 + 3; u < u1 - 2; u += 5) for (const v of [h.hall + 2, h.hall + 6]) S.lamp(u, v, { E: 1.3, stay: true, flick: false, col: 3, emi: 7 });
+}
+// where its bright room is, in the cells `map` maps the house's (u, v) to
+export function litPlan(dir, map) {
+  const h = HOME;
+  const [ax0, az0] = map(h.hu0 + 1, h.hall), [ax1, az1] = map(h.hu0 + h.hw - 1, h.hv0 + h.hd - 1);
+  const [cx, cz] = map(h.hu0 + h.hw / 2, h.hall + 5);
+  const [lx, lz] = map(0, h.hall + 1);
+  return {
+    cx, cz, x0: Math.min(ax0, ax1), z0: Math.min(az0, az1), x1: Math.max(ax0, ax1), z1: Math.max(az0, az1),
+    ax: dir >= 2 ? 1 : 0, sg: dir === 2 || dir === 0 ? 1 : -1, line: dir >= 2 ? lz : lx, len: h.len,
+  };
+}
 ESTATE.home = {
   H: () => SKY_H,
-  // geometry of the bright room in block-local cells
-  plan(dir, bi, bj) {
-    const h = HOME, map = homeMap(dir, bi, bj);
-    const [ax0, az0] = map(h.hu0 + 1, h.hall), [ax1, az1] = map(h.hu0 + h.hw - 1, h.hv0 + h.hd - 1);
-    const [cx, cz] = map(h.hu0 + h.hw / 2, h.hall + 5);
-    const [lx, lz] = map(0, h.hall + 1);
-    return {
-      cx, cz, x0: Math.min(ax0, ax1), z0: Math.min(az0, az1), x1: Math.max(ax0, ax1), z1: Math.max(az0, az1),
-      ax: dir >= 2 ? 1 : 0, sg: dir === 2 || dir === 0 ? 1 : -1, line: dir >= 2 ? lz : lx, len: h.len,
-    };
-  },
+  plan: (dir, bi, bj) => litPlan(dir, homeMap(dir, bi, bj)),
   gen(c, r) {
-    const { base } = c, lawn = base + STEP, h = HOME, f = frame(c);
+    const { base } = c, lawn = base + STEP, f = frame(c);
     yard(c);
     const face = c.world.exitSpot(c.zd.bx, c.zd.bz).dir;
     const P = homeMap(face, c.zd.bx, c.zd.bz);
-    const I = (u, v) => { const [x, z] = P(u, v); return c.i(x, z); };
     const LW = face < 2 ? f.z1 - f.z0 : f.x1 - f.x0, LD = face < 2 ? f.x1 - f.x0 : f.z1 - f.z0;
-    const fl = lawn + STEP;
-    const S = shell(c, P, { hu0: h.hu0, hv0: h.hv0, hw: h.hw, hd: h.hd, fl, roof: 'gu', siding: CLAP, floor: CARPET });
-    const u1 = h.hu0 + h.hw - 1, v1 = h.hv0 + h.hd - 1;
-    // a hallway straight ahead of the door, a closed room either side of it, the lit room across the back
-    for (let v = h.hv0 + 1; v < h.hall; v++) { S.wallCell(h.du - 2, v); S.wallCell(h.du + 3, v); }
-    for (let u = h.hu0 + 1; u < u1; u++) if (u < h.du || u > h.du + 1) S.wallCell(u, h.hall);
-    for (let k = 0; k < 2; k++) {
-      S.room(h.du + k, h.hv0, fl, fl + 2.1);
-      S.room(h.du + k, h.hall, fl, fl + 2.1);
-      const i = I(h.du + k, h.hv0 - 1);
-      c.F[i] = fl; c.fm[i] = PAVE;
-      for (let v = 0; v < h.hv0 - 1; v++) c.fm[I(h.du + k, v)] = PAVE;
-    }
-    // the lit room: everything in it is the colour of the light
-    for (let v = h.hall + 1; v < v1; v++) for (let u = h.hu0 + 1; u < u1; u++) { const i = I(u, v); c.fm[i] = LAYER.SPECIAL; c.wm[i] = LAYER.SPECIAL; c.cm[i] = LAYER.SPECIAL; }
-    const win = (u, v) => S.room(u, v, fl + 0.9, fl + 2.1);
-    for (const u of [h.hu0 + 2, h.hu0 + 3, h.hu0 + 4, u1 - 4, u1 - 3, u1 - 2]) win(u, h.hv0);           // front rooms
-    for (let u = h.hu0 + 3; u < u1 - 3; u += 5) { win(u, v1); win(u + 1, v1); win(u + 2, v1); }          // the back
-    for (const v of [h.hall + 3, h.hall + 4, h.hall + 5]) { win(h.hu0, v); win(u1, v); }
-    for (const v of [h.hv0 + 3, h.hv0 + 4]) { win(h.hu0, v); win(u1, v); }
-    const warm = { E: 0.9, stay: true, flick: false, col: 0 };
-    S.lamp(h.hu0 + 3, h.hv0 + 3, warm); S.lamp(u1 - 4, h.hv0 + 3, warm);
-    S.lamp(h.du, h.hv0 + 3, { ...warm, E: 0.6 });
-    S.strip(h.du, h.hv0 - 1, { ...warm, E: 0.6 });
-    for (let u = h.hu0 + 3; u < u1 - 2; u += 5) for (const v of [h.hall + 2, h.hall + 6]) S.lamp(u, v, { E: 1.3, stay: true, flick: false, col: 3, emi: 7 });
+    litHouse(c, P, lawn);
     for (let u = 0; u < LW; u++) { const [x, z] = P(u, LD - 1), i = c.i(x, z); c.single(x, z, lawn + 1.2, base + c.H); c.fm[i] = HEDGE; }
   },
 };

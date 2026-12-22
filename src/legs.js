@@ -1,7 +1,7 @@
 // Reduced biped dynamics. The walker owns the collision hull and gravity on
 // drops. Here the two legs exchange support under a moving centre of mass.
 // Each foot has a world-space contact, an unloaded return and a landing.
-import { CELL } from './genlib.js';
+import { CELL, STEP_UP, BODY, storeyAt, floorOf, ceilOf, finishOf } from './genlib.js';
 import { frand } from './rng.js';
 import { Doorway } from './doorway.js';
 import { Joint, bend, clamp, offset, point, unit, wrap } from './kinematics.js';
@@ -22,12 +22,11 @@ function place(p, target, x, z) {
     target.z = p.z + (z - p.z)*k/4;
     const c = ch.cell(Math.floor(target.x/CELL), Math.floor(target.z/CELL));
     if (!c) continue;
-    const i = ch.ci, up = c.F2 && c.F2[i] <= p.y + .32;
-    const f = up ? c.F2[i] : c.F[i], roof = up ? c.C2[i] : c.C[i];
-    if (f > p.y+.32 || f < p.y-.45 || roof-f < 1.75) continue;
+    const i = ch.ci, s = storeyAt(c, i, p.y, STEP_UP), f = floorOf(c, i, s);
+    if (f > p.y+STEP_UP || f < p.y-STEP_UP || ceilOf(c, i, s)-f < BODY) continue;
     target.y = f + ANKLE;
-    target.surface = up ? c.fm2[i] : c.fm[i];
-    target.depth = up ? 0 : Math.max(0, c.wat[i]-f);
+    target.surface = finishOf(c, i, s);
+    target.depth = s ? 0 : Math.max(0, c.wat[i]-f);
     return;
   }
   target.y = p.y + ANKLE;
@@ -91,6 +90,7 @@ export class Legs {
       const ct = Math.cos(turn), st = Math.sin(turn), x = wx;
       wx = x*ct - wz*st; wz = x*st + wz*ct;
     }
+    this.wishX = wx; this.wishZ = wz;
     // The edge takes away velocity into the wall, even while the
     // swimmer is still reaching for it. Keep the intended direction.
     if (p.swimming) {
@@ -216,16 +216,23 @@ export class Legs {
     this.brace *= Math.exp(-dt*12);
     this.running += (unit((p.speed-2.85)/1.9) - this.running) * (1-Math.exp(-dt*11));
     const yaw = this.twist.x;
-    const turn = p.yaw-yaw;
+    const wall = p.climber.on;
+    // (on a wall the hips stay square to it, whichever way the operator looks)
+    const turn = wall ? wrap(p.climber.yaw-yaw) + clamp(wrap(p.yaw-p.climber.yaw),-.5,.5) : p.yaw-yaw;
     // Small glances can be taken up by the neck and spine alone.
     const free = .36 * (1 - unit(p.speed/2));
     this.twist.drive(dt, yaw + turn - clamp(turn,-free,free), 14, .91);
-    const onFoot = p.grounded && !p.swimming && !p.climb;
+    const onFoot = p.grounded && !p.swimming && !p.climb && !wall;
     if (!onFoot) {
       this.swing = null;
       this.support = 0;
       for (const f of this.feet) {
         f.down = false; f.load = 0;
+        if (wall) {
+          p.climber.place(f.ankle, false, f.side);
+          f.yaw = p.climber.yaw;
+          continue;
+        }
         const kick = Math.sin(p.swimT*6.2) * f.side;
         offset(f.ankle, p, yaw, f.side*.13, .15 + (p.swimming ? .16+.12*kick : 0), p.swimming ? -.35 : -.08);
       }

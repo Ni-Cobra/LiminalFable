@@ -2,7 +2,7 @@
 // moment somewhere dark, and goes off again a while after there is light enough. What it goes by
 // is the baked light of the cells around the operator and just ahead of the lens (chunkgen.js
 // `lit`), never the picture. Pure: main.js gives it to the shaders (materials.js `uLamp`).
-import { CELL } from './genlib.js';
+import { CELL, storeyAt } from './genlib.js';
 
 export const LAMP = {
   on: .05, off: .09,          // brightness (0..1) it comes on under, and goes off over
@@ -17,8 +17,9 @@ export function brightness(chunks, x, y, z, yaw) {
     const c = chunks.cell(Math.floor(px/CELL), Math.floor(pz/CELL));
     if (!c || !c.lit) return null;
     const i = chunks.ci;
-    if (c.F2 && c.F2[i] < 5000 && y >= c.F2[i] - .4) return c.lit2[i]/255;
-    return c.F[i] < 5000 ? c.lit[i]/255 : null;
+    if (c.F[i] > 5000) return null;
+    const k = storeyAt(c, i, y, .4);
+    return (k ? c.decks[k - 1] : c).lit[i]/255;
   };
   let here = 0, n = 0;
   for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {

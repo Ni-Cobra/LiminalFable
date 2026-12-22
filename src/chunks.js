@@ -83,7 +83,7 @@ export class Chunks {
     c.mesh.layers.enable(1); // static scenery visible to the reflection camera
     this.scene.add(c.mesh);
     c.details = [];
-    for (const [kind, data] of [m.boxes, m.rods, m.glass, m.leaves].entries()) if (data.length) {
+    for (const [kind, data] of [m.boxes, m.rods, m.glass, m.leaves, m.holds, m.balls].entries()) if (data.length) {
       const mesh = this.instances(data, kind, g.boundingSphere, m.counts[kind]);
       this.scene.add(mesh);
       c.details.push(mesh);
@@ -100,8 +100,8 @@ export class Chunks {
     }
     this._lc = null; this._lbi = NaN;
     c.F = m.F; c.C = m.C; c.wat = m.wat; c.fm = m.fm; c.lights = m.lights; c.zone = m.zone;
-    c.F2 = m.F2 || null; c.C2 = m.C2 || null; c.fm2 = m.fm2 || null;   // second storey, where there is one
-    c.lit = m.lit; c.lit2 = m.lit2 || null;   // baked brightness per cell
+    c.lit = m.lit; c.hold = m.hold;   // baked brightness per cell, and the walls with holds on them
+    c.decks = m.decks;   // the storeys above, where there are any: { F, C, fm, lit, hold } each (genlib.js)
   }
   // request what is missing (nearest first), drop what is far
   update(x, z, viewLimit = Infinity) {
@@ -122,6 +122,8 @@ export class Chunks {
         for (const mesh of c.details) {
           const g = mesh.geometry;
           g.instanceCount = g.userData.counts[tier];
+          // (the holds of a wall are full round only close to: src/instances.js)
+          if (g.userData.ranges) g.setDrawRange(...g.userData.ranges[far < 25 ? 0 : 1]);
           mesh.visible = c.mesh.visible && far < 124 && g.instanceCount > 0;
         }
       }

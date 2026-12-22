@@ -1,9 +1,11 @@
 // Final fit-out after walls and lights have been resolved. All decisions use absolute
 // cells, including at a seam. A whole assembly belongs to the block under its centre.
-import { B, CELL, LAYER } from './genlib.js';
+import { B, CELL, LAYER, SIDES } from './genlib.js';
 import { frand, hash, makeRng } from './rng.js';
 import { model } from './models.js';
 import { rotation, compose, loose } from './props.js';
+import { columnHolds, wallSpan } from './holds.js';
+import { BALLS } from './models.js';
 
 const PI = Math.PI, pair = [-1, 1];
 const metal = 2, ink = 0x252728, nickel = 0xb5b7b3, porcelain = 0xdcd9c9;
@@ -17,14 +19,15 @@ export const panelInset = level => level === 0 || level === 2 ? .055 : 0;
 
 // Put the largest silhouettes first. At a distance the renderer can drop the
 // tail of a batch without another draw call or a second copy of the geometry.
-function batch(parts, counts) {
+// (`big`, `fair`: the face area, m2, of what is still drawn far away and in the middle distance)
+function batch(parts, counts, big = .23, fair = .022) {
   const n = parts.length / INSTANCE_FLOATS, tier = new Uint8Array(n), sizes = [0, 0, 0];
   for (let j = 0, i = 0; j < n; j++, i += INSTANCE_FLOATS) {
     const w = parts[i + 3], h = parts[i + 4], d = parts[i + 5];
     const area = w * h + h * d + d * w;
     // Keep thin legs, stanchions and suspension rods under the silhouettes.
     const support = w >= .02 && h > 1.4 * w && (h > .3 || (w === d && h >= .12));
-    tier[j] = area > .23 || parts[i + 13] === 6 || support ? 0 : area > .022 ? 1 : 2;
+    tier[j] = area > big || parts[i + 13] === 6 || support ? 0 : area > fair ? 1 : 2;
     sizes[tier[j]]++;
   }
   const data = new Float32Array(parts.length), offsets = [0, sizes[0], sizes[0] + sizes[1]];
@@ -37,17 +40,21 @@ function batch(parts, counts) {
 }
 
 export function fitOut(world, reg, bi, bj, lighting) {
-  const { w: stride, x0, z0, F, C, F2, fm, fm2, wat, emi, emc, dd } = reg;
+  const { w: stride, x0, z0, F, C, fm, wat, emi, emc, dd } = reg;
+  const spaces = [reg, ...(reg.decks || [])];
+  // the space of cell i whose floor is at height y (a piece of furniture stands on it)
+  const spaceAt = (i, y) => { for (let k = 1; k < spaces.length; k++) if (Math.abs(spaces[k].F[i] - y) < .01) return k; return 0; };
   const { level, seed } = world, bx = bi * B, bz = bj * B;
   const inset = panelInset(level);
-  const boxes = [], rods = [], glass = [], leaves = [];
+  const boxes = [], rods = [], glass = [], leaves = [], holds = [], balls = [];
   let px, py, pz, yaw, co, si, light;
   const origin = (x, y, z, angle, i, k) => {
     px = x; py = y; pz = z; yaw = angle; co = Math.cos(yaw); si = Math.sin(yaw);
     light = lighting(i, k);
   };
   const emit = (x, y, z, w, h, d, color, mat = 0, turn = 0, pitch = 0, round = false, local) => {
-    const target = mat === 5 ? glass : mat === 6 ? leaves : round ? rods : boxes;
+    // (paint on the floor and netting are drawn with the glass: you see what is behind them)
+    const target = mat === 5 || mat === 8 || mat === 9 ? glass : mat === 6 ? leaves : round === 2 ? balls : round ? rods : boxes;
     const q = local ? compose(rotation(yaw), local) : rotation(yaw + turn, pitch);
     target.push(px + co * x + si * z, py + y, pz + co * z - si * x, w, h, d,
       q[0], q[1], q[2], q[3], linear[color >> 16], linear[color >> 8 & 255], linear[color & 255], mat,
@@ -62,7 +69,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
     const i = Math.floor(x) - x0 + (Math.floor(z) - z0) * stride;
     const owned = x >= bx && x < bx + B && z >= bz && z < bz + B;
     if (owned) {
-      origin(x * CELL, p.y, z * CELL, p.yaw, i, F2 && Math.abs(F2[i] - p.y - p.h) < .01 ? 1 : 0);
+      origin(x * CELL, p.y, z * CELL, p.yaw, i, spaceAt(i, p.y + p.h));
       const width = side ? p.d : p.w, depth = side ? p.w : p.d;
       const rng = makeRng(hash(seed, p.x, p.z, p.y * 10));
       if (p.floor == null) model(p.name, width * CELL, depth * CELL, p.h, rng, emit);
@@ -73,7 +80,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
         for (let t = 0; t < width; t++) {
           const dx = t + .5 - width / 2;
           const j = Math.floor(x + co * dx) - x0 + (Math.floor(z - si * dx) - z0) * stride;
-          row.push(lighting(j, F2 && Math.abs(F2[j] - p.y - p.h) < .01 ? 1 : 0, p.y));
+          row.push(lighting(j, spaceAt(j, p.y + p.h), p.y));
         }
         const part = (u, ...rest) => {
           light = row[Math.max(0, Math.min(width - 1, Math.floor(u / CELL + width / 2)))];
@@ -99,9 +106,9 @@ export function fitOut(world, reg, bi, bj, lighting) {
     for (let v = Math.max(bz - 1, p.z); v < Math.min(bz + B + 1, p.z + p.d); v++)
       for (let u = Math.max(bx - 1, p.x); u < Math.min(bx + B + 1, p.x + p.w); u++) {
         const j = u - x0 + (v - z0) * stride;
-        occupied.add(j);
-        if (Math.abs(F[j] - p.y - p.h) < .01) { F[j] = p.y; fm[j] = p.floor; }
-        else if (F2 && Math.abs(F2[j] - p.y - p.h) < .01) { F2[j] = p.y; fm2[j] = p.floor; }
+        const S = spaces[spaceAt(j, p.y + p.h)];
+        if (!p.open || Math.abs(S.F[j] - p.y - p.h) < .01) occupied.add(j);   // (you can walk about in an open one)
+        if (Math.abs(S.F[j] - p.y - p.h) < .01) { S.F[j] = p.y; S.fm[j] = p.floor; }
       }
   }
 
@@ -130,7 +137,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
   const offsets = [-1, 1, -stride, stride];
   const door = (start, end) => {
     // Leaf and panels are textured. A real jamb and latch throw a shadow over them.
-    const trim = level === 0 ? 0x705038 : level === 2 ? 0x787b79 : 0xcac1ab;
+    const trim = level === 0 ? 0x705038 : level === 2 ? 0x787b79 : level === 3 ? 0x6b7378 : 0xcac1ab;
     rail(2.067, .029, .077, .063, trim, 1);
     if (start) emit(-.213, 1.022, .025, .073, 2.044, .056, trim, 1);
     if (end) {
@@ -195,20 +202,96 @@ export function fitOut(world, reg, bi, bj, lighting) {
     for (let j = 0; j < 5; j++) emit(0, -.18 - .302 * j, .146, .619, .039, .1, nickel, metal);
   };
 
+  // ---------------------------------------------------------------- the sports centre
+  const sports = level === 3;
+  // Lines painted on the floor, wherever the floor under both ends and the middle of a stroke is level.
+  for (const m of reg.marks || []) {
+    const x = (m.x0 + m.x1) / 2, z = (m.z0 + m.z1) / 2;
+    if (x < bx || x >= bx + B || z < bz || z >= bz + B) continue;
+    const at = (u, v) => Math.floor(u) - x0 + (Math.floor(v) - z0) * stride, i = at(x, z), f = F[i];
+    if (f > 5000 || [[m.x0, m.z0], [m.x1, m.z1]].some(([u, v]) => Math.abs(F[at(u, v)] - f) > .001)) continue;
+    const dx = (m.x1 - m.x0) * CELL, dz = (m.z1 - m.z0) * CELL;
+    origin(x * CELL, f, z * CELL, 0, i, 0);
+    emit(0, .005 + m.lift * .0012, 0, Math.hypot(dx, dz) + m.w * .5, .002, m.w, m.colour, 8, -Math.atan2(dz, dx));
+  }
+  // The holds on the walls of space k of cell i: the same ones the climber's hands will find (holds.js).
+  const bolt = (x, z, i, k) => {
+    const S = spaces[k], bits = S.hold[i];
+    for (let d = 0; d < 4; d++) if ((bits >> d) & 1) {
+      const [dx, dz] = SIDES[d], span = wallSpan(reg, i, k, reg, i + dx + dz * stride);
+      const plane = d < 2 ? x + (d === 1 ? 1 : 0) : z + (d === 3 ? 1 : 0), along = d < 2 ? z : x;
+      origin(0, 0, 0, Math.atan2(-dx, -dz), i, k);
+      light[7] = S.F[i];
+      const yq = rotation(yaw);
+      for (const h of columnHolds(seed, d, plane, along, span.lo, span.hi)) {
+        const q = compose(yq, [0, 0, Math.sin(h.turn / 2), Math.cos(h.turn / 2)]), c = h.colour;
+        holds.push(d < 2 ? plane * CELL : h.u, h.v, d < 2 ? h.u : plane * CELL, h.w, h.h, h.d, ...q,
+          linear[c >> 16], linear[c >> 8 & 255], linear[c & 255], 10 + h.kind, ...light);
+      }
+    }
+  };
+  // Things left on the floor, or half in it, or in a wall or a ceiling. More of them where people played.
+  const LITTER = ['football', 'basketball', 'tennis', 'volleyball', 'bat', 'racket', 'cone', 'shoe', 'bottle', 'paddle', 'skipping', 'dumbbell'];
+  const IRON = ['dumbbell', 'dumbbell', 'kettlebell', 'plate', 'plate', 'medicine', 'bottle', 'shoe', 'skipping'];
+  const LODGED = ['football', 'basketball', 'medicine', 'bowling', 'racket', 'bat', 'dumbbell', 'plate', 'kettlebell', 'shoe', 'volleyball'];
+  const HEAVY = ['bench', 'treadmill', 'bike', 'hurdle', 'box', 'press', 'barbell', 'javelin', 'javelin', 'cone'];
+  const arch = sports ? world.zoneAt(bi, bj).arch : '';
+  const lost = (x, z, X, Z, i, k) => {
+    const S = spaces[k], f = S.F[i], c = S.C[i], q = frand(seed, x, z, 1201 + k);
+    // (on level ground, and with nothing overhead changing within a cell of it)
+    const flat = (n, a, y) => { for (let v = -n; v <= n; v++) for (let u = -n; u <= n; u++) { const j = i + u + v * stride; if (a[j] !== y || occupied.has(j)) return false; } return true; };
+    const many = arch === 'stadium' || arch === 'lockers' ? .0062 : arch === 'final' ? .0016 : arch === 'weights' ? .0075 : .0044;
+    if (q < many && flat(1, S.F, f)) {
+      const r = makeRng(hash(seed, x, z, 1211 + k)), t = r(), pool = arch === 'weights' ? IRON : LITTER;
+      origin(X, f, Z, r.range(-PI, PI), i, k);
+      if (t < .16 && flat(2, S.F, f)) {   // somebody dropped a whole net of them
+        const kind = r.pick(BALLS.slice(0, 4)), D = kind[1];
+        for (let n = r.int(3, 9); n > 0; n--) { const a = r.range(0, 2 * PI), R = Math.sqrt(r()) * .85; emit(R * Math.cos(a), D / 2 - .002, R * Math.sin(a), D, D, D, kind[3], kind[2], r.range(-PI, PI), r.range(-PI, PI), 2); }
+      } else if (t < .72) loose(r.pick(pool), 'upright', r, emit);
+      else loose(r.pick(LODGED), 'floor', r, emit, 0, 0, 0, { show: .2 });
+      return;
+    }
+    if (q > .9994 && f < c - 2.4 && flat(1, S.F, f)) {   // a javelin that came down here
+      const r = makeRng(hash(seed, x, z, 1221 + k)), lean = r.range(.1, .5), a = r.range(-PI, PI);
+      origin(X, f, Z, a, i, k);
+      model('javelin', .03, .03, 2.3, r, (u, y, v, w, h, d, col, mat, yw, pt, round) => emit(0, Math.cos(lean) * (y - .22), Math.sin(lean) * (y - .22), w, h, d, col, mat, 0, lean, round));
+      return;
+    }
+    if (q > .9975 && q < .9994 && !S.emi[i] && c - f > 3.3 && flat(1, S.C, c)) {
+      const r = makeRng(hash(seed, x, z, 1231 + k));
+      origin(X, c, Z, 0, i, k);
+      loose(r.pick(r() < .5 ? HEAVY : LODGED), 'ceiling', r, emit, 0, 0, 0, { sink: .42 });
+    }
+  };
+  const stuck = (x, z, s, i, k, h, clear) => {
+    const q = frand(seed, x, z, 1241 + s + 4 * k);
+    if (q > .0068 || !clear) return;
+    const r = makeRng(hash(seed, x, z, 1251 + s + 4 * k));
+    // (a hoop on a wall nobody could shoot at, at any height and not always the right way up)
+    if (q < .0011 && h > 2.6) {
+      const y = r.range(1.95, Math.max(2, h - 1.3)), a = r() < .5 ? 0 : r.range(-PI, PI), co = Math.cos(a), si = Math.sin(a);
+      model('hoop', 1.2, .5, 1.1, r, (u, v, t, w, hh, d, col, mat, yw = 0, pt = 0, round) => {
+        const b = v - .5;
+        emit(co * u - si * b, y + .5 + si * u + co * b, t + .26, w, hh, d, col, mat, 0, 0, round, compose([0, 0, Math.sin(a / 2), Math.cos(a / 2)], rotation(yw, pt)));
+      });
+    } else loose(r.pick(LODGED), 'wall', r, emit, 0, 0, 0, { out: .2, top: Math.min(h - .2, r() < .6 ? 2.2 : 6) });
+  };
+
   for (let z = bz; z < bz + B; z++) for (let x = bx; x < bx + B; x++) {
     const i = x - x0 + (z - z0) * stride, X = (x + .5) * CELL, Z = (z + .5) * CELL;
     if (F[i] > 5000) continue;
-    for (let k = 0; k < (F2 && F2[i] < 5000 ? 2 : 1); k++) {
-      const f = k ? F2[i] : F[i], c = k ? reg.C2[i] : C[i], h = c - f;
-      const fl = k ? fm2[i] : fm[i], cm = k ? reg.cm2[i] : reg.cm[i];
-      const e = k ? reg.emi2 : emi, ec = k ? reg.emc2 : emc;
-      const inside = cm !== LAYER.SKY && h > 1.88 && h < 12 && (level !== 3 || fl !== 6);
+    for (let k = 0; k < spaces.length && spaces[k].F[i] < 5000; k++) {
+      const S = spaces[k], f = S.F[i], c = S.C[i], h = c - f;
+      const fl = S.fm[i], cm = S.cm[i], e = S.emi, ec = S.emc;
+      const inside = cm !== LAYER.SKY && h > 1.88 && h < 12 && (level !== 4 || fl !== 6);
       const wet = wat[i] > f + .02;
+      if (S.hold && S.hold[i]) bolt(x, z, i, k);
+      if (sports && !occupied.has(i)) lost(x, z, X, Z, i, k);
       if (e[i] > 0 && !(ec[i] & 64)) {
         // Outer extrusion around a troffer, including the ones that have gone out.
         for (let s = 0; s < 4; s++) {
           const j = i + offsets[s];
-          if (e[j] && !(ec[j] & 64) && (k ? reg.C2[j] : C[j]) === c) continue;
+          if (e[j] && !(ec[j] & 64) && S.C[j] === c) continue;
           origin(X, c, Z, normals[s], i, k);
           if (inset) rail(inset / 2 - .007, -.231, inset + .036, .041, 0x68665e, metal);
           else rail(-.029, -.232, .065, .036, 0x807d72, metal);
@@ -217,7 +300,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
             rail(C[j] - c - .018, -.229, .052, .106, 0xa5aaa7, metal);
             rail(C[j] - c + .032, -.183, .091, .022, nickel, metal);
           }
-          if (level === 3 && cm === LAYER.SKY) {
+          if (level === 4 && cm === LAYER.SKY) {
             rail(-.067, -.229, .083, .041, ink, metal);
             emit(0, -.107, -.112, .018, .021, .274, nickel, metal);
           }
@@ -240,7 +323,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
         origin(X, c, Z, 0, i, k);
         const r = makeRng(hash(seed, x, z, 901));
         loose(r.pick(['chair', 'chair', 'cartons', 'suitcase', 'fan', 'radio']), 'ceiling', r, emit);
-      } else if (!e[i] && inside && h > 2.34 && level !== 3 && frand(seed, x, z, 701) < .009) {
+      } else if (!e[i] && inside && h > 2.34 && level !== 4 && frand(seed, x, z, 701) < .009) {
         origin(X, c, Z, 0, i, k);
         vent();
       }
@@ -249,7 +332,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
         emit(0, .002, 0, .215, .005, .215, ink);
         for (let j = -4; j <= 4; j++) emit(0, .007, j * .022, .22, .009, .011, nickel, metal);
       }
-      if (level === 3 && cm === 11 && h > 5 && fl === 4 && f > .85 && f < 1.1) {
+      if (level === 4 && cm === 11 && h > 5 && fl === 4 && f > .85 && f < 1.1) {
         origin(X, f, Z, 0, i, k);
         for (const y of [-.08, -.34, -.77]) emit(0, y, 0, .516, .037, .516, ink, metal);
         for (const a of pair) for (const b of pair) {
@@ -276,16 +359,16 @@ export function fitOut(world, reg, bi, bj, lighting) {
           continue;
         }
         // Glazing bars sit inside the reveal; never span a walkable opening.
-        if (s % 2 === 0 && ((level === 3 || level === 0) && h > .74 && h < 1.45 ||
+        if (s % 2 === 0 && ((level === 4 || level === 0) && h > .74 && h < 1.45 ||
             level === 2 && fl === 13 && Math.abs(h - 2.2) < .01 && Math.abs(f - .5) < .01)) {
-          const open = t => (F[t] < f - .21 && C[t] >= c - .01) || (F2 && F2[t] < f - .21 && reg.C2[t] >= c - .01);
+          const open = t => spaces.some(q => q.F[t] < f - .21 && q.C[t] >= c - .01);
           if (open(j) && open(i - offsets[s])) {
             origin(X, f, Z, normals[s], i, k);
             emit(0, h/2, 0, CELL, h - .052, .009, 0x93aeb3, 5);
-            const trim = level === 3 ? 0xc3bba7 : 0x595854;
+            const trim = level === 4 ? 0xc3bba7 : 0x595854;
             for (const y of [.034, h - .034]) rail(y, 0, .064, .132, trim, metal);
             if (level !== 2) rail(h * .71, 0, .041, .064, trim, metal);
-            if (level === 3) {
+            if (level === 4) {
               // A projecting sill and drip edges at the two faces of the reveal.
               rail(.018, 0, .04, .63, 0xada99c);
               for (const t of pair) rail(.002, t * .287, .056, .054, 0xaaa79a);
@@ -294,9 +377,9 @@ export function fitOut(world, reg, bi, bj, lighting) {
             if (F[i + along] !== f) emit(.228, h / 2, 0, .044, h, .09, trim, metal);
           }
         }
-        const solid = F[j] > 5000 || (F[j] >= c - .01) ||
-          (C[j] <= f + .01 && (!F2 || F2[j] >= c - .01));
-        const interior = level === 0 || (level === 3 && [13, 19, 21, 22, 23].includes(fl));
+        // (no space next door overlaps this one)
+        const solid = !spaces.some(q => q.F[j] < c - .01 && q.C[j] > f + .01);
+        const interior = level === 0 || (level === 4 && [13, 19, 21, 22, 23].includes(fl));
         if (solid && inside && !wet && (interior || level === 2) && h < 4.8) {
           wallOrigin();
           rail(h - .021, .015, .042, .035, 0xbab5a4);
@@ -312,7 +395,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
         }
         // Rainwater leaders clipped to the facade between doors, with
         // a shoe at the pavement and straps where the storeys meet.
-        if (level === 3 && solid && fl === 1 && h > 2.4 && h < 8 && cm === 4 &&
+        if (level === 4 && solid && fl === 1 && h > 2.4 && h < 8 && cm === 4 &&
             !dd[i] && (x + z) % 7 === 0 && !dd[i - along] && !dd[i + along]) {
           wallOrigin();
           tube(0, h/2 + .05, .095, .052, h - .1, 0, 0, 0x484441);
@@ -321,6 +404,11 @@ export function fitOut(world, reg, bi, bj, lighting) {
             tube(0, t, .095, .062, .046, 0, 0, 0x67635c);
             emit(0, t, .04, .044, .036, .081, ink, metal);
           }
+        }
+        if (sports && solid && !dd[i] && !(S.hold && S.hold[i]) && h > 2.3) {
+          const clear = pair.every(t => [-1, 0, 1].every(u => !spaces.some(q => q.F[j + (t + u) * along] < c - .01 && q.C[j + (t + u) * along] > f + .01)) && S.F[i + t * along] === f && S.C[i + t * along] === c && !(S.hold && S.hold[i + t * along]) && !occupied.has(i + t * along));
+          wallOrigin();
+          stuck(x, z, s, i, k, h, clear && !occupied.has(i));
         }
         if (level === 1) {
           // Run a continuous supply pipe above the waterline. Turn it back
@@ -372,7 +460,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
         } else if (Math.abs(F[j] - f) < .005 && C[j] - f > 1.8 && C[j] - f < 2.32 && c - C[j] > .12) {
           // Header and jambs, fitted from outside the opening.
           wallOrigin();
-          const trim = level === 0 ? 0x755a3c : level === 2 ? 0x6f7072 : 0xd7cdb5;
+          const trim = level === 0 ? 0x755a3c : level === 2 ? 0x6f7072 : level === 3 ? 0x6b7378 : 0xd7cdb5;
           rail(C[j] - f + .036, .01, .077, .05, trim, 1);
           for (const t of pair) if (F[j + along * t] > f + 2.1)
             emit(.25 * t, (C[j] - f) / 2 + .009, .009, .074, C[j] - f + .018, .056, trim, 1);
@@ -381,5 +469,6 @@ export function fitOut(world, reg, bi, bj, lighting) {
     }
   }
   const counts = [];
-  return { boxes: batch(boxes, counts), rods: batch(rods, counts), glass: batch(glass, counts), leaves: batch(leaves, counts), counts };
+  return { boxes: batch(boxes, counts), rods: batch(rods, counts), glass: batch(glass, counts), leaves: batch(leaves, counts),
+    holds: batch(holds, counts, .05, .012), balls: batch(balls, counts, .1, .01), counts };
 }

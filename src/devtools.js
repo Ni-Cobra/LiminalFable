@@ -6,6 +6,7 @@
 // M, C and V go by the letter typed (so M is M on an AZERTY keyboard too); the rest by key position.
 //   ← / →    previous / next level
 import * as THREE from 'three';
+import { openTo } from './genlib.js';
 
 const FLY = 9, FAST = 30;
 
@@ -91,8 +92,7 @@ export class DevTools {
     const ch = this.g.chunks, c = ch.cell(Math.floor(x / 0.5), Math.floor(z / 0.5));
     if (!c) return false;
     const i = ch.ci;
-    if (y >= c.F[i] - 0.05 && y + 1.8 <= c.C[i]) return true;
-    return !!(c.F2 && y >= c.F2[i] - 0.05 && y + 1.8 <= c.C2[i]);
+    return openTo(c, i, y + 0.05, y + 1.8);
   }
 
   // noclip movement, in place of the player's own walk

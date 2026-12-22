@@ -3,32 +3,42 @@
 // Representation: an infinite field of 0.5 m cells. Every cell has a floor height F and a ceiling
 // height C; solid matter is everything outside [F, C]. Walls, stairs, pits, windows, door
 // headers, light wells, pools... are all just different F/C patterns. On levels with `layers`
-// a cell may carry a second open interval [F2, C2] above the first (a deck: gallery, bridge, roof).
+// a cell may carry more open intervals above the first (`decks`, genlib.js): galleries, bridges,
+// roofs, tunnels over tunnels.
 //
 // Layout:  blocks (24 m) -> zones (1x1, 2x1, 1x2 or 2x2 blocks) -> archetype interior.
 //   * every zone has a base floor level taken from low frequency noise (so the world drifts up/down)
 //   * every block edge between two zones owns one "portal" (door / opening / wide / grand) derived
 //     from a hash of the edge, so both neighbours agree on it without generating each other
-//   * level differences between zones are absorbed by a stair vestibule on the W/N side owner
+//   * level differences between zones are absorbed by a stair vestibule on the W/N side owner, or,
+//     on a level with `climbs`, where they are too big for that, by a wall with holds on it on the
+//     lower side, whichever side that is: the portal is up there, at the higher floor
 //   * a "keep" mask reserves the vestibules; archetypes are free everywhere else but must be
 //     walkable back to the keep area (checked by test/gen.test.mjs)
 //   * each level bends these rules its own way (see LEVELS): the baths have no doors, the mall lays
 //     out its own hallways across blocks and fills the rest with a grid of shops, the estate has no
 //     zone walls at all: streets between zones, courtyards of 4x4 blocks, and two-storey ranges of
-//     flats thirty metres deep on the lines between them
+//     flats thirty metres deep on the lines between them; the sports centre is built upwards: its
+//     zones are metres above and below each other, and its rooms are stacked inside them
 //
-// Archetypes live here (the shared, older ones) and in arch-baths.js / arch-mall.js / arch-estate.js.
+// Archetypes live here (the shared, older ones) and in arch-baths.js / arch-mall.js /
+// arch-sports.js / arch-estate.js.
 
 import { hash, frand, makeRng, vnoise } from './rng.js';
-import { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER, Ctx, distField, lines, addWater } from './genlib.js';
+import { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER, CLIMB_OVER, Ctx, distField, lines, addWater } from './genlib.js';
 import { BATHS, EXIT_DEPTH, EXIT_HALF } from './arch-baths.js';
 import { MALL, HALL_FLOORS, mallForced, mallPortal, mallExit, mallStartable, mallPost, escalatorHead, hallStart } from './arch-mall.js';
+import { SPORTS, sportsBase, sportsExit, FINAL_HOUSE } from './arch-sports.js';
 import { ESTATE, streets, estatePortal, estateBand, estateForced, estateExit, estateStartable } from './arch-estate.js';
 
 import { officeFurniture, records } from './setpieces.js';
 
 const START_CLEAR = 5.6, START_FAR = 6.8;   // blocks (24 m): about 135-165 m
 export { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER };
+
+// How many of these levels the game plays, in order. The ones after them still work, and are still
+// tested, but nothing in the game leads there (only `?level=`).
+export const PLAYED = 4;
 
 // portals: [kind, weight, min width, max width]; patterns: weights of 1x1, 2x2, 2x1, 1x2 zones
 export const LEVELS = [
@@ -81,11 +91,30 @@ export const LEVELS = [
     fakeDoors: { units: 0.03, stores: 0.02 },
     patterns: [30, 20, 25, 25],
   },
-  { // 3 — a housing estate at night, under a ceiling: no zone walls, streets between zones;
+  { // 3 — a sports centre, built upwards. Neighbouring zones are often metres apart in height, and
+    // where they are the way between them is a climbing wall (`climbs`); inside a zone floors, tunnels
+    // and ledges are stacked up to four deep. Mostly climbing gyms, then stadiums (under a ceiling),
+    // weight rooms, changing rooms and service corridors on three levels
+    water: false, base: sportsBase, cuts: 0.36, layers: 4, climbs: true, tall: true, salt: 4,
+    arch: [['climbing', 46], ['stadium', 15], ['weights', 14], ['lockers', 11], ['service', 14]],
+    exitAt: sportsExit, exitSize: 2,   // the way out is a house in the middle of a stadium of 2x2 blocks
+    startArch: 'lockers', exitArch: 'final', start: 'floor',
+    palettes: [
+      [{ floor: 0, floor2: 18, basin: 12, wall: 6, wall2: 5, ceil: 17, climb: 4 }, 40],
+      [{ floor: 0, floor2: 12, basin: 12, wall: 5, wall2: 6, ceil: 17, climb: 13 }, 30],
+      [{ floor: 12, floor2: 0, basin: 0, wall: 6, wall2: 5, ceil: 5, climb: 19 }, 30],
+    ],
+    lightCols: [[0.95, 1.0, 1.04], [1.0, 0.92, 0.76], [0.8, 1.02, 0.9], [1, 1, 1], [1.0, 0.7, 0.4], [1.0, 0.76, 0.46]],   // (the last: the lamps in the house)
+    lightColW: [[0, 66], [1, 22], [2, 12]],
+    fakeDoors: { lockers: 0.05, service: 0.05, weights: 0.02 },
+    portals: [['door', 22, 2, 2], ['opening', 34, 4, 6], ['wide', 30, 8, 14], ['grand', 14, 16, 24]],
+    patterns: [30, 20, 25, 25],
+  },
+  { // 4 — (not part of the game any more: see PLAYED) a housing estate at night, under a ceiling: no zone walls, streets between zones;
     // courtyards of 4x4 blocks, and on the lines between them ranges of two-storey flats thirty
     // metres deep, crossed through pends, arches and lobbies (`portal`). The blocks either side of
     // a line are the range's (`forced`, all of them keep: `band`), the 2x2 in the middle are houses
-    water: false, levelAmp: 0, cuts: 0.31, layers: true, open: true, road: 5, band: estateBand, portal: estatePortal, post: streets,
+    water: false, levelAmp: 0, cuts: 0.31, layers: 2, salt: 3, open: true, road: 5, band: estateBand, portal: estatePortal, post: streets,
     forced: estateForced, exitAt: estateExit, startable: estateStartable,
     arch: [['lots', 66], ['park', 10], ['carpark', 10], ['hall', 8], ['close', 6]],
     startArch: 'wake', exitArch: 'home', start: 'house',
@@ -102,6 +131,7 @@ export const LEVELS = [
 const SIZEW = {
   void: [0.25, 1, 4], cistern: [0.25, 1, 4], pillars: [1, 1.6, 1.6], hills: [1, 1.6, 1.6],
   stores: [0.35, 1.2, 2.4], close: [0, 0, 6], hall: [1, 1.5, 0.5], park: [0.6, 1, 2.5], carpark: [1, 1, 0.4],
+  climbing: [1, 1.2, 0.9], stadium: [0.12, 1, 3.6], weights: [1, 1.1, 0.5], lockers: [1.2, 1, 0.3], service: [1, 1, 0.8],
   baths: [1, 0.7, 0.5], lanes: [1, 1.4, 0.8], rings: [1.3, 0.8, 0.5], cascade: [0.3, 1.6, 1.2], well: [1.3, 0.8, 0.5],
 };
 
@@ -545,7 +575,7 @@ function fakeDoors(c, r, p) {
   const ok = (x, z) => {
     if (!c.inb(x, z)) return false;
     const i = x + z * W;
-    return Math.abs(F[i] - base) < 0.01 && C[i] >= base + 2.39 && !c.dd[i];
+    return Math.abs(F[i] - base) < 0.01 && C[i] >= base + 2.39 && !c.dd[i] && !(c.hold && c.hold[i]);
   };
   const S = (x, z) => c.sol(x, z);
   for (let z = 1; z < D; z++) for (let x = 1; x < W - 1; x++) {
@@ -560,11 +590,31 @@ function fakeDoors(c, r, p) {
   }
 }
 
-Object.assign(ARCH, BATHS, MALL, ESTATE);
+Object.assign(ARCH, BATHS, MALL, SPORTS, ESTATE);
+
+// The lower side of a portal to a zone too far above it for stairs: the wall under the opening, and
+// a little either side of it, has holds on it, and the vestibule at its foot is a shaft that goes up
+// past the opening. (The higher side needs nothing: its floor just ends there.)
+function climbPortal(c, p) {
+  const rise = p.nb.base - c.base;
+  if (rise < 0) return;
+  const { W, D, base } = c, roof = Math.max(base + c.H, p.nb.base + 3.4);
+  const at = (t, k) => (p.side === 0 ? [k, t] : p.side === 1 ? [W - k, t] : p.side === 2 ? [t, k] : [t, D - k]);   // k: cells out from the wall
+  const lo = Math.max(1, p.a - 2), hi = Math.min(p.side < 2 ? D : W, p.a + p.w + 2);
+  for (let t = lo; t < hi; t++) for (let k = 1; k < 4; k++) {
+    const [x, z] = at(t, k), i = c.i(x, z);
+    c.C[i] = Math.max(c.C[i], roof); c.wm[i] = c.pal.climb;   // (two of them can share a corner)
+    if (k === 1) c.setHold(x, z, 0, p.side);
+  }
+  const m = (p.a + (p.w >> 1)) & ~1, [x, z] = at(m, p.side & 1 ? 3 : 2);
+  c.light(x, z, 2, 2, { E: 0.9, stay: true, flick: false });
+}
 
 // ------------------------------------------------------------------------------------------
 // World
 // ------------------------------------------------------------------------------------------
+// what every open space of a cell has
+const LAYERED = ['F', 'C', 'emi', 'fm', 'wm', 'cm', 'emc', 'hold'];
 const NONE = { fade: 0, white: false, done: false };
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
@@ -572,7 +622,7 @@ export class World {
   constructor(level, seed) {
     this.level = level;
     this.cfg = LEVELS[level];
-    this.seed = hash(seed >>> 0, level, 77);
+    this.seed = hash(seed >>> 0, this.cfg.salt ?? level, 77);
     this.zones = new Map();
     this.byBlock = new Map();
     this.data = new Map();
@@ -588,8 +638,10 @@ export class World {
   }
   exitBlock(rx, rz) {
     const e = this.rawExitBlock(rx, rz), s = this.startBlock;
-    return Math.hypot(e[0] - s[0], e[1] - s[1]) < START_CLEAR ? null : e;
+    return this._apart(e, s[0], s[1]) < START_CLEAR ? null : e;
   }
+  // how far (blocks) an exit is from the middle of block (bi, bj)
+  _apart(e, bi, bj) { const o = ((this.cfg.exitSize || 1) - 1) / 2; return Math.hypot(e[0] + o - bi, e[1] + o - bj); }
   isExit(bi, bj) {
     const e = this.exitBlock(Math.floor(bi / RG), Math.floor(bj / RG));
     return !!e && e[0] === bi && e[1] === bj;
@@ -603,7 +655,7 @@ export class World {
     const all = [];
     for (let bj = -RG; bj < 2 * RG; bj++) for (let bi = -RG; bi < 2 * RG; bi++) {
       let m = 99;
-      for (const e of exits) { const d = Math.hypot(e[0] - bi, e[1] - bj); if (d >= START_CLEAR) m = Math.min(m, d); }
+      for (const e of exits) { const d = this._apart(e, bi, bj); if (d >= START_CLEAR) m = Math.min(m, d); }
       all.push([bi, bj, m]);
     }
     const ok = this.cfg.startable ? all.filter((c) => this.cfg.startable(this, c[0], c[1])) : all;
@@ -635,11 +687,11 @@ export class World {
       const q = escalatorHead(this, bi, bj);
       return { bi, bj, x: q.x, z: q.z, y: zd.base, base: zd.base };
     }
-    if (lv === 3) {
-      const p = ARCH.home.plan(this.exitSpot(bi, bj).dir, bi, bj);
+    if (lv >= 3) {   // the lit room of the house, whichever level it stands on
+      const dir = this.exitSpot(bi, bj).dir, p = lv === 3 ? FINAL_HOUSE.plan(dir) : ESTATE.home.plan(dir, bi, bj);
       const wx = (v) => (bi * B + v) * CELL, wz = (v) => (bj * B + v) * CELL;
       return {
-        bi, bj, x: wx(p.cx), z: wz(p.cz), y: zd.base + 1, base: zd.base,
+        bi, bj, x: wx(p.cx), z: wz(p.cz), y: zd.base + (lv === 3 ? FINAL_HOUSE.ground : 0) + 1, base: zd.base, house: true,
         x0: wx(p.x0), z0: wz(p.z0), x1: wx(p.x1), z1: wz(p.z1),
         ax: p.ax, sg: p.sg, line: p.ax ? wz(p.line) : wx(p.line), len: p.len * CELL,
       };
@@ -656,7 +708,7 @@ export class World {
       if (depth <= 3 || Math.hypot(e.x - x, e.z - z) >= 6) return NONE;
       return { fade: Math.min(1, (depth - 3) / 20), white: false, done: depth > 30 };
     }
-    if (Math.abs(x - (e.bi + 0.5) * B * CELL) >= half || Math.abs(z - (e.bj + 0.5) * B * CELL) >= half) return NONE;
+    if (!e.house && (Math.abs(x - (e.bi + 0.5) * B * CELL) >= half || Math.abs(z - (e.bj + 0.5) * B * CELL) >= half)) return NONE;
     if (lv === 1) {   // going down into the light: the picture goes white from 6 m under, gone just over the bottom
       if (Math.abs(x - e.x) > e.half || Math.abs(z - e.z) > e.half) return NONE;
       const s = e.y - 6, p = clamp01((s - y) / (s - (e.floor + 0.3)));
@@ -674,6 +726,7 @@ export class World {
   groupPattern(gi, gj) {
     for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
       const bi = gi * 2 + i, bj = gj * 2 + j;
+      if (this.cfg.exitSize === 2 && this.isExit(bi, bj)) return 1;
       if (this.isExit(bi, bj) || this.isStart(bi, bj) || (this.cfg.forced && this.cfg.forced(this, bi, bj))) return 0;
     }
     const h = hash(this.seed, gi, gj, 303) % 100, p = this.cfg.patterns;
@@ -708,7 +761,7 @@ export class World {
     else if (isStart) arch = cfg.startArch;
     else arch = (cfg.forced && cfg.forced(this, bx, bz)) || r.weighted(cfg.arch.map(([a, w]) => [a, SIZEW[a] ? w * SIZEW[a][si] : w]));
     const cx = bx + bw / 2, cz = bz + bh / 2;
-    const base = Math.round(((vnoise(this.seed + 11, cx / 3.2, cz / 3.2) - 0.5) * 2 * cfg.levelAmp) / STEP) * STEP + 0;
+    const base = cfg.base ? cfg.base(this, bx, bz, bw, bh) : Math.round(((vnoise(this.seed + 11, cx / 3.2, cz / 3.2) - 0.5) * 2 * cfg.levelAmp) / STEP) * STEP + 0;
     const H = Math.round(ARCH[arch].H(r, lv, big) / STEP) * STEP;
     const drawn = r.weighted(cfg.palettes);
     const pal = (cfg.archPal && cfg.archPal[arch]) || drawn;
@@ -770,7 +823,11 @@ export class World {
       p = this.portal(bi, zd.bz + zd.bh, 1);
       out.push({ ...p, side: 3, a: i * B + p.pos, blk: i, nb: this.zoneAt(bi, zd.bz + zd.bh) });
     }
-    for (const p of out) p.n = p.side === 0 || p.side === 2 ? stairsCount(p.nb.base - zd.base) : 0;
+    for (const p of out) {
+      const rise = p.nb.base - zd.base;
+      p.climb = !!this.cfg.climbs && Math.abs(rise) > CLIMB_OVER;   // (too far apart for a flight of stairs)
+      p.n = !p.climb && (p.side === 0 || p.side === 2) ? stairsCount(rise) : 0;
+    }
     return out;
   }
 
@@ -805,16 +862,29 @@ export class World {
     ARCH[zd.arch].gen(c, r);
     // vestibules stay clear and level
     for (let i = 0; i < W * D; i++) if (c.keep[i]) {
-      c.F[i] = base; c.C[i] = base + c.H; c.fm[i] = c.pal.floor; c.wm[i] = c.pal.wall; c.cm[i] = c.pal.ceil; c.wat[i] = NOWATER;
-      if (c.F2) { c.F2[i] = SOLID; c.C2[i] = SOLID; }
+      c.F[i] = base; c.C[i] = base + c.H; c.dd[i] = 0; c.fm[i] = c.pal.floor; c.wm[i] = c.pal.wall; c.cm[i] = c.pal.ceil; c.wat[i] = NOWATER;
+      const held = c.hold ? c.hold[i] : 0;   // (a wall beside it may be the way up from it)
+      c.bare(i);
+      if (held) { c.hold[i] = held; c.wm[i] = c.pal.climb; }
     }
     if (!cfg.open) {
       for (let z = 0; z < D; z++) c.setSolid(0, z);
       for (let x = 0; x < W; x++) c.setSolid(x, 0);
       // carve own (W / N) portals, with stairs when the neighbour sits at another level
       for (const p of ports) {
+        if (p.climb) climbPortal(c, p);
         if (p.side !== 0 && p.side !== 2) continue;
         const nb = p.nb, n = p.n;
+        if (p.climb) {   // an opening at the higher of the two floors
+          const f = Math.max(base, nb.base), h = Math.max(2.2, Math.min(p.kind === 'door' ? 2.2 : 3.2, (nb.base > base ? nb.H : c.H)));
+          for (let t = 0; t < p.w; t++) {
+            if (p.w >= 12 && t % 6 === 5 && t < p.w - 1) continue;
+            const x = p.side === 0 ? 0 : p.a + t, z = p.side === 0 ? p.a + t : 0, i = c.i(x, z);
+            c.single(x, z, f, f + h);
+            c.fm[i] = c.pal.floor; c.wm[i] = c.pal.wall; c.cm[i] = c.pal.ceil;
+          }
+          continue;
+        }
         const hdr = p.kind === 'door' ? 2.2 : Math.max(2.2, Math.min(nb.base + nb.H, base + c.H) - nb.base);
         for (let t = 0; t < p.w; t++) {
           if (p.w >= 12 && t % 6 === 5 && t < p.w - 1) continue;
@@ -842,8 +912,9 @@ export class World {
         lights.push({ x: c.gx0 + l.x + l.w / 2, z: c.gz0 + l.z + l.d / 2, y: l.y, pow: zd.E0 * (l.E || 1) * 5, col, flick: false, omni: true });
         continue;
       }
-      const up = !!l.up && !!c.F2;
-      const FF = up ? c.F2 : c.F, CC = up ? c.C2 : c.C, EM = up ? c.emi2 : c.emi, EC = up ? c.emc2 : c.emc;
+      // (`up`: the space it hangs in, 0 for the first)
+      const up = c.decks ? +(l.up || 0) : 0, d = up ? c.decks[up - 1] : c, above = c.decks && c.decks[up];
+      const FF = d.F, CC = d.C, EM = d.emi, EC = d.emc;
       let ok = true, C0 = null, F0 = -1e9, W0 = -1e9, decked = false;
       for (let z = l.z; z < l.z + l.d && ok; z++) for (let x = l.x; x < l.x + l.w; x++) {
         if (x < 1 || z < 1 || x >= W || z >= D) { ok = false; break; }
@@ -853,7 +924,7 @@ export class World {
         if (l.floor && F0 > -1e8 && Math.abs(FF[i] - F0) > 1e-3) { ok = false; break; }
         F0 = Math.max(F0, FF[i]);
         if (!up && c.wat[i] > FF[i]) W0 = Math.max(W0, c.wat[i]);
-        if (!up && c.F2 && c.F2[i] < 5000) decked = true;
+        if (above && above.F[i] < 5000) decked = true;
       }
       if (!ok) continue;
       let dead = l.stay ? false : l.dead === undefined ? r() < zd.deadP : l.dead;
@@ -883,45 +954,35 @@ export class World {
     }
     return {
       zd, W, D, gx0: c.gx0, gz0: c.gz0, F: c.F, C: c.C, fm: c.fm, wm: c.wm, cm: c.cm, wat: c.wat, emi: c.emi, emc: c.emc, dd: c.dd,
-      F2: c.F2, C2: c.C2, fm2: c.fm2, wm2: c.wm2, cm2: c.cm2, emi2: c.emi2, emc2: c.emc2,
-      keep: c.keep, lights, props: c.props, ports, H: c.H, spawn: c.spawn || null,
+      hold: c.hold, decks: c.decks,
+      keep: c.keep, lights, props: c.props, marks: c.marks, ports, H: c.H, spawn: c.spawn || null,
     };
   }
 
   // copy a rectangle of cells (global cell coords) out of the zone cache
   fillRegion(x0, z0, w, h) {
-    const n = w * h, two = !!this.cfg.layers;
+    const n = w * h, climbs = !!this.cfg.climbs;
+    const space = () => ({
+      F: new Float32Array(n), C: new Float32Array(n), emi: new Float32Array(n), fm: new Uint8Array(n), wm: new Uint8Array(n), cm: new Uint8Array(n),
+      emc: new Uint8Array(n), hold: climbs ? new Uint8Array(n) : null,
+    });
     const out = {
-      x0, z0, w, h, props: [],
-      F: new Float32Array(n), C: new Float32Array(n), wat: new Float32Array(n), emi: new Float32Array(n),
-      fm: new Uint8Array(n), wm: new Uint8Array(n), cm: new Uint8Array(n), emc: new Uint8Array(n), dd: new Uint8Array(n),
-      F2: null, C2: null, fm2: null, wm2: null, cm2: null, emi2: null, emc2: null,
+      x0, z0, w, h, props: [], marks: [], ...space(), wat: new Float32Array(n), dd: new Uint8Array(n),
+      decks: this.cfg.layers > 1 ? Array.from({ length: this.cfg.layers - 1 }, space) : null,
     };
-    if (two) {
-      out.F2 = new Float32Array(n); out.C2 = new Float32Array(n); out.emi2 = new Float32Array(n);
-      out.fm2 = new Uint8Array(n); out.wm2 = new Uint8Array(n); out.cm2 = new Uint8Array(n); out.emc2 = new Uint8Array(n);
-    }
     const b0 = Math.floor(x0 / B), b1 = Math.floor((x0 + w - 1) / B), c0 = Math.floor(z0 / B), c1 = Math.floor((z0 + h - 1) / B);
     for (let bj = c0; bj <= c1; bj++) for (let bi = b0; bi <= b1; bi++) {
       const d = this.getData(this.zoneAt(bi, bj));
       const xa = Math.max(x0, bi * B), xb = Math.min(x0 + w, bi * B + B);
       const za = Math.max(z0, bj * B), zb = Math.min(z0 + h, bj * B + B);
       // Exactly once per intersected zone, even across a block seam.
-      if (bi === Math.max(b0, d.zd.bx) && bj === Math.max(c0, d.zd.bz)) out.props.push(...d.props);
+      if (bi === Math.max(b0, d.zd.bx) && bj === Math.max(c0, d.zd.bz)) { out.props.push(...d.props); if (d.marks.length) out.marks.push(...d.marks); }
       const len = xb - xa;
       for (let z = za; z < zb; z++) {
         const s = xa - d.gx0 + (z - d.gz0) * d.W, t = xa - x0 + (z - z0) * w;
-        out.F.set(d.F.subarray(s, s + len), t); out.C.set(d.C.subarray(s, s + len), t);
-        out.wat.set(d.wat.subarray(s, s + len), t); out.emi.set(d.emi.subarray(s, s + len), t);
-        out.fm.set(d.fm.subarray(s, s + len), t); out.wm.set(d.wm.subarray(s, s + len), t);
-        out.cm.set(d.cm.subarray(s, s + len), t); out.emc.set(d.emc.subarray(s, s + len), t);
-        out.dd.set(d.dd.subarray(s, s + len), t);
-        if (two) {
-          out.F2.set(d.F2.subarray(s, s + len), t); out.C2.set(d.C2.subarray(s, s + len), t);
-          out.emi2.set(d.emi2.subarray(s, s + len), t); out.emc2.set(d.emc2.subarray(s, s + len), t);
-          out.fm2.set(d.fm2.subarray(s, s + len), t); out.wm2.set(d.wm2.subarray(s, s + len), t);
-          out.cm2.set(d.cm2.subarray(s, s + len), t);
-        }
+        for (const k of LAYERED) if (out[k]) out[k].set(d[k].subarray(s, s + len), t);
+        out.wat.set(d.wat.subarray(s, s + len), t); out.dd.set(d.dd.subarray(s, s + len), t);
+        if (out.decks) for (let q = 0; q < out.decks.length; q++) for (const k of LAYERED) if (out.decks[q][k]) out.decks[q][k].set(d.decks[q][k].subarray(s, s + len), t);
       }
     }
     return out;

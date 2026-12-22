@@ -259,6 +259,105 @@ function paint(level) {
       const fx = x % q, fy = y % q, edge = Math.min(fx, q - fx, fy, q - fy);
       return mul(a ? [0.78, 0.77, 0.72] : [0.08, 0.08, 0.09], (edge < 1.5 ? 0.8 : 1) * (0.9 + 0.2 * fbm(x, y, 5, 255)));
     };
+  } else if (level === 3) {   // the sports centre
+    // painted ply for the walls you climb: panels of 1 m x 2 m, a grid of threaded holes for the
+    // holds, chalk where hands have been, and black streaks of rubber where shoes have
+    const nuts = (base, seed, paint) => (x, y) => {
+      const px = S / 2, py = S, ex = Math.min(x % px, px - 1 - x % px), ey = Math.min(y % py, py - 1 - y % py), edge = Math.min(ex, ey);
+      if (edge < 1) return [.07, .065, .06];
+      // (rows 18 cm apart, every other one shifted by half a space)
+      const q = S / 10, row = Math.floor(y / q), off = row & 1 ? q / 2 : 0, u = (x + off) % q - q / 2, v = y - (row + .5) * q, d = Math.hypot(u, v);
+      if (d < 2.1) return [.025, .023, .02];
+      const grit = rnd(x, y, seed), sweep = tn(x, y, 9, 21, seed + 3);
+      let c = paint
+        ? mul(base, .86 + .13 * grit + .12 * fbm(x, y, 6, seed + 1))
+        : mul(base, (.8 + .25 * tn(x + 9 * tn(x, y, 5, 3, seed), y, 6, 88, seed + 1) + .07 * grit) * (.93 + .12 * rnd(Math.floor(x / px), 0, seed + 4)));
+      if (d < 3.6) c = mul(c, 1.22 - .3 * (v > 0));   // the lip of the hole
+      const chalk = Math.max(0, tn(x, y, 11, 13, seed + 6) - .62) * 1.5 * (.5 + .5 * tn(x, y, 61, 57, seed + 7));
+      c = mix(c, [.8, .79, .76], Math.min(.5, chalk));
+      const scuff = tn(x + y * .4, y, 46, 9, seed + 8) > .86 && tn(x, y, 7, 5, seed + 9) > .5;
+      if (scuff) c = mul(c, .62 + .3 * sweep);
+      return edge < 2.6 ? mul(c, .78) : c;
+    };
+    const granules = (base, flecks, amount, seed) => (x, y) => {
+      const h = rnd(x >> 1, y >> 1, seed), g = rnd(x, y, seed + 1);
+      const c = h < amount ? flecks[Math.floor(h / amount * flecks.length)] : base;
+      return mul(c, .72 + .38 * g + .22 * tn(x, y, 88, 88, seed + 2) - .1 * (1 - fbm(x, y, 5, seed + 3)));
+    };
+    L[0] = (() => {   // rubber matting in 1 m tiles, black with a few flecks of colour
+      const g = granules([.082, .083, .088], [[.2, .31, .46], [.4, .41, .42], [.2, .31, .46]], .055, 401);
+      return (x, y) => { const e = Math.min(x, S - 1 - x, y, S - 1 - y); return e < 1.6 ? [.026, .026, .028] : g(x, y); };
+    })();
+    L[1] = (x, y) => {   // plastic grass, laid in strips, going flat, with black crumb in it
+      const lean = tn(x, y, 7, 7, 411), blade = rnd(x + (y >> 4), y >> 3, 412), crumb = rnd(x, y, 413);
+      const base = mix([.105, .255, .095], [.21, .31, .125], tn(x, y, 24, 24, 414) * .55 + .3 * (lean - .4));
+      if (crumb > .965) return [.05, .05, .048];
+      const seam = Math.abs(x - S / 2) < 1.3 ? .7 : 1;
+      return mul(base, seam * (.55 + .7 * blade) * (.86 + .28 * lean));
+    };
+    L[2] = (() => {   // the boards of a sports hall: narrow maple strips under forty coats of varnish
+      const strip = wood([.69, .478, .272], 28, 421, true);
+      return (x, y) => { const c = strip(x, y); return mul(mix(c, [.6, .42, .25], .35), 1.04 - .1 * tn(x, y, 5, 5, 422)); };
+    })();
+    L[3] = (x, y) => {   // sand: ripples, footprints long filled in, shell
+      const bend = 26 * (fbm(x, y, 3, 431) - .5), ripple = Math.sin((y + bend + 9 * tn(x, y, 6, 6, 432)) * Math.PI * 2 * 11 / S);
+      const dent = Math.max(0, tn(x, y, 10, 10, 433) - .6) * .7, h = rnd(x, y, 434);
+      return mul([.71, .595, .415], (.86 + .055 * ripple - dent * .4 + .19 * (h - .5) + .12 * tn(x, y, 120, 120, 435)) * (h > .994 ? 1.28 : h < .012 ? .6 : 1));
+    };
+    L[4] = nuts([.56, .575, .575], 441, true);
+    L[5] = plaster([.72, .725, .7], 445, .09);
+    L[6] = (() => {   // painted blockwork, too many coats of it
+      const b = bond(5, 10, [.66, .675, .66], [.6, .61, .6], .06, 446);
+      return (x, y) => mix(b(x, y), [.655, .67, .655], .62);
+    })();
+    L[7] = granules([.43, .15, .105], [[.3, .1, .07], [.56, .24, .17]], .3, 451);   // running track
+    L[8] = (x, y) => {   // a flush door: a slot of wired glass, a push plate, a kick plate
+      const u = x / S, v = y / S;
+      if (v < .01) return [.01, .01, .01];
+      if (u < .06 || u > .94 || v > .962) return mul([.42, .44, .46], .9 + .12 * tn(x, y, 40, 4, 456));
+      if (u < .07 || u > .93 || v > .955) return [.02, .02, .025];
+      if (v < .13) return mul([.5, .51, .52], .8 + .3 * tn(x, y, 3, 90, 457));
+      if (u > .66 && u < .8 && v > .5 && v < .87) {
+        const e = Math.min(u - .66, .8 - u, (v - .5) * 2.1, (.87 - v) * 2.1);
+        return e < .012 ? [.2, .2, .21] : mul([.05, .06, .065], (x % 13 < 1 || y % 7 < 1 ? 2.4 : 1) * (.8 + .4 * v));
+      }
+      if (u > .76 && u < .88 && v > .4 && v < .485) return [.55, .56, .57];
+      return mul([.12, .24, .36], .86 + .16 * tn(x, y, 4, 60, 458) + .06 * rnd(x, y, 459));
+    };
+    L[9] = plaster([.03, .032, .036], 461, .5);
+    L[10] = () => [1, .98, .93];
+    L[11] = boards(8, [.76, .765, .72], 462);                 // the house: clapboard
+    L[12] = (x, y) => {   // crash mats: vinyl over foam, 2 m x 1 m, taped where they meet
+      const ey = Math.min(y % (S / 2), S / 2 - 1 - y % (S / 2)), ex = Math.min(x, S - 1 - x), e = Math.min(ex, ey);
+      if (e < 1.5) return [.02, .024, .04];
+      const crease = Math.abs(tn(x, y, 9, 7, 465) - .5) < .012 ? .8 : 1, puff = Math.min(1, .72 + e / 90);
+      const dust = Math.max(0, tn(x, y, 13, 9, 466) - .58) * .5;
+      return mix(mul([.085, .165, .36], puff * crease * (.9 + .14 * fbm(x, y, 6, 467) + .05 * rnd(x, y, 468))), [.6, .6, .6], dust * .5);
+    };
+    L[13] = nuts([.67, .52, .345], 471, false);
+    L[14] = tiles(10, [.74, .78, .77], [.4, .42, .41], .06, 475);
+    L[16] = (x, y) => {   // the house: roof tiles
+      const h = S / 6, row = Math.floor(y / h), w = S / 5, xx = (x + (row & 1) * w * .5) % S, col = Math.floor(xx / w);
+      const fy = (y - row * h) / h, fx = (xx - col * w) / w;
+      return mul([.2, .155, .14], (fy < .12 ? .5 : .8 + .3 * fy) * (fx < .04 ? .6 : 1) * (.85 + .3 * rnd(col, row, 477)) * (.9 + .2 * rnd(x, y, 478)));
+    };
+    L[17] = (x, y) => {   // roof deck: ribbed steel, sprayed white once
+      const q = S / 4, f = (x % q) / q, k = f < .08 ? .42 : f < .16 ? .78 : f > .62 ? (f < .7 ? 1.12 : .72) : 1;
+      return mul([.46, .475, .48], k * (.9 + .16 * fbm(x, y, 5, 481) + .05 * rnd(x, y, 482)));
+    };
+    L[18] = (() => {   // corridor vinyl: one colour, marbled, scuffed
+      const base = [.33, .4, .42];
+      return (x, y) => {
+        const m = tn(x + 20 * tn(x, y, 6, 6, 485), y, 22, 22, 486), k = rnd(x, y, 487) > .985 ? 1.4 : 1;
+        const scuff = tn(x + y, y, 40, 5, 488) > .9 ? .74 : 1;
+        return mul(base, k * scuff * (.84 + .26 * m + .06 * rnd(x, y, 489)));
+      };
+    })();
+    L[19] = nuts([.5, .34, .17], 491, true);
+    L[20] = carpet([.42, .36, .29], 495);
+    L[21] = paper([.719, .665, .56], 496, 8, .142);
+    L[22] = speckle([.42, .42, .405], .2, 497, .995);
+    L[23] = granules([.12, .27, .37], [[.16, .34, .46], [.08, .19, .27]], .34, 499);   // hard court
   } else {   // the estate
     const asphalt = (x, y) => {
       const grit = tn(x,y,108,108,301), chip = rnd(x,y,346);
@@ -349,6 +448,7 @@ export const UV_SCALE = [
   pad([0.75, 0.75, 1, 1, 1, 0.5, 1, 1, 1, 0.5, 0.6]),
   pad([1, 1, 1, 1, 0.5, 0.5, 1, 1, 1, 0.5, 0.5]),
   pad([0.5, 0.5, 1, 1, 1, 0.5, 0.8, 0.5, 1, 0.5, 2, 1, 0.8, 1, 1, 1, 1, 1, 1, 1]),
+  pad([1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 1, 0.5, 0.5, 1, 0.5, 0.5, 1, 1, 1, 1, 0.5, 0.5, 0.75, 1, 0.5, 1]),
   pad([1, 1, 1, 1, 0.5, 0.5, 1, 0.5, 1, 0.5, 0.5, 0.25, 0.5, 0.6, 1, 1, 1, 1, 1, 1, 0.5, 1, 1, 0.5]),
 ];
 
@@ -363,6 +463,7 @@ export function buildTextureArray(level, renderer) {
     [.95,.96,.78,.82,.91,.84,.48,.41,.53,.9,.51],
     [.28,.23,.22,.23,.84,.79,.19,.28,.8,.9,.39],
     [.28,.23,.46,.39,.84,.78,.98,.85,.39,.93,.35,.9,.51,.27,.39,.9,.32,.4,.36,.38],
+    [.9,.95,.26,.97,.8,.83,.62,.93,.42,.9,.75,.62,.47,.72,.27,.9,.78,.5,.36,.8,.95,.76,.88,.86],
     [.78,.81,.62,.85,.82,.79,.69,.97,.45,.86,.75,.9,.97,.96,.78,.9,.78,.45,.51,.41,.76,.32,.43,.88]
   ][level];
   const byte = v => Math.max(0, Math.min(255, v * 255));

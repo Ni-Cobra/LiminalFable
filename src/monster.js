@@ -19,7 +19,7 @@
 // within its reach and it has you. Stay down and it keeps waiting.
 import * as THREE from 'three';
 import { CELL } from './worldgen.js';
-import { wade } from './genlib.js';
+import { wade, openTo } from './genlib.js';
 import { Nav, RV } from './nav.js';
 import { FAR } from './materials.js';
 
@@ -47,6 +47,7 @@ export const TUNE = {
   playerBoost: 1.2,
   climb: [0.55, 0.5],     // over an edge you would have had to walk round: this much speed, for so long (s)
   cramped: [3.2, 0.8, 0.75],   // under a ceiling lower than this (m), with a wall closer than this (m) either way (a doorway, a corridor of flats), its legs cannot reach out ahead: this much speed
+  wall: [5, 34, 0.8, 3],  // someone climbing: it feels its way after them, slower the nearer it is, from its full speed this far off (m, the second) down to this near (the first), where it makes so much (m/s); and on for so long (s) after they are off the wall
   dry: 0.8,               // over water its body keeps this high above the surface (it never goes in; its feet stand on it)
   safe: 0.2,              // it cannot reach a head whose eyes are this far (m) under the surface ...
   campY: 0.9,             // ... so it camps: hovers this high over the water above the diver, as fast as it chases, never tiring ...
@@ -258,7 +259,7 @@ export class Monster {
     if (!c) return false;
     const i = this.chunks.ci;
     if (y >= c.F[i] && y <= c.C[i]) return !wet || y >= c.wat[i];
-    return !!c.F2 && y >= c.F2[i] && y <= c.C2[i];
+    return openTo(c, i, y, y);
   }
   // is there water at (x, y, z)?
   wetAt(x, y, z) {
@@ -304,7 +305,7 @@ export class Monster {
         const c = this.chunks.cell(gx, gz);
         if (!c) return false;
         const i = this.chunks.ci, y0 = ay + dy * t0, y1 = ay + dy * t1, lo = Math.min(y0, y1), hi = Math.max(y0, y1);
-        if (!(lo >= c.F[i] && hi <= c.C[i]) && !(c.F2 && lo >= c.F2[i] && hi <= c.C2[i])) return false;
+        if (!openTo(c, i, lo, hi)) return false;
       }
       if (last || t1 >= 1) return true;
       first = false;
@@ -450,7 +451,7 @@ export class Monster {
       if (!this.enabled || env.quiet) return;
       this.cool -= dt;
       this.tryT -= dt;
-      if (this.cool <= 0 && this.tryT <= 0 && p.grounded && !env.noSpawn) { this.tryT = 0.7; this.trySpawn(env); }   // not beside the way out
+      if (this.cool <= 0 && this.tryT <= 0 && p.grounded && !p.climber.on && !env.noSpawn) { this.tryT = 0.7; this.trySpawn(env); }   // not beside the way out, nor while you hang on a wall
       return;
     }
     const range = Math.min(45, 1.1 / env.fogDen);
@@ -536,11 +537,19 @@ export class Monster {
         const c = this.chunks.cell(Math.floor(this.x / CELL), Math.floor(this.z / CELL)), ci = this.chunks.ci;
         // it flies over water, but its feet wade (or swim) as yours do: water slows it as it slows
         // you (but not when there is someone under it: then it keeps up)
-        if (c && c.wat[ci] > c.F[ci] && (!c.F2 || this.by < c.C[ci])) sp *= wade(c.wat[ci] - c.F[ci]);
+        if (c && c.wat[ci] > c.F[ci] && this.by < c.C[ci]) sp *= wade(c.wat[ci] - c.F[ci]);
         // in a low, narrow place it has to fold itself through, and it is slower there
         if (this.room < TUNE.cramped[0] && !this.nav.bandAt(this.x, this.by, this.z, TUNE.cramped[1])) sp *= TUNE.cramped[2];
       }
       if (this.climb > 0) { this.climb -= dt; sp *= TUNE.climb[0]; }
+      // someone on a wall goes up slower than anyone walks, and in this place there is a wall on every
+      // way out: it must not eat up on each of them what they gained on the flat. A head start is still
+      // a head start up there (and hanging still is no way out)
+      this.wallT = p.climber.on ? TUNE.wall[3] : Math.max(0, this.wallT - dt);
+      if (this.wallT > 0 && !this.camp) {
+        const k = clamp((Math.hypot(dist, this.by - (p.y + 1.3)) - TUNE.wall[0]) / (TUNE.wall[1] - TUNE.wall[0]), 0, 1);
+        sp = Math.min(sp, TUNE.wall[2] + (sp - TUNE.wall[2]) * k);
+      }
       this.giveUp = !this.camp && (this.stuckT > 4 || (!this.closing && (dist > this.loseAt || (this.lostT > TUNE.loseSight[0] && dist > TUNE.loseSight[1]) || (this.chaseT > TUNE.loseTime[0] && dist > TUNE.loseTime[1]))));
       // in reach: close across, near your chest in height, nothing between, and your head out of the water
       if (sub < TUNE.safe && dist < TUNE.catchDist && Math.abs(this.by - (p.y + 1.3)) < TUNE.catchHigh && this.clear(cam.position.x, cam.position.y, cam.position.z, this.x, this.by, this.z)) {
@@ -637,7 +646,7 @@ export class Monster {
     this.state = 'chase'; this.chaseT = fresh ? 0 : TUNE.rear; this.boost = fresh ? TUNE.boostTime + Math.max(0, this.dist - 25) / TUNE.boostSpeed : 0;   // seen from far off, a longer lunge
     this.loseAt = Math.max(TUNE.loseDist, this.dist + 5);
     this.closing = fresh && this.dist > TUNE.approach[0];   // seen from far off, it comes anyway: you have to outrun it
-    this.lostT = 0; this.stuckT = 0; this.planT = 0; this.path = null; this.direct = false; this.giveUp = false; this.hidden = false; this.climb = 0;
+    this.lostT = 0; this.stuckT = 0; this.planT = 0; this.path = null; this.direct = false; this.giveUp = false; this.hidden = false; this.climb = this.wallT = 0;
     this.tx = this.x; this.ty = this.by; this.tz = this.z;
     this.events.push({ type: 'seen', x: this.x, z: this.z });
   }

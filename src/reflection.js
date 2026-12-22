@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CELL, NOWATER } from './genlib.js';
+import { CELL, NOWATER, storeyAt, floorOf, ceilOf, finishOf } from './genlib.js';
 
 const MIN_HITS = 12;   // ~1.5% of the view for a secondary patch of dry tile
 
@@ -9,6 +9,7 @@ export const POLISHED = [
   [7],                           // office lino
   [0, 1, 2, 3, 6, 7],           // pool tile
   [0, 1, 3, 14, 19],            // terrazzo, slabs, vinyl, wood and checker
+  [2, 14, 18],                  // sports hall boards, wet room tile, corridor vinyl
   [0, 1, 14, 16, 19, 21, 22],   // streets, paving and hard floors
 ].map(layers => layers.reduce((mask, l) => mask | (1 << l), 0));
 
@@ -44,18 +45,17 @@ export class Reflection {
       const c = chunks.cell(x, z);
       if (!c) return;
       const i = chunks.ci, y = eye.y + t * ray.y;
-      const up = c.F2 && y >= c.F2[i];
-      const f = up ? c.F2[i] : c.F[i], ceil = up ? c.C2[i] : c.C[i];
-      const wet = !up && c.wat[i] > f + .02;
+      const s = storeyAt(c, i, y), f = floorOf(c, i, s), ceil = ceilOf(c, i, s);
+      const wet = !s && c.wat[i] > f + .02;
       const h = wet ? c.wat[i] : f;
       if (y < h || y > ceil) return;
       t = Math.min(tx, tz);
       if (eye.y + t * ray.y <= h) {
-        const layer = up ? c.fm2[i] : c.fm[i];
+        const layer = finishOf(c, i, s);
         if (!wet && !(POLISHED[level] & (1 << layer))) return;
         // The estate's collision cells include the tops of chests, tables
         // and shelves. Only the ground, steps into houses and flats take light.
-        if (level === 3 && h > .41 && Math.abs(h - 3.4) > .01) return;
+        if (level === 4 && h > .41 && Math.abs(h - 3.4) > .01) return;
         // The deck is 5 cm above its pool. Give both the waterline's view
         // even in a dry corridor, so seeing a pool doesn't shift the tiles.
         const plane = Math.round((level === 1 && !wet ? h - .05 : h) * 100) / 100;

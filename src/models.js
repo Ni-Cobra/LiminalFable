@@ -1,10 +1,15 @@
 // Parametric assemblies in metres. Origin at the centre of the footprint on the floor,
 // +z faces the room. Both the worker and the optional Sculta studio use these recipes.
-// emit(x,y,z, width,height,depth, sRGB, finish, yaw,pitch, cylindrical)
-const WOOD = 1, METAL = 2, FABRIC = 3, OPAL = 4;
+// emit(x,y,z, width,height,depth, sRGB, finish, yaw,pitch, round): round true is a cylinder, 2 a ball
+// (finish 20 and up: how its panels are drawn, materials.js)
+const WOOD = 1, METAL = 2, FABRIC = 3, OPAL = 4, NET = 9;
 const ink = 0x242729, rubber = 0x141519, chrome = 0xb7bbb8, enamel = 0xd4cfc0;
 const oak = 0x956844, walnut = 0x634331, brass = 0xb29862, paper = 0xe6dfc9;
 const pair = [-1, 1], PI = Math.PI;
+
+// name, how wide, finish, colour
+export const BALLS = [['football', .22, 20, 0xe4e2da], ['basketball', .24, 21, 0xb35a26], ['tennis', .066, 22, 0xc6d63c], ['volleyball', .21, 23, 0xd9d2b4],
+  ['medicine', .3, 24, 0x6b4a34], ['bowling', .216, 25, 0x24283a]];
 
 export function model(name, w, d, h, r, box) {
   const rod = (x, y, z, diameter, length, color = chrome, pitch = 0, yaw = 0) =>
@@ -27,6 +32,28 @@ export function model(name, w, d, h, r, box) {
         box(x, y - .025, z + .023, .094, .039, .004, paper);
       }
     }
+  };
+  const ball = ([, D, mat, c], x, y, z, color = c) => box(x, y, z, D, D, D, color, mat, r.range(-PI, PI), r.range(-PI, PI), 2);
+  // a weight plate, its axis along x
+  const disc = (x, y, z, D, thick, color = r.pick([0x1b1c1e, 0x1b1c1e, 0x232527, 0x9c2e28, 0x27508c])) => {
+    box(x, y, z, D, thick, D, color, 0, PI / 2, PI / 2, true); box(x, y, z, D * .78, thick * 1.08, D * .78, 0x2a2c2f, METAL, PI / 2, PI / 2, true); rod(x, y, z, .06, thick * 1.2, chrome, PI / 2, PI / 2);
+  };
+  const barbell = (x, y, z, length, plates) => {
+    rod(x, y, z, .028, length, chrome, PI / 2, PI / 2);
+    for (const s of pair) {
+      rod(x + s * (length / 2 - .14), y, z, .05, .28, chrome, PI / 2, PI / 2);
+      for (let k = 0; k < plates; k++) disc(x + s * (length / 2 - .235 + k * .05), y, z, k > 1 ? .23 : .42, .044);
+    }
+  };
+  const dumbbell = (x, y, z, k, a) => {
+    rod(x, y, z, .03 * k, .15 * k, chrome, PI / 2, a);
+    for (const s of pair) box(x + s * Math.sin(a) * .1 * k, y, z + s * Math.cos(a) * .1 * k, .12 * k, .07 * k, .12 * k, 0x1b1c1e, 0, a, PI / 2, true);
+  };
+  // a stack of weights, with a pin in it
+  const stack = (x, z, width, n) => {
+    for (let k = 0; k < n; k++) box(x, .13 + k * .054, z, width, .049, .1, 0x202224, METAL);
+    rod(x, .13 + r.int(1, n - 1) * .054, z + .06, .014, .05, 0xd8b030, PI / 2);
+    for (const s of pair) rod(x + s * width * .32, h / 2, z, .016, h - .2);
   };
   switch (name) {
     case 'radio': {
@@ -446,6 +473,268 @@ export function model(name, w, d, h, r, box) {
         box(s * (w / 2 - .12), y / 2, -.149, .024, y, .028, brass, METAL);
       }
       if (r() < .44) box(0, y - .113, -.121, w * .88, .024, .03, 0xffce96, OPAL);
+      break;
+    }
+    // ---------------------------------------------------------------- the sports centre
+    case 'lockers': {
+      const n = Math.max(1, Math.round(w / .375)), p = w / n, col = r.pick([0x5f7a86, 0x8d9a94, 0x7c4a40, 0x46607c, 0xa49a7c]), dark = 0x22272a;
+      box(0, .05, -.02, w - .03, .1, d - .09, ink, METAL);
+      box(0, .1 + (h - .1) / 2, -.03, w - .008, h - .1, d - .075, col, METAL);
+      const split = r() < .5 ? 2 : 1, dh = (h - .14) / split;
+      for (let j = 0; j < n; j++) for (let k = 0; k < split; k++) {
+        const x = (j - (n - 1) / 2) * p, y = .12 + dh * (k + .5);
+        if (r() < .07) {   // left open: the dark inside, and the door standing out into the room
+          box(x, y, d / 2 - .066, p - .02, dh - .02, .012, dark);
+          const a = r.range(.9, 1.7), L = p - .02;
+          box(x - p / 2 + .01 + Math.cos(a) * L / 2, y, d / 2 - .06 + Math.sin(a) * L / 2, L, dh - .016, .018, col, METAL, -a);
+          continue;
+        }
+        box(x, y, d / 2 - .056, p - .014, dh - .014, .02, col, METAL);
+        for (let t = 0; t < 3; t++) box(x, y + dh / 2 - .09 - t * .032, d / 2 - .045, p * .5, .011, .006, dark);
+        box(x + p * .33, y - .02, d / 2 - .043, .022, .1, .012, chrome, METAL);
+        if (r() < .16) { rod(x + p * .33, y - .075, d / 2 - .026, .03, .018, brass, PI / 2); }
+      }
+      box(0, h - .012, -.024, w, .024, d - .05, col, METAL);
+      break;
+    }
+    case 'press': {
+      const frame = r.pick([0x2b2e31, 0xb23a2c, 0xc9cbc7]), seat = r.pick([ink, ink, 0x7c2622, 0x26425f]);
+      box(0, .43, .1, .29, .07, 1.22, seat, FABRIC);
+      box(0, .37, .1, .1, .06, 1.12, frame, METAL);
+      for (const z of [-.42, .6]) { box(0, .2, z, .06, .4, .06, frame, METAL); box(0, .025, z, .52, .05, .07, frame, METAL); }
+      for (const s of pair) {
+        box(s * .54, .54, -.44, .07, 1.08, .07, frame, METAL);
+        box(s * .54, .025, -.36, .08, .05, .5, frame, METAL);
+        box(s * .54, 1.02, -.37, .05, .03, .12, chrome, METAL);
+        box(s * .54, 1.055, -.315, .05, .07, .03, chrome, METAL);
+      }
+      box(0, .3, -.44, 1.08, .06, .06, frame, METAL);
+      barbell(0, 1.06, -.37, w - .1, r.int(0, 3));
+      break;
+    }
+    case 'squat': {
+      const frame = r.pick([0x2b2e31, 0x9a2f27, 0x3a4c5c]), X = w / 2 - .2, Z = d / 2 - .22;
+      for (const a of pair) for (const b of pair) {
+        box(a * X, h / 2, b * Z, .075, h, .075, frame, METAL);
+        for (let k = 0; k < 9; k++) box(a * X, .45 + k * .19, b * Z + .038, .018, .018, .004, 0x0c0d0e);
+      }
+      for (const a of pair) { box(a * X, .05, 0, .075, .075, 2 * Z, frame, METAL); box(a * X, h - .05, 0, .075, .075, 2 * Z, frame, METAL); box(a * X, .86, 0, .04, .05, 2 * Z + .04, chrome, METAL); }
+      box(0, h - .05, -Z, 2 * X, .075, .075, frame, METAL);
+      rod(0, h - .06, Z, .036, 2 * X, chrome, PI / 2, PI / 2);
+      box(0, .05, -Z, 2 * X, .075, .075, frame, METAL);
+      const y = r.pick([.94, 1.35, 1.35]);
+      for (const a of pair) box(a * X, y - .03, Z + .07, .06, .04, .1, ink, METAL);
+      barbell(0, y + .012, Z + .08, w - .06, r.int(1, 4));
+      for (let k = 0; k < 3; k++) if (r() < .7) disc(-X * (k & 1 ? 1 : -1), .3 + .28 * k, -Z - .07, .4 - k * .05, .045);
+      break;
+    }
+    case 'treadmill': {
+      const body = r.pick([0x33373a, 0xb9bab4, 0x23272b]);
+      box(0, .13, .12, .82, .17, d - .3, body);
+      box(0, .218, .2, .5, .014, d - .5, rubber);
+      for (const s of pair) box(s * .33, .225, .2, .14, .03, d - .46, 0x6a6d6d, METAL);
+      box(0, .2, -d / 2 + .3, .78, .2, .42, body, 0, 0, .12);
+      for (const s of pair) {
+        box(s * .38, .7, -d / 2 + .34, .07, 1.02, .1, body, METAL, 0, -.12);
+        box(s * .38, .98, -d / 2 + .62, .05, .05, .62, rubber, 0, 0, .06);
+        box(s * .36, .045, d / 2 - .1, .1, .09, .14, rubber);
+      }
+      box(0, 1.17, -d / 2 + .3, .84, .3, .09, body, 0, 0, -.5);
+      box(0, 1.185, -d / 2 + .347, .4, .17, .012, 0x101719, METAL, 0, -.5);
+      for (const s of pair) for (let k = 0; k < 3; k++) box(s * (.27 + k * .05), 1.14 + .02 * k, -d / 2 + .36, .035, .035, .012, k ? 0x9b9d98 : 0xa63c2c, 0, 0, -.5);
+      rod(0, 1.0, -d / 2 + .5, .034, .7, chrome, PI / 2, PI / 2);
+      break;
+    }
+    case 'bike': {
+      const body = r.pick([0x2e3134, 0xc0c1bb, 0x843028]);
+      for (const z of [-.4, .4]) box(0, .03, z, .46, .05, .07, ink, METAL);
+      box(0, .07, 0, .07, .05, .82, ink, METAL);
+      rod(0, .36, -.23, .44, .05, 0x3a3e40, PI / 2, PI / 2); rod(0, .36, -.23, .3, .064, chrome, PI / 2, PI / 2);
+      box(0, .36, -.18, .13, .24, .4, body);
+      box(0, .56, .16, .06, .66, .06, body, METAL, 0, -.2);
+      box(0, .92, .24, .19, .07, .27, ink, FABRIC); box(0, .915, .1, .08, .05, .14, ink, FABRIC);
+      box(0, .7, -.27, .06, .68, .06, body, METAL, 0, -.12);
+      for (const s of pair) { rod(s * .17, 1.06, -.24, .032, .3, rubber, PI / 2 - .2); rod(s * .09, 1.05, -.36, .03, .2, chrome, PI / 2, PI / 2); rod(s * .1, .33 + s * .12, .02, .02, .1, chrome, PI / 2, PI / 2); box(s * .15, .33 + s * .12, .02, .09, .025, .1, rubber); }
+      box(0, 1.09, -.37, .2, .13, .03, 0x161b1d, 0, 0, -.5);
+      break;
+    }
+    case 'cable': {
+      const X = w / 2 - .22;
+      for (const s of pair) {
+        for (const t of pair) box(s * X + t * .15, h / 2, -.12, .05, h, .07, 0xc6c8c4, METAL);
+        stack(s * X, -.12, .24, r.int(8, 14));
+        box(s * X, .03, 0, .4, .06, d - .1, 0xc6c8c4, METAL);
+        rod(s * X, h * .52, .12, .03, h - .16, chrome);
+        const y = r.range(.5, h - .35);
+        box(s * X, y, .13, .09, .16, .09, ink, METAL); rod(s * X - s * .08, y, .18, .09, .02, ink, PI / 2, PI / 2);
+        rod(s * X - s * .08, y - .16, .2, .007, .3, ink); rod(s * X - s * .08, y - .32, .2, .03, .13, rubber, PI / 2, PI / 2);
+      }
+      box(0, h - .05, -.12, w - .1, .09, .09, 0xc6c8c4, METAL);
+      break;
+    }
+    case 'legpress': {
+      const f = r.pick([0xc6c8c4, 0x34383b]);
+      for (const s of pair) { box(s * .42, .04, 0, .07, .08, d - .1, f, METAL); box(s * .42, .72, -.32, .06, 1.62, .06, f, METAL, 0, -.86); rod(s * .3, .78, -.3, .04, 1.5, chrome, -.86); }
+      box(0, 1.0, -.56, .84, .05, .62, 0x4b4f50, METAL, 0, .72);
+      box(0, .62, .5, .46, .09, .78, ink, FABRIC, 0, -.72); box(0, .34, .2, .46, .09, .42, ink, FABRIC, 0, .2);
+      box(0, .2, .5, .3, .36, .5, f, METAL);
+      for (const s of pair) for (let k = r.int(0, 3); k > 0; k--) disc(s * (.5 + k * .05), .92, -.5, .42, .045);
+      break;
+    }
+    case 'dumbbells': {
+      for (const s of pair) box(s * (w / 2 - .05), h * .46, 0, .06, h * .92, .4, 0x2b2e31, METAL, 0, 0);
+      for (let k = 0; k < 3; k++) {
+        const y = .22 + k * .32;
+        for (const t of pair) box(0, y + t * .02, t * .1 - k * .02, w - .06, .03, .05, 0x2b2e31, METAL, 0, .24);
+        const p = .27 - k * .045;
+        for (let x = -w / 2 + .18; x < w / 2 - .14; x += p) if (r() < .82) dumbbell(x, y + .075 + .018 * (2 - k), -k * .02, .8 + .3 * (2 - k) + .1 * r(), r.range(-.12, .12));
+      }
+      break;
+    }
+    case 'pulldown': {
+      const f = 0xc6c8c4;
+      box(0, .04, 0, .1, .08, d - .1, f, METAL); box(0, .04, -d / 2 + .2, .8, .08, .1, f, METAL); box(0, .04, d / 2 - .15, .6, .08, .1, f, METAL);
+      for (const s of pair) box(s * .17, h / 2, -d / 2 + .2, .05, h, .07, f, METAL);
+      stack(0, -d / 2 + .2, .28, r.int(9, 15));
+      box(0, h - .05, -.18, .08, .08, d * .66, f, METAL); rod(0, h - .12, .26, .12, .03, ink, PI / 2, PI / 2);
+      const y = h - r.range(.32, .6);
+      rod(0, (h - .12 + y) / 2, .3, .007, h - .12 - y, ink);
+      rod(0, y, .3, .034, .7, chrome, PI / 2, PI / 2); for (const s of pair) rod(s * .42, y - .04, .3, .034, .2, rubber, PI / 2 + .45 * s, PI / 2);
+      box(0, .46, .26, .34, .08, .34, ink, FABRIC); box(0, .23, .26, .07, .4, .07, f, METAL);
+      box(0, .62, .02, .5, .11, .12, ink, FABRIC); box(0, .36, .04, .05, .5, .05, f, METAL);
+      break;
+    }
+    case 'hurdle': {
+      const c = r.pick([0xc8442f, 0xdcdcd2, 0x2f6aa0, 0xd8b030]), tip = r() < .22;
+      for (const s of pair) { rod(s * (w / 2 - .08), h / 2 - .02, -.12, .032, h - .06, chrome); box(s * (w / 2 - .08), .018, .06, .036, .034, d - .06, chrome, METAL); }
+      box(0, h - .05, -.105, w - .04, .085, .028, 0xe2e0d6, 0, 0, tip ? .1 : 0);
+      for (const x of [-.36, 0, .36]) box(x * w, h - .05, -.0895, w * .13, .085, .004, c, 0, 0, tip ? .1 : 0);
+      break;
+    }
+    case 'box': {
+      const s = Math.min(w, d) - .1, a = r.range(-.12, .12);
+      box(0, h / 2, 0, s, h - .01, s * .86, 0xc79a62, WOOD, a);
+      for (const t of pair) box(Math.sin(a) * t * s * .431, h * .66, Math.cos(a) * t * s * .431, .15, .055, .006, ink, 0, a);
+      break;
+    }
+    case 'cart': {
+      for (const a of pair) for (const b of pair) { rod(a * (w / 2 - .06), h / 2 + .04, b * (d / 2 - .06), .028, h - .1); rod(a * (w / 2 - .06), .045, b * (d / 2 - .06), .08, .03, rubber, PI / 2, PI / 2); }
+      for (const y of [.14, h * .5, h - .03]) for (const s of pair) { rod(0, y, s * (d / 2 - .06), .02, w - .12, chrome, PI / 2, PI / 2); rod(s * (w / 2 - .06), y, 0, .02, d - .12, chrome, PI / 2); }
+      for (let x = -w / 2 + .18; x < w / 2 - .1; x += .16) for (const s of pair) rod(x, h * .55, s * (d / 2 - .06), .008, h * .82);
+      box(0, .13, 0, w - .13, .015, d - .13, 0x6d7272, METAL);
+      const kind = r.pick(BALLS), D = kind[1], nx = Math.max(1, Math.floor((w - .16) / D)), nz = Math.max(1, Math.floor((d - .16) / D));
+      for (let k = 0; k < 3; k++) for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+        const y = .14 + D * (.5 + k * .84);
+        if (y + D / 2 > h - .02 && k || r() < .12 + .3 * k || nx * nz * k > 60) continue;
+        ball(kind, (i - (nx - 1) / 2 + (k & 1 ? .2 : 0)) * D * .98, y, (j - (nz - 1) / 2 + (k & 1 ? .2 : 0)) * D * .96);
+      }
+      break;
+    }
+    case 'vault': {
+      const n = 5, p = (h - .16) / n;
+      for (let k = 0; k < n; k++) {
+        const t = 1 - k * .055, y = .02 + p * (k + .5);
+        box(0, y, 0, (w - .08) * t, p - .014, (d - .1) * t * (1 - k * .05), 0xb98a52, WOOD);
+        if (k % 2 === 0) for (const s of pair) box(0, y, s * (d - .1) * t * (1 - k * .05) / 2, .2, .045, .008, ink);
+      }
+      box(0, h - .08, 0, (w - .08) * .8, .15, (d - .1) * .68, 0x8a5a34, FABRIC);
+      break;
+    }
+    case 'mats': {
+      const n = Math.round(h / .15);
+      for (let k = 0; k < n; k++) box(r.range(-.05, .05), .075 + k * .15, r.range(-.05, .05), w - .14, .142, d - .14, r.pick([0x24488c, 0x24488c, 0x2c5a4a, 0x8c2f2a]), FABRIC, r.range(-.035, .035));
+      break;
+    }
+    case 'scoreboard': {
+      for (const s of pair) { box(s * (w / 2 - .3), .55, 0, .06, 1.1, .06, 0x3a3d3f, METAL); box(s * (w / 2 - .3), .03, 0, .08, .06, d - .04, 0x3a3d3f, METAL); }
+      const y = h - .52;
+      box(0, y, 0, w - .05, .98, .13, 0x14171a); box(0, y + .5, 0, w - .02, .035, .16, 0x5b6062, METAL); box(0, y - .5, 0, w - .02, .035, .16, 0x5b6062, METAL);
+      // (its digits are out, all but a stroke or two)
+      for (const X of [-.36, -.22, .22, .36]) for (let q = 0; q < 7; q++) {
+        const v = [0, 1, 2][q % 3] - 1, up = q < 4, lit = r() < .035, c = lit ? 0xff3a1c : 0x35201d, x = X * w;
+        if (up) box(x + (q & 1 ? .1 : -.1), y + .06 + (q & 2 ? .11 : -.11), .068, .028, .19, .008, c, lit ? OPAL : 0);
+        else box(x, y + .06 + v * .22, .068, .17, .028, .008, c, lit ? OPAL : 0);
+      }
+      for (const v of pair) box(0, y + .06 + v * .09, .068, .035, .035, .008, 0x35201d);
+      for (let k = 0; k < 5; k++) box((k - 2) * .14, y - .32, .068, .05, .05, .008, 0x2c2f22);
+      break;
+    }
+    case 'beam':
+      box(0, h - .07, 0, w - .06, .13, .11, 0xb98a5c, FABRIC);
+      for (const s of pair) { box(s * w * .34, h / 2 - .07, 0, .07, h - .14, .07, chrome, METAL); box(s * w * .34, .03, 0, .1, .055, d - .02, 0x3a4c6c, METAL); }
+      break;
+    case 'goal': {   // (its posts stand on the front row; the net hangs behind)
+      const Z = d / 2 - .25, X = w / 2 - .25, white = 0xe3e2da;
+      for (const s of pair) { box(s * X, h / 2, Z, .1, h, .1, white, 0, 0, 0, true); rod(s * X, .03, 0, .04, 2 * Z, chrome, PI / 2); rod(s * X, h * .52, .02, .028, Math.hypot(h - .05, 2 * Z - .1), chrome, -Math.atan2(2 * Z - .1, h - .05) * -1); }
+      box(0, h - .05, Z, .1, 2 * X + .1, .1, white, 0, PI / 2, PI / 2, true);
+      rod(0, .03, -Z, .04, 2 * X, chrome, PI / 2, PI / 2);
+      box(0, h / 2, 0, 2 * X, Math.hypot(h, 2 * Z), .004, 0xd9d9d2, NET, 0, Math.atan2(2 * Z, h));
+      break;
+    }
+    // small things, only ever loose
+    case 'dumbbell': dumbbell(0, .07 * h / .15, 0, h / .15, 0); break;
+    case 'kettlebell':
+      ball(['', w, 24], 0, w / 2, 0, r.pick([0x26282b, 0x26282b, 0x7a2a26, 0x2a4a78]));
+      for (const s of pair) rod(s * w * .3, w * .98, 0, .028, w * .42, 0x2b2d30, 0, 0);
+      rod(0, w * 1.18, 0, .032, w * .66, 0x2b2d30, PI / 2, PI / 2);
+      break;
+    case 'plate': disc(0, h / 2, 0, h, d, r.pick([0x1b1c1e, 0x1b1c1e, 0x9c2e28, 0x27508c, 0xc0a02e])); break;
+    case 'barbell': barbell(0, h / 2, 0, w, r.int(1, 3)); break;
+    case 'football': case 'basketball': case 'tennis': case 'volleyball': case 'medicine': case 'bowling':
+      ball(BALLS.find((b) => b[0] === name), 0, h / 2, 0); break;
+    case 'bat': {
+      const c = r.pick([0xb98a55, 0x33363a, 0x8c8f90]);
+      for (const [z, D, L] of [[-.26, .066, .3], [-.03, .054, .2], [.14, .038, .18], [.31, .029, .22]]) rod(0, .034, z, D, L + .01, c, PI / 2);
+      rod(0, .034, .425, .05, .02, c, PI / 2);
+      break;
+    }
+    case 'racket': {
+      const c = r.pick([0xb4342c, 0x22252a, 0x2f66a8, 0xc8a832]), R = w / 2 - .01, L = .17;
+      for (let k = 0; k < 14; k++) {
+        const a = (k + .5) / 14 * 2 * PI, u = R * Math.sin(a), v = L * Math.cos(a), t = Math.atan2(R * Math.cos(a), -L * Math.sin(a));
+        rod(u, .015, v - .15, .02, 2 * PI * .5 * (R + L) / 14 * 1.12, c, PI / 2, t);
+      }
+      for (let k = -5; k <= 5; k++) { const q = Math.sqrt(1 - (k / 6) ** 2); rod(k * R / 6, .015, -.15, .003, 2 * L * q, 0xd8d6c4, PI / 2); rod(0, .015, -.15 + k * L / 6, .003, 2 * R * q, 0xd8d6c4, PI / 2, PI / 2); }
+      rod(0, .015, .2, .032, .32, 0x1d1e20, PI / 2);
+      break;
+    }
+    case 'cone': {
+      const c = r.pick([0xe2622a, 0xe2622a, 0xd8d23a]);
+      box(0, .01, 0, w - .01, .02, w - .01, c);
+      for (let k = 0; k < 6; k++) rod(0, .03 + (h - .03) * (k + .5) / 6, 0, w * (.72 - .1 * k), (h - .03) / 6 + .003, k === 3 ? 0xe5e3da : c);
+      break;
+    }
+    case 'shoe': {
+      const c = r.pick([0xdcdad2, 0x26282b, 0xa83a30, 0x2d5c9a]), t = r.pick([0xdcdad2, 0xc0502f, 0x2c2e31]);
+      box(0, .014, 0, w * .92, .028, d, 0xdedcd2); box(0, .055, -.01, w * .84, .06, d * .9, c, FABRIC, 0, .06);
+      box(0, .09, -d * .26, w * .8, .07, d * .4, c, FABRIC); box(0, .1, -d * .3, w * .5, .07, d * .26, ink);
+      for (let k = 0; k < 4; k++) box(0, .094 - k * .009, .005 + k * .024, w * .5, .008, .008, t);
+      for (const s of pair) box(s * w * .42, .05, .0, .006, .02, d * .4, t, 0, 0, .3);
+      break;
+    }
+    case 'bottle':
+      rod(0, h * .42, 0, w, h * .82, r.pick([0xb8c4c4, 0x2e67a4, 0xb04034, 0x2f3336]));
+      rod(0, h * .87, 0, w * .62, h * .12, ink); rod(0, h * .96, 0, w * .3, h * .08, enamel);
+      break;
+    case 'javelin':
+      rod(0, h * .5, 0, .026, h * .94, r.pick([0xd8d6cc, 0xb03a2e, 0x2f66a8]));
+      rod(0, h * .52, 0, .036, .16, ink); rod(0, .04, 0, .014, .09); rod(0, h - .05, 0, .012, .1);
+      break;
+    case 'hoop': {   // a backboard and its ring
+      box(0, .52, -.26, w - .04, 1.02, .035, 0xdfe0da); box(0, .3, -.236, .6, .03, .006, 0xb23a2c); box(0, .74, -.236, .6, .03, .006, 0xb23a2c);
+      for (const s of pair) box(s * .3, .52, -.236, .03, .47, .006, 0xb23a2c);
+      for (let k = 0; k < 14; k++) { const a = (k + .5) / 14 * 2 * PI; rod(.225 * Math.sin(a), .27, .03 + .225 * Math.cos(a), .02, .105, 0xd0552c, PI / 2, a + PI / 2); }
+      box(0, .27, -.22, .16, .06, .07, 0xd0552c, METAL);
+      for (let k = 0; k < 10; k++) { const a = k / 10 * 2 * PI; rod(.19 * Math.sin(a), .07, .03 + .19 * Math.cos(a), .009, .4, 0xdeddd4, -.24, a + PI); }
+      break;
+    }
+    case 'paddle': {   // table tennis
+      rod(0, .012, -.05, .155, .012, r.pick([0xb02c26, 0x1c1d1f]), 0); box(0, .012, .07, .03, .022, .11, 0xb98a55, WOOD);
+      break;
+    }
+    case 'skipping': {
+      for (let k = 0; k < 22; k++) { const t = k / 22, a = t * 11, R = .13 + .16 * t; rod(R * Math.sin(a), .008, R * Math.cos(a), .009, .5 * R + .04, 0x23262a, PI / 2, a + PI / 2); }
+      for (const s of pair) rod(s * .3, .014, .12 * s, .028, .14, 0xb23a2c, PI / 2, .6 * s);
       break;
     }
   }

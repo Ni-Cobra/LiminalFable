@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { World, LEVELS, B, CELL, RG } from './worldgen.js';
+import { World, LEVELS, PLAYED, B, CELL, RG } from './worldgen.js';
 import { buildTextureArray } from './textures.js';
 import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR, NGLOW } from './materials.js';
 import { Post } from './post.js';
@@ -94,6 +94,7 @@ window.addEventListener('keydown', (e) => {
   // Preserve a whole tap between two rendered frames.
   if (e.code === 'Space' && !e.repeat && state.mode === 'play' && !state.loading) keys.jumpPressed = true;
   keys[e.code] = true;
+  if (e.key === ',') { keys.Comma = true; keys.comma = e.code; }   // (wherever the layout has it)
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
   if (state.loose && e.code !== 'Escape') enter();
   if (e.code === 'Escape' && state.loose && state.mode === 'play' && !e.repeat) pause();   // (the mouse is already free: the key asks)
@@ -107,14 +108,14 @@ function skipKey(code) {
   if (skip.n < 3) return;
   skip.n = 0;
   const to = state.level + (code === 'ArrowRight' ? 1 : -1);
-  if (to < 0 || to >= LEVELS.length || state.loading || state.switching) return;
+  if (to < 0 || to >= PLAYED || state.loading || state.switching) return;
   state.switching = true;
   loadLevel(to, { yaw: player.yaw, pitch: player.pitch }).then(() => { state.switching = false; state.arriving = false; state.white = 0; state.fade = 0; state.fadeTo = 0; });
 }
 // a touch screen's fast-forward: on to the next level, through black. Refused like a pause while
 // something is after you.
 function fastForward() {
-  if (state.mode !== 'play' || state.loading || state.switching || state.level >= LEVELS.length - 1) return;
+  if (state.mode !== 'play' || state.loading || state.switching || state.level >= PLAYED - 1) return;
   if (monster.chasing) { refuse(); return; }
   audio.button(); osd.say('FF', Infinity);
   state.switching = true; state.arriving = false; state.white = 0; state.fade = 1; state.fadeTo = 1;
@@ -125,7 +126,7 @@ function fastForward() {
   }));
 }
 window.addEventListener('mousedown', () => { if (state.loose) enter(); });
-window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+window.addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === keys.comma) keys.Comma = false; });
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; touch.release(); });
 // a touch screen: the deck's arrows, drags and taps (touch.js)
 const touch = new Touch(canvas, {
@@ -134,7 +135,7 @@ const touch = new Touch(canvas, {
   pause: () => pause(),
   tap: () => enter(),
   next: () => fastForward(),
-  hasNext: () => state.level < LEVELS.length - 1,
+  hasNext: () => state.level < PLAYED - 1,
 });
 // (a phone put away is a pause asked for)
 document.addEventListener('visibilitychange', () => { if (document.hidden && touch.on && state.mode === 'play') pause(); });
@@ -202,6 +203,7 @@ async function loadLevel(level, view = null) {   // view: { yaw, pitch } to keep
   u.uExposure.value = k.exposure; u.uNoise.value = k.noise; u.uTint.value.set(...k.tint); u.uBloom.value = k.bloom;
   renderer.setClearColor(new THREE.Color(...k.clear), 1);
   logic = new World(level, SEED);
+  chunks.holdSeed = logic.seed;   // (the holds on a wall are where the mesher put them: holds.js)
   exitCache.clear();
   audio.setLevel(level);
   voice.hush(); monster.reset(level); player.boost = 1; lamp.reset();
@@ -327,6 +329,7 @@ const SURFACE = [
   { 0: 'carpet', 1: 'carpet', 7: 'lino', 10: 'carpet' },
   {},
   { 3: 'lino', 6: 'carpet', 14: 'wood', 10: 'metal', 13: 'metal' },
+  { 0: 'rubber', 1: 'grass', 2: 'wood', 3: 'sand', 7: 'rubber', 12: 'mat', 13: 'wood', 18: 'lino', 20: 'carpet', 23: 'rubber' },
   { 0: 'asphalt', 14: 'asphalt', 16: 'asphalt', 7: 'grass', 12: 'grass', 13: 'carpet', 19: 'wood', 22: 'lino' },
 ];
 function surfaceKind(surface = player.surface, depth = player.waterDepth) {
@@ -465,6 +468,13 @@ function frame(now) {
       else if (ev.type === 'breath') audio.breath(ev.hard);
       else if (ev.type === 'surface') audio.surface(ev.held);
       else if (ev.type === 'climb') audio.climbOut();
+      else if (ev.type === 'grab') audio.grab(ev.v);
+      else if (ev.type === 'hold') audio.hold(ev.v, ev.left, ev.grip);
+      else if (ev.type === 'scuff') audio.scuff(ev.v, ev.left, ev.grip);
+      else if (ev.type === 'slip') audio.slip(ev.v, ev.left);
+      else if (ev.type === 'mantle') audio.overEdge();
+      else if (ev.type === 'knee') audio.knee(ev.v);
+      else if (ev.type === 'letGo') audio.letGo();
       else if (ev.type === 'dive') audio.dive(ev.v);
       else if (ev.type === 'bubbles') audio.bubbles(ev.n, ev.deep);
     }
@@ -481,7 +491,7 @@ function frame(now) {
     extraFade = pr.fade;
     if (!state.arriving && state.mode !== 'ending') state.white = pr.white ? 1 : 0;
     if (pr.done && state.mode === 'play' && !state.switching) {
-      if (state.level === LEVELS.length - 1) finish();
+      if (state.level === PLAYED - 1) finish();
       else {
         const white = pr.white;
         state.switching = true; state.fade = 1; state.fadeTo = 1; state.white = white ? 1 : 0; state.arriving = white;
@@ -619,7 +629,7 @@ function frame(now) {
     page, go: blink ? (touch.on ? 'TAP' : 'CLICK') : null,
     pad: touch.on && state.mode === 'play' ? touch.pad : null,
     mark: touch.on && state.mode === 'play',
-    next: state.level < LEVELS.length - 1,
+    next: state.level < PLAYED - 1,
   });
   post.paused = still;
   post.render(scene, camera, tsec, dev?.clean ? dev.preview : null);
@@ -652,7 +662,7 @@ function tp(x, z, yaw, pitch = 0) {
   }
   return false;
 }
-if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, post, state, levels: LEVELS.length, loadLevel, tp, seed: () => SEED });
+if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, post, state, levels: PLAYED, loadLevel, tp, seed: () => SEED });
 window.__game = {
   state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, canvas, osd, lamp,
   get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,

@@ -1,7 +1,7 @@
 // Exercise the worker payload without a canvas. In particular, a prop crossing a
 // block boundary must leave a continuous floor but keep its full collision hull.
 import assert from 'node:assert/strict';
-import { World, B, CELL } from '../src/worldgen.js';
+import { World, LEVELS, B, CELL } from '../src/worldgen.js';
 import { buildChunk } from '../src/chunkgen.js';
 import { INSTANCE_FLOATS } from '../src/details.js';
 import { loose, rotation, compose } from '../src/props.js';
@@ -12,6 +12,7 @@ const { buildTextureArray, UV_SCALE, NL } = await import('../src/textures.js');
 // The studio bevels its own solids. Test the actual instanced die too. Every
 // chamfer must face out, and each directed edge needs an opposite neighbour.
 const { instanceFactory } = await import('../src/instances.js');
+const { sculpt, triangles, KINDS } = await import('../src/holds.js');
 const { Vector3, Sphere, Quaternion, Euler, PerspectiveCamera } = await import('three');
 const mesh = instanceFactory({})(new Float32Array(INSTANCE_FLOATS), 0, new Sphere(), [1, 1, 1]);
 const { attributes, index } = mesh.geometry;
@@ -30,6 +31,32 @@ for (let i = 0; i < index.count; i += 3) {
 assert.equal(edges.size, 44 * 3);
 for (const edge of edges) assert.ok(edges.has(edge.split('/').reverse().join('/')), 'open edge ' + edge);
 
+// The climbing holds (holds.js): seven shapes, near and far, each one surface facing out of the
+// wall with no gap in it but the rim, which is behind the wall's face.
+{
+  const { pos, norm } = sculpt();
+  assert.equal(pos.length, KINDS);
+  for (const skip of [1, 2]) for (let kind = 0; kind < KINDS; kind++) {
+    const id = 'hold ' + kind + ' skip ' + skip, seen = new Set(), P = pos[kind];
+    let area = 0, out = 0;
+    for (const [a, b, c] of triangles(skip)) {
+      const [A, B2, C] = [a, b, c].map((i) => new Vector3(...P[i]));
+      const n = B2.clone().sub(A).cross(C.clone().sub(A)), mid = A.clone().add(B2).add(C).divideScalar(3);
+      area += n.length(); out += n.dot(mid.sub(new Vector3(0, 0, -.2)).normalize());
+      for (const [u, v] of [[a, b], [b, c], [c, a]]) { assert.ok(!seen.has(u + '/' + v), id + ' edge twice'); seen.add(u + '/' + v); }
+    }
+    assert.ok(out > .5 * area, id + ' is inside out');
+    for (const e of seen) {
+      const [u, v] = e.split('/');
+      if (!seen.has(v + '/' + u)) assert.ok(P[u][2] < 0 && P[v][2] < 0, id + ' has a gap at ' + e);
+    }
+    for (let i = 0; i < P.length; i++) {
+      assert.ok(Math.abs(P[i][0]) < .8 && Math.abs(P[i][1]) < .8 && P[i][2] > -.1 && P[i][2] < 1.4, id + ' outgrew its box');
+      assert.ok(Math.abs(Math.hypot(...norm[kind][i]) - 1) < 1e-6);
+    }
+  }
+}
+
 // Independently project each rotated part onto the surface normal. Check
 // how much is exposed and how much is behind the wall or under the floor.
 const pose = new Quaternion().setFromEuler(new Euler(.39, -1.32, 0, 'YXZ'));
@@ -41,6 +68,8 @@ const samples = {
   wall: ['files', 'suitcase', 'phone', 'radio', 'fan'],
   ceiling: ['chair', 'cartons', 'suitcase', 'fan', 'radio'],
 };
+const sports = ['football', 'basketball', 'tennis', 'volleyball', 'medicine', 'bowling', 'kettlebell', 'dumbbell', 'bottle', 'shoe', 'cone', 'plate'];
+samples.upright.push(...sports.filter((n) => n !== 'plate')); samples.floor.push(...sports); samples.ceiling.push(...sports, 'barbell', 'bench', 'hurdle');
 for (const [surface, names] of Object.entries(samples)) for (const name of names) {
   const turns = new Set();
   for (let seed = 0; seed < 64; seed++) {
@@ -50,7 +79,7 @@ for (const [surface, names] of Object.entries(samples)) for (const name of names
       const axis = wall ? new Vector3(0, 0, 1) : new Vector3(0, 1, 0);
       axis.applyQuaternion(new Quaternion(...q).invert());
       const a = w * axis.x, b = h * axis.y, c = d * axis.z;
-      const extent = (Math.abs(b) + (round ? Math.hypot(a, c) : Math.abs(a) + Math.abs(c))) / 2;
+      const extent = round === 2 ? w / 2 : (Math.abs(b) + (round ? Math.hypot(a, c) : Math.abs(a) + Math.abs(c))) / 2;
       if (lo === Infinity) turns.add(q.join('/'));
       lo = Math.min(lo, centre - extent);
       hi = Math.max(hi, centre + extent);
@@ -71,7 +100,8 @@ let blocks = 0, instances = 0, seams = 0, upper = 0;
 const visited = new Set();
 const cm = v => Math.round(v * 100);
 const key = (x, y, z) => x + '/' + cm(y) + '/' + z;
-const batches = ['boxes', 'rods', 'glass', 'leaves'];
+const batches = ['boxes', 'rods', 'glass', 'leaves', 'holds', 'balls'];
+let bolted = 0, balls = 0;
 const painted = new Set();
 
 function check(world, bi, bj, repeat) {
@@ -79,9 +109,15 @@ function check(world, bi, bj, repeat) {
   const region = world.fillRegion(x0, z0, B, B);
   const c = buildChunk(world, bi, bj);
   const id = [world.seed, world.level, bi, bj].join('/');
-  for (const attr of ['F', 'C', 'wat', 'fm', 'F2', 'C2', 'fm2']) {
-    if (c[attr]) assert.deepEqual(c[attr], region[attr], id + ' collision ' + attr);
+  assert.deepEqual(c.wat, region.wat, id + ' collision wat');
+  assert.ok(!c.decks || c.decks.length <= region.decks.length);
+  for (const [k, d] of [c, ...(c.decks || [])].entries()) for (const attr of ['F', 'C', 'fm', 'hold']) {
+    const want = (k ? region.decks[k - 1] : region)[attr];
+    if (d[attr]) assert.deepEqual(d[attr], want, id + ' collision ' + attr + ' of space ' + k);
+    else assert.ok(!want || want.every((v) => !v), id + ' lost ' + attr);
   }
+  // (a space left out is one no cell of the block has)
+  if (region.decks) for (let k = c.decks ? c.decks.length : 0; k < region.decks.length; k++) assert.ok(region.decks[k].F.every((f) => f > 5000), id + ' lost space ' + (k + 1));
   for (const [k, name] of batches.entries()) {
     const data = c[name], [near, mid, far] = c.counts[k];
     assert.equal(data.length, near * INSTANCE_FLOATS);
@@ -92,6 +128,10 @@ function check(world, bi, bj, repeat) {
     }
     instances += near;
   }
+  // holds hang where, and only where, the walls are climbable
+  const holding = [c, ...(c.decks || [])].some((d) => d.hold && d.hold.some(Boolean));
+  assert.equal(c.holds.length > 0, holding, id + ' holds');
+  bolted += c.holds.length / INSTANCE_FLOATS; balls += c.balls.length / INSTANCE_FLOATS;
   const verts = c.pos.length / 3;
   assert.equal(verts * 4, c.light.length);
   assert.equal(c.info.length, c.light.length);
@@ -122,14 +162,15 @@ function check(world, bi, bj, repeat) {
     for (let z = za; z < zb; z++) for (let x = xa; x < xb; x++) {
       const i = x - x0 + (z - z0) * B;
       const msg = id + ' ' + p.name + ' at ' + key(x, p.y, z);
-      if (c.F2 && cm(c.F2[i]) === cm(p.y + p.h)) upper++;
+      if (c.decks && c.decks.some((d) => cm(d.F[i]) === cm(p.y + p.h))) upper++;
+      else if (p.open && cm(c.F[i]) !== cm(p.y + p.h)) continue;   // (you can walk about in it)
       else assert.equal(cm(c.F[i]), cm(p.y + p.h), msg);
       assert.equal(floors.get(key(x, p.y, z)), p.floor, msg);
     }
   }
 
   const { transfer, ...payload } = c;
-  const buffers = Object.values(payload).filter(ArrayBuffer.isView);
+  const buffers = [payload, ...(payload.decks || [])].flatMap((d) => Object.values(d).filter(ArrayBuffer.isView));
   for (const data of buffers) assert.ok(data.every(Number.isFinite), id + ' non-finite vertex or cell');
   assert.equal(transfer.length, buffers.length);
   assert.ok(buffers.every(a => transfer.includes(a.buffer)));
@@ -143,7 +184,7 @@ function check(world, bi, bj, repeat) {
   blocks++;
 }
 
-for (const level of [0, 1, 2, 3]) {
+for (const level of LEVELS.keys()) {
   // DataArrayTexture needs no WebGL context. Check the real recipes and
   // ensure that no mesh uses one of this level's unpainted array slots.
   const maps = buildTextureArray(level, { capabilities: { getMaxAnisotropy: () => 1 } });
@@ -173,12 +214,20 @@ for (const level of [0, 1, 2, 3]) {
     check(world, -5, -6);
   }
   if (level === 3) {
+    check(world, 5, -3); // a climbing gym
+    check(world, 0, 0); // a hall with goals in it
+    check(world, 4, -1); // weights
+    let e = null;
+    for (let k = 0; k < 25 && !e; k++) e = world.exitInfo(k % 5 - 2, Math.floor(k / 5) - 2);
+    check(world, Math.floor(e.x / CELL / B), Math.floor(e.z / CELL / B)); // the house on the grass
+  }
+  if (level === 4) {
     check(world, 1, -1); // upper bathroom
     check(world, 4, -1);
   }
 }
-assert.ok(upper && seams && visited.size >= 10);
-console.log('OK: ' + blocks + ' render blocks, ' + instances + ' instances, ' + seams + ' prop fragments at seams, ' + upper + ' upper-storey prop cells');
+assert.ok(upper && seams && visited.size >= 10 && bolted > 3000 && balls > 20);
+console.log('OK: ' + blocks + ' render blocks, ' + instances + ' instances, ' + seams + ' prop fragments at seams, ' + upper + ' upper-storey prop cells, ' + bolted + ' holds, ' + balls + ' balls');
 
 // Exercise the actual mirror cameras and GPU inputs on a walk past a weir.
 // Several waterlines are visible together, even with a higher one behind us.
@@ -229,7 +278,7 @@ for (let x = -86.4; x < -85.5; x += .05) {
 assert.deepEqual(baths(-83, -.6, -136, -Math.PI / 2, -.46), [], 'stale reflection underwater');
 assert.ok(baths(-83, -.20, -136, -Math.PI / 2, -.46).includes(-45), 'resurfacing');
 
-const street = mirrors(3);
+const street = mirrors(4);
 for (let x = 54.75; x > 52.3; x -= .1) {
   const planes = street(x, 1.98, 62.5, Math.PI / 2, -.23);
   assert.ok(planes.includes(0) && planes.includes(20), 'street or paving lost in doorway at ' + x);

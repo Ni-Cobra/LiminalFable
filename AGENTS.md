@@ -1,7 +1,7 @@
 # Agent guide — Liminal Fable
 
 A short first-person liminal-space game in three.js. Four endless procedural levels (carpet
-offices, tiled baths, a shopping mall, a housing estate); each hides a rare exit, about 140 m from
+offices, tiled baths, a shopping mall, a sports centre); each hides a rare exit, about 140 m from
 where you start, and something with twelve legs hunts you on the way. No assets:
 geometry, textures, lighting and audio are all generated at runtime.
 No build step, no dependencies beyond the vendored `vendor/three.module.min.js` (r170).
@@ -18,17 +18,18 @@ Read this before changing anything; most "obvious improvements" violate one of t
    you walk with and a fast-forward mark that takes you to the next level (FF; none on the last). No title, HUD, markers, objectives, prompts, tutorials or pickups.
    The player is guided by light and sound alone (the pit sits in a dead-lit room and throbs;
    a pool in a dead hall is white at the bottom and a chord rises out of it; at the end of a hallway the escalator is the one thing still
-   running, down into black; the house is the one with every light on, and the tune is coming from it).
+   running, down into black; in the middle of a dark stadium stands a house with every light on, and the tune is coming from it).
 2. **Nothing video-gamey.** Exits are places, not objects: a hole in the carpet, a pool with
    light at the bottom. No glowing collectibles, inventory or health. On foot Space loads a small
-   jump. In deep water a fall carries you under and you sink. Hold Space to swim up and stay at
+   jump, and in front of a wall with climbing holds it takes hold of it: a body with two hands and two
+   feet on holds that are really there, no stamina bar, no falling by bad luck (`climb.js`). In deep water a fall carries you under and you sink. Hold Space to swim up and stay at
    the surface. To climb out, the operator sets the camcorder down on the edge and picks it up
    again. You can keep holding Space as you walk away. There is no time limit underwater.
    The body has weight, so the operator finds doors by themselves: headed for the wall right beside
    an opening, the feet take them through it (`doorway.js`; the view is never touched). The
    camcorder has a light on it that comes on by itself in the dark (`lamp.js`): no key, no battery.
-   On a touch screen (`touch.js`) the same body runs by default, jumps by itself when the way
-   ahead asks for it, and swims up while you move.
+   On a touch screen (`touch.js`) the same body runs by default, jumps gaps by itself,
+   climbs a wall you walk into, and swims up while you move.
    Falls and climbs between levels fade through black or white on the tape. There is exactly one creature (see
    [docs/creature.md](docs/creature.md)); it is never explained, never shown on a HUD, and being caught simply ends the
    footage (the next tape starts on the level it stopped on). The camera is held by someone: mouse and keys are wishes passed to a simulated body,
@@ -42,11 +43,8 @@ Read this before changing anything; most "obvious improvements" violate one of t
    Each level must also *generate* differently, not just look different: the baths are carved
    out of solid as corridors, rings and long halls, with no doors and most of the water over
    your head; the mall lays out its own hallways (which never meet) and packs everything else
-   with shops; the estate has no zone walls at all: courtyards of 4×4 blocks, and on the lines
-   between them ranges of two-storey flats thirty metres deep with no way straight through: each
-   face is a warren of flats and big common rooms, and you cross by a door deep inside it (the way
-   to it lit), or up the stairs and over, and sometimes only one way, out over a balcony whose
-   parapet has gone.
+   with shops; the sports centre is built upwards: neighbouring zones stand storeys apart, a cell can
+   have four floors over one another, and most ways on are up a climbing wall.
    A new level should bend the generator's rules, not re-skin the old ones.
 5. **Mundane materials, wrong proportions.** Liminal means familiar finishes (carpet, wallpaper,
    ceiling tiles, pool tile) in spaces that are too big, too empty, too regular or pointless
@@ -62,7 +60,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    and slightly uneasy. No music beyond the faint far-away tune on level 0, the mall's slow muzak
    coming down from its ceiling speakers (clear only out in the hallways, through the walls in the
    shops, gone during a chase), and the level 0 tune heard clearly, coming from the exit house,
-   on the last level. The creature's voice is the one loud thing in the game, and only during a
+   in the last stadium. The creature's voice is the one loud thing in the game, and only during a
    chase.
 8. **Frightening, but fair.** The creature can be in any room ahead of you (the next room, round
    the next corner: you look in, widen your view, and it is there), but it never turns up behind
@@ -72,7 +70,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    gives up it is gone while nothing of it is on screen. One deliberate exception: if you go
    under water while it hunts you, it cannot follow you in, so it camps over you, and while it
    camps it does not give up. Surfacing within reach means getting caught (see
-   [docs/creature.md](docs/creature.md)). Fairness is enforced by test (`test/monster.test.mjs`), like walkability.
+   [docs/creature.md](docs/creature.md)). Someone climbing is slower than it, so near a climbing wall it slows down too. Fairness is enforced by test (`test/monster.test.mjs`), like walkability.
 
 ## The docs
 
@@ -84,7 +82,7 @@ This file is the overview. The technical detail lives in `docs/`:
 | [docs/code-map.md](docs/code-map.md) | Any file: one row per file in `src/` and `test/`, saying what it owns. |
 | [docs/world-model.md](docs/world-model.md) | The generator: cells and their F/C intervals, storeys, blocks, zones, portals, keep, exits, open and planned levels, per-cell data, water, lighting and distance, wear and trim. |
 | [docs/levels.md](docs/levels.md) | A level: what each of the four is, which generator rules it bends, its exit, and the hooks in `LEVELS`. |
-| [docs/walkability.md](docs/walkability.md) | Anything a player can walk on, jump across or swim in. Covers the footprint model, jumping, swimming and climbing. |
+| [docs/walkability.md](docs/walkability.md) | Anything a player can walk on, jump across, climb or swim in. Covers the footprint model, steps, climbing walls, jumping, swimming and climbing out. |
 | [docs/creature.md](docs/creature.md) | The creature (`monster.js`, `voice.js`, `TUNE`): arrival, lurking, sight, chase, camping, the catch, darkness, legs. |
 | [docs/camcorder.md](docs/camcorder.md) | The operator and the picture (`aim`, `legs`, `handheld`, `post`, `tape`, `osd`): the rules first, then the numbers and where to tune them. |
 | [docs/extending.md](docs/extending.md) | Adding an archetype, a level or a surface: the checklists. |
@@ -99,7 +97,7 @@ go in `docs/`.
 ```
 node serve.mjs            # http://localhost:5173 (ES modules + worker need http, not file://)
 node serve.mjs --debug    # ... with the debug tools (M x-ray, C noclip, V clean view, ←/→ level)
-npm test                  # generator, meshes, operator / tape / footsteps, jumps / water, doors / lamp, routes, encounter fairness
+npm test                  # generator, meshes, operator / tape / footsteps, jumps / water, climbing, doors / lamp, routes, encounter fairness
 npm run dist              # copies the game into dist/
 ```
 
@@ -119,12 +117,12 @@ Two warnings that matter more than anything in the docs:
 
 - **Generator** (pure, no three.js or DOM; runs in a worker and in Node): `rng.js` hashes,
   `genlib.js` shared pieces and the swimming rule, `worldgen.js` levels, zones, portals, exits and
-  the start, `arch-baths.js` / `arch-mall.js` / `arch-estate.js` each level's own archetypes and
-  plan, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `chunkgen.js`
+  the start, `arch-baths.js` / `arch-mall.js` / `arch-sports.js` each level's own archetypes and
+  plan (`arch-estate.js`: a fifth level, kept but not played), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `chunkgen.js`
   light baking and meshing, `worker.js` the shell around them.
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,
   `instances.js` draws the props, `nav.js` finds routes on foot and through the air.
-- **The operator**: `player.js` the walker and swimmer, `jump.js` the takeoff, `legs.js` the biped, `aim.js` the gaze,
+- **The operator**: `player.js` the walker and swimmer, `jump.js` the takeoff, `climb.js` the climber, `legs.js` the biped, `aim.js` the gaze,
   `doorway.js` the feet finding a door, `handheld.js` the body holding the camera, `lamp.js` the
   light on it, `kinematics.js` their joints.
 - **The creature**: `monster.js` (all its numbers in `TUNE`), `voice.js`.
@@ -136,18 +134,18 @@ Two warnings that matter more than anything in the docs:
 - **Glue**: `main.js` boot, input, pause, levels, exits, fades, chase effects, death; `touch.js`
   touch screens (the deck's arrows and fast-forward, drags and taps, turned into the same wishes);
   `devtools.js` debug tools only.
-- **Tests** (`test/`): walkability per zone, meshes, the operator and the tape, doors and the lamp, routes, simulated
+- **Tests** (`test/`): walkability per zone, meshes, the operator and the tape, climbing, doors and the lamp, routes, simulated
   encounters. See [docs/code-map.md](docs/code-map.md) for what each checks.
 
 The one idea to understand: the world is an infinite field of 0.5 m cells, each with a floor and
-a ceiling (and on two-storey levels a second interval above), everything derived from
+a ceiling (and on levels with storeys up to three more such spaces above), everything derived from
 `(seed, coordinates)`. Cells make blocks (24 m), blocks make zones, a zone gets an archetype, and
 zone edges get portals; all of it a pure function, so neighbours agree without generating each
 other. Details in [docs/world-model.md](docs/world-model.md).
 
 The levels: 0 carpet offices (exit: a pit), 1 tiled baths (a pool with light at the bottom),
-2 a shopping mall (an escalator down into black), 3 a housing estate at night (the house with
-every light on; the last level). See [docs/levels.md](docs/levels.md).
+2 a shopping mall (an escalator down into black), 3 a sports centre (a house with every light on in
+the middle of a dark stadium; the last level). 4, a housing estate at night, is kept but not played (`PLAYED`; `?level=4`). See [docs/levels.md](docs/levels.md).
 
 ## Conventions and pitfalls
 

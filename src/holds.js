@@ -1,0 +1,187 @@
+// The holds bolted to a climbing wall. Where each one is, what it is and which way up it was
+// screwed on is a pure function of (world seed, wall, place on it), so the mesher that draws them
+// (details.js) and the hands and feet that use them (climb.js) agree without telling each other.
+// Pure JS: it runs in the worker, on the main thread and in Node.
+//
+// A wall is the plane between two rows of cells: `side` (0 W, 1 E, 2 N, 3 S: which side of the
+// open cells it is on) and `plane` (its x, or its z, in cells). Along it, tiles of one cell (0.5 m)
+// wide and as high carry one to three holds each. A route is a run of one colour that wanders up
+// the wall, mostly of one kind of hold.
+import { CELL, floorOf, ceilOf } from './genlib.js';
+import { hash, frand, vnoise } from './rng.js';
+
+export const JUG = 0, CRIMP = 1, SLOPER = 2, PINCH = 3, POCKET = 4, VOLUME = 5, CHIP = 6;
+export const KINDS = 7;
+// width, height and how far it stands out (m), and how good it is to hang on (1: a handle)
+const SHAPE = [
+  [.155, .1, .085, 1], [.15, .052, .042, .62], [.235, .185, .085, .45], [.088, .185, .082, .7],
+  [.17, .135, .068, .8], [.5, .44, .17, .5], [.062, .046, .034, .3],
+];
+// sRGB: the resin colours of a gym that has been buying them for thirty years
+export const COLOURS = [0xc8362c, 0x2458a8, 0xe0b41f, 0x2f8a4a, 0xd9662a, 0x7a3f92, 0xd9d5c8, 0x1f2225, 0xd9628c, 0x35a7b0, 0x8fb93a, 0x6e4a33];
+
+const ROUTE = 1.15;   // metres of wall to a route
+// the route a point of the wall (metres along, height) belongs to: { colour, kind }
+function route(seed, side, plane, u, v) {
+  const w = hash(seed, plane, side, 5021);
+  const wander = (vnoise(w, u * .35, v * .45) - .5) * 2.6;
+  const n = Math.floor((u + wander) / ROUTE), h = hash(w, n, 1);
+  return { colour: COLOURS[h % COLOURS.length], kind: [JUG, JUG, CRIMP, SLOPER, PINCH, POCKET][(h >>> 8) % 6], hard: ((h >>> 16) & 255) / 255 };
+}
+
+// The holds of one tile: i along the wall (cells), j up it (0.5 m each, from height 0).
+// Each: { u, v (the middle of it, metres along the wall and height), w, h, d (size), kind, turn
+// (radians, in the plane of the wall), colour, grip, id }
+export function tileHolds(seed, side, plane, i, j) {
+  const s = hash(hash(seed, plane, side, 5011), i, j), out = [];
+  const q = (n) => frand(s, n, 77);
+  const n = q(0) < .16 ? 1 : q(0) < .8 ? 2 : 3;
+  const flip = q(1) < .5 ? 1 : -1;
+  for (let k = 0; k < n; k++) {
+    // two of them share the tile across a diagonal; the odd one goes where it fits
+    const cx = k === 2 ? .5 : .5 + flip * (k ? .23 : -.23), cy = k === 2 ? .5 : .5 + (k ? .24 : -.24);
+    const u = (i + cx + (q(2 + k) - .5) * .32) * CELL, v = (j + cy + (q(5 + k) - .5) * .34) * CELL;
+    const r = route(seed, side, plane, u, v), odd = q(8 + k);
+    let kind = odd < .62 ? r.kind : odd < .78 ? CHIP : Math.floor(q(11 + k) * 5);
+    if (k === 2) kind = CHIP;
+    if (!k && n < 3 && q(14) < .045) kind = VOLUME;
+    const [w, h, d, grip] = SHAPE[kind], size = kind === VOLUME ? .72 + .5 * q(17) : .8 + .5 * q(17 + k) - .16 * r.hard;
+    // most are set to be pulled down on; pinches and slopers are turned any way that looks good
+    const spread = kind === PINCH ? 1.1 : kind === SLOPER || kind === VOLUME || kind === CHIP ? Math.PI : .45;
+    out.push({
+      u, v, w: w * size, h: h * size * (.88 + .24 * q(20 + k)), d: d * size, kind, turn: (q(23 + k) - .5) * 2 * spread,
+      colour: kind === VOLUME && q(26) < .6 ? 0xb99b6b : r.colour, grip: grip * (1 - .25 * r.hard), id: (s ^ k) >>> 0,
+    });
+    if (kind === VOLUME) break;
+  }
+  return out;
+}
+
+// every hold of column i of the wall whose middle is between heights lo and hi
+export function columnHolds(seed, side, plane, i, lo, hi) {
+  const out = [];
+  for (let j = Math.floor(lo / CELL); j <= Math.floor(hi / CELL); j++)
+    for (const h of tileHolds(seed, side, plane, i, j)) if (h.v >= lo && h.v <= hi) out.push(h);
+  return out;
+}
+
+// The part of a wall that has holds on it: the side of space k of cell i (of c) towards cell j (of o).
+// It starts above the ankles and stops just short of where the wall does: the first floor next door above
+// ours, or our own ceiling.
+export function wallSpan(c, i, k, o, j) {
+  const floor = floorOf(c, i, k);
+  let top = ceilOf(c, i, k);
+  for (let q = 0, n = 1 + (o.decks ? o.decks.length : 0); q < n; q++) {
+    const f = floorOf(o, j, q);
+    if (f < 5000 && f > floor + .1) { top = Math.min(top, f); break; }
+  }
+  return { floor, lo: floor + .22, hi: top - .07 };
+}
+
+// ------------------------------------------------------------------------------------------
+// Their shapes: one closed-front surface each, RINGS rings of SEGS points round a point in the
+// middle of the front, the last ring on the wall. Unit box, +z out of the wall, +y up.
+// ------------------------------------------------------------------------------------------
+export const SEGS = 16, RINGS = 6, POINTS = 1 + RINGS * SEGS;
+
+function shapePoint(kind, ring, seg) {
+  const t = ring / RINGS, a = seg / SEGS * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a);
+  const lump = (n, amt) => 1 + amt * (vnoise(4400 + kind, (c + 1) * n, (s + 1) * n) - .5);
+  let x, y, z;
+  switch (kind) {
+    case JUG: {
+      // a deep bun with its top edge pulled forward and up into a lip, and a trough behind it
+      const r = Math.sin(t * Math.PI / 2) ** .8;
+      z = Math.cos(t * Math.PI / 2) ** .62;
+      x = .5 * r * c * lump(1.7, .22);
+      y = .5 * r * s * lump(1.9, .2);
+      const top = Math.max(0, s) ** 1.3 * r;
+      y += .24 * z * top - .16 * (1 - z) * top;        // incut: the edge overhangs its own back
+      z += .1 * top * Math.sin(Math.PI * t);
+      break;
+    }
+    case CRIMP: {
+      // a flat-topped rail that runs out into the wall below
+      const r = Math.sin(t * Math.PI / 2) ** .55;
+      z = Math.cos(t * Math.PI / 2) ** .5;
+      x = .5 * r * Math.sign(c) * Math.abs(c) ** .62 * lump(2.3, .14);
+      y = .5 * r * Math.sign(s) * Math.abs(s) ** .5;
+      if (s > 0) y = .36 * r * Math.abs(s) ** .28 + .1 * z;
+      else z *= 1 - .45 * -s * r;
+      break;
+    }
+    case SLOPER: {
+      const r = Math.sin(t * Math.PI / 2);
+      z = Math.cos(t * Math.PI / 2) ** 1.05 * lump(1.2, .3);
+      x = .5 * r * c * lump(1.1, .3); y = .5 * r * s * lump(1.3, .3) + .05 * z;
+      break;
+    }
+    case PINCH: {
+      // waisted, for a thumb on one side and four fingers on the other
+      const r = Math.sin(t * Math.PI / 2) ** .7;
+      z = Math.cos(t * Math.PI / 2) ** .55;
+      y = .5 * r * s * lump(1.4, .14);
+      x = .5 * r * c * (.66 + .5 * Math.abs(y * 2) ** 1.6) * lump(2.1, .12);
+      z *= .84 + .3 * Math.abs(y);
+      break;
+    }
+    case POCKET: {
+      // a ring round a hole for two fingers
+      const r = Math.sin(t * Math.PI / 2) ** .85;
+      x = .5 * r * c * lump(1.3, .2); y = .5 * r * s * lump(1.5, .2);
+      z = Math.cos(t * Math.PI / 2) ** .7;
+      if (ring === 0) z = .1; else if (ring === 1) z = .22; else if (ring === 2) z = 1;
+      if (ring === 1) { x *= .8; y *= .72; }
+      if (ring === 2) { x *= .92; y *= .9; }
+      break;
+    }
+    case VOLUME: {
+      // a plywood pyramid with its point off centre, and flat sides
+      const corners = 5, k = Math.floor(seg / SEGS * corners), f = seg / SEGS * corners - k;
+      const at = (n) => { const b = (n % corners) / corners * 2 * Math.PI + .4 + .5 * frand(4477, n % corners, 1); return [.5 * Math.cos(b), .5 * Math.sin(b)]; };
+      const p = at(k), q = at(k + 1), ox = .1, oy = .07, u = t ** 1.0;
+      x = ox + (p[0] + (q[0] - p[0]) * f - ox) * u; y = oy + (p[1] + (q[1] - p[1]) * f - oy) * u;
+      z = 1 - u;
+      break;
+    }
+    default: {
+      const r = Math.sin(t * Math.PI / 2) ** .6;
+      z = Math.cos(t * Math.PI / 2) ** .6;
+      x = .5 * r * c * lump(2, .25); y = .5 * r * s * lump(2.2, .25) + .1 * z;
+    }
+  }
+  if (ring === RINGS) z = -.06;   // (a little into the wall: no crack of light behind it)
+  return [x, y, z];
+}
+
+// positions and normals of all of them: [kind][point] -> x, y, z
+export function sculpt() {
+  const pos = [], norm = [], id = (r, s) => (r ? 1 + (r - 1) * SEGS + ((s % SEGS) + SEGS) % SEGS : 0);
+  for (let kind = 0; kind < KINDS; kind++) {
+    const P = [shapePoint(kind, 0, 0)];
+    for (let r = 1; r <= RINGS; r++) for (let s = 0; s < SEGS; s++) P.push(shapePoint(kind, r, s));
+    const N = P.map(() => [0, 0, 0]);
+    for (const [a, b, c] of triangles(1)) {
+      const u = P[b].map((v, k) => v - P[a][k]), w = P[c].map((v, k) => v - P[a][k]);
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      for (const k of [a, b, c]) for (let j = 0; j < 3; j++) N[k][j] += n[j];
+    }
+    pos.push(P);
+    norm.push(N.map((n) => { const l = Math.hypot(...n) || 1; return n.map((v) => v / l); }));
+  }
+  return { pos, norm, id };
+}
+
+// the surface as triangles, every `skip`-th ring and point (1: all of them; 2: from far away)
+export function triangles(skip = 1) {
+  const out = [], id = (r, s) => (r ? 1 + (r - 1) * SEGS + s % SEGS : 0);
+  const rings = [0];
+  for (let r = skip; r < RINGS; r += skip) rings.push(r);
+  rings.push(RINGS);
+  for (let k = 1; k < rings.length; k++) for (let s = 0; s < SEGS; s += skip) {
+    const a = rings[k - 1], b = rings[k];
+    if (!a) out.push([0, id(b, s), id(b, s + skip)]);
+    else out.push([id(a, s), id(b, s), id(b, s + skip)], [id(a, s), id(b, s + skip), id(a, s + skip)]);
+  }
+  return out;
+}

@@ -6,6 +6,12 @@ const sizes = {
   radio: [.44, .18, .273], flask: [.122, .122, .322], phone: [.23, .26, .18],
   suitcase: [.64, .21, .486], fan: [.334, .23, .465],
   files: [.5, .36, 1.36], chair: [1, 1, .91], cartons: [1, .5, .84],
+  // the sports centre's
+  dumbbell: [.13, .34, .15], kettlebell: [.2, .2, .3], plate: [.05, .42, .42], barbell: [1.6, .42, .42],
+  football: [.22, .22, .22], basketball: [.24, .24, .24], tennis: [.066, .066, .066], volleyball: [.21, .21, .21],
+  medicine: [.3, .3, .3], bowling: [.216, .216, .216], bat: [.07, .86, .07], racket: [.27, .68, .03], cone: [.24, .24, .32],
+  shoe: [.1, .29, .14], bottle: [.075, .075, .24], paddle: [.16, .26, .03], skipping: [.7, .4, .03], javelin: [.03, .03, 2.3], hoop: [1.2, .5, 1.1],
+  bench: [1.5, .5, .45], treadmill: [1, 2, 1.3], bike: [.5, 1, 1.15], hurdle: [1, .5, .8], box: [1, 1, .75], press: [2, 1.5, 1.1],
 };
 
 // Unit quaternion, local pitch followed by yaw.
@@ -27,7 +33,9 @@ function rotate([a, b, c, d], x, y, z) {
 // No additional collision cells. The clear space in front of a wall is narrow,
 // and a floor object must be lower than a step. Measure the rotated assembly
 // before placing it, so even a sideways one stays within those limits.
-export function loose(name, surface, r, emit, x = 0, y = 0, z = 0) {
+// `o`, for the sports centre: `sink` how deep the thing may be in a ceiling (a floor may lie on top of it),
+// `out` how far out of a wall, `top` how high up one, `show` how much of it a floor may leave standing.
+export function loose(name, surface, r, emit, x = 0, y = 0, z = 0, o = {}) {
   const wall = surface === 'wall', ceiling = surface === 'ceiling', upright = surface === 'upright';
   const file = name === 'files';
   const turn = r.range(-1, 1) * (file ? .09 : wall || upright ? .48 : Math.PI);
@@ -39,7 +47,7 @@ export function loose(name, surface, r, emit, x = 0, y = 0, z = 0) {
     const p = rotate(pose, u, v, t), q = compose(pose, rotation(yaw, pitch));
     const a = rotate(q, w/2, 0, 0), b = rotate(q, 0, h/2, 0), c = rotate(q, 0, 0, d/2);
     for (let i = 0; i < 3; i++) {
-      const extent = Math.abs(b[i]) + (round ? Math.hypot(a[i], c[i]) : Math.abs(a[i]) + Math.abs(c[i]));
+      const extent = round === 2 ? w / 2 : Math.abs(b[i]) + (round ? Math.hypot(a[i], c[i]) : Math.abs(a[i]) + Math.abs(c[i]));
       lo[i] = Math.min(lo[i], p[i] - extent);
       hi[i] = Math.max(hi[i], p[i] + extent);
     }
@@ -49,17 +57,18 @@ export function loose(name, surface, r, emit, x = 0, y = 0, z = 0) {
   if (wall) {
     const depth = hi[2] - lo[2];
     // Don't break through the other face of a single-cell partition.
-    if (depth > .64) return;
-    y += r.range(file ? -.16 : .18, 1.91 - (hi[1] - lo[1])) - lo[1];
-    z += Math.max(depth - .49, Math.min(r.range(.085, .15), depth * .72)) - hi[2];
+    if (depth > (o.out ? .45 + o.out : .64)) return;
+    y += r.range(file ? -.16 : .18, (o.top || 1.91) - (hi[1] - lo[1])) - lo[1];
+    z += Math.max(depth - .49, Math.min(o.out ? r.range(.06, o.out) : r.range(.085, .15), depth * .72)) - hi[2];
   } else {
     z -= (lo[2] + hi[2]) / 2;
     const span = hi[1] - lo[1];
     if (upright) y -= lo[1];
-    else if (ceiling) y -= lo[1] + Math.min(.59, span * r.range(.39, .82));
+    else if (ceiling) y -= lo[1] + Math.min(o.sink || .59, span * r.range(.39, .82));
     else {
-      if (span > .54) return;  // leave the underside of a 40 cm slab intact
-      y += Math.max(span - .39, Math.min(.15, span * r.range(.33, .77))) - hi[1];
+      const show = o.show || .15;
+      if (span > .39 + show) return;  // leave the underside of a 40 cm slab intact
+      y += Math.max(span - .39, Math.min(show, span * r.range(.33, .77))) - hi[1];
     }
   }
   for (const { p, w, h, d, color, mat, round, q } of parts)

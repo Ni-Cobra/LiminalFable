@@ -47,6 +47,7 @@ export class Handheld {
     for (const a of this.arms) { a.lift.reset(0); a.reach.reset(0); a.strain = 0; }
     this.effort = this.breath = this.gait = this.turn = this.brake = this.impact = this.rub = 0;
     this.weight.reset(0);
+    this.tuck = 0;
     this.rest = null;
     this.hold = this.shifts = this.flinches = this.stride = this.weightGoal = 0; this.shiftT = 2;
     this.lastX = this.lastZ = this.forceX = this.forceZ = 0;
@@ -103,8 +104,13 @@ export class Handheld {
     const t = this.time += dt;
     const noise = (i, hz) => vnoise(731, t*hz, i)*2 - 1;
     const activity = unit(p.speed/2.5);
-    this.gait += ((p.swimming || !p.grounded ? 0 : activity) - this.gait)*(1-Math.exp(-dt*12));
-    const work = legs.running + p.boost - 1;
+    const wall = p.climber;
+    // On a wall both hands are busy: the camcorder hangs on its strap, wedged against the shoulder. It
+    // still looks where the operator does, but every move of the body goes straight into it.
+    this.tuck += ((wall.on ? 1 : 0) - this.tuck)*(1-Math.exp(-dt*(wall.on ? 7 : 4.5)));
+    const tuck = this.tuck;
+    this.gait += ((p.swimming || !p.grounded || wall.on ? 0 : activity) - this.gait)*(1-Math.exp(-dt*12));
+    const work = legs.running + p.boost - 1 + (wall.on ? .3*unit(p.speed/.5) + .35*wall.pump : 0);
     this.effort += (work - this.effort) * dt * (work > this.effort ? 1 : .35);
     this.breath += dt * (1.7 + 2.6*this.effort + .3*noise(1,.52));
     const breath = p.under ? 0 : Math.sin(this.breath) * (1+.8*this.effort);
@@ -129,6 +135,16 @@ export class Handheld {
         this.rotation.z.v += (e.left ? 1 : -1)*1.1*impulse;
       }
       if (e.type === 'climb') impulse = 1.6;
+      if (e.type === 'grab') impulse = 1.1*e.v;
+      if (e.type === 'hold') { impulse = .42*e.v; this.rotation.z.v += (e.left ? 1 : -1)*.34*e.v; }
+      if (e.type === 'scuff') impulse = .3*e.v;
+      if (e.type === 'knee') impulse = 1.1*e.v;
+      if (e.type === 'mantle') impulse = .8;
+      if (e.type === 'slip') {
+        impulse = 1.5*e.v;
+        this.rotation.z.v += (e.left ? -1 : 1)*1.5*e.v;
+        this.rotation.x.v -= 1.1*e.v;
+      }
       if (e.type === 'jump') {
         this.mount.y.v -= .44;
         this.rotation.x.v += .74;
@@ -160,7 +176,7 @@ export class Handheld {
     // shot is forgotten: the frame wanders off what they look at and is
     // pulled back now and then, more the harder the body works.
     const looking = Math.abs(this.aim.yaw.v) + Math.abs(this.aim.pitch.v);
-    const settle = this.gait < .05 && looking < .2 && p.grounded && !p.swimming;
+    const settle = this.gait < .05 && looking < .2 && p.grounded && !p.swimming && !(wall.on && p.speed > .15);
     this.hold += ((settle ? 1 : 0) - this.hold) * dt * (settle ? .45 : 2.5);
     if (settle && (this.shiftT -= dt) <= 0) {
       this.shiftT = 3 + 7*frand(418, ++this.shifts, this.salt);
@@ -183,7 +199,7 @@ export class Handheld {
     const spine = this.spine, neck = this.neck;
     const yaw = spine.y.drive(dt, p.yaw + .11*(legs.twist.x-p.yaw) + .038*legs.sway, 20, .87);
     const lean = spine.x.drive(dt, -.008*forward - .105*legs.running - .58*p.haul - .8*p.jump.crouch + .009*breath, 14, .82);
-    const bank = spine.z.drive(dt, -.0045*side + .025*legs.sway + .014*this.weight.x + .005*noise(3,.8), 13, .76);
+    const bank = spine.z.drive(dt, -.0045*side + .025*legs.sway + .014*this.weight.x + .005*noise(3,.8) + .7*tuck*wall.tilt, 13, .76);
     offset(this.chest, pelvis, yaw, -.47*Math.sin(bank), .48*Math.cos(lean) + .004*breath, -.067-.48*Math.sin(lean));
     // Neck counter-rotation limits the movement transmitted to the viewfinder.
     const gaze = neck.y.drive(dt, p.yaw, 52, .9);
@@ -197,7 +213,7 @@ export class Handheld {
     const r = this.rotation, mount = this.mount;
     const angularLoad = clamp(r.y.v/12,-1,1);
     // Holding the case up at the ceiling or down at the floor strains the wrists.
-    const tremor = .00055 + .001*this.effort + .0011*p.pitch*p.pitch + shake*.22;
+    const tremor = .00055 + .001*this.effort + .0024*tuck*wall.pump*wall.pump + .0011*p.pitch*p.pitch + shake*.22;
     for (const a of this.arms) {
       offset(a.shoulder, this.chest, yaw, .188*a.side, .188*a.side*Math.sin(bank), -.085);
       const load = a.side * (.0037*angularLoad - .00022*side) + tremor*noise(7+a.side, 12);
@@ -226,12 +242,20 @@ export class Handheld {
     const desired = gaze + .006*neck.y.v + .075*(yaw-gaze) + .55*pull + .0036*noise(2,.73) + driftYaw + swingYaw;
     const v = r.y.drive(dt, desired + .004*noise(4,2) + tremor*noise(5,16), 39, .79);
     const pitch = r.x.drive(dt, p.pitch + .16*lean + .19*rise + .002*(1 + 2*this.effort)*breath + .004*noise(6,.9) + driftPitch
-      + tremor*noise(9,18) - .009*Math.abs(angularLoad), 38, .77, 5*mount.y.v);
-    const cant = r.z.drive(dt, twist + .17*bank + swim + swingRoll + (.009 + .4*loose)*noise(10,.49), 23, .71);
+      + tremor*noise(9,18) - .009*Math.abs(angularLoad) + tuck*(wall.nod + .012*noise(15,.61)), 38, .77, 5*mount.y.v);
+    const cant = r.z.drive(dt, twist*(1-.6*tuck) + .17*bank + swim + swingRoll + (.009 + .4*loose + .02*tuck)*noise(10,.49) + tuck*wall.tilt, 23, .71);
     // Keep room for the near plane even while leaning against a jamb.
     const radius = .112*(.65 + .35*Math.cos(pitch)) + clamp(along,-.034,.024);
     offset(this.lens, p, v, clamp(.018+sideways,-.048,.048), 0, radius);
     this.lens.y = Math.min(p.roof-.082, p.camFeet + 1.62 + clamp(height + .095*Math.sin(pitch),-.225,.076));
+    if (tuck > .001 && wall.nx !== undefined) {
+      // out from the wall as far as hanging back on straight arms takes the head (nearer, there is
+      // nothing in the picture but plywood), and swinging a little on its strap
+      const l = this.lens, k = tuck;
+      l.x += k*(p.x + wall.nx*.21 + .4*(l.x-p.x) + .6*sideways*cy - l.x);
+      l.z += k*(p.z + wall.nz*.21 + .4*(l.z-p.z) - .6*sideways*sy - l.z);
+      l.y -= k*.035;
+    }
 
     // Reach over the coping, then settle the case on its base. Resolve
     // yaw once per reach so a turn through pi can't flip the case.
@@ -260,6 +284,7 @@ export class Handheld {
       offset(a.hand, this.lens, caseYaw, dx*Math.cos(rollZ)-dy*Math.sin(rollZ),
         up*Math.cos(tiltX)+dz*Math.sin(tiltX), dz*Math.cos(tiltX)-up*Math.sin(tiltX));
       const q = a.shoulder, w = a.hand;
+      if (wall.on) wall.place(w, true, a.side);
       if (this.rest) {
         // Release the grips and brace both palms on the coping.
         const take = c.grip.at + (a.side === c.grip.lead ? 0 : c.grip.lag);

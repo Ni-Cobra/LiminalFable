@@ -2,7 +2,7 @@
 // the light on the camcorder (lamp.js); and the fast-forward mark on a touch screen (touch.js). Run with node test/assist.test.mjs. No GPU needed.
 import assert from 'node:assert/strict';
 import { Player } from '../src/player.js';
-import { World, B } from '../src/worldgen.js';
+import { World, LEVELS, B } from '../src/worldgen.js';
 import { buildChunk } from '../src/chunkgen.js';
 import { Lamp, LAMP, brightness } from '../src/lamp.js';
 import { SENSITIVITY } from '../src/aim.js';
@@ -97,7 +97,7 @@ for (const fps of [20, 60, 144]) {
 }
 // What it goes by comes from the bake: every level has places dark enough and places light enough,
 // and on the storey you are on.
-for (let level = 0; level < 4; level++) {
+for (let level = 0; level < LEVELS.length; level++) {
   let dark = 0, light = 0, n = 0, out = 0;
   for (const seed of [11, 42, 7, 99]) {   // (a power cut can cover most of one small patch)
     const w = new World(level, seed), map = new Map(), chunks = { ci: 0, cell(gx, gz) {

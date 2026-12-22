@@ -23,6 +23,12 @@ export const LOOK = [
     waterTint: [0.25, 0.75, 0.78], exposure: 1.0, noise: 0.028, tint: [1.02, 1.0, 0.96], bloom: 0.54,
     sky: [0, 0, 0], horizon: [0, 0, 0],
   },
+  { // the sports centre
+    fogCol: [0.6, 0.64, 0.68], fogDen: 0.0105, clear: [0.055, 0.06, 0.068],
+    flickCol: [0.95, 1.0, 1.05], baseboard: 0, baseCol: [0, 0, 0],
+    waterTint: [0.2, 0.6, 0.66], exposure: 1.03, noise: 0.029, tint: [0.99, 1.0, 1.01], bloom: 0.5,
+    sky: [0, 0, 0], horizon: [0, 0, 0],
+  },
   { // the estate
     fogCol: [0.5, 0.55, 0.78], fogDen: 0.0102, clear: [0.03, 0.04, 0.085],
     flickCol: [0.75, 0.85, 1.0], baseboard: 0, baseCol: [0, 0, 0],
@@ -299,7 +305,7 @@ export function makeWorldMaterial() {
           col += fogc * (.035 + .26 * sheen) * fresnel * ao;
           int slot = mirrorAt(vW.y - (uLevel == 1 ? .05 : 0.));
           if (slot >= 0 && N.y > .5 && vInfo.w < vW.y && (uPolished & (1 << li)) != 0) {
-            bool street = uLevel == 3 && (li == 0 || li == 1 || li == 14 || li == 16);
+            bool street = uLevel == 4 && (li == 0 || li == 1 || li == 14 || li == 16);
             float wet = street ? .19 + smoothstep(.48,.73,g) * .60 : 1.;
             float r = roughness * (street ? .49 : 1.);
             float rate = (.085 + .69 * fresnel) * (1. - r) * wet;
@@ -457,25 +463,35 @@ export function applyLook(level, world, water, tex) {
 }
 
 // Instanced assemblies share the bake, blackouts, creature and fog with the architecture.
-export function makeDetailMaterial(uniforms, curved, glass, leaf) {
+// `holds`: the shapes of the climbing holds (instances.js), which take the place of the vertices.
+export function makeDetailMaterial(uniforms, { curved, glass, leaf, holds, ball }) {
   return new THREE.ShaderMaterial({
-    uniforms, transparent: glass, depthWrite: !glass, side: leaf ? THREE.DoubleSide : THREE.FrontSide,
+    uniforms: holds ? { ...uniforms, uShapes: { value: holds } } : uniforms,
+    transparent: glass, depthWrite: !glass, side: leaf || holds ? THREE.DoubleSide : THREE.FrontSide,
+    polygonOffset: glass, polygonOffsetFactor: -1, polygonOffsetUnits: -2,   // (paint lies on its floor)
     vertexShader: /* glsl */ `
       attribute vec3 aOrigin, aSize;
       attribute vec4 aRotation, aFinish, aLight, aIncident;
       varying vec3 vW, vN, vP, vLocal;
       varying vec4 vFinish, vLight, vIncident;
+      ${holds ? 'uniform highp sampler2D uShapes;' : ''}
       vec3 rotatePart(vec3 p){
         vec3 t = 2. * cross(aRotation.xyz, p);
         return p + aRotation.w * t + cross(aRotation.xyz, t);
       }
       void main(){
         vec3 s = aSize;
+        ${holds ? `
+        int kind = 2 * int(aFinish.a - 9.5);
+        vec3 at = texelFetch(uShapes, ivec2(gl_VertexID, kind), 0).xyz, facing = texelFetch(uShapes, ivec2(gl_VertexID, kind + 1), 0).xyz;
+        vP = at * s; vLocal = at;
+        vW = aOrigin + rotatePart(vP);
+        vN = rotatePart(normalize(facing / s));` : `
         float bevel = ${curved ? '0.0' : 'min(aFinish.a == 3.0 ? .042 : .009, min(s.x, min(s.y, s.z)) * .19)'};
         vP = position * (s - 2.0 * bevel) + normal * bevel;
         vLocal = vP * (2. / s);
         vW = aOrigin + rotatePart(vP);
-        vN = rotatePart(aFinish.a == 3. ? normal + .26 * vLocal : normalize(normal / s));
+        vN = rotatePart(aFinish.a == 3. ? normal + .26 * vLocal : normalize(normal / s));`}
         vFinish = aFinish; vLight = aLight; vIncident = aIncident;
         gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
       }`,
@@ -525,6 +541,49 @@ export function makeDetailMaterial(uniforms, curved, glass, leaf) {
           if (band < .004 && q > .4) binding = vec3(.54,.39,.2);
           color = mix(binding, color, smoothstep(.3,1.2,fwidth(x)));
         }
+        ${holds ? `
+        // Cast resin with sand in it: chalk packed into whatever faces up, black rubber where feet
+        // have been, a steel bolt in the middle.
+        float grit = vn(vLocal.xy * 41. + vW.xz * 3.) * .5 + h21(floor(vP.xy * 1400.) + floor(vP.z * 900.)) * .5;
+        float used = vn(vW.xz * .9 + vW.y * .7) * .6 + vn(vec2(vW.x + vW.z, vW.y) * 2.3) * .5;
+        color *= .74 + .36 * grit + .12 * vn(vW.xy * 1.7 + vW.z);
+        color = mix(color, vec3(.6,.6,.57), clamp(smoothstep(.15,.9,N.y) * (used * 1.25 - .28) * (.55 + .6*noise), 0., .72));
+        float sole = smoothstep(.55,.8,vn(vP.xy * 60. + vW.yx * 7.)) * smoothstep(.62,.4,used);
+        color *= 1. - .5 * sole;
+        float r = length(vP.xy - vec2(0., mat == 10. ? .012 : 0.)), size = mat == 16. || mat == 11. ? .0055 : .0085;
+        if (vLocal.z > .25 && mat != 14.) {
+          if (r < size) { color = vec3(.33,.34,.34) * (r < size * .5 ? .25 : 1.); mat = 2.; }
+          else if (r < size * 1.5) color *= .3;
+        }
+        if (mat == 15.) color = mix(color * (.8 + .3 * vn(vec2(vP.x*9.,vP.y*120.))), color, step(.5, noise));
+        if (mat > 2.5) mat = 0.;` : ''}
+        ${ball ? `
+        // Panels, seams and dirt, in the ball's own frame.
+        vec3 b = normalize(vP);
+        float seam = 1.;
+        if (mat == 20.) {   // twelve black panels in thirty-two
+          float best = -1., next = -1.; const float g = 1.618034;
+          for (int k = 0; k < 12; k++) {
+            float s1 = (k & 1) == 0 ? 1. : -1., s2 = (k & 2) == 0 ? g : -g;
+            vec3 v = normalize(k < 4 ? vec3(0., s1, s2) : k < 8 ? vec3(s1, s2, 0.) : vec3(s2, 0., s1));
+            float d = dot(b, v); if (d > best) { next = best; best = d; } else next = max(next, d);
+          }
+          color = best > .938 ? vec3(.022) : color;
+          seam = smoothstep(.0, .006, abs(best - .938)) * (best < .938 ? smoothstep(.004, .012, best - next) : 1.);
+        } else if (mat == 21.) {   // eight, and pebbled
+          float c = abs(b.x*b.x*1.55 - b.y*b.y*.0 - .42 + b.z*b.z*.0);
+          seam = smoothstep(.012,.035,min(min(abs(b.y),abs(b.z)), c));
+          color *= .82 + .3 * vn(b.xy * 70. + b.z * 60.);
+        } else if (mat == 22.) {   // felt, and one line that wanders all the way round
+          float a = atan(b.z, b.x), line = abs(b.y - .44 * sin(2. * a));
+          color = mix(vec3(.62,.62,.55), color * (.7 + .5 * noise), smoothstep(.05,.09,line));
+        } else if (mat == 23.) {
+          vec3 a = abs(b); float m = max(a.x, max(a.y, a.z)); vec2 q = m == a.x ? b.yz : m == a.y ? b.zx : b.xy;
+          seam = smoothstep(.0,.02,abs(abs(q.x / m) - .34)) * smoothstep(.0,.03,min(abs(a.x-a.y), min(abs(a.y-a.z),abs(a.x-a.z))) + (m > .7 ? .02 : 0.));
+        } else if (mat == 24.) { seam = smoothstep(.01,.03,abs(b.y)) * smoothstep(.01,.03,abs(b.x)); color *= .75 + .4 * noise; }
+        else color *= .8 + .5 * vn(b.xy * 9. + b.z * 5.);
+        color *= (.28 + .72 * seam) * (.66 + .4 * vn(b.xz * 6. + b.y * 4.));
+        if (mat == 25.) mat = 2.;` : ''}
         float rim = pow(1. - clamp(dot(N,V),0.,1.), 4.);
         vec3 R = reflect(-V,N);
         float strip = pow(max(R.y,0.), 12.) + .31 * pow(abs(R.z), 22.);
@@ -547,6 +606,18 @@ export function makeDetailMaterial(uniforms, curved, glass, leaf) {
           col = light * (color * (.39 + .81*streak) + .29*band + .42*rim) + beam * (color * .5 * streak + .1);
           alpha = .085 + .48*rim + .069*streak;
         }
+        ${glass ? `
+        if (mat == 8.) {   // a painted line, trodden through to the floor in places
+          float tread = .62*vn(vW.xz*3.1) + .38*vn(vW.xz*23.);
+          col = light * vFinish.rgb * (.62 + .26*vn(vW.xz*61.)) + beam * vFinish.rgb;
+          alpha = .9 * smoothstep(.16,.42,tread + .24*vn(vW.xz*127.)) * (.72 + .28*vn(vW.xz*.7));
+        }
+        if (mat == 9.) {   // netting: knotted string, square on
+          vec2 q = abs(fract(vec2(vP.x,vP.y) / .11) - .5), wide = fwidth(vec2(vP.x,vP.y) / .11);
+          float cord = max(smoothstep(.5 - .035 - wide.x, .5 - .02, q.x), smoothstep(.5 - .035 - wide.y, .5 - .02, q.y));
+          col = light * vFinish.rgb * .8 + beam * vFinish.rgb;
+          alpha = mix(cord, .12, smoothstep(.25,.7,max(wide.x,wide.y))) * .9;
+        }` : ''}
         vec3 haze = uFogCol * (.04 + .75 * min(1.3, dot(light,vec3(.3,.5,.2))));
         col = mix(haze, col, exp(-pow(dist*uFogDen,2.)));
         gl_FragColor = vec4(mix(col, uFarCol, farFog(dist)), alpha);

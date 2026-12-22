@@ -120,7 +120,7 @@ class Layer {
 
 // The deck's page of controls, as rows of [what you press, what it does]
 export const CONTROLS = {
-  keys: [['WASD / ZQSD', 'MOVE'], ['MOUSE', 'LOOK'], ['SHIFT', 'RUN'], ['SPACE', 'JUMP, HOLD TO SWIM'], null, ['HEADPHONES', 'REQUIRED']],
+  keys: [['WASD / ZQSD', 'MOVE'], ['MOUSE', 'LOOK'], ['SHIFT', 'RUN'], ['SPACE', 'JUMP, CLIMB, SWIM'], null, ['HEADPHONES', 'REQUIRED']],
   touch: [['ARROWS', 'MOVE'], ['DRAG', 'LOOK'], ['TOP LEFT', 'PAUSE'], ['TOP RIGHT', 'NEXT LEVEL'], null, ['HEADPHONES', 'REQUIRED']],
 };
 

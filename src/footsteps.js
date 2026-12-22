@@ -12,6 +12,9 @@ const floors = {
   wood:    { modes: [[168,.028,.060], [386,.019,.032]],  slap: 1450, drag: .031, grit:  1, send: .55 },
   metal:   { modes: [[315,.049,.043], [854,.033,.026], [2430,.022,.015]], slap: 4200, drag: .032, grit:  4, send: .85 },
   asphalt: { modes: [[280,.009,.031]],                   slap: 2100, drag: .054, grit: 19, send: .24 },
+  rubber:  { modes: [[205,.009,.028]],                   slap:  930, drag: .063, grit:  1, send: .38 },
+  mat:     { modes: [[92,.031,.052], [158,.021,.024]],   slap:  480, drag: .058, grit:  0, send: .3 },
+  sand:    { modes: [[118,.012,.017]],                   slap:  430, drag: .11,  grit: 58, send: .12 },
   grass:   { modes: [[147,.011,.019]],                   slap:  540, drag: .072, grit: 32, send: .12 },
 };
 

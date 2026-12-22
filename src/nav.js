@@ -2,25 +2,27 @@
 // something with the `cell(gx, gz)` / `ci` lookup of Chunks.
 //
 // Walking (the default) is the model test/gen.test.mjs checks the generator against: a body is a
-// 2x2-cell footprint standing on one storey; it may step to the next footprint if the floors are
-// within a riser of each other and there is headroom, and may drop off an edge it could not
-// climb. In water too deep to stand in it swims (genlib.js: it rests SWIM under the surface, goes
+// 2x2-cell footprint standing on one storey (`stances`, genlib.js); it may step to the next footprint
+// if the floors are within a step (STEP_UP) of each other and there is headroom, may drop off any
+// edge, and may climb a wall with holds on it (`climbTop`) onto a footprint up there. In water too deep to stand in it swims (genlib.js: it rests SWIM under the surface, goes
 // at SWIM_SPEED, so routes count those steps as longer) and may climb out onto any floor at most
 // CLIMB above the surface. So anything the player can walk or swim to, this can route to — and
 // nothing else.
 //
 // Flying (`{ fly: true }`) is for a body that is carried through the air: a node is a 2x2
-// footprint with an open band at least GAP tall (on either storey), and it may move to the next
+// footprint with an open band at least GAP tall (on any storey), and it may move to the next
 // footprint if the two bands overlap by GAP. Pits, railings, stairs and the voids between storeys
 // are all just air; walls, windows and floor slabs are not, and the band starts at the surface of
 // any water (it flies over water, never through it).
-import { CELL, SWIM, CLIMB, SWIM_SPEED, support } from './genlib.js';
+import { CELL, SWIM, CLIMB, SWIM_SPEED, STOREYS, BODY, STEP_UP, newStances, stances, sameSpaces, climbTop, openTo, floorOf, ceilOf } from './genlib.js';
 
-const WS = 256, WN = WS * WS;          // the search window, in cells (128 m square)
-const BODY = 1.75, UP = 0.3 + 1e-4;
+const WS = 256, WN = WS * WS, NODES = WN * STOREYS;   // the search window, in cells (128 m square)
+const UP = STEP_UP + 1e-3;
+const CLIMBING = 3.4;                  // climbing half a metre of wall takes as long as walking this many cells
 export const GAP = 1.3;                // the band a flying body needs
 export const RH = 0.3, RV = 0.4;       // ... and the box it is judged by: half-width, half-height
-const MOVES = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [2, 0, 2], [-2, 0, 2], [0, 2, 2], [0, -2, 2]];
+// dx, dz, cells, side (0 W, 1 E, 2 N, 3 S)
+const MOVES = [[1, 0, 1, 1], [-1, 0, 1, 0], [0, 1, 1, 3], [0, -1, 1, 2], [2, 0, 2, 1], [-2, 0, 2, 0], [0, 2, 2, 3], [0, -2, 2, 2]];
 
 export class Nav {
   constructor(cells, opts = {}) {
@@ -29,12 +31,13 @@ export class Nav {
     this.lo = 0; this.hi = 0; this.wet = false;   // the band bandAt() found (wet: it starts at a water surface)
     this.ox = 0; this.oz = 0;
     this.stamp = 1;
-    // per node (footprint position x storey): validity cache and search state
-    this.vs = new Uint32Array(WN * 2); this.ok = new Uint8Array(WN * 2);
-    this.stand = new Float32Array(WN * 2); this.head = new Float32Array(WN * 2); this.dbl = new Uint8Array(WN * 2); this.swim = new Uint8Array(WN * 2);
-    this.gs = new Uint32Array(WN * 2); this.g = new Float32Array(WN * 2); this.f = new Float32Array(WN * 2);
-    this.from = new Int32Array(WN * 2); this.closed = new Uint8Array(WN * 2);
-    this.heap = new Int32Array(WN * 2); this.hn = 0;
+    // per footprint position: how many places there are to stand (or bands to fly in), once known
+    this.vs = new Uint32Array(WN); this.count = new Uint8Array(WN); this.S = newStances();
+    // per node (position x STOREYS + which of them) and its search state
+    this.stand = new Float32Array(NODES); this.head = new Float32Array(NODES); this.spaces = new Uint8Array(NODES); this.swim = new Uint8Array(NODES);
+    this.gs = new Uint32Array(NODES); this.g = new Float32Array(NODES); this.f = new Float32Array(NODES);
+    this.from = new Int32Array(NODES); this.closed = new Uint8Array(NODES);
+    this.heap = new Int32Array(NODES); this.hn = 0;
     this.state = 'idle'; this.goal = -1; this.gx = 0; this.gz = 0; this.spent = 0;
     this.path = null; this.room = 2.6;
   }
@@ -49,81 +52,44 @@ export class Nav {
     if (this.state === 'busy') return;
     if (Math.abs(x / CELL - this.ox - WS / 2) > 48 || Math.abs(z / CELL - this.oz - WS / 2) > 48) this.recentre(x, z);
   }
-  // is footprint (x, z) (window cells) standable on storey l? fills stand / head
-  valid(x, z, l) {
-    if (x < 0 || z < 0 || x >= WS - 1 || z >= WS - 1) return false;
-    const id = (x + z * WS) * 2 + l;
-    if (this.vs[id] === this.stamp) return this.ok[id] === 1;
-    this.vs[id] = this.stamp; this.ok[id] = 0;
-    const cs = this.cells;
-    if (this.fly) {
-      // the band of air common to the four cells, on storey l
-      let lo = -1e9, hi = 1e9, any2 = 0;
-      for (let k = 0; k < 4; k++) {
-        const c = cs.cell(this.ox + x + (k & 1), this.oz + z + (k >> 1));
-        if (!c) return false;
-        const i = cs.ci;
-        let f = c.F[i], h = c.C[i];
-        if (f > 5000) return false;
-        if (c.wat[i] > f) f = c.wat[i];
-        if (c.F2 && c.F2[i] < 5000) { any2 |= 1 << k; if (l) { f = c.F2[i]; h = c.C2[i]; } }
-        if (f > lo) lo = f;
-        if (h < hi) hi = h;
-      }
-      if ((l && !any2) || hi - lo < GAP) return false;
-      this.ok[id] = 1; this.stand[id] = lo; this.head[id] = hi; this.dbl[id] = any2;
-      return true;
+  // how many places are there to stand on footprint (x, z) (window cells)? fills their nodes
+  places(x, z) {
+    if (x < 0 || z < 0 || x >= WS - 1 || z >= WS - 1) return 0;
+    const p = x + z * WS;
+    if (this.vs[p] === this.stamp) return this.count[p];
+    this.vs[p] = this.stamp; this.count[p] = 0;
+    const S = this.S, cs = this.cells;
+    let n = stances(S, cs, this.ox + x, this.oz + z, this.fly ? GAP : 0);
+    if (n && !this.fly) {   // the pit is not a place
+      const c = cs.cell(this.ox + x, this.oz + z);
+      if (c.zone && S.stand[0] < c.zone.base - 40) n = 0;
     }
-    let fmax = -1e9, floor = -1e9, cmin = 1e9, any2 = 0, pit = 0;
-    const fl = [0, 0, 0, 0];
-    for (let k = 0; k < 4; k++) {
-      const c = cs.cell(this.ox + x + (k & 1), this.oz + z + (k >> 1));
-      if (!c) return false;
-      const i = cs.ci;
-      let f = c.F[i], h = c.C[i], w = c.wat[i];
-      if (f > 5000) return false;
-      if (c.F2 && c.F2[i] < 5000) { any2 |= 1 << k; if (l) { f = c.F2[i]; h = c.C2[i]; w = -1e4; } }
-      if (c.zone && f < c.zone.base - 40) pit = 1;
-      if (f > floor) floor = f;
-      f = support(f, w);   // the floor, or the water if it is too deep to stand in
-      fl[k] = f;
-      if (f > fmax) fmax = f;
-      if (h < cmin) cmin = h;
-    }
-    if ((l && !any2) || pit) return false;
-    if (Math.abs(fl[0] - fl[1]) > UP || Math.abs(fl[2] - fl[3]) > UP || Math.abs(fl[0] - fl[2]) > UP || Math.abs(fl[1] - fl[3]) > UP) return false;
-    if (cmin - fmax < BODY) return false;
-    this.ok[id] = 1; this.stand[id] = fmax; this.head[id] = cmin; this.dbl[id] = any2; this.swim[id] = fmax > floor + 1e-3 ? 1 : 0;
-    return true;
+    for (let k = 0, id = p * STOREYS; k < n; k++, id++) { this.stand[id] = S.stand[k]; this.head[id] = S.head[k]; this.spaces[id] = S.at[k]; this.swim[id] = S.swim[k]; }
+    return (this.count[p] = n);
   }
-  // may a body on node a move to node b = a + (dx, dz)? (b must be valid)
-  edge(a, b, dx, dz, dist) {
-    if (this.fly) return Math.min(this.head[a], this.head[b]) - Math.max(this.stand[a], this.stand[b]) >= GAP;
-    if (((a ^ b) & 1) && this.shared(a, dx, dz)) return false;       // never change storey inside a cell
-    if (this.swim[a] && this.stand[b] <= this.stand[a] + SWIM + CLIMB) return true;   // climbing out of the water
-    if (dist === 1) return this.head[b] >= this.stand[a] + BODY - 1e-3 && this.stand[b] <= this.stand[a] + 0.45;
-    return this.stand[b] < this.stand[a] - 0.01 && this.head[b] >= this.stand[a] + BODY;   // a drop
-  }
-  // do the footprints of a and a + (dx, dz) share a cell that has two storeys?
-  shared(a, dx, dz) {
-    const m = this.dbl[a];
-    if (!m) return false;
-    for (let k = 0; k < 4; k++) {
-      if (!(m & (1 << k))) continue;
-      const u = (k & 1) - dx, v = (k >> 1) - dz;
-      if (u >= 0 && u <= 1 && v >= 0 && v <= 1) return true;
+  // may a body on node a move to node b = a + move m? (b must exist) Returns how it gets there:
+  // 0 it can't, 1 walking (or dropping), 2 climbing
+  edge(a, b, m) {
+    const [dx, dz, dist, side] = MOVES[m];
+    if (this.fly) return Math.min(this.head[a], this.head[b]) - Math.max(this.stand[a], this.stand[b]) >= GAP ? 1 : 0;
+    const from = this.stand[a], to = this.stand[b];
+    if (dist === 2 && to > from + UP && !this.swim[a]) {
+      if (this.head[a] < to + BODY) return 0;
+      const p = (a / STOREYS) | 0, top = climbTop(this.cells, this.ox + (p % WS), this.oz + ((p / WS) | 0), this.spaces[a], from, side);
+      return top !== null && Math.abs(top - to) <= UP ? 2 : 0;
     }
-    return false;
+    if (!sameSpaces(this.spaces[a], this.spaces[b], dx, dz)) return 0;       // never change storey inside a cell
+    if (this.swim[a] && to <= from + SWIM + CLIMB) return 1;                 // climbing out of the water
+    if (dist === 1) return this.head[b] >= from + BODY - 1e-3 && to <= from + UP ? 1 : 0;
+    return to < from - 0.01 && this.head[b] >= from + BODY ? 1 : 0;          // a drop
   }
   // the standable node nearest a world position (and height); -1 if there is none within reach
   nodeAt(wx, wy, wz, reach = 3, maxDy = 1.3) {
     const fx = wx / CELL - this.ox - 1, fz = wz / CELL - this.oz - 1;
     const x0 = Math.round(fx), z0 = Math.round(fz);
     let best = -1, bd = 1e9;
-    for (let dz = -reach; dz <= reach; dz++) for (let dx = -reach; dx <= reach; dx++) for (let l = 0; l < 2; l++) {
-      const x = x0 + dx, z = z0 + dz;
-      if (!this.valid(x, z, l)) continue;
-      const id = (x + z * WS) * 2 + l;
+    for (let dz = -reach; dz <= reach; dz++) for (let dx = -reach; dx <= reach; dx++) for (let l = 0, n = this.places(x0 + dx, z0 + dz); l < n; l++) {
+      const x = x0 + dx, z = z0 + dz, id = (x + z * WS) * STOREYS + l;
       // walking: how far the floor is from wy; flying: how far wy is from the band
       const dy = !this.fly ? Math.abs(this.stand[id] - wy) : wy < this.stand[id] ? this.stand[id] - wy : wy > this.head[id] ? wy - this.head[id] : 0;
       if (dy > maxDy) continue;
@@ -132,8 +98,8 @@ export class Nav {
     }
     return best;
   }
-  wx(id) { return (this.ox + ((id >> 1) % WS) + 1) * CELL; }
-  wz(id) { return (this.oz + (((id >> 1) / WS) | 0) + 1) * CELL; }
+  wx(id) { return (this.ox + (((id / STOREYS) | 0) % WS) + 1) * CELL; }
+  wz(id) { return (this.oz + ((id / STOREYS / WS) | 0) + 1) * CELL; }
 
   // ---- A* (weighted, time-sliced): begin(), then step(budget) until it stops returning 'busy'
   begin(sx, sy, sz, tx, ty, tz) {
@@ -143,7 +109,7 @@ export class Nav {
     const s = this.nodeAt(sx, sy, sz), t = this.nodeAt(tx, ty, tz);
     this.path = null;
     if (s < 0 || t < 0) { this.state = 'fail'; return this.state; }
-    this.goal = t; this.gx = (t >> 1) % WS; this.gz = ((t >> 1) / WS) | 0;
+    this.goal = t; this.gx = ((t / STOREYS) | 0) % WS; this.gz = (t / STOREYS / WS) | 0;
     this.hn = 0; this.spent = 0;
     this.gs[s] = this.stamp; this.g[s] = 0; this.from[s] = -1; this.closed[s] = 0;
     this.f[s] = this.h(s);
@@ -151,7 +117,7 @@ export class Nav {
     this.state = 'busy';
     return this.state;
   }
-  h(id) { const p = id >> 1; return (Math.abs((p % WS) - this.gx) + Math.abs(((p / WS) | 0) - this.gz)) * 1.25; }
+  h(id) { const p = (id / STOREYS) | 0; return (Math.abs((p % WS) - this.gx) + Math.abs(((p / WS) | 0) - this.gz)) * 1.25; }
   push(id) {
     const hp = this.heap, f = this.f;
     let i = this.hn++;
@@ -180,16 +146,16 @@ export class Nav {
       if (this.closed[a]) continue;
       this.closed[a] = 1;
       if (a === this.goal) { this.finish(); return this.state; }
-      const p = a >> 1, ax = p % WS, az = (p / WS) | 0;
+      const p = (a / STOREYS) | 0, ax = p % WS, az = (p / WS) | 0;
       for (let m = 0, nm = this.fly ? 4 : 8; m < nm; m++) {
-        const dx = MOVES[m][0], dz = MOVES[m][1], dist = MOVES[m][2];
-        const bx = ax + dx, bz = az + dz;
-        for (let l = 0; l < 2; l++) {
-          if (!this.valid(bx, bz, l)) continue;
-          const b = (bx + bz * WS) * 2 + l;
+        const dist = MOVES[m][2], bx = ax + MOVES[m][0], bz = az + MOVES[m][1];
+        for (let l = 0, n = this.places(bx, bz); l < n; l++) {
+          const b = (bx + bz * WS) * STOREYS + l;
           if (this.gs[b] === st && this.closed[b]) continue;
-          if (!this.edge(a, b, dx, dz, dist)) continue;
-          const g = this.g[a] + (!this.fly && this.swim[b] ? dist / SWIM_SPEED : dist);   // swimming is slower
+          const how = this.edge(a, b, m);
+          if (!how) continue;
+          // swimming is slower, and climbing a good deal slower
+          const g = this.g[a] + (how === 2 ? dist + (this.stand[b] - this.stand[a]) / CELL * CLIMBING : !this.fly && this.swim[b] ? dist / SWIM_SPEED : dist);
           if (this.gs[b] === st && this.g[b] <= g) continue;
           this.gs[b] = st; this.closed[b] = 0; this.g[b] = g; this.from[b] = a; this.f[b] = g + this.h(b);
           this.push(b);
@@ -200,8 +166,10 @@ export class Nav {
   }
   finish() {
     const out = [];
-    for (let id = this.goal; id >= 0; id = this.from[id]) out.push({ x: this.wx(id), z: this.wz(id), y: this.stand[id], h: this.head[id], swim: !this.fly && this.swim[id] === 1 });
+    for (let id = this.goal; id >= 0; id = this.from[id]) out.push({ x: this.wx(id), z: this.wz(id), y: this.stand[id], h: this.head[id], swim: !this.fly && this.swim[id] === 1, climb: false });
     out.reverse();
+    // (climb: this point is reached up a wall)
+    if (!this.fly) for (let k = 1; k < out.length; k++) out[k].climb = !out[k - 1].swim && out[k].y > out[k - 1].y + UP;
     this.path = out;
     this.state = 'done';
   }
@@ -224,10 +192,9 @@ export class Nav {
   // leaves the headroom there in this.room
   at(x, z, y) {
     let s = null;
-    for (let l = 0; l < 2; l++) {
-      if (!this.valid(x, z, l)) continue;
-      const id = (x + z * WS) * 2 + l, v = this.stand[id];
-      if (Math.abs(v - y) <= 0.33 && (s === null || Math.abs(v - y) < Math.abs(s - y))) { s = v; this.room = this.head[id] - v; }
+    for (let l = 0, n = this.places(x, z); l < n; l++) {
+      const id = (x + z * WS) * STOREYS + l, v = this.stand[id];
+      if (Math.abs(v - y) <= UP && (s === null || Math.abs(v - y) < Math.abs(s - y))) { s = v; this.room = this.head[id] - v; }
     }
     return s;
   }
@@ -248,11 +215,13 @@ export class Nav {
         const i = cs.ci;
         let f = c.F[i], h = c.C[i], w = false;
         if (c.wat[i] > f) { f = c.wat[i]; w = true; }   // it flies over water, never in it
-        if (c.F2 && c.F2[i] < 5000 && (f > 5000 || y > h)) {
-          const f2 = c.F2[i], h2 = c.C2[i];
-          if (f > 5000 || y >= f2 || y - h > f2 - y) { f = f2; h = h2; w = false; }   // the upper space is the one y is in, or nearer
-        }
         if (f > 5000) return false;
+        // the space y is in, or the nearest one
+        if (c.decks) for (let k = 1; k <= c.decks.length && y > h; k++) {
+          const f2 = floorOf(c, i, k);
+          if (f2 > 5000 || (y < f2 && y - h <= f2 - y)) break;
+          f = f2; h = ceilOf(c, i, k); w = false;
+        }
         if (f > lo) { lo = f; wet = w; } else if (f === lo && w) wet = true;
         if (h < hi) hi = h;
       }
@@ -270,9 +239,7 @@ export class Nav {
       const c = cs.cell(gx, gz);
       if (!c) return false;
       const i = cs.ci;
-      if (ylo >= c.F[i] && ylo >= c.wat[i] && yhi <= c.C[i]) continue;
-      if (c.F2 && ylo >= c.F2[i] && yhi <= c.C2[i]) continue;
-      return false;
+      if (!openTo(c, i, ylo, yhi) || (ylo < c.wat[i] && ylo >= c.F[i])) return false;
     }
     return true;
   }

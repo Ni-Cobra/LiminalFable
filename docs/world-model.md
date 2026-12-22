@@ -10,14 +10,21 @@ The world is an infinite field of **0.5 m cells**. Each cell has a floor `F` and
 and light wells (raised `C`) are all just F/C patterns. The mesher draws a wall strip wherever
 two neighbours' open space does not cover a cell's own, so any pattern renders consistently.
 
-On levels with `layers` a cell may also have a **second open interval `[F2, C2]` above the
-first** (with `fm2/wm2/cm2/emi2/emc2`): the first interval ends under a slab (`SLAB` 0.4 m), the
-second is a gallery, bridge, roof or upper room. Still no free overhangs beyond that. Use
-`c.deck(x, z, f2, c2)` to add one, `c.single(x, z, f, c)` to reset a cell to one interval, and
-`setSolid` clears both. Lights take `up: true` for the upper interval. A cell's storey is
-chosen by the player's height, so keep storeys at least `HEIGHT` (1.75 m) tall.
-The light baker treats the two intervals as separate spaces that are lit and
+On levels with `layers` a cell may have **more open intervals above the first**, up to `STOREYS` (4) in
+all: `decks` is a list, from the bottom up, of `{ F, C, fm, wm, cm, emi, emc, hold }` like the
+first's own arrays, `SOLID` where a cell has no such space. A slab (`SLAB` 0.4 m) between two of them is a gallery, a bridge,
+the roof of a tunnel, the floor of a loft. Go through `floorOf` / `ceilOf` / `storeyAt` / `openTo` (genlib.js) rather than the arrays. To draw them:
+`c.column(x, z, spaces)` sets all of a cell's spaces at once (the sports centre), `c.deck(x, z, f2, c2)` adds a second one,
+`c.single(x, z, f, c)` resets a cell to one, and `setSolid` clears them all. (`c.F2`, `c.C2` and so on are the second space under its old name, for the estate.) Lights take `up`: which
+space they hang in. A cell's storey is
+chosen by the player's height, so keep storeys at least `BODY` (1.75 m) tall.
+The light baker treats the intervals as separate spaces that are lit and
 diffused together only where they overlap in height.
+
+**Vertical generation** (the sports centre) is made of two things. A level may say how high each zone stands (`base`), as far
+apart as it likes: up to `CLIMB_OVER` (1.61 m) the portal between two zones is a stair as everywhere else, and past that, on a
+level with `climbs`, a wall to climb (`climbPortal`). And inside a zone an archetype stacks spaces in its cells. Zones themselves never lie over one another:
+a column of cells belongs to one zone, which is what keeps every zone checkable by itself.
 
 Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blocks) → **archetype**.
 
@@ -30,15 +37,15 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
   inward. Portal spans start at ≥ 16 cells along the edge so vestibules never collide.
 - The **keep mask** reserves vestibules and mouths. Archetypes may write anywhere; keep cells are
   reset to flat base floor afterwards. Anything an archetype builds must be reachable from keep.
-- Cells `[18, 44)²` of a single-block zone are always keep-free — exits live there (not on the
-  estate, whose exits and start are in a courtyard's middle blocks; its exit house plans itself
-  from `groupSides`).
+- Cells `[18, 44)²` of a single-block zone are always keep-free — exits live there (not in the
+  sports centre, whose exit house stands in the middle of a 2×2 zone, nor on the estate, whose exits and start are in a
+  courtyard's middle blocks; its exit house plans itself from `groupSides`).
 - **Exits**: one per 4×4-block region (`exitBlock`, `RG`), except that regions whose exit would lie
   within 5.6 blocks of the start have none (`START_CLEAR`; `exitBlock` / `exitInfo` return null
   there, so scan two regions around a point, as `nearestExit` does). The start is a block whose
   nearest remaining exit is 5.6–6.8 blocks (about 135–165 m) away (`_pickStart`). The exit block and the start block are
-  forced to be 1×1 zones with dedicated archetypes (`pitroom`/`descent`/`escalator`/`home` and
-  `maze`/`startpool`/`hallway`/`wake`). `exitSpot` / `exitInfo` are pure, so the main thread
+  forced to be 1×1 zones (the sports centre's exit is 2×2: `exitSize`) with dedicated archetypes (`pitroom`/`descent`/`escalator`/`final`/`home` and
+  `maze`/`startpool`/`hallway`/`lockers`/`wake`). `exitSpot` / `exitInfo` are pure, so the main thread
   knows exit positions without generating, and `World.exitProgress(exit, x, y, z)` says how far
   through the exit a body is (fade amount, white or black, done) so `main.js` has no per-level
   exit code.
@@ -67,9 +74,9 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
 Per-cell data besides F/C: `fm/wm/cm` (texture layer for floor/wall/ceiling — wall faces use the
 layer of the *open cell that sees them*, so each room paints its own side), `wat` (water level),
 `emi/emc` (light panel emission, colour index, flags 64 = on the floor, 128 = flickers),
-`dd` (fake-door faces). Texture layer numbers are shared by convention across levels
+`dd` (fake-door faces), `hold` (which of its walls have holds to climb by: a bit per side). Texture layer numbers are shared by convention across levels
 (`LAYER` in genlib; 5 plaster, 8 door, 9 dark, 10 special, 11 sky, 15 light panel); the rest are
-per level (see `paint` in textures.js). The estate uses all 24 (20–23 are the ranges' wallpaper,
+per level (see `paint` in textures.js). The sports centre uses all 24 too (its numbers are at the top of arch-sports.js). The estate uses all 24 (20–23 are the ranges' wallpaper,
 bathroom tile, kitchen lino and concrete) and paints 9 as pebbledash, since it has no use for the
 dark layer.
 
@@ -87,11 +94,24 @@ finish, baked light and incident light, in that order. The shader uses the same
 rotation for the chamfered positions and normals.
 
 Radios, push-button phones, fans, flasks and suitcases can stand upright on
-furniture. Some objects in the offices, mall and estate sink into the floor or
+furniture. Some objects in the offices, mall, sports centre and estate sink into the floor or
 a solid wall. In the offices they can also hang out of the ceiling. These are
 visual details with no collision cells. The rotated bounds limit the exposed
 part to 15 cm above the floor or out from the wall, and 59 cm below a ceiling
 over 2.94 m high. An upright flask by the skirting stays close to the wall.
+The sports centre has more of them (`lost` and `stuck` in details.js): balls, plates, shoes, bats and cones lying about or
+half swallowed, javelins standing in a field, things hanging out of ceilings, hoops on walls. It allows a little more of them to show
+(`o` of `loose`), still under a step.
+
+A `piece` marked `open` (a goal) is solid only in the cells it raises: you can walk about in the rest of it.
+
+## Climbing holds and painted lines
+
+`holds.js` decides, tile by tile (0.5 m), what is bolted to a climbing wall: routes of one colour that wander up it, mostly of one
+kind of hold out of seven, now and then a big plywood volume. `fitOut` draws them (`bolt`) where the walls' `hold` bits are set, as one instanced
+batch whose vertex shader picks the shape from a data texture (`holdDie`, `uShapes`), coarser past 25 m. Balls are another batch.
+Archetypes record painted lines as strokes in `marks` (`stroke`, `arc`, `scribble` in arch-sports.js); the mesher lays each just over the floor
+and leaves out any that would hang over an edge.
 
 ## Water surface
 
@@ -128,7 +148,7 @@ escape. The shader breaks up the remaining foam into smaller streaks and patches
   have no cuts, so the light still leads where it should.
 - Lighting is baked per block from fixtures within 13 m; the only runtime light is
   the camcorder's lamp (`lamp.js`), which goes by the brightness per cell the bake sends along
-  (`lit`, `lit2`). Brightness
+  (`lit`, for each space). Brightness
   is tuned by `GAIN`/`AMBIENT`/`BOUNCE` in chunkgen and `exposure` in `LOOK`. Level 0 is meant to
   be dingy, not bright.
 - A ceiling panel throws a soft central pool inside a broad spill. Within 3 m of a panel the upper

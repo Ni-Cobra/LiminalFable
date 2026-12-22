@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { makeDetailMaterial } from './materials.js';
 import { INSTANCE_FLOATS } from './details.js';
+import { sculpt, triangles, POINTS, KINDS } from './holds.js';
 
 // A shared unit die with three vertices at each corner. In the shader each face
 // retreats in its own plane, leaving a chamfer of constant *physical* width.
@@ -52,10 +53,26 @@ function blade() {
   return g;
 }
 
+// Climbing holds come in KINDS shapes that share one mesh: the vertex shader looks up where each of its
+// points goes for the kind an instance is. The index holds the surface twice, all of it and then a
+// quarter of it for holds further away.
+function holdDie() {
+  const { pos, norm } = sculpt(), data = new Float32Array(POINTS * KINDS * 2 * 4);
+  [pos, norm].forEach((set, half) => set.forEach((P, kind) => P.forEach((p, k) => data.set(p, (k + POINTS * (kind * 2 + half)) * 4))));
+  const shapes = new THREE.DataTexture(data, POINTS, KINDS * 2, THREE.RGBAFormat, THREE.FloatType);
+  shapes.needsUpdate = true;
+  const g = new THREE.BufferGeometry(), fine = triangles(1).flat(), coarse = triangles(2).flat();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos[0].flat(), 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(norm[0].flat(), 3));
+  g.setIndex([...fine, ...coarse]);
+  g.userData.ranges = [[0, fine.length], [fine.length, coarse.length]];
+  return { g, shapes };
+}
+
 export function instanceFactory(uniforms) {
-  const shape = die();
-  const dies = [shape, new THREE.CylinderGeometry(.5, .5, 1, 12), shape, blade()];
-  const materials = dies.map((_, i) => makeDetailMaterial(uniforms, i === 1 || i === 3, i === 2, i === 3));
+  const shape = die(), hold = holdDie();
+  const dies = [shape, new THREE.CylinderGeometry(.5, .5, 1, 12), shape, blade(), hold.g, new THREE.SphereGeometry(.5, 20, 14)];
+  const materials = dies.map((_, i) => makeDetailMaterial(uniforms, { curved: i === 1 || i === 3 || i === 5, glass: i === 2, leaf: i === 3, holds: i === 4 && hold.shapes, ball: i === 5 }));
   return (data, kind, bounds, counts) => {
     const base = dies[kind], g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', base.attributes.position);
@@ -70,6 +87,7 @@ export function instanceFactory(uniforms) {
     }
     g.instanceCount = counts[0];
     g.userData.counts = counts;
+    g.userData.ranges = base.userData.ranges;
     g.boundingSphere = bounds.clone();
     g.boundingSphere.radius += 3;
     const mesh = new THREE.Mesh(g, materials[kind]);

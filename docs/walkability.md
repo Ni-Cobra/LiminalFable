@@ -5,7 +5,26 @@ to build so it passes. Design principle 6 in [AGENTS.md](../AGENTS.md).
 
 `npm test` models the player as a 2×2-cell footprint (radius 0.28 m cannot pass a 1-cell gap) and
 checks, per zone: all portals mutually reachable, and every node reachable by generous moves can
-walk (or swim) back.
+walk (or swim, or climb) back. The model is written once, in `genlib.js` (`stances`: where a body can stand on a
+footprint; `sameSpaces`; `climbTop`), and shared by the test, `nav.js` and the player.
+
+**Steps.** On foot the body goes up anything no higher than `STEP_UP` (0.5 m) without a jump, and down as
+much without falling. The generator's own stairs still rise 0.2 m a cell. The feet are on a step at
+once and the weight follows from rest (`Player.follow`), so the picture never snaps up it.
+
+**Climbing walls** (`holds.js`, `climb.js`; levels with `climbs`). Each space of a cell has a mask of the sides
+on which its wall has holds (`hold`, bit per side in the order of `SIDES`: W, E, N, S). In the model a body on a footprint
+may go up a side if both cells of the footprint on that side have holds there, the wall ends (`wallTop`) at the
+same height for both to within a step, there is room for it over its head all the way, and there is a place to stand on the footprint two cells on. It
+may always drop off again. So:
+
+- Give a wall that must be climbed holds over **at least two cells**, square on to a footprint you can stand on,
+  and at least two cells of floor to stand on beyond its edge (`climbing` and `service` work on a 1 m grid for this).
+- Nothing may hang over the way up: not a deck, not the roof of a tunnel next door.
+- The holds themselves need no thought. They are a pure function of (seed, wall, place), every tile has one,
+  and the mesher and the hands use the same list (`columnHolds`).
+
+`test/climb.test.mjs` then sends the real operator up walls the generator counts on, on real zones.
 
 **Jumping** (`jump.js`, `player.js`). Routes remain walkable without jumping. One press of
 Space on foot starts a countermovement. It takes 0.36 s standing, about 0.30 s walking
@@ -15,9 +34,9 @@ The push gives a 0.5 m rise under 9.81 m/s² gravity. Horizontal reach at takeof
 is capped at 3 m, or 4 m sprinting. A lower floor leaves you in free fall with the same
 momentum. The normal step allowance is disabled during flight and the plunge, so a near
 miss cannot turn into a stair step. The lowest ceiling over the body limits the arc.
-On a touch screen there is no Space: `autoJump` presses it for you, for a rise of 0.32–0.45 m
-met at a pace that carries you onto it, or a drop with a bank at about the same height within
-the push's reach (never by a way out); otherwise you walk, which routes never need more than.
+On a touch screen there is no Space: `autoJump` presses it for you, at a drop with a bank at about the
+same height within the push's reach (never by a way out; anything a jump could land you on is only a step);
+otherwise you walk, which routes never need more than. Walking into a wall with holds on it climbs it.
 There, deep water is swum up while you move and sunk in when you let go.
 
 **Doors.** Routes do not depend on the help the operator's feet give in finding a doorway
@@ -66,12 +85,12 @@ checks that (`C - wat >= 0.45` over all water deeper than `SWIM`), and player.js
 body under any ceiling rather than pushing it sideways. How deep water is does not matter to the
 model; only the surface does.
 
-On two-storey levels a node is a footprint *on one storey*; you can only change storey where the
-two spaces are not both present in a shared cell (i.e. by stairs, never through a deck).
+On levels with storeys a node is a footprint *in one space of each of its cells*; you can only change
+storey where the two spaces are not both present in a shared cell (by stairs or up a wall, never through a deck).
 Things learned the hard way:
 
-- Passages must be **≥ 2 cells wide**. Adjacent cells are climbable up to 0.3 m; generated steps
-  are 0.2.
+- Passages must be **≥ 2 cells wide**. Adjacent cells are walkable up to 0.5 m (`STEP_UP`); generated steps
+  are 0.2. Anything meant to stop a body must be higher than that.
 - Stairs cut into a platform or basin need two cells of untouched floor around them, or two
   flights can wall off a pocket (see `ARCH.plinths`).
 - For free-form height, make the field 1-step Lipschitz (see the min-plus envelope in

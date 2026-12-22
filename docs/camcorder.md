@@ -168,7 +168,7 @@ moves.
 - It looks 0.55 m ahead, plus 0.35 s of travel, for a wall met within 50° of head on.
 - The opening must be at least two cells wide, clear for 1.5 m from the face of the wall, and need
   a sidestep of at most `REACH` (0.9 m) with nothing in the way. Stairs count as clear. A drop of
-  more than 0.45 m does not, so it never leads anyone into a pit, off a balcony or into deep water.
+  more than a step does not, so it never leads anyone into a pit, off a balcony or into deep water.
 - It never works against the way you lean (more than about 20° towards the other side), along a
   wall, in the air or swimming, nor at anything you can see over, such as a desk.
 - For the last step it commits: it holds the line through the door until the body is past the wall,
@@ -207,7 +207,28 @@ every climb so the time to start running again stays consistent.
 contact and any slip use the same timing as the hands. If caught, `release` starts with the actual
 orientation of the recorder, including when it is on the tile.
 
-### What makes the operator vary (`handheld.js`, `legs.js`)
+### Climbing (`climb.js`, `holds.js`)
+
+In front of a wall with holds, Space (or the comma key) takes hold of it instead of jumping, also out of the air. Forward or Space
+is up, back is down, left and right along (as the wall lies to someone looking the way you do), Shift hurries. Look away from the wall and
+press forward or Space to let go. On a touch screen walking into the wall is enough.
+
+There is no climbing cycle. `Climber` hangs a body from four limbs, each on a hold that is really there:
+
+- **Who moves.** The limb left furthest behind goes next. Never both hands or both feet at once, and rarely a hand and the foot on the same side.
+- **Where to.** `reach` looks at the holds round the place that limb would like to be, a little ahead in the direction of travel, and weighs
+  distance, how good the hold is and what the other limbs are on. Nothing there: a palm or a shoe is pressed on the wall.
+- **The body** hangs where the limbs that hold it put it, leans into each move, and is pulled back when an arm or a leg is at full length. No limb ever stretches.
+- **Uneven on purpose.** The length, height and time of each reach vary, a hand sometimes has to feel for the hold again, a foot sometimes
+  cuts loose (a small drop, never a fall), forearms tire on bad holds (`pump`) and shake, and someone who stops hangs there and shakes out one hand, then the other.
+- **The top** (`getOver`). When both hands are on the edge and there is room to stand: a push that nearly runs out half way, a knee, and up, in 1.1–1.5 s.
+  It gets out from under anything overhanging, and shuffles a hand off a lower ledge next door, by itself.
+
+Meanwhile the camcorder hangs on its strap by the shoulder (`tuck` in handheld.js). It still looks where you look, from about 60 cm
+off the wall, but both hands are busy, so every reach, slip and pull goes straight into the picture. `climb.js` reports `grab`,
+`hold`, `scuff`, `slip`, `mantle`, `knee` and `letGo` for the sound.
+
+### What makes the operator vary (`handheld.js`, `legs.js`, `climb.js`)
 
 The operator is never still and never the same twice. Each behaviour responds to what the
 player is doing:
@@ -228,7 +249,7 @@ player is doing:
 continuous wander from `vnoise(time)`, never from `Math.random`, so the tests replay exactly.
 `salt` is drawn once per operator, so each session walks a little differently.
 
-**While carried, the lens stays close.** It sits within 4.8 cm sideways and about 11 cm ahead of the player's
+**While carried, the lens stays close.** On foot it sits within 4.8 cm sideways and about 11 cm ahead of the player's
 centre. The creature's sight tests treat anything within `WIDE` (6 cm, monster.js) of the lens
 as seen. Standing still, the lens must stray less than `WIDE / 2`, and the footage test checks
 that over 40 s. When the lens used to sway further, a runner could see round the estate's door
@@ -468,7 +489,7 @@ source ─► Mic (aimed) ─► dry / room ─► master ─► mic EQ ─► m
   It replaced a guess from the operator's motion. That guess was right in spirit, and the real
   one gives the same walking dip.
 - **What it was tuned against.** Measured headlessly at the mic (RMS over 43 ms): rooms near
-  −22 dB on levels 0 and 1 and −29 dB on 2 and 3; a footstep 3 to 5 dB over the room; the scream
+  −22 dB on levels 0 and 1 and −29 dB in the mall and on the estate (the sports centre has not been measured); a footstep 3 to 5 dB over the room; the scream
   near −4 dB. So a lit office stays near unity, the quieter levels come up 2 to 3 dB, and a scream
   takes everything down about 5 dB, holds, and lets the room creep back. At the speakers, with
   the mono tape, the rooms come out within about 1.5 dB of the stereo chain before it. The
@@ -530,6 +551,8 @@ These use `Math.random`; they never touch the simulation.
 | Finding doors: reach, width, commitment | `doorway.js` | `REACH`, `ROOM`, `FACING`, `commit` |
 | The lamp: when it comes on, the beam | `lamp.js`, `materials.js` | `LAMP`, `lamp()` |
 | Step variety, stumbles | `legs.js` | `heavy`, `risk`, `force` in `plant` |
+| Climbing: reach, pace, slips | `climb.js` | `HAND`, `FOOT` (`lead`, `time`, `per`), `reach`, `land`, `getOver` |
+| How quickly the picture goes up a step | `player.js` | `follow` |
 | Drift, holding the shot | `handheld.js` | `loose`, `driftYaw`, `driftPitch`, `hold` |
 | Weight shifts | `handheld.js` | `shiftT`, `weightGoal` |
 | Stride swing | `handheld.js` | `pump`, `swingYaw`, `swingRoll` |

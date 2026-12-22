@@ -1,7 +1,7 @@
 # Liminal Fable
 
 A short first-person walk through four endless, procedurally generated liminal spaces — carpeted
-offices, tiled baths, a shopping mall after hours, a housing estate at night (three.js, no assets
+offices, tiled baths, a shopping mall after hours, a sports centre full of climbing walls (three.js, no assets
 — geometry, textures, lighting and sound are all generated). Something with twelve legs is in
 there with you. If you see it, run.
 
@@ -24,8 +24,8 @@ There is no bundling step; `dist/` is just the files the browser needs, without 
 
 ## Controls
 
-`WASD` / `ZQSD` (or arrows) move · mouse look · `Shift` run · `Space` jump on foot or
-hold to swim up · click to enter, `Esc` to release the mouse.
+`WASD` / `ZQSD` (or arrows) move · mouse look · `Shift` run · `Space` jump on foot, climb
+(or `,`) in front of a wall with holds, or hold to swim up · click to enter, `Esc` to release the mouse.
 
 Allow a moment for the knees to bend. A jump rises 0.5 m and can carry you up to 3 m
 across a gap, or 4 m at a sprint. Falling into deep water takes you under even with
@@ -33,12 +33,16 @@ Space held. You can stay underwater as long as you like. Hold Space to come back
 swim into a low edge and keep moving to climb out. You can keep Space held until
 you're on dry ground. Release it and press again to jump.
 
+You walk up anything half a metre high. On a climbing wall, forward or Space goes up, back goes
+down, left and right go along, and you get over the top by yourself. Turn away from the wall and
+press forward or Space to let go. You can catch a wall out of a jump.
+
 Walk at the wall right beside a doorway and you will find the doorway. The camcorder's light comes
 on by itself in the dark.
 
 On a touch screen: hold the arrows at the bottom left of the picture to move, drag anywhere
 else to look, tap the top left to pause, tap the fast-forward mark at the top right to go to the
-next level. You run unless you stop, jumps happen by themselves,
+next level. You run unless you stop, jumps happen by themselves, walking into a climbing wall climbs it,
 and in deep water you swim up while you move (let go and you sink).
 
 Each level hides a rare way out. Listen for it. Pausing works, mostly. If you are caught, the
@@ -47,22 +51,22 @@ next tape starts on the same level.
 ## How the world is built
 
 - `src/worldgen.js` — the world is an infinite field of 0.5 m cells, each with a floor and a
-  ceiling height (and, on the estate, a second open interval above it, for the air over a roof).
+  ceiling height (and, in the sports centre, up to three more floors with their own ceilings above it).
   Walls, stairs, pits, windows, door headers, pools and light wells are all just floor/ceiling
   patterns. Space is cut into 24 m blocks, merged into zones of 1–4 blocks;
   each zone gets a base level from low-frequency noise and an archetype. Every zone boundary owns
   a door/opening/grand portal derived from a hash of the edge, with a stair vestibule when the
-  two sides sit at different heights.
+  two sides sit at different heights, or a climbing wall when they are too far apart for stairs.
 - Each level generates differently, not just looks different (`src/arch-*.js`): the offices are a
   lattice of rooms; the baths are carved out of solid, with no doors: bending tiled corridors,
   lap pools, ring corridors, changing cubicles, pools stepping down weir by weir, and water
   deep enough that you have to swim; the mall is nothing but long, empty hallways that never
   meet and an irregular grid of shops between them, each its own kind with its own fixtures and
-  light; the estate has no zone walls, just streets, and houses standing inside the hall under a painted
-  sky, in courtyards walled in by ranges of two-storey flats thirty metres deep with no way straight
-  through: warrens of flats, corridors, kitchens and stairwells, crossed by a door somewhere deep
-  inside, or up the stairs and over, and sometimes only one way, off a balcony whose parapet has
-  gone. You wake up in one of the houses.
+  light; the sports centre is built upwards, storeys apart from one zone to the next: climbing gyms of
+  blocks, pits, tunnels and lofts where the way on is usually up a wall, stadiums of grass, sand and
+  boards with lines painted all over them that mean nothing, rooms of weight machines, changing rooms,
+  and corridors that cross over and under each other. (A fifth level, a housing estate at night, is
+  still in the code but no longer part of the game: `?level=4`.)
 - `src/setpieces.js` lays out office furniture and the records department. Shops, flats and
   changing rooms fit their own fixtures to the room plans. The same seed recreates the layout,
   right down to the gaps in the stock on the shelves.
@@ -89,6 +93,9 @@ next tape starts on the same level.
 - `src/player.js` advances the operator, collisions and swimming in steps of at most 1/120 s.
   Buoyancy and drag slow the plunge as you sink into the 16 m arrival pool.
   `src/jump.js` measures the gap during the last stride and sets the push at takeoff.
+- `src/holds.js` decides which holds are bolted to each climbing wall, in routes of one colour, and
+  their shapes. `src/climb.js` climbs them: one hand or foot at a time reaches for a hold that is
+  really there, the body hangs from whatever is holding it, and no two moves are the same.
   The creature tests visibility from the lens, even while the camcorder rests on the tiles
   as you climb out.
 - `src/post.js` and `src/tape.js` simulate a PAL camcorder and a worn tape played back on a
@@ -120,11 +127,11 @@ next tape starts on the same level.
   ceilings (procedural foot placement and IK), route finding through the air it can fly in, and
   a voice synthesised from random gestures, doubled lower and drowned in its own reverb.
 - `test/gen.test.mjs` — `npm test` generates thousands of zones and checks that every portal is
-  reachable on foot (on both storeys) and that nothing you can fall into is impossible to walk out
-  of. It also checks the route finder, and simulates hundreds of encounters with scripted
+  reachable on foot (on every storey, up climbing walls where there are any) and that nothing you can fall into is impossible to walk out
+  of. It also checks the route finder, climbs a thousand real walls, and simulates hundreds of encounters with scripted
   players to make sure the creature is beatable by running and never unfair.
 
-Debug: `?seed=1234` fixes the world, `?level=0..3` picks the level, `?monster=0` keeps the
+Debug: `?seed=1234` fixes the world, `?level=0..3` picks the level (4: the unused estate), `?monster=0` keeps the
 creature away, `?debug=1` skips the pointer lock (and exposes `window.__game`).
 With `node serve.mjs --debug`, press **V** to switch between the tape and a clean view
 of the scene. The camera follows the same motion in both views.
