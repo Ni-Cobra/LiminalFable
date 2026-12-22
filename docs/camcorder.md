@@ -158,6 +158,24 @@ The stop and start it replaced shoved the body sideways at up to 1.6 g and rolle
 
 The cost: a quarter turn at a run takes 0.72 s and swings 2.4 m wide, against 0.53 s and 1.7 m.
 
+### Finding the door (`doorway.js`)
+
+A 1 m doorway leaves a 56 cm body 22 cm to spare on each side, and this body answers late. So when
+the wish leads into a wall and there is an opening right beside it, `drive` turns the wish towards
+the opening. It is still only a wish: the same legs push with the same limits, and the gaze never
+moves.
+
+- It looks 0.55 m ahead, plus 0.35 s of travel, for a wall met within 50° of head on.
+- The opening must be at least two cells wide, clear for 1.5 m from the face of the wall, and need
+  a sidestep of at most `REACH` (0.9 m) with nothing in the way. Stairs count as clear. A drop of
+  more than 0.45 m does not, so it never leads anyone into a pit, off a balcony or into deep water.
+- It never works against the way you lean (more than about 20° towards the other side), along a
+  wall, in the air or swimming, nor at anything you can see over, such as a desk.
+- For the last step it commits: it holds the line through the door until the body is past the wall,
+  or the speed of the sidestep would carry it by. Turning more than 60° away, or letting go, ends it.
+
+It works the same in a chase.
+
 ### The body (`legs.js`)
 
 The swing foot aims ahead of the hips, probes the floor where it will land (`place`: its own
@@ -251,6 +269,22 @@ scene with simple tone mapping. Switching back clears the camera history.
 
 Call `post.cut()` after any teleport or level load, or the shutter blur and the meter treat the
 jump as motion (it also drops any chase fault still running, so none carries into the next tape).
+
+### The lamp (`lamp.js`, `uLamp`)
+
+The camcorder has a small light on top. It switches itself: on after 0.7 s somewhere darker than
+`LAMP.on`, off after 1.6 s of more than `LAMP.off`, with a click of its relay (`audio.lamp`). It goes
+by the baked light of the cells within a metre of the operator and up to 5 m ahead (`brightness`),
+not by the picture, which the lamp itself lights. Deep water counts as dark, the white of the
+baths' way out as light. About a third of each level is dark enough (see the power cuts in
+[world-model.md](world-model.md)).
+
+The beam sits 7 cm over the lens and points where it does, so its shadows would hide behind what
+casts them, and none are drawn. It is warm and narrow: a pool of light about 40° across in the
+middle of the 66° frame, hot in the centre, with barely a glimmer round it, gone by 32 m. You see
+what you point it at. The world, water and prop shaders add it to the baked light
+(`LAMP` in materials.js). The darkness the creature carries swallows it, and the creature stays black
+in it. The failing lights of a chase do not touch it.
 
 ### The lens
 
@@ -395,7 +429,9 @@ green their dark edge, blue how far the picture under them is dimmed; the shader
   its page of controls (`CONTROLS`: keyboard and mouse, or the touch version), with `CLICK` or
   `TAP` blinking under it once it can start. On a touch screen it also draws the four arrows at
   the bottom left (`PAD`, the held ones brighter) while playing, and a faint pause mark top left
-  where a tap pauses. The deck's timing (the page's delay, the blink) runs on real seconds.
+  where a tap pauses. Top right there is a faint fast-forward mark (`FF`), except on the last level:
+  a tap there goes to the next level through black, with `FF ▶▶` up until it is there, or is refused with
+  `ERROR` in a chase, like a pause. The deck's timing (the page's delay, the blink) runs on real seconds.
 
 This is the only text on the picture. Design principle 1 in AGENTS.md allows exactly these
 and nothing more.
@@ -491,6 +527,8 @@ These use `Math.random`; they never touch the simulation.
 | Mouse sensitivity, turn timing | `aim.js` | `SENSITIVITY`, `duration` in `advance` |
 | Ground force, braking, cutting | `legs.js` | `response`, `maxForce` in `drive` |
 | How key combinations curve | `legs.js` | `share`, `grip`, `sharp` in `curve` |
+| Finding doors: reach, width, commitment | `doorway.js` | `REACH`, `ROOM`, `FACING`, `commit` |
+| The lamp: when it comes on, the beam | `lamp.js`, `materials.js` | `LAMP`, `lamp()` |
 | Step variety, stumbles | `legs.js` | `heavy`, `risk`, `force` in `plant` |
 | Drift, holding the shot | `handheld.js` | `loose`, `driftYaw`, `driftPitch`, `hold` |
 | Weight shifts | `handheld.js` | `shiftT`, `weightGoal` |

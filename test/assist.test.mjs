@@ -1,0 +1,148 @@
+// What the operator does by themselves: finding the door they are headed beside (doorway.js), and
+// the light on the camcorder (lamp.js); and the fast-forward mark on a touch screen (touch.js). Run with node test/assist.test.mjs. No GPU needed.
+import assert from 'node:assert/strict';
+import { Player } from '../src/player.js';
+import { World, B } from '../src/worldgen.js';
+import { buildChunk } from '../src/chunkgen.js';
+import { Lamp, LAMP, brightness } from '../src/lamp.js';
+import { SENSITIVITY } from '../src/aim.js';
+import { NOWATER } from '../src/genlib.js';
+import './lib/three-loader.mjs';
+
+const at = (f, c = 3) => ({ F: [f], C: [c], wat: [NOWATER], fm: [0] });
+const floor = at(0), solid = at(1e4), desk = at(.75);
+// Walk from z = 4 with W held at `x` metres, looking `deg` to the left of -z, for `secs`.
+// The wall is one cell thick, its near face at z = 0; `cell` is asked about everything else too.
+function walk(cell, { x = 0, deg = 0, run = false, fps = 60, secs = 4, help = true, keys = {} } = {}) {
+  const p = new Player({ cell, ci: 0 }, 20);
+  p.spawn({ x, z: 4, y: 0, yaw: deg*Math.PI/180 });
+  if (!help) p.body.legs.doorway.find = () => 0;
+  p.shove = p.roll = p.swerve = 0;
+  let steady = 0;
+  for (let i = 0; i < secs*fps; i++) {
+    p.update(1/fps, { KeyW: true, ShiftLeft: run, ...keys });
+    steady = p.events.some(e => e.stumble) ? .6 : steady - 1/fps;
+    if (steady <= 0) p.roll = Math.max(p.roll, Math.abs(p.body.rotation.z.x));
+    p.swerve = Math.max(p.swerve, Math.abs(p.x - x));
+  }
+  return p;
+}
+// a wall at z in [-.5, 0) with a door over the columns [a, b)
+const door = (a, b, beyond = () => floor) => (gx, gz) => gz === -1 ? (gx >= a && gx < b ? floor : solid) : gz < -1 ? beyond(gx, gz) : floor;
+
+for (const fps of [20, 60, 144]) for (const run of [false, true]) {
+  const tag = `${run ? 'running' : 'walking'} at ${fps} fps`;
+  // a 1 m door from x = 0 to 1; the body's centre has to be within .28 and .72
+  for (const x of [-.5, -.4, -.2, 0, .2, .5, .8, 1, 1.2, 1.5]) {
+    const p = walk(door(0, 2), { x, run, fps });
+    assert.ok(p.z < -1, `through a door from ${x} m, ${tag} (stopped at ${p.x.toFixed(2)}, ${p.z.toFixed(2)})`);
+    assert.ok(p.roll < .1, `the picture stays level, ${tag} (${(p.roll*57.3).toFixed(1)}°)`);
+    assert.equal(p.yaw, 0, 'the gaze is left alone');
+  }
+  // too far to be the door they meant: into the wall, as before
+  for (const x of [-1.2, 2.2]) {
+    const p = walk(door(0, 2), { x, run, fps });
+    assert.ok(p.z > 0 && p.swerve < .01, `no detour from ${x} m, ${tag}`);
+  }
+  // at an angle, whichever side the door is on, as long as it is not behind the way they lean
+  for (const deg of [-35, -15, 15, 35]) {
+    const lands = -4*Math.tan(deg*Math.PI/180);    // where that heading meets the wall
+    for (const off of deg > 0 ? [.2, .5, 1.2] : [-.2, .5, .8]) {
+      const p = walk(door(0, 2), { x: off - lands, deg, run, fps });
+      assert.ok(p.z < -1, `through at ${deg}°, aimed at ${off} m, ${tag}`);
+    }
+  }
+}
+assert.ok(walk(door(0, 2), { x: -.2, help: false }).z > 0, 'on its own the body stops at the jamb');
+
+// What is not a door is left alone.
+const still = (cell, why, o) => { const p = walk(cell, { x: -.2, ...o }); assert.ok(p.z > 0 && p.swerve < .01, `${why} (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`); };
+still(door(0, 1), 'a gap too narrow for the body');
+still(door(0, 2, (x, z) => z < -2 ? solid : floor), 'a niche');
+still((x, z) => z < -1 ? at(-3) : door(0, 2)(x, z), 'a drop on the other side');
+still((x, z) => z === -1 ? (x < 0 ? desk : floor) : floor, 'the end of a desk');
+still((x, z) => x === -1 && z === 0 ? floor : x === 0 && z >= 0 && z < 2 ? solid : door(1, 3)(x, z), 'something in the way of the sidestep', { x: -.3 });
+// A desk standing before the wall is what they are walking up to.
+still((x, z) => z === 0 && x < 0 ? desk : door(0, 2)(x, z), 'a desk by the door');
+// Along a corridor, a door in its side wall does not draw them in.
+{
+  const p = walk((x, z) => (x < -2 || x >= 2) && !(x === 2 && z > -4 && z < 2) && x < 3 ? solid : floor, { x: .6, deg: -4, secs: 3 });
+  assert.ok(p.x < .75 && p.z < -3, `along a corridor (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`);
+}
+// Stairs begin in the doorway: still a way on. Upstairs, over the same hole: still a drop.
+assert.ok(walk((x, z) => z < -1 ? at(Math.min(2, (-1 - z)*.2), 6) : door(0, 2)(x, z), { x: -.2 }).z < -1, 'a door with stairs behind it');
+// Letting go or turning away ends it.
+{
+  const p = walk(door(0, 2), { x: -.2, secs: .9 });
+  p.body.mouse(-Math.PI/SENSITIVITY, 0);
+  for (let i = 0; i < 90; i++) p.update(1/60, { KeyW: true });
+  assert.ok(p.z > 2 && Math.abs(p.body.legs.doorway.turn) < .01, 'turned round, they walk away');
+}
+console.log('OK: doors found from beside them, and nothing else');
+
+// The lamp waits, then switches once; light that hovers between the two marks changes nothing.
+for (const fps of [20, 60, 144]) {
+  const lamp = new Lamp(), dt = 1/fps;
+  const run = (secs, level) => { let n = 0, at = null; for (let i = 1; i <= Math.round(secs*fps); i++) if (lamp.advance(dt, level)) { n++; at ??= i*dt; } return { n, at }; };
+  assert.equal(run(5, .3).n, 0);
+  assert.equal(run(LAMP.wait[0] - .1, .01).n, 0, 'a step through the dark is not enough');
+  run(.2, .3);
+  const on = run(3, .01);
+  assert.ok(on.n === 1 && Math.abs(on.at - LAMP.wait[0]) <= dt + 1e-9 && lamp.glow > .99);
+  assert.equal(run(20, (LAMP.on + LAMP.off)/2).n, 0, 'no flickering in between');
+  assert.equal(run(5, null).n, 0);
+  assert.ok(lamp.on);
+  const off = run(4, .3);
+  assert.ok(off.n === 1 && Math.abs(off.at - LAMP.wait[1]) <= dt + 1e-9 && lamp.glow === 0);
+}
+// What it goes by comes from the bake: every level has places dark enough and places light enough,
+// and on the storey you are on.
+for (let level = 0; level < 4; level++) {
+  let dark = 0, light = 0, n = 0, out = 0;
+  for (const seed of [11, 42, 7, 99]) {   // (a power cut can cover most of one small patch)
+    const w = new World(level, seed), map = new Map(), chunks = { ci: 0, cell(gx, gz) {
+      const bi = Math.floor(gx/B), bj = Math.floor(gz/B), k = bi + ',' + bj;
+      if (!map.has(k)) map.set(k, Math.abs(bi) < 2 && Math.abs(bj) < 2 ? buildChunk(w, bi, bj) : null);
+      this.ci = gx - bi*B + (gz - bj*B)*B;
+      return map.get(k);
+    } };
+    for (let gz = -B + 4; gz < 2*B - 4; gz += 5) for (let gx = -B + 4; gx < 2*B - 4; gx += 5) {
+      const c = chunks.cell(gx, gz), f = c.F[chunks.ci];
+      if (f > 5000) continue;
+      const v = brightness(chunks, (gx + .5)/2, f, (gz + .5)/2, 0);
+      assert.ok(v >= 0 && v <= 1);
+      n++; if (v < LAMP.on) dark++; if (v > LAMP.off) light++;
+    }
+    for (let z = 0; z < 50; z++) for (let x = 0; x < 50; x++) if (!w.power(x*31, z*31)) out++;
+    const s = w.findStart(), start = w.getData(w.zoneAt(Math.floor(s.x*2/B), Math.floor(s.z*2/B)));
+    assert.ok(start.zd.isStart && start.lights.length, `level ${level} seed ${seed}: a light on at the start`);
+  }
+  assert.ok(dark/n > .1 && dark/n < .5 && light/n > .4, `level ${level}: ${(100*dark/n).toFixed(0)}% dark, ${(100*light/n).toFixed(0)}% light`);
+  assert.ok(out > 600 && out < 3500, `level ${level}: the power is out over ${out/100}% of it`);
+  console.log(`  level ${level}: ${(100*dark/n).toFixed(0)}% dark, ${(100*light/n).toFixed(0)}% light, power out over ${(out/100).toFixed(0)}%`);
+}
+assert.equal(brightness({ cell: () => null }, 0, 0, 0, 0), null);
+console.log('OK: the camcorder\'s lamp, and the light it goes by');
+
+// A touch screen's fast-forward: a tap on the mark, not a look round that starts there, not
+// anywhere else, and not where there is no next level.
+{
+  const on = {}, calls = [];
+  globalThis.document = { addEventListener: (k, f) => { on[k] = f; } };
+  globalThis.matchMedia = () => ({ matches: true });
+  const { Touch } = await import('../src/touch.js');
+  let more = true;
+  const hook = (k) => () => calls.push(k);
+  new Touch({ getBoundingClientRect: () => ({ left: 100, top: 0, width: 768, height: 576 }) },
+    { mode: () => 'play', look: hook('look'), pause: hook('pause'), tap: hook('tap'), next: hook('next'), hasNext: () => more });
+  const fire = (type, x, y) => on[type]({ type, target: {}, preventDefault() {}, changedTouches: [{ identifier: 1, clientX: x, clientY: y }] });
+  const swipe = (x, y, dx = 0) => { calls.length = 0; fire('touchstart', x, y); if (dx) for (let i = 1; i <= 5; i++) fire('touchmove', x + dx*i/5, y); fire('touchend', x + dx, y); return new Set(calls); };
+  assert.deepEqual([...swipe(780, 58)], ['next']);
+  assert.deepEqual([...swipe(900, 58)], ['next'], 'in the black bar beside it too');
+  assert.deepEqual([...swipe(780, 58, 10)], ['next'], 'a finger is never quite still');
+  assert.deepEqual([...swipe(780, 58, -120)], ['look']);
+  assert.ok(!swipe(780, 300).has('next') && !swipe(160, 58).has('next'));
+  more = false;
+  assert.ok(!swipe(780, 58).has('next'), 'nothing after the last level');
+}
+console.log('OK: the fast-forward mark');

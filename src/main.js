@@ -14,6 +14,7 @@ import { DevTools } from './devtools.js';
 import { LENS } from './handheld.js';
 import { Osd } from './osd.js';
 import { Touch } from './touch.js';
+import { Lamp, LAMP, brightness } from './lamp.js';
 
 const params = new URLSearchParams(location.search);
 const newSeed = () => (Math.random() * 0x7fffffff) | 0;
@@ -49,6 +50,7 @@ const audio = new GameAudio();
 const monster = new Monster(scene, chunks, worldMat.uniforms);
 monster.enabled = params.get('monster') !== '0';
 const voice = new MonsterVoice(audio);
+const lamp = new Lamp();   // the light on the camcorder
 
 // Modes are boot, menu (paused), play, caught (last scream), dead and ending.
 const state = {
@@ -68,6 +70,7 @@ let logic = null;
 const exitCache = new Map();
 const sense = { lightAmt: 0, flickNear: 0, waterNear: 0, music: 0, roomH: 2.6, timer: 0 };
 const white = { milk: 0 };   // how far into the white of the baths' way out the eye is
+const beam = { up: new THREE.Vector3() };
 const flick = { v: 1, burst: 0, next: 2, tog: 0 };
 
 // The footage is a 4:3 tape (LENS.aspect) played back on whatever screen this is: between
@@ -108,6 +111,19 @@ function skipKey(code) {
   state.switching = true;
   loadLevel(to, { yaw: player.yaw, pitch: player.pitch }).then(() => { state.switching = false; state.arriving = false; state.white = 0; state.fade = 0; state.fadeTo = 0; });
 }
+// a touch screen's fast-forward: on to the next level, through black. Refused like a pause while
+// something is after you.
+function fastForward() {
+  if (state.mode !== 'play' || state.loading || state.switching || state.level >= LEVELS.length - 1) return;
+  if (monster.chasing) { refuse(); return; }
+  audio.button(); osd.say('FF', Infinity);
+  state.switching = true; state.arriving = false; state.white = 0; state.fade = 1; state.fadeTo = 1;
+  touch.release();
+  // (loading holds the page up for a moment: let the word and the black be drawn first)
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    loadLevel(state.level + 1, { yaw: player.yaw, pitch: player.pitch }).then(() => { state.switching = false; state.fadeTo = 0; state.fadeRate = .9; osd.say('PLAY'); });
+  }));
+}
 window.addEventListener('mousedown', () => { if (state.loose) enter(); });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; touch.release(); });
@@ -117,6 +133,8 @@ const touch = new Touch(canvas, {
   look: (dx, dy) => { if (state.mode === 'play' && !state.loading) handheld.mouse(dx, dy); },
   pause: () => pause(),
   tap: () => enter(),
+  next: () => fastForward(),
+  hasNext: () => state.level < LEVELS.length - 1,
 });
 // (a phone put away is a pause asked for)
 document.addEventListener('visibilitychange', () => { if (document.hidden && touch.on && state.mode === 'play') pause(); });
@@ -151,6 +169,10 @@ function resume() {
   state.mode = 'play'; state.loose = false;
   audio.suspend(false);
 }
+// The button clicks, the deck says ERROR and nothing stops.
+function refuse() {
+  if (wall() - state.refused > .3) { state.refused = wall(); audio.button(); osd.say('ERROR', .5, 'PLAY'); }
+}
 // Letting go of the mouse (or a tap at the top left) pauses the deck: a still frame, the sound
 // almost gone, and its page of controls. Unless something is after you: then the button clicks,
 // the deck says ERROR for half a second and goes back to PLAY, and the chase never stopped.
@@ -158,7 +180,7 @@ function pause() {
   if (state.mode !== 'play') return;
   if (monster.chasing) {
     state.loose = !touch.on && !DEBUG && document.pointerLockElement !== canvas;   // any key or click takes the mouse back
-    if (wall() - state.refused > .3) { state.refused = wall(); audio.button(); osd.say('ERROR', .5, 'PLAY'); }
+    refuse();
     return;
   }
   audio.button();
@@ -182,7 +204,7 @@ async function loadLevel(level, view = null) {   // view: { yaw, pitch } to keep
   logic = new World(level, SEED);
   exitCache.clear();
   audio.setLevel(level);
-  voice.hush(); monster.reset(level); player.boost = 1;
+  voice.hush(); monster.reset(level); player.boost = 1; lamp.reset();
   const start = await chunks.setLevel(level, SEED);
   if (DEBUG && params.has('x')) { start.x = +params.get('x'); start.z = +params.get('z'); start.y = +(params.get('y') ?? start.y); start.falling = true; }
   if (DEBUG && params.has('yaw')) start.yaw = +params.get('yaw');
@@ -234,6 +256,23 @@ function updateWhite(dt, e) {
   }
   white.milk += (want - white.milk) * Math.min(1, dt * 5);
   wu.uMilk.value = au.uMilk.value = post.final.uniforms.uMilk.value = white.milk;
+}
+
+// The camcorder's own light: on by itself in the dark. Deep water is dark however bright the pool
+// (as in the world shader), and the white of the baths' way out is not.
+function updateLamp(dt, playing) {
+  if (playing) {
+    let level = brightness(chunks, player.x, player.y, player.z, player.yaw);
+    if (level !== null && player.under) level *= Math.exp(-.2*Math.max(0, player.waterLevel - player.eyeY() - 2.5));
+    if (white.milk > .05) level = 1;
+    if (lamp.advance(dt, level)) audio.lamp(lamp.on);
+  }
+  const p = camera.position, u = worldMat.uniforms;
+  const up = beam.up.set(0, .07, 0).applyQuaternion(camera.quaternion);
+  u.uLamp.value.set(p.x + up.x, p.y + up.y, p.z + up.z, LAMP.power*lamp.glow);
+  camera.getWorldDirection(u.uLampDir.value);
+  waterMat.uniforms.uLamp.value.copy(u.uLamp.value);
+  waterMat.uniforms.uLampDir.value.copy(u.uLampDir.value);
 }
 
 // every known exit within two regions, nearest first (for the debug tools)
@@ -410,7 +449,7 @@ function frame(now) {
       player.update(dt, input, monster.threat ** 2 * .011 + fear.jolt ** 2 * .09);
     }
     keys.jumpPressed = false;
-    water.update(dt, player, (.12 + sense.lightAmt) * (1 - .85*monster.panic));
+    water.update(dt, player, (.12 + sense.lightAmt + .3*lamp.glow) * (1 - .85*monster.panic));
     const kind = surfaceKind();
     for (const ev of player.events) {
       if (ev.type === 'step') audio.step(surfaceKind(ev.surface, ev.depth), ev.run, ev.left, ev.depth, ev.force);
@@ -472,6 +511,7 @@ function frame(now) {
   }
   // Sight tests and reflections use the pose we are about to draw.
   camera.updateMatrixWorld();
+  updateLamp(dt, playing);
 
   // the thing: it is not there while a level is changing, and does not turn up beside the way out
   if (playing && logic && !(dev && dev.noclip)) {   // (it waits while a debugger flies about)
@@ -579,6 +619,7 @@ function frame(now) {
     page, go: blink ? (touch.on ? 'TAP' : 'CLICK') : null,
     pad: touch.on && state.mode === 'play' ? touch.pad : null,
     mark: touch.on && state.mode === 'play',
+    next: state.level < LEVELS.length - 1,
   });
   post.paused = still;
   post.render(scene, camera, tsec, dev?.clean ? dev.preview : null);
@@ -613,7 +654,7 @@ function tp(x, z, yaw, pitch = 0) {
 }
 if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, post, state, levels: LEVELS.length, loadLevel, tp, seed: () => SEED });
 window.__game = {
-  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, canvas, osd,
+  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, canvas, osd, lamp,
   get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,
   // put the thing `dist` metres ahead of (or behind) the player; it still has to be looked at
   summon: (dist, behind) => monster.summon({ player, camera }, dist, behind),

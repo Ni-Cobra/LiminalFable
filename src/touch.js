@@ -1,6 +1,7 @@
 // Touch screens. The deck draws four arrows at the bottom left of the picture (osd.js PAD): hold
 // one (or between two, for a diagonal) to walk. Drag anywhere else to look. A tap at the top
-// left, where the deck's words go, pauses; a tap starts the tape or carries on. You run unless
+// left, where the deck's words go, pauses; a tap on the fast-forward mark at the top right goes on
+// to the next level (a drag from there still looks); a tap starts the tape or carries on. You run unless
 // you stop, you jump by yourself when the way ahead asks for it (jump.js autoJump), and in deep
 // water you swim up while you move (let go and you sink). All of it ends up as the same wishes
 // the keyboard and mouse give: keys for the walker, `look` for the hands.
@@ -12,8 +13,11 @@ const W = 768, H = 576;     // the picture, in tape samples (osd.js)
 const TURN = 2.6;           // radians a drag across the whole picture turns the camera
 const DEAD = .35;           // the middle of the arrows, as a fraction of PAD.r, where nothing is held
 
+const SLIP = 24;            // px a finger may slide and still be a tap
+
 export class Touch {
-  // hooks: { mode() (main.js state.mode), look(dx, dy) (in mouse counts), pause(), tap() }
+  // hooks: { mode() (main.js state.mode), look(dx, dy) (in mouse counts), pause(), tap(),
+  // next() (the next level), hasNext() (is there one) }
   constructor(canvas, hooks) {
     this.canvas = canvas; this.hooks = hooks;
     this.on = matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0;
@@ -45,6 +49,7 @@ export class Touch {
       if (mode === 'menu') role = 'tap';
       else if (mode !== 'play') role = 'none';
       else if (p.x < 230 && p.y < 120) { role = 'none'; this.hooks.pause(); }
+      else if (p.x > W - 200 && p.y < 120 && this.hooks.hasNext()) role = 'next';
       else if (p.x < PAD.x + 2.6 * PAD.r && p.y > PAD.y - 2.6 * PAD.r) role = 'pad';
       if (role === 'pad') { for (const o of this.touches.values()) if (o.role === 'pad') o.role = 'none'; this.steer(p); }
       this.touches.set(t.identifier, { role, x: t.clientX, y: t.clientY, moved: 0 });
@@ -59,6 +64,7 @@ export class Touch {
       if (!o) continue;
       const dx = t.clientX - o.x, dy = t.clientY - o.y;
       o.x = t.clientX; o.y = t.clientY; o.moved += Math.hypot(dx, dy);
+      if (o.role === 'next' && o.moved >= SLIP) o.role = 'look';   // a look round that began on the mark
       if (o.role === 'pad') this.steer(this.local(t));
       else if (o.role === 'look' && this.hooks.mode() === 'play') {
         const k = TURN / (SENSITIVITY * Math.max(1, this.canvas.getBoundingClientRect().width));
@@ -76,7 +82,8 @@ export class Touch {
       this.touches.delete(t.identifier);
       if (o.role === 'pad') this.steer(null);
       // (on the touch's end: only that lets the page start sound or go full screen)
-      if (o.role === 'tap' && o.moved < 24 && e.type === 'touchend') this.hooks.tap();
+      if (o.role === 'tap' && o.moved < SLIP && e.type === 'touchend') this.hooks.tap();
+      if (o.role === 'next' && e.type === 'touchend') this.hooks.next();
     }
   }
   // which arrows a finger at p (tape samples) holds; null: none

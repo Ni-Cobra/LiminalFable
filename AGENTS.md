@@ -15,7 +15,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    camcorder's date and time burned into the footage, and the deck's own (`osd.js`): PLAY / PAUSE,
    ERROR (a pause refused during a chase: the button clicks and nothing stops), its page of
    controls before the tape plays and while it is paused, and on a touch screen the four arrows
-   you walk with. No title, HUD, markers, objectives, prompts, tutorials or pickups.
+   you walk with and a fast-forward mark that takes you to the next level (FF; none on the last). No title, HUD, markers, objectives, prompts, tutorials or pickups.
    The player is guided by light and sound alone (the pit sits in a dead-lit room and throbs;
    a pool in a dead hall is white at the bottom and a chord rises out of it; at the end of a hallway the escalator is the one thing still
    running, down into black; the house is the one with every light on, and the tune is coming from it).
@@ -24,6 +24,9 @@ Read this before changing anything; most "obvious improvements" violate one of t
    jump. In deep water a fall carries you under and you sink. Hold Space to swim up and stay at
    the surface. To climb out, the operator sets the camcorder down on the edge and picks it up
    again. You can keep holding Space as you walk away. There is no time limit underwater.
+   The body has weight, so the operator finds doors by themselves: headed for the wall right beside
+   an opening, the feet take them through it (`doorway.js`; the view is never touched). The
+   camcorder has a light on it that comes on by itself in the dark (`lamp.js`): no key, no battery.
    On a touch screen (`touch.js`) the same body runs by default, jumps by itself when the way
    ahead asks for it, and swims up while you move.
    Falls and climbs between levels fade through black or white on the tape. There is exactly one creature (see
@@ -96,7 +99,7 @@ go in `docs/`.
 ```
 node serve.mjs            # http://localhost:5173 (ES modules + worker need http, not file://)
 node serve.mjs --debug    # ... with the debug tools (M x-ray, C noclip, V clean view, ←/→ level)
-npm test                  # generator, meshes, operator / tape / footsteps, jumps / water, routes, encounter fairness
+npm test                  # generator, meshes, operator / tape / footsteps, jumps / water, doors / lamp, routes, encounter fairness
 npm run dist              # copies the game into dist/
 ```
 
@@ -122,7 +125,8 @@ Two warnings that matter more than anything in the docs:
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,
   `instances.js` draws the props, `nav.js` finds routes on foot and through the air.
 - **The operator**: `player.js` the walker and swimmer, `jump.js` the takeoff, `legs.js` the biped, `aim.js` the gaze,
-  `handheld.js` the body holding the camera, `kinematics.js` their joints.
+  `doorway.js` the feet finding a door, `handheld.js` the body holding the camera, `lamp.js` the
+  light on it, `kinematics.js` their joints.
 - **The creature**: `monster.js` (all its numbers in `TUNE`), `voice.js`.
 - **The picture**: `materials.js` shaders and per-level look, `textures.js` the painted layers,
   `water.js` waves and spray, `lens-water.js` drops and condensation, `reflection.js`,
@@ -130,9 +134,9 @@ Two warnings that matter more than anything in the docs:
 - **Sound**: `audio.js` ambience, music, microphone and body; `footsteps.js` one buffer per step;
   `recording.js` the camcorder's auto level, the tape and the deck it all plays back through.
 - **Glue**: `main.js` boot, input, pause, levels, exits, fades, chase effects, death; `touch.js`
-  touch screens (the deck's arrows, drags and taps, turned into the same wishes);
+  touch screens (the deck's arrows and fast-forward, drags and taps, turned into the same wishes);
   `devtools.js` debug tools only.
-- **Tests** (`test/`): walkability per zone, meshes, the operator and the tape, routes, simulated
+- **Tests** (`test/`): walkability per zone, meshes, the operator and the tape, doors and the lamp, routes, simulated
   encounters. See [docs/code-map.md](docs/code-map.md) for what each checks.
 
 The one idea to understand: the world is an infinite field of 0.5 m cells, each with a floor and
@@ -152,7 +156,7 @@ every light on; the last level). See [docs/levels.md](docs/levels.md).
 - Keys use `event.code` (physical position), so WASD and ZQSD both work unchanged.
 - Coordinates: world metres = cells × 0.5; y is up; yaw 0 looks toward −z.
 - Changing how hashes are consumed changes every world; that is fine, but re-run the tests.
-- Lighting is baked; there are no runtime lights. Level 0 is meant to be dingy, not bright.
+- Lighting is baked; the only runtime light is the camcorder's own lamp (`uLamp`). Level 0 is meant to be dingy, not bright.
 - Nothing may write the camera or the player's velocity directly in play, and anything that
   integrates goes in `Player.advance` (see [docs/camcorder.md](docs/camcorder.md)).
 - Git: when asked to make a change, commit it when done, on `master`. Never create branches.

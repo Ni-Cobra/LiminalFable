@@ -367,13 +367,13 @@ BATHS.corridors = {
       for (let s = r.range(3, 7); s < R.len - 2; s += r.range(9, 15)) {
         const [x, z] = along(R.pts, s), i = c.i(Math.floor(x), Math.floor(z));
         if (!c.inb(Math.floor(x), Math.floor(z)) || c.F[i] > 5000) continue;
-        if (c.wat[i] > c.F[i] + 1.5) { if (r() < 0.35) lamp(c, x, z, { floor: true, col: 1, E: 1.1, well: 0, dead: false }); }
+        if (c.wat[i] > c.F[i] + 1.5) { if (r() < 0.35) lamp(c, x, z, { floor: true, col: 1, E: 1.1, well: 0, stay: true }); }
         else if (r() < c.zd.lightP) lamp(c, x, z, { well: r() < 0.4 ? 0.6 : 0 });
       }
     }
     for (const N of nodes) {
       if (!N.room) continue;
-      if (N.plunge && r() < 0.5) c.light(Math.floor(N.x) - 1, Math.floor(N.z) - 1, 2, 2, { floor: true, col: 1, E: 1.4, well: 0, dead: false });
+      if (N.plunge && r() < 0.5) c.light(Math.floor(N.x) - 1, Math.floor(N.z) - 1, 2, 2, { floor: true, col: 1, E: 1.4, well: 0, stay: true });
       else c.light(Math.floor(N.x) - 1, Math.floor(N.z) - 1, 2, 2, { well: r.pick([0.8, 1.2, 1.6]), E: 1.2, dead: r() < 0.15 });
     }
   },
@@ -454,7 +454,7 @@ BATHS.lanes = {
       }
       for (let u = h.u0 + r.int(3, 6); u < h.u1 - 4; u += r.int(7, 10)) {
         if (r() < c.zd.lightP) alongX ? c.light(u, vm - 1, 4, 2, { well: r.pick([1.2, 1.6]), E: 1.2 }) : c.light(vm - 1, u, 2, 4, { well: r.pick([1.2, 1.6]), E: 1.2 });
-        else if (r() < 0.3) alongX ? c.light(u, vm - 1, 2, 2, { floor: true, col: 1, E: 1.1, well: 0, dead: false }) : c.light(vm - 1, u, 2, 2, { floor: true, col: 1, E: 1.1, well: 0, dead: false });
+        else if (r() < 0.3) alongX ? c.light(u, vm - 1, 2, 2, { floor: true, col: 1, E: 1.1, well: 0, stay: true }) : c.light(vm - 1, u, 2, 2, { floor: true, col: 1, E: 1.1, well: 0, stay: true });
       }
       // a lamp now and then over each deck
       for (const dv of [h.v0 + (h.da >> 1), h.db ? h.v0 + h.da + h.pw + (h.db >> 1) : -1]) {
@@ -541,12 +541,12 @@ BATHS.rings = {
         const rm = ringIn(k) + cw / 2, cnt = Math.max(3, Math.round((2 * Math.PI * rm) / r.pick([9, 12, 15]))), a0 = r() * 6.283;
         for (let j = 0; j < cnt; j++) {
           const a = a0 + (j / cnt) * 6.283, x = h.cx + Math.cos(a) * rm, z = h.cz + Math.sin(a) * rm;
-          if (k === moat) { if (r() < 0.3) lamp(c, x, z, { floor: true, col: 1, E: 1.0, well: 0, dead: false }); }
+          if (k === moat) { if (r() < 0.3) lamp(c, x, z, { floor: true, col: 1, E: 1.0, well: 0, stay: true }); }
           else if (r() < c.zd.lightP) lamp(c, x, z);
         }
       }
-      if (kind === 'pool') c.light(Math.floor(h.cx) - 1, Math.floor(h.cz) - 1, 2, 2, r() < 0.5 ? { floor: true, col: 1, E: 1.5, well: 0, dead: false } : { well: 1.6, E: 1.3, dead: false });
-      else if (kind === 'sump') c.light(Math.floor(h.cx) - 1, Math.floor(h.cz) - 1, 2, 2, r() < 0.4 ? { floor: true, col: r.pick([1, 2]), E: 0.8, well: 0, dead: false } : { well: 1.2, E: 1.0 });
+      if (kind === 'pool') c.light(Math.floor(h.cx) - 1, Math.floor(h.cz) - 1, 2, 2, r() < 0.5 ? { floor: true, col: 1, E: 1.5, well: 0, stay: true } : { well: 1.6, E: 1.3, stay: true });
+      else if (kind === 'sump') c.light(Math.floor(h.cx) - 1, Math.floor(h.cz) - 1, 2, 2, r() < 0.4 ? { floor: true, col: r.pick([1, 2]), E: 0.8, well: 0, stay: true } : { well: 1.2, E: 1.0 });
       else if (kind === 'dome') c.light(Math.floor(h.cx) - 1, Math.floor(h.cz) - 1, 2, 2, { well: 1.2, E: 1.2 });
     }
   },
@@ -703,7 +703,7 @@ BATHS.cascade = {
       const u = (bnd[s] + bnd[s + 1]) >> 1, vm = h.v0 + h.ww + (h.ch >> 1);
       const at = (o) => (alongX ? c.light(u - 1, vm - 1, 2, 2, o) : c.light(vm - 1, u - 1, 2, 2, o));
       if (r() < c.zd.lightP) at({ well: r.pick([1.2, 1.6]), E: 1.3 });
-      else if (h.deep[s] && r() < 0.6) at({ floor: true, col: 1, E: 1.2, well: 0, dead: false });
+      else if (h.deep[s] && r() < 0.6) at({ floor: true, col: 1, E: 1.2, well: 0, stay: true });
       if (r() < c.zd.lightP * 0.6) alongX ? lamp(c, u + 2, h.v0 + h.ww / 2) : lamp(c, h.v0 + h.ww / 2, u + 2);
     }
     for (let u = ua - 2; u < ub + 2; u += r.int(8, 14)) if (r() < c.zd.lightP * 0.7) alongX ? lamp(c, u, va - 2.5) : lamp(c, va - 2.5, u);
@@ -778,7 +778,7 @@ BATHS.well = {
         const [x, z] = side === 0 ? [h.cx + a, h.cz - o] : side === 1 ? [h.cx + a, h.cz + o - 2] : side === 2 ? [h.cx - o, h.cz + a] : [h.cx + o - 2, h.cz + a];
         if (h.tw >= 2) c.light(x, z, 2, 2, { floor: true, col: 1, E: 0.9 - 0.3 * k, well: 0, dead: r() < 0.25, flick: r() < 0.15 });
       }
-      if (r() < 0.4) c.light(h.cx - 1, h.cz - 1, 2, 2, { floor: true, col: r.pick([1, 1, 2]), E: 0.7, well: 0, dead: false, flick: false });
+      if (r() < 0.4) c.light(h.cx - 1, h.cz - 1, 2, 2, { floor: true, col: r.pick([1, 1, 2]), E: 0.7, well: 0, stay: true, flick: false });
     }
     for (let k = 0; k < 4 * zd.bw * zd.bh; k++) {
       const x = r.int(4, W - 5), z = r.int(4, D - 5), i = c.i(x, z);
@@ -825,8 +825,8 @@ BATHS.baths = {
         if (dais && R >= 7 && dist < 1.6) c.setSolid(x, z);   // a round pier in the middle
       }
       if (!dais) {
-        if (r() < 0.62) c.light(cx - 2, cz - 2, 4, 4, { well: 1.2, E: 1.25, dead: false });
-        else c.light(cx - 1, cz - 1, 2, 2, { floor: true, col: 1, E: 1.5, well: 0, dead: false });
+        if (r() < 0.62) c.light(cx - 2, cz - 2, 4, 4, { well: 1.2, E: 1.25, stay: true });
+        else c.light(cx - 1, cz - 1, 2, 2, { floor: true, col: 1, E: 1.5, well: 0, stay: true });
       }
       // a ring of columns around it (spaced so that there is always room to walk between two)
       const rad = R + 2.5, np = Math.min(r.pick([0, 0, 6, 8, 10, 12]), Math.floor((2 * Math.PI * rad) / 6.5));
@@ -876,7 +876,7 @@ BATHS.canals = {
     for (let z = 3; z < D - 3; z++) for (let x = 3; x < W - 3; x++) {
       const lx = md(x - ox), lz = md(z - oz);
       const inX = mode !== 'z' && lx < cw, inZ = mode !== 'x' && lz < cw;
-      if (inX && inZ) { if (lx === h && lz === h && r() < 0.4) c.light(x - 1, z - 1, 2, 2, { floor: true, col: 1, E: 1.3, well: 0, dead: false }); }
+      if (inX && inZ) { if (lx === h && lz === h && r() < 0.4) c.light(x - 1, z - 1, 2, 2, { floor: true, col: 1, E: 1.3, well: 0, stay: true }); }
       else if (inX && lx === h && md(lz - off) % 8 === 4 && r() < c.zd.lightP) c.panel(x, z, { size: [2, 4] });
       else if (inZ && lz === h && md(lx - off) % 8 === 4 && r() < c.zd.lightP) c.panel(x, z, { size: [4, 2] });
       else if (!inX && !inZ && mode === 'both' && span >= 9 && lx === cw + (span >> 1) && lz === cw + (span >> 1)) {
@@ -934,7 +934,7 @@ BATHS.meander = {
     for (let z = 3; z < D - 3; z += 4) for (let x = 3; x < W - 3; x += 4) {
       if (c.anyKeep(x, z, x + 2, z + 2) || !all(x, z, (i) => !solid[i])) continue;
       if (all(x, z, (i) => dw[i] >= 5)) {
-        if (maxD >= 2 && r() < 0.22) c.light(x, z, 2, 2, { floor: true, col: 1, E: 1.4, well: 0, dead: false });
+        if (maxD >= 2 && r() < 0.22) c.light(x, z, 2, 2, { floor: true, col: 1, E: 1.4, well: 0, stay: true });
         else if (r() < c.zd.lightP) c.light(x, z, 2, 2, { well: 0.8 });
       } else if (all(x, z, (i) => dw[i] <= 2) && r() < c.zd.lightP * 0.7) c.light(x, z, 2, 2, { well: 0 });
     }
@@ -981,11 +981,11 @@ BATHS.cistern = {
       if (!clear) continue;
       for (let b = 0; b < s; b++) for (let a = 0; a < s; a++) if (!fat || !((a === 0 || a === 3) && (b === 0 || b === 3))) c.setSolid(x + a, z + b);
     }
-    for (const h of hs) if (r() < 0.75) c.light(h.x - 2, h.z - 2, 4, 4, { well: 1.6, E: 1.5, dead: false, flick: false });
+    for (const h of hs) if (r() < 0.75) c.light(h.x - 2, h.z - 2, 4, 4, { well: 1.6, E: 1.5, stay: true, flick: false });
     const big = c.zd.bw * c.zd.bh;
     for (let k = r.int(2, 4) * big; k > 0; k--) {
       const x = r.int(5, W - 7), z = r.int(5, D - 7);
-      if (dk[x + z * W] > 3 && dk[x + 1 + (z + 1) * W] > 3) c.light(x, z, 2, 2, { floor: true, col: 1, E: 1.3, well: 0, dead: false });
+      if (dk[x + z * W] > 3 && dk[x + 1 + (z + 1) * W] > 3) c.light(x, z, 2, 2, { floor: true, col: 1, E: 1.3, well: 0, stay: true });
     }
     for (let k = 0; k < 5 * big; k++) c.panel(r.int(6, W - 6), r.int(6, D - 6), { dead: r() < 0.75, flick: r() < 0.2, E: 1.2, well: 0, size: [2, 2] });
   },
@@ -1008,7 +1008,7 @@ BATHS.startpool = {
     const sx = x0 + (w >> 1) - 2, sz = z0 + (d >> 1) - 2;
     for (let z = sz; z < sz + 4; z++) for (let x = sx; x < sx + 4; x++) { const i = c.i(x, z); c.C[i] = base + 60; c.wm[i] = LAYER.DARK; c.cm[i] = LAYER.DARK; }
     for (const [x, z] of [[8, 8], [40, 8], [8, 40], [40, 40], [24, 8], [8, 26], [42, 28], [26, 44]])
-      c.light(x - 2, z - 2, 4, 4, { dead: false, well: 1.2, E: 1.25 });
+      c.light(x - 2, z - 2, 4, 4, { stay: true, well: 1.2, E: 1.25 });
     for (const [x, z] of [[14, 14], [36, 14], [14, 40], [36, 42]]) if (!c.anyKeep(x - 1, z - 1, x + 3, z + 3)) c.fillSolid(x, z, x + 2, z + 2);
   },
 };
@@ -1031,7 +1031,7 @@ BATHS.descent = {
       pool(c, i, EXIT_DEPTH); c.fm[i] = WHITE; c.wm[i] = WHITE;
     }
     // the light at the bottom: all of it, one sheet; and the light it sends up, a little under the surface
-    c.light(px - EXIT_HALF, pz - EXIT_HALF, 2 * EXIT_HALF, 2 * EXIT_HALF, { floor: true, col: 3, E: 3, well: 0, dead: false, flick: false, emi: 6 });
+    c.light(px - EXIT_HALF, pz - EXIT_HALF, 2 * EXIT_HALF, 2 * EXIT_HALF, { floor: true, col: 3, E: 3, well: 0, stay: true, flick: false, emi: 6 });
     for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]])
       c.light(px + dx, pz + dz, 1, 1, { ghost: true, y: base - 2.5, col: 3, E: 0.4 });
     // a lip of dark tile round it, and a hall where nothing much works any more

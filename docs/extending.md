@@ -8,7 +8,7 @@ Checklists for a new archetype, level or surface. Part of the agent docs; start 
   entry in `SIZEW` if it should prefer big or small zones). Use `c.keep`/`c.anyKeep` to stay out
   of vestibules, `c.panel`/`c.lightGrid` for fixtures (validated later; `c.light(x, z, w, d,
   { ghost: true, y })` is light with no fixture, from somewhere you cannot see), `addWater` where there
-  is water. On the baths, an archetype carved out of solid draws on a `Plan` and finishes with
+  is water. Mark a light the place depends on `stay: true`, or a power cut may take it. On the baths, an archetype carved out of solid draws on a `Plan` and finishes with
   `ensure` (prune, reconnect stray doorways) and `build` (cells, then `seal`).
 - **Level**: add an entry to `LEVELS` (worldgen), `LOOK` and a `UV_SCALE` row plus a `paint`
   branch (materials, textures), `AMBIENT`/`BOUNCE`/`GAIN` entries in chunkgen, an ambience

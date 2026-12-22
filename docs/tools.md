@@ -8,7 +8,7 @@ visual checks and Sculta. Part of the agent docs; start at [AGENTS.md](../AGENTS
 ```
 node serve.mjs            # http://localhost:5173 (ES modules + worker need http, not file://)
 node serve.mjs --debug    # ... with the debug tools in the page (M x-ray, C noclip, V clean view, ←/→ level)
-npm test                  # generator, meshes, operator / tape / footsteps, jumps / water, route finder, encounter fairness (must stay green)
+npm test                  # generator, meshes, operator / tape / footsteps, jumps / water, doors / lamp, route finder, encounter fairness (must stay green)
 npm run dist              # copies the game into dist/
 node test/gen.test.mjs 14 2,3                           # larger radius, only levels 2 and 3
 node test/gen.test.mjs dump <level> <bi> <bj> [seed]    # ASCII map of the zone at a block
@@ -19,6 +19,7 @@ node test/gen.test.mjs find <level> <archetype> [seed]  # blocks where an archet
 node test/nav.test.mjs [radius]                         # nav.js finds a route between every pair of portals
 node test/footage.test.mjs                              # the operator's body, steering, the tape chain, the clock, footsteps
 node test/water.test.mjs                                # takeoff, landing, plunge, buoyancy, climb, wet lens, waves and spray
+node test/assist.test.mjs                               # finding doors, the camcorder's lamp, the fast-forward mark
 node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels]   # simulated encounters
 VERBOSE=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 4 0  # ... one line per encounter
 ```
@@ -34,13 +35,13 @@ them out of it (and `--debug` is not the same thing as `?debug=1`, which is for 
 
 In the game itself, while paused, pressing the same arrow three
 times running (←←← or →→→) loads the previous / next level (`skipKey` in main.js). It is not
-shown anywhere.
+shown anywhere. On a touch screen the fast-forward mark at the top right goes to the next level.
 
 URL params: `?seed=N` fixes the world (and every "next footage" after a death; without it each
 tape is a new world), `?level=0..3` picks the level, `?monster=0` keeps the creature away,
 `?debug=1` plays without pointer lock and is meant for automation. `window.__game` exposes
 `state, player, handheld, chunks, audio, keys, touch, logic, monster, voice, TUNE, camera, renderer, scene, post, water,
-canvas, osd, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), finish(), summon(dist, behind),
+canvas, osd, lamp, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), finish(), summon(dist, behind),
 pause(), restart()`. `summon` puts the creature in front of (or behind) the player; it still has
 to be looked at before it chases.
 

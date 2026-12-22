@@ -6,7 +6,8 @@
 // - the deck the tape is played back on, clean over the picture (post.js
 //   `display`, tOsd): PLAY, PAUSE or ERROR for a moment, its page of controls
 //   before the tape plays and while it is paused, and on a touch screen the
-//   four arrows you walk with.
+//   four arrows you walk with and the fast-forward mark that takes you to the
+//   next level.
 // The date comes from the world's seed: a night in the late nineties, a
 // different one on every tape.
 import * as THREE from 'three';
@@ -39,9 +40,11 @@ const FONT = {
   '|': [0x1b, 0x1b, 0x1b, 0x1b, 0x1b, 0x1b, 0x1b],   // pause
 };
 // what the deck says, and the mark after it
-const WORDS = { PLAY: 'PLAY >', PAUSE: 'PAUSE |', ERROR: 'ERROR' };
+const WORDS = { PLAY: 'PLAY >', PAUSE: 'PAUSE |', ERROR: 'ERROR', FF: 'FF >>' };
 // the four arrows on a touch screen: their centre and how far each sits from it, in tape samples
 export const PAD = { x: 150, y: 420, r: 60 };
+// where the fast-forward mark is on a touch screen: its right edge and its top, in tape samples
+export const FF = { x: 708, y: 46 };
 // an arrow pointing up, 7x7; the others are it turned
 const UP = [0x08, 0x1c, 0x3e, 0x7f, 0x1c, 0x1c, 0x1c];
 const bit = (rows, r, b) => (rows[r] >> (6 - b)) & 1;
@@ -118,7 +121,7 @@ class Layer {
 // The deck's page of controls, as rows of [what you press, what it does]
 export const CONTROLS = {
   keys: [['WASD / ZQSD', 'MOVE'], ['MOUSE', 'LOOK'], ['SHIFT', 'RUN'], ['SPACE', 'JUMP, HOLD TO SWIM'], null, ['HEADPHONES', 'REQUIRED']],
-  touch: [['ARROWS', 'MOVE'], ['DRAG', 'LOOK'], ['TOP LEFT', 'PAUSE'], null, ['HEADPHONES', 'REQUIRED']],
+  touch: [['ARROWS', 'MOVE'], ['DRAG', 'LOOK'], ['TOP LEFT', 'PAUSE'], ['TOP RIGHT', 'NEXT LEVEL'], null, ['HEADPHONES', 'REQUIRED']],
 };
 
 export class Osd {
@@ -132,13 +135,14 @@ export class Osd {
     this.start = night(seed);
     this.word = null; this.wordT = 0; this.then = null;
   }
-  // what the deck says for the next few seconds ('PLAY', 'PAUSE', 'ERROR'), or nothing; then: a
+  // what the deck says for the next few seconds ('PLAY', 'PAUSE', 'ERROR', 'FF'), or nothing; then: a
   // word to say after it, for its usual few seconds
   say(word, seconds = 4, then = null) { this.word = word; this.wordT = seconds; this.then = then; }
   // recorded: seconds of footage on the tape; paused: the deck is on pause; deck: what else it
   // shows: { page: 'keys' | 'touch' | null (its page of controls), go: the word that starts it
   // (lit, or null), pad: the arrows ({ up, down, left, right }: held) or null, mark: a faint
-  // pause mark where the words go, to tap }
+  // pause mark where the words go, to tap, next: is there a level to fast-forward to (its mark is
+  // drawn along with the pause mark, and its row on the page) }
   update(dt, recorded, paused, deck = {}) {
     const { time, date } = clock(this.start, recorded);
     this.stamp.draw(time + date, [
@@ -150,12 +154,13 @@ export class Osd {
       if (this.wordT <= 0 && this.then) this.say(this.then);
     }
     const word = paused ? WORDS.PAUSE : this.wordT > 0 && this.word ? WORDS[this.word] : '';
-    const items = [], { page, go, pad, mark } = deck;
+    const items = [], { page, go, pad, mark, next } = deck;
     if (word) items.push({ text: word, x: 60, y: 46, sx: 4, sy: 3 });
     else if (mark) items.push({ text: '|', x: 60, y: 46, sx: 4, sy: 3, a: .3 });
+    if (mark && next) items.push({ text: '>>', x: FF.x, y: FF.y, align: 'right', sx: 4, sy: 3, a: .3 });
     if (page) {
       // two columns about the middle, what you press on the left
-      const rows = CONTROLS[page], n = rows.length + 2, top = Math.round(H / 2 - n * 20) + 4;
+      const rows = CONTROLS[page].filter((row) => next || !row || row[1] !== 'NEXT LEVEL'), n = rows.length + 2, top = Math.round(H / 2 - n * 20) + 4;
       rows.forEach((row, k) => {
         if (!row) return;
         items.push({ text: row[0], x: 300, y: top + k * 40, align: 'right', sx: 3, sy: 3 });
@@ -168,7 +173,7 @@ export class Osd {
         items.push({ rows: ARROWS[k], x: PAD.x + dx * PAD.r - 17, y: PAD.y + dy * PAD.r - 17, sx: 5, sy: 5, a: pad[k] ? .9 : .32 });
       }
     }
-    const key = word + '|' + page + '|' + go + '|' + (pad ? [pad.up, pad.down, pad.left, pad.right].join() : '') + '|' + (mark && !word);
+    const key = word + '|' + page + '|' + go + '|' + (pad ? [pad.up, pad.down, pad.left, pad.right].join() : '') + '|' + (mark && !word) + '|' + (next ? mark : 'last');
     this.deck.draw(key, items, page ? .45 : 0);
   }
 }

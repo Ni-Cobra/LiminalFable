@@ -33,7 +33,7 @@ export { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER };
 // portals: [kind, weight, min width, max width]; patterns: weights of 1x1, 2x2, 2x1, 1x2 zones
 export const LEVELS = [
   { // 0 — carpet, wallpaper, fluorescent tubes: a lattice of rooms behind doors
-    water: false, levelAmp: 1.2,
+    water: false, levelAmp: 1.2, cuts: 0.27,
     arch: [['maze', 26], ['offices', 18], ['pillars', 12], ['terrace', 9], ['plinths', 9], ['arcade', 8], ['hills', 7], ['void', 8], ['records', 9]],
     startArch: 'maze', exitArch: 'pitroom', start: 'floor',
     palettes: [
@@ -51,7 +51,7 @@ export const LEVELS = [
   { // 1 — tile, water, daylight wells: corridors carved out of solid, lap pools, ring corridors,
     // cubicles, cascades, diving wells; rarer big rooms (round pools, canals, cisterns); no doors
     // anywhere, and most of the water is over your head (some of it a very long way over it)
-    water: true, levelAmp: 1.4,
+    water: true, levelAmp: 1.4, cuts: 0.36,
     arch: [['corridors', 24], ['lanes', 13], ['rings', 11], ['cubicles', 11], ['cascade', 9], ['meander', 9], ['canals', 8], ['well', 7], ['baths', 6], ['cistern', 4]],
     startArch: 'startpool', exitArch: 'descent', start: 'pool',
     palettes: [
@@ -69,7 +69,7 @@ export const LEVELS = [
   { // 2 — a shopping mall after hours, one storey of nothing but hallways and shops. The level
     // lays out its own hallways (one per exit region, along x or z in a checkerboard, never
     // meeting) and decides every edge between blocks; all the rest is a grid of shops
-    water: false, levelAmp: 0,
+    water: false, levelAmp: 0, cuts: 0.32,
     arch: [['units', 68], ['stores', 32]],
     forced: mallForced, portal: mallPortal, exitAt: mallExit, startable: mallStartable, post: mallPost,
     startArch: 'hallway', exitArch: 'escalator', start: 'hall',
@@ -85,7 +85,7 @@ export const LEVELS = [
     // courtyards of 4x4 blocks, and on the lines between them ranges of two-storey flats thirty
     // metres deep, crossed through pends, arches and lobbies (`portal`). The blocks either side of
     // a line are the range's (`forced`, all of them keep: `band`), the 2x2 in the middle are houses
-    water: false, levelAmp: 0, layers: true, open: true, road: 5, band: estateBand, portal: estatePortal, post: streets,
+    water: false, levelAmp: 0, cuts: 0.31, layers: true, open: true, road: 5, band: estateBand, portal: estatePortal, post: streets,
     forced: estateForced, exitAt: estateExit, startable: estateStartable,
     arch: [['lots', 66], ['park', 10], ['carpark', 10], ['hall', 8], ['close', 6]],
     startArch: 'wake', exitArch: 'home', start: 'house',
@@ -104,6 +104,14 @@ const SIZEW = {
   stores: [0.35, 1.2, 2.4], close: [0, 0, 6], hall: [1, 1.5, 0.5], park: [0.6, 1, 2.5], carpark: [1, 1, 0.4],
   baths: [1, 0.7, 0.5], lanes: [1, 1.4, 0.8], rings: [1.3, 0.8, 0.5], cascade: [0.3, 1.6, 1.2], well: [1.3, 0.8, 0.5],
 };
+
+// Power cuts: here and there a circuit has gone, and every light on it with it. A slow noise over
+// the level says where: under the level's `cuts` they are out, a little above it they are failing
+// (.25 is about an eighth of the ground, .35 a quarter). It goes
+// by where a light is, not by zone, so the dark begins in the middle of a hall and runs on through
+// the rooms behind it. Lights marked `stay` (the ones an archetype is built round, and the lit way
+// through a range of flats) are on whatever happens, and so are the start's and the exit's.
+const OUTAGE = { size: 56, edge: 0.05 };   // cells between the noise's nodes; how wide the failing edge is
 
 const stairsCount = (delta) => Math.max(0, Math.ceil(Math.abs(delta) / STEP - 1e-6) - 1);
 
@@ -283,7 +291,7 @@ ARCH.plinths = {
       }
       if (!up && water) {
         for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) { const i = c.i(x, z); if (c.F[i] < wl - 0.04) c.wat[i] = wl; }
-        if (r() < 0.35) c.light(x0 + (w >> 1) - 1, z0 + (d >> 1) - 1, 2, 2, { floor: true, col: 1, E: 1.4, well: 0, dead: false });
+        if (r() < 0.35) c.light(x0 + (w >> 1) - 1, z0 + (d >> 1) - 1, 2, 2, { floor: true, col: 1, E: 1.4, well: 0, stay: true });
       } else if (up && r() < 0.5) {
         const s = r.int(1, 2);
         c.fillSolid(x0 + (w >> 1), z0 + (d >> 1), x0 + (w >> 1) + s, z0 + (d >> 1) + s);
@@ -471,7 +479,7 @@ ARCH.void = {
           const i = c.i(x, z);
           c.F[i] = base; c.C[i] = base + 2.2;
         }
-        c.panel(cx, cz, { dead: false, flick: r() < 0.3, E: 1.2, well: 0, size: [2, 2] });
+        c.panel(cx, cz, { stay: true, flick: r() < 0.3, E: 1.2, well: 0, size: [2, 2] });
       }
     } else if (piece === 'stair') {
       const n = Math.floor((c.H - 2.2) / STEP + 1e-6), sw = r.int(3, 6);
@@ -498,10 +506,10 @@ ARCH.void = {
         const x = Math.round(cx + Math.cos((k / np) * 6.283) * rad), z = Math.round(cz + Math.sin((k / np) * 6.283) * rad);
         if (x > 3 && z > 3 && x < W - 4 && z < D - 4 && !c.anyKeep(x - 1, z - 1, x + 3, z + 3)) c.fillSolid(x, z, x + 2, z + 2);
       }
-      c.panel(cx, cz, { dead: false, E: 1.3, well: 0, size: [2, 2] });
+      c.panel(cx, cz, { stay: true, E: 1.3, well: 0, size: [2, 2] });
     }
     const nl = r.int(1, 2) * c.zd.bw * c.zd.bh;
-    for (let k = 0; k < nl; k++) c.panel(r.int(6, W - 6), r.int(6, D - 6), { dead: false, flick: r() < 0.25, E: 1.5, well: 0, size: [2, 2] });
+    for (let k = 0; k < nl; k++) c.panel(r.int(6, W - 6), r.int(6, D - 6), { stay: true, flick: r() < 0.25, E: 1.5, well: 0, size: [2, 2] });
     for (let k = 0; k < 6; k++) c.panel(r.int(6, W - 6), r.int(6, D - 6), { dead: true, well: 0, size: [2, 2] });
   },
 };
@@ -527,7 +535,7 @@ ARCH.pitroom = {
     }
     for (let z = 6; z < D - 3; z += 8) for (let x = 6; x < W - 3; x += 8) c.panel(x, z, { dead: true, well: 0, size: [2, 2] });
     const ang = r() * 6.283;
-    c.panel(px + 2 + Math.round(Math.cos(ang) * 7), pz + 2 + Math.round(Math.sin(ang) * 7), { dead: false, flick: true, E: 0.9, well: 0, size: [2, 2] });
+    c.panel(px + 2 + Math.round(Math.cos(ang) * 7), pz + 2 + Math.round(Math.sin(ang) * 7), { stay: true, flick: true, E: 0.9, well: 0, size: [2, 2] });
   },
 };
 
@@ -725,6 +733,12 @@ export class World {
     return zd;
   }
 
+  // the lights at a point (global cells): 0 out, 1 failing, 2 on
+  power(x, z) {
+    const v = vnoise(this.seed + 977, x / OUTAGE.size, z / OUTAGE.size);
+    return v < this.cfg.cuts ? 0 : v < this.cfg.cuts + OUTAGE.edge ? 1 : 2;
+  }
+
   // portal on the W (side 0) or N (side 1) edge of block (bi, bj) — pure function of the edge
   // (a level with `portal` decides every edge itself)
   portal(bi, bj, side) {
@@ -842,8 +856,14 @@ export class World {
         if (!up && c.F2 && c.F2[i] < 5000) decked = true;
       }
       if (!ok) continue;
-      const dead = l.dead === undefined ? r() < zd.deadP : l.dead;
-      const flick = !dead && (l.flick === undefined ? r() < zd.flickP : l.flick);
+      let dead = l.stay ? false : l.dead === undefined ? r() < zd.deadP : l.dead;
+      let flick = !dead && (l.flick === undefined ? r() < zd.flickP : l.flick);
+      if (!dead && !l.stay && !zd.isStart && !zd.isExit) {
+        const x = c.gx0 + l.x, z = c.gz0 + l.z, on = this.power(x, z);
+        if (on === 0) dead = true;
+        else if (on === 1 && frand(zd.seed, l.x, l.z, 978) < 0.5) flick = true;
+        if (dead) flick = false;
+      }
       const col = l.col === undefined ? zd.lightCol : l.col;
       const well = l.floor || decked ? 0 : l.well || 0;   // no light well through a deck
       for (let z = l.z; z < l.z + l.d; z++) for (let x = l.x; x < l.x + l.w; x++) {

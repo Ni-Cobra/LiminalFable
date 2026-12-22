@@ -478,6 +478,17 @@ export function buildChunk(world, bi, bj) {
     cW.set(wat.subarray(s, s + B), z * B); cM.set(collision.fm.subarray(s, s + B), z * B);
     if (blockTwo) { cF2.set(collision.F2.subarray(s, s + B), z * B); cC2.set(C2.subarray(s, s + B), z * B); cM2.set(collision.fm2.subarray(s, s + B), z * B); }
   }
+  // how bright each cell is (0..255 for 0..1; a flickering light counts for half): the camcorder's
+  // lamp comes on by it (lamp.js)
+  const glow = (k) => {
+    const [r, g, b, a] = fin[k], out = new Uint8Array(n);
+    for (let z = 0; z < B; z++) for (let x = 0; x < B; x++) {
+      const q = x + BM + (z + BM) * TW;
+      out[x + z * B] = Math.min(255, Math.round(255 * (.3 * r[q] + .5 * g[q] + .2 * b[q] + .5 * a[q])));
+    }
+    return out;
+  };
+  const lit = glow(0), lit2 = blockTwo ? glow(1) : null;
   const mine = lights.filter((l) => l.x >= bi * B && l.x < bi * B + B && l.z >= bj * B && l.z < bj * B + B);
   const lg = new Float32Array(mine.length * 4);
   mine.forEach((l, k) => { lg[k * 4] = l.x * CELL; lg[k * 4 + 1] = l.y; lg[k * 4 + 2] = l.z * CELL; lg[k * 4 + 3] = l.flick ? 1 : 0; });
@@ -488,11 +499,11 @@ export function buildChunk(world, bi, bj) {
     // Even with the extra wall strips, most blocks fit in short indices.
     index: nv < 65536 ? new Uint16Array(idx.a.subarray(0, idx.n)) : idx.done(),
     wpos: wpos.done(), wlight: wlig.done(), windex: widx.done(),
-    F: cF, C: cC, wat: cW, fm: cM, F2: cF2, C2: cC2, fm2: cM2, lights: lg,
+    F: cF, C: cC, wat: cW, fm: cM, F2: cF2, C2: cC2, fm2: cM2, lit, lit2, lights: lg,
     yMin: Math.max(yMin, -200), yMax,
     zone: { arch: zd.arch, H: world.getData(zd).H, base: zd.base, big: zd.bw * zd.bh, flood: zd.flood },
   };
-  out.transfer = [leaves.buffer, glass.buffer, out.direction.buffer, boxes.buffer, rods.buffer, out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, cF.buffer, cC.buffer, cW.buffer, cM.buffer, lg.buffer];
-  if (blockTwo) out.transfer.push(cF2.buffer, cC2.buffer, cM2.buffer);
+  out.transfer = [leaves.buffer, glass.buffer, out.direction.buffer, boxes.buffer, rods.buffer, out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, cF.buffer, cC.buffer, cW.buffer, cM.buffer, lit.buffer, lg.buffer];
+  if (blockTwo) out.transfer.push(cF2.buffer, cC2.buffer, cM2.buffer, lit2.buffer);
   return out;
 }

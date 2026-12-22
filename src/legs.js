@@ -3,6 +3,7 @@
 // Each foot has a world-space contact, an unloaded return and a landing.
 import { CELL } from './genlib.js';
 import { frand } from './rng.js';
+import { Doorway } from './doorway.js';
 import { Joint, bend, clamp, offset, point, unit, wrap } from './kinematics.js';
 
 const MASS = 74, G = 9.81, ANKLE = .082, THIGH = .476, SHIN = .464;
@@ -43,6 +44,7 @@ export class Legs {
     this.sag = new Joint();
     this.pelvis = point();
     this.bent = { x: 0, z: 0, share: 0, slowing: false };
+    this.doorway = new Doorway();
     this.salt = 0;   // set by the operator (handheld.js): its own steps
   }
 
@@ -53,6 +55,7 @@ export class Legs {
     this.sag.reset(0);
     this.ax = this.az = this.brace = this.sway = this.running = this.cut = this.lean = 0;
     this.swing = null;
+    this.doorway.reset();
     this.next = this.count = 0;
     this.support = 1;
     this.replant(p);
@@ -81,7 +84,13 @@ export class Legs {
     const s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
     const amount = Math.hypot(f,s);
     const c = Math.cos(p.yaw), sn = Math.sin(p.yaw), scale = speed / Math.max(1, amount);
-    const wx = (s*c - f*sn)*scale, wz = (-f*c - s*sn)*scale;
+    let wx = (s*c - f*sn)*scale, wz = (-f*c - s*sn)*scale;
+    // Headed for the wall beside a door, the feet find the door.
+    const turn = this.doorway.advance(dt, p, wx, wz);
+    if (turn) {
+      const ct = Math.cos(turn), st = Math.sin(turn), x = wx;
+      wx = x*ct - wz*st; wz = x*st + wz*ct;
+    }
     // The edge takes away velocity into the wall, even while the
     // swimmer is still reaching for it. Keep the intended direction.
     if (p.swimming) {

@@ -418,6 +418,13 @@ export class GameAudio {
     this.burst({ f: 390, f2: 160, a: .016, d: .3, peak: .12, delay: .39, send: .48 });
     this.burst({ type: 'bandpass', f: 610, f2: 1050, a: .08, d: .44, peak: .054, delay: .16 });
   }
+  // the light on the camcorder switching itself on or off: a small relay in the case, and the
+  // filament's faint ping as it heats
+  lamp(on) {
+    this.burst({ dest: this.master, type: 'bandpass', f: on ? 2900 : 2300, q: 1.7, a: .001, d: .014, peak: .16 });
+    this.burst({ dest: this.master, type: 'bandpass', f: 1150, q: 1.4, a: .001, d: .03, peak: .07, delay: .012 });
+    if (on) this.tone({ dest: this.master, f: 3400, f2: 3650, a: .02, d: .16, peak: .006, delay: .03 });
+  }
   pickUp({ lag, slip, slipAt }) {
     this.burst({ dest: this.master, type: 'bandpass', f: 1430, f2: 450, a: .03, d: .16, peak: .055 });
     // The second hand catches the weight. A slipping grip squeaks

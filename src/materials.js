@@ -74,6 +74,24 @@ const glowUniforms = () => ({
   uGlowCol: { value: new THREE.Vector3(6, 6, 6) }, uMilk: { value: 0 },
 });
 
+// The light on the camcorder (lamp.js): a warm, narrow beam from just over the lens, hot in the middle:
+// a pool of light in the middle of the frame, and barely a glimmer round it. It sits so close to the lens that what it
+// lights hides its own shadows. xyz: where it is, w: how bright; the way it points. The world adds
+// it to the baked light; the darkness the thing carries swallows it like any other.
+const LAMP = /* glsl */ `
+uniform vec4 uLamp; uniform vec3 uLampDir;
+vec3 lamp(vec3 p, vec3 n){
+  if (uLamp.w <= 0.) return vec3(0.);
+  vec3 l = uLamp.xyz - p;
+  float d = length(l); l /= max(d, .001);
+  float c = dot(-l, uLampDir);
+  float beam = smoothstep(.925, .975, c) * (.38 + .62 * smoothstep(.96, .998, c)) + .02 * smoothstep(.3, .9, c);
+  float fall = (1. - smoothstep(14., 32., d)) / (.9 + .2 * d * d);
+  return vec3(1., .85, .62) * (uLamp.w * beam * fall * (.12 + .88 * max(0., dot(n, l))));
+}
+`;
+const lampUniforms = () => ({ uLamp: { value: new THREE.Vector4() }, uLampDir: { value: new THREE.Vector3(0, 0, -1) } });
+
 const mirrorUniforms = () => ({
   uMirrors: { value: [null, null, null, null] },
   uPlanes: { value: new THREE.Vector4().setScalar(-10000) }, uMirrorPx: { value: new THREE.Vector2() },
@@ -152,7 +170,7 @@ export function makeWorldMaterial() {
       // the thing: the light dies around its body (xyz, w: how much) and under each of its feet
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
       uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
-      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(), ...waveUniforms(),
+      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(), ...waveUniforms(), ...lampUniforms(),
     },
     vertexShader: /* glsl */ `
       attribute vec4 aLight; attribute vec4 aInfo;
@@ -174,6 +192,7 @@ export function makeWorldMaterial() {
       ${DARK}
       ${FARFOG}
       ${GLOW}
+      ${LAMP}
       ${MIRROR}
       ${WAVES}
       void main(){
@@ -253,6 +272,8 @@ export function makeWorldMaterial() {
         float dist = length(vV);
         float ndv = clamp(dot(normal, V), 0., 1.);
         float lum = dot(light, vec3(0.3, 0.5, 0.2));
+        vec3 beam = lamp(vW, normal);
+        if (uDark.w > 0.0) beam *= dark(vW, true);
         vec3 fogc = uFogCol * (0.036 + min(lum, 1.3) * .65);
         vec3 col = alb * light * ao;
         if (sky) {
@@ -270,6 +291,9 @@ export function makeWorldMaterial() {
           vec3 H = normalize(L + V + vec3(.0001));
           float spec = pow(max(dot(H,normal), 0.), mix(68., 5., roughness));
           float fresnel = pow(1. - ndv, 4.);
+          // The lamp is at the eye: a polished surface faced squarely throws it straight back.
+          float glare = pow(1. - roughness, 2.) * pow(ndv, 60.);
+          col += beam * (alb * mix(1., ao, .5) + .3 * glare);
           float sheen = pow(1. - roughness, 2.);
           col += light * (.012 + .22 * sheen) * spec * strength * ao;
           col += fogc * (.035 + .26 * sheen) * fresnel * ao;
@@ -311,7 +335,7 @@ export function makeWaterMaterial() {
       uWaterTint: { value: new THREE.Vector3() },
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
       uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
-      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(), ...waveUniforms(),
+      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(), ...waveUniforms(), ...lampUniforms(),
     },
     vertexShader: /* glsl */ `
       attribute vec3 aLight;
@@ -336,6 +360,7 @@ export function makeWaterMaterial() {
       ${DARK}
       ${FARFOG}
       ${GLOW}
+      ${LAMP}
       ${MIRROR}
       ${WAVES}
       float hgt(vec2 p){ float t = uTime;
@@ -353,6 +378,7 @@ export function makeWaterMaterial() {
         float ndv = min(1., abs(dot(n, V)));
         float fres = 0.04 + 0.96 * pow(1.0 - ndv, 4.0);
         vec3 lit = vLight;
+        lit += .6 * lamp(vW, n);
         if (uDark.w > 0.0) lit *= dark(vW, false);
         float lum = dot(lit, vec3(0.3, 0.5, 0.2));
         vec3 fogc = uFogCol * (0.04 + min(lum, 1.3) * 0.75);
@@ -461,6 +487,7 @@ export function makeDetailMaterial(uniforms, curved, glass, leaf) {
       ${COMMON}
       ${DARK}
       ${FARFOG}
+      ${LAMP}
       void main(){
         vec3 V = cameraPosition - vW;
         float dist = length(V);
@@ -507,14 +534,17 @@ export function makeDetailMaterial(uniforms, curved, glass, leaf) {
         spec = (mat == 2. ? .157 : .028) * (.1 + strip*.72 + rim + spec*1.35);
         float shading = .59 + .25*N.y + .5*strength*max(0.,dot(N,L));
         float contact = mix(.46,1.,smoothstep(-.04,.55,vW.y - vIncident.w));
+        vec3 beam = lamp(vW, N);
+        if(uDark.w > 0.) beam *= dark(vW, true);
         vec3 col = light * (color * shading * (.91 + .14 * noise) + spec) * contact;
+        col += beam * (color * (.91 + .14 * noise) + (mat == 2. ? .12 : .02) * pow(max(dot(N,V),0.), 40.));
         if(mat == 4.) col = color * min(vec3(2.4), light * 3.9);
         float alpha = 1.;
         if(mat == 5.) {
           // A shallow reflection from the dirty inner face of a pane.
           float streak = vn(vec2(7.*(vW.x+vW.z),.74*vW.y));
           float band = smoothstep(.91,1.,sin(14.*R.y + 2.*R.x));
-          col = light * (color * (.39 + .81*streak) + .29*band + .42*rim);
+          col = light * (color * (.39 + .81*streak) + .29*band + .42*rim) + beam * (color * .5 * streak + .1);
           alpha = .085 + .48*rim + .069*streak;
         }
         vec3 haze = uFogCol * (.04 + .75 * min(1.3, dot(light,vec3(.3,.5,.2))));

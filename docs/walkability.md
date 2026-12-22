@@ -20,6 +20,10 @@ met at a pace that carries you onto it, or a drop with a bank at about the same 
 the push's reach (never by a way out); otherwise you walk, which routes never need more than.
 There, deep water is swum up while you move and sunk in when you let go.
 
+**Doors.** Routes do not depend on the help the operator's feet give in finding a doorway
+(`doorway.js`, see [camcorder.md](camcorder.md)). It only ever leads onto floor the body could walk
+to by itself, never over a drop.
+
 **Swimming** (`genlib.js`; the same rule in the test, `nav.js` and `player.js`). In water more
 than `SWIM` (1.3 m) deep over the floor, holding Space keeps you at the surface: a footprint
 stands on `support(F, wat)`, the floor or the water surface minus `SWIM`, so you float with your

@@ -287,7 +287,7 @@ function stairwell(U) {
   st.foot = roomAt(U, X(1), Y(-2)); st.top = roomAt(U, X(5), Y(-2));   // the rooms its foot and its top open into
   for (let u = 0; u < 3; u++) setCell(U, 0, X(u), fy, FL, FL + DOOR, STAIRM);
   for (let u = 4; u < 7; u++) setCell(U, 1, X(u), fy, UF, UF + DOOR, STAIRM);
-  U.lights.push({ x: Math.min(X(0), X(1)), y: Math.min(Y(10), Y(11)), wa: 2, wd: 2, s: 0, o: { E: 0.6, col: 3, dead: false, flick: false }, stair: true });
+  U.lights.push({ x: Math.min(X(0), X(1)), y: Math.min(Y(10), Y(11)), wa: 2, wd: 2, s: 0, o: { E: 0.6, col: 3, stay: true, flick: false }, stair: true });
   // lift doors on the wall beside the foot, facing the floor below (a door leaf starts on an even cell)
   let u0 = (U.o0 + Math.min(X(4), X(5))) & 1 ? 5 : 4;
   const fx = Math.min(X(u0), X(u0 + 1)), ry = Y(-2), bit = st.core ? 4 : 8;
@@ -423,7 +423,7 @@ function fitOut(r, U, S, o) {
       // its lights first (a piece of furniture stands clear of them): along a corridor, between
       // the columns of a big room, or one in the middle
       const w = R.x1 - R.x0, h = R.y1 - R.y0, on = r() < (route[s].has(q) ? 0.85 : kind === 'hall' ? 0.3 : 0.15);
-      const lamp = () => ({ E: 0.5, col: r() < 0.6 ? 0 : 3, dead: !on, flick: on && r() < 0.15 });
+      const lamp = () => ({ E: 0.5, col: r() < 0.6 ? 0 : 3, dead: !on, stay: on && route[s].has(q), flick: on && r() < 0.15 });
       const lit = [];
       if (kind === 'hall' && Math.max(w, h) >= 8) {
         const alongX = w >= h, n = alongX ? w : h, x0 = R.x0 + ((w - 2) >> 1), y0 = R.y0 + ((h - 2) >> 1);
@@ -885,7 +885,7 @@ function house(c, r, rd, lot, face, hedged, opt = {}) {
   const tv = lived && r() < 0.4 ? r.int(0, rooms.length - 1) : -1;
   rooms.forEach(([a0, b0, a1, b1], k) => {
     const on = lived && r() < 0.7;
-    S.lamp((a0 + a1 - 1) >> 1, (b0 + b1 - 1) >> 1, k === wakeRoom ? { E: 0.35, dead: false, flick: false, col: 0 } : k === tv ? { E: 0.5, dead: false, flick: true, col: 1 } : { E: 0.7, dead: !on, flick: false, col: 0 });
+    S.lamp((a0 + a1 - 1) >> 1, (b0 + b1 - 1) >> 1, k === wakeRoom ? { E: 0.35, stay: true, flick: false, col: 0 } : k === tv ? { E: 0.5, stay: true, flick: true, col: 1 } : { E: 0.7, dead: !on, flick: false, col: 0 });
   });
   if (gar) {
     const g0 = gar < 0 ? hu0 - 7 : hu0 + hw, gd = Math.min(11, hd);
@@ -965,7 +965,7 @@ ESTATE.close = {
     terrace(c, r, f.x0, f.z0, xa, cz - R, 1, seedT);       // west of the stub, facing it
     terrace(c, r, xb, f.z0, f.x1, cz - R, 0, seedT);       // east of it
     terrace(c, r, f.x0, zs, f.x1, f.z1, 3, seedT);         // the far side keeps to its own street
-    c.panel(cx, cz, { col: 2, E: 1.4, well: 0, dead: false, flick: r() < 0.3, size: [2, 2] });
+    c.panel(cx, cz, { col: 2, E: 1.4, well: 0, stay: true, flick: r() < 0.3, size: [2, 2] });
   },
 };
 
@@ -1108,11 +1108,11 @@ ESTATE.home = {
     for (let u = h.hu0 + 3; u < u1 - 3; u += 5) { win(u, v1); win(u + 1, v1); win(u + 2, v1); }          // the back
     for (const v of [h.hall + 3, h.hall + 4, h.hall + 5]) { win(h.hu0, v); win(u1, v); }
     for (const v of [h.hv0 + 3, h.hv0 + 4]) { win(h.hu0, v); win(u1, v); }
-    const warm = { E: 0.9, dead: false, flick: false, col: 0 };
+    const warm = { E: 0.9, stay: true, flick: false, col: 0 };
     S.lamp(h.hu0 + 3, h.hv0 + 3, warm); S.lamp(u1 - 4, h.hv0 + 3, warm);
     S.lamp(h.du, h.hv0 + 3, { ...warm, E: 0.6 });
     S.strip(h.du, h.hv0 - 1, { ...warm, E: 0.6 });
-    for (let u = h.hu0 + 3; u < u1 - 2; u += 5) for (const v of [h.hall + 2, h.hall + 6]) S.lamp(u, v, { E: 1.3, dead: false, flick: false, col: 3, emi: 7 });
+    for (let u = h.hu0 + 3; u < u1 - 2; u += 5) for (const v of [h.hall + 2, h.hall + 6]) S.lamp(u, v, { E: 1.3, stay: true, flick: false, col: 3, emi: 7 });
     for (let u = 0; u < LW; u++) { const [x, z] = P(u, LD - 1), i = c.i(x, z); c.single(x, z, lawn + 1.2, base + c.H); c.fm[i] = HEDGE; }
   },
 };

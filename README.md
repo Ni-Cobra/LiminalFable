@@ -33,8 +33,12 @@ Space held. You can stay underwater as long as you like. Hold Space to come back
 swim into a low edge and keep moving to climb out. You can keep Space held until
 you're on dry ground. Release it and press again to jump.
 
+Walk at the wall right beside a doorway and you will find the doorway. The camcorder's light comes
+on by itself in the dark.
+
 On a touch screen: hold the arrows at the bottom left of the picture to move, drag anywhere
-else to look, tap the top left to pause. You run unless you stop, jumps happen by themselves,
+else to look, tap the top left to pause, tap the fast-forward mark at the top right to go to the
+next level. You run unless you stop, jumps happen by themselves,
 and in deep water you swim up while you move (let go and you sink).
 
 Each level hides a rare way out. Listen for it. Pausing works, mostly. If you are caught, the

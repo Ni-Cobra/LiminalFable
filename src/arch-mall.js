@@ -351,7 +351,7 @@ function furnish(c, r, S) {
     case 'tech': {     // islands with screens glowing on them, in the dark
       shelves(1.8, METAL, GOODS, 0.5);
       grid(ax ? 5 : 3, ax ? 3 : 5, 3, 3, 0.9, DARK, METAL, (x, z) => {
-        if (r() < 0.8) c.light(x, z, ax ? 5 : 3, ax ? 3 : 5, { floor: true, well: 0, col: BLUE, E: 0.22, emi: 0.45, dead: false, flick: r() < 0.15 });
+        if (r() < 0.8) c.light(x, z, ax ? 5 : 3, ax ? 3 : 5, { floor: true, well: 0, col: BLUE, E: 0.22, emi: 0.45, stay: true, flick: r() < 0.15 });
       });
       lamps(7, 2, 2, 0.55);
       break;
@@ -642,8 +642,8 @@ function hallway(c, r, exit) {
       }
     }
     // the only lights on: the comb at the head and the balustrade tops beside it
-    for (const j of [1, 2]) { const [x, z] = XZ(e.u(0), e.vc + j); c.light(x, z, 1, 1, { floor: true, col: WHITE, E: 0.35, well: 0, dead: false, flick: false, emi: 2.4 }); }
-    for (let k = 1; k <= 4; k++) for (const j of [-1, 4]) { const [x, z] = XZ(e.u(k), e.vc + j); c.light(x, z, 1, 1, { floor: true, col: WHITE, E: 0.22, well: 0, dead: false, flick: false, emi: 1.2 }); }
+    for (const j of [1, 2]) { const [x, z] = XZ(e.u(0), e.vc + j); c.light(x, z, 1, 1, { floor: true, col: WHITE, E: 0.35, well: 0, stay: true, flick: false, emi: 2.4 }); }
+    for (let k = 1; k <= 4; k++) for (const j of [-1, 4]) { const [x, z] = XZ(e.u(k), e.vc + j); c.light(x, z, 1, 1, { floor: true, col: WHITE, E: 0.22, well: 0, stay: true, flick: false, emi: 1.2 }); }
   }
 
   // ---- pillars in two long rows, benches and planters down the middle (sparingly)

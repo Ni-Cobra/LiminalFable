@@ -118,7 +118,17 @@ escape. The shader breaks up the remaining foam into smaller streaks and patches
 
 ## Lighting and distance
 
-- Lighting is baked per block from fixtures within 13 m; there are no runtime lights. Brightness
+- **Power cuts** (`World.power`, `OUTAGE` in worldgen.js). A slow noise over the level (nodes 28 m
+  apart) puts whole stretches of lights out, with a flickering edge. `cuts` in `LEVELS` sets how much
+  of a level. It goes by where each light is, so the dark can begin in the middle of a hall, and it
+  only touches lights, so layouts do not depend on it. With the zones that were dark already, about
+  a third of the floor of each level is dark enough for the camcorder's lamp. Lights marked
+  `stay: true` are never dead: the ones an archetype is built round (pool lamps, the one tube in a
+  `void`, screens in a shop) and the lit way through a range of flats. The start and the exit zones
+  have no cuts, so the light still leads where it should.
+- Lighting is baked per block from fixtures within 13 m; the only runtime light is
+  the camcorder's lamp (`lamp.js`), which goes by the brightness per cell the bake sends along
+  (`lit`, `lit2`). Brightness
   is tuned by `GAIN`/`AMBIENT`/`BOUNCE` in chunkgen and `exposure` in `LOOK`. Level 0 is meant to
   be dingy, not bright.
 - A ceiling panel throws a soft central pool inside a broad spill. Within 3 m of a panel the upper
