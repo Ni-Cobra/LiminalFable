@@ -40,6 +40,19 @@ const NEAR = 0.08;                // no value is closer to nothing than this (or
 const mod = (a, n) => ((a % n) + n) % n;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
+// What has been worked out, by three whole numbers (of a cube, a block, a point: up to 32767 either way). No more
+// than about `most` of them: past that the third that came first goes. Everything in the gym asks for what is two or three
+// cubes round it, so a cache smaller than all that is in use at a time would do the same work many times over
+export class Cache extends Map {
+  constructor(most) { super(); this.most = most; }
+  put(key, v) {
+    if (this.size >= this.most) { let n = this.most / 3; for (const k of this.keys()) { this.delete(k); if (--n < 0) break; } }
+    this.set(key, v);
+    return v;
+  }
+}
+export const keyOf = (a, b, c) => a + 32768 + ((b + 32768) + (c + 32768) * 65536) * 65536;
+
 // smooth 3D value noise, -1..1
 function noise3(seed, x, y, z) {
   const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z);
@@ -64,6 +77,29 @@ function inside(P, x, y, z, least) {
     if (d < m) { m = d; if (m < least) return m; }
   }
   return m;
+}
+// at every point of a cube of N^3 with its low corner at (X0, Y0, Z0): the air inside the planes P goes into
+// its values V or, if `rock`, the rock inside them does
+function put(V, X0, Y0, Z0, P, rock) {
+  const n = P.length, h = (N - 1) * S / 2, mx = X0 + h, my = Y0 + h, mz = Z0 + h;
+  // most of these are nowhere near most cubes: is there a plane that all of it is behind? And the one that
+  // it is furthest behind settles most of the points that are left, so that is the one to try first
+  let least = 1e9, w = 0, low = 1e9;
+  for (let q = 0; q < V.length; q++) { const v = rock ? -V[q] : V[q]; if (v < least) least = v; }
+  for (let k = 0; k < n; k += 4) {
+    const d = P[k + 3] - P[k] * mx - P[k + 1] * my - P[k + 2] * mz;
+    if (d + h * (Math.abs(P[k]) + Math.abs(P[k + 1]) + Math.abs(P[k + 2])) < least - 1e-3) return;
+    if (d < low) { low = d; w = k; }
+  }
+  for (let c = 0, q = 0; c < N; c++) for (let b = 0; b < N; b++) for (let a = 0; a < N; a++, q++) {
+    const x = X0 + a * S, y = Y0 + b * S, z = Z0 + c * S, v = rock ? -V[q] : V[q];
+    let m = P[w + 3] - P[w] * x - P[w + 1] * y - P[w + 2] * z;
+    for (let k = 0; k < n && m > v; k += 4) {
+      const d = P[k + 3] - P[k] * x - P[k + 1] * y - P[k + 2] * z;
+      if (d < m) m = d;
+    }
+    if (m > v) V[q] = rock ? -m : m;
+  }
 }
 // n directions spread evenly over the sphere, turned at random and shaken a little
 function directions(r, n, shake) {
@@ -91,9 +127,10 @@ const NONE = Object.freeze([]);
 export class Rock {
   constructor(world) {
     this.world = world; this.seed = hash(world.seed, 401);
-    this.blocks = new Map(); this.raw = new Map(); this.talls = new Map(); this.plates = new Map(); this.cubes = new Map(); this.parts = new Map(); this.boxes = new Map(); this.doors = new Map();
-    this.lk = ''; this.lb = null;
-    this.stamp = 0;
+    this.blocks = new Cache(2500); this.raw = new Cache(4000); this.talls = new Cache(4000); this.parts = new Cache(12000);   // of cubes of 24 m
+    this.boxes = new Cache(20000); this.doors = new Cache(20000);   // of blocks of the floors
+    this.plates = new Cache(20000); this.cubes = new Cache(60000);
+    this.lk = NaN; this.lb = null;
   }
   // the floor of the level height y is on (worldgen.js `floor`)
   floorAt(y) { return Math.floor((y - FLOOR_LOW) / FLOOR); }
@@ -105,7 +142,7 @@ export class Rock {
   // null if it is all rock. (A zone has no walls of its own to the east and south: its neighbour there
   // is taken as high as it is)
   box(bi, bj, L = 0) {
-    const key = bi + ',' + bj + ',' + L;
+    const key = keyOf(bi, bj, L);
     let b = this.boxes.get(key);
     if (b !== undefined) return b;
     if (this.isRock(bi, bj, L)) b = null;
@@ -119,14 +156,13 @@ export class Rock {
       }
       b = [Math.floor((lo - 0.5) / S), Math.ceil((hi + 0.5) / S)];
     }
-    this.boxes.set(key, b);
-    return b;
+    return this.boxes.put(key, b);
   }
   taken(i, j, k) { const b = this.box(Math.floor(i / N), Math.floor(k / N), storey(j)); return !!b && j >= b[0] && j < b[1]; }
   // the doorways into the rooms of floor L round block (bi, bj) of gym: { side (0 W, 1 E, 2 N, 3 S), a, b (metres
   // along that side, from the world's origin), at (metres: where the wall is), y, h }
   mouths(bi, bj, L = 0) {
-    const key = bi + ',' + bj + ',' + L;
+    const key = keyOf(bi, bj, L);
     let m = this.doors.get(key);
     if (!m) {
       const w = this.world.floor(L);
@@ -134,7 +170,7 @@ export class Rock {
         const o = (p.side < 2 ? bj : bi) * SIDE + (p.a - p.blk * B) * CELL;
         return { side: p.side, a: o, b: o + p.w * CELL, at: (p.side < 2 ? bi + (p.side & 1) : bj + (p.side & 1)) * SIDE, y: p.nb.base, h: p.h };
       });
-      this.doors.set(key, m);
+      this.doors.put(key, m);
     }
     return m;
   }
@@ -157,13 +193,8 @@ export class Rock {
     return true;
   }
   part(I, J, K) {
-    const key = I + ',' + J + ',' + K;
-    let p = this.parts.get(key);
-    if (p) return p;
-    p = { hall: this._hall(I, J, K), solids: null };
-    if (this.parts.size > 6000) this.parts.clear();
-    this.parts.set(key, p);
-    return p;
+    const key = keyOf(I, J, K);
+    return this.parts.get(key) || this.parts.put(key, { hall: this._hall(I, J, K), solids: null });
   }
   _hall(I, J, K) {
     const r = makeRng(hash(this.seed + 5, I, J, K)), how = this.character(I, J, K);
@@ -240,14 +271,9 @@ export class Rock {
   // ---------------------------------------------------------------- the values
   // the N^3 points of cube (I, J, K) of 24 m, x fastest, then y, then z
   block(I, J, K) {
-    const key = I + ',' + J + ',' + K;
+    const key = keyOf(I, J, K);
     if (key === this.lk) return this.lb;
-    let v = this.blocks.get(key);
-    if (!v) {
-      v = this._shelved(I, J, K);
-      if (this.blocks.size > 2500) { let n = 800; for (const k of this.blocks.keys()) { this.blocks.delete(k); if (--n < 0) break; } }
-      this.blocks.set(key, v);
-    }
+    const v = this.blocks.get(key) || this.blocks.put(key, this._shelved(I, J, K));
     this.lk = key; this.lb = v;
     return v;
   }
@@ -263,9 +289,8 @@ export class Rock {
   // each of them, wherever there would be a long way down, a shelf stands in the air every PITCH metres,
   // tilted this way or that; those of the plates next to it are a third of that higher or lower, so there is
   // always a way past. They reach OVER metres over the edges of their plates: every vertical line meets
-  // one. How far (x, y, z) is from the nearest (negative: in it):
-  shelf(x, y, z) {
-    const { near, best } = this.around(x, z);
+  // one. How far (x, y, z) is from the nearest (negative: in it; { near, best }: `around` (x, z)):
+  shelf(x, y, z, { near, best }) {
     let v = 1e9;
     for (const p of near) {
       const [q, r, cx, cz, d] = p, out = p === best ? -9 : (d - best[4]) / (2 * Math.hypot(cx - best[2], cz - best[3])) - OVER;
@@ -288,6 +313,9 @@ export class Rock {
   level(V, I, J, K, land) {
     for (const air of [false, true]) for (const m of land) {
       if (m.y - 5 > (J + 1) * SIDE || m.y + 13 < J * SIDE) continue;
+      // (only the two cubes either side of the wall it is in come near it)
+      const across = m.side < 2 ? I : K, beside = m.side < 2 ? K : I, wall = Math.round(m.at / SIDE);
+      if (Math.floor((m.a + 0.01) / SIDE) !== beside || (across !== wall && across !== wall - 1)) continue;
       for (let c = 0, q = 0; c < N; c++) for (let b = 0; b < N; b++) for (let a = 0; a < N; a++, q++) {
         const x = I * SIDE + a * S, z = K * SIDE + c * S, y0 = J * SIDE + b * S - m.y;
         if (y0 < -4.6 || y0 >= 12) continue;
@@ -300,18 +328,12 @@ export class Rock {
   }
   // the values before the shelves
   block0(I, J, K) {
-    const key = I + ',' + J + ',' + K;
-    let v = this.raw.get(key);
-    if (!v) {
-      v = this._block(I, J, K);
-      if (this.raw.size > 1200) { let n = 400; for (const k of this.raw.keys()) { this.raw.delete(k); if (--n < 0) break; } }
-      this.raw.set(key, v);
-    }
-    return v;
+    const key = keyOf(I, J, K);
+    return this.raw.get(key) || this.raw.put(key, this._block(I, J, K));
   }
   // where in cube (I, J, K) the air goes on for DROP metres or more, up and down (a bit for every height)
   tall(I, J, K) {
-    const key = I + ',' + J + ',' + K;
+    const key = keyOf(I, J, K);
     let t = this.talls.get(key);
     if (t) return t;
     t = new Uint8Array(N * N);
@@ -329,9 +351,7 @@ export class Rock {
         if ((b - a + 1) * S >= DROP) t[i + k * N] |= 1 << (j - N);
       }
     }
-    if (this.talls.size > 4000) this.talls.clear();
-    this.talls.set(key, t);
-    return t;
+    return this.talls.put(key, t);
   }
   _shelved(I, J, K) {
     const V = this.block0(I, J, K).slice(), T = [];
@@ -341,10 +361,11 @@ export class Rock {
       // (or beside it: or there would be a way down between the two)
       let m = 0;
       for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) m |= tall(i + a, k + b);
+      const x = I * SIDE + i * S, z = K * SIDE + k * S, plates = m ? this.around(x, z) : null;
       if (m) for (let j = 0; j < N; j++) {
         const q = i + j * N + k * N * N;
         if (!(m >> j & 1) || V[q] <= 0) continue;
-        const d = this.shelf(I * SIDE + i * S, J * SIDE + j * S, K * SIDE + k * S);
+        const d = this.shelf(x, J * SIDE + j * S, z, plates);
         if (d < V[q]) V[q] = d;
       }
     }
@@ -353,23 +374,23 @@ export class Rock {
     return V;
   }
   // the values of a cube that somebody else has worked out (the worker, for the main thread)
-  know(I, J, K, V) { this.blocks.set(I + ',' + J + ',' + K, V); this.lk = ''; }
+  know(I, J, K, V) { this.blocks.put(keyOf(I, J, K), V); this.lk = NaN; }
   _block(I, J, K) {
     const V = new Float32Array(N * N * N).fill(-12), X0 = I * SIDE, Y0 = J * SIDE, Z0 = K * SIDE, mx = X0 + 10.5, my = Y0 + 10.5, mz = Z0 + 10.5, HALF = 18.2;
-    const each = (f) => { for (let c = 0, q = 0; c < N; c++) for (let b = 0; b < N; b++) for (let a = 0; a < N; a++, q++) f(q, X0 + a * S, Y0 + b * S, Z0 + c * S); };
     const rocks = [];
     let rough = 0;
     for (let c = K - 1; c <= K + 1; c++) for (let b = J - 1; b <= J + 1; b++) for (let a = I - 1; a <= I + 1; a++) {
       const h = this.part(a, b, c).hall;
       if (h.how === 3) rough++;
-      if (Math.hypot(h.c[0] - mx, h.c[1] - my, h.c[2] - mz) < h.reach + HALF + 4) each((q, x, y, z) => { const d = inside(h.P, x, y, z, V[q]); if (d > V[q]) V[q] = d; });
+      if (Math.hypot(h.c[0] - mx, h.c[1] - my, h.c[2] - mz) < h.reach + HALF + 4) put(V, X0, Y0, Z0, h.P, false);
     }
     for (let c = K - 2; c <= K + 2; c++) for (let b = J - 2; b <= J + 2; b++) for (let a = I - 2; a <= I + 2; a++) for (const s of this.solids(a, b, c)) if (Math.hypot(s.q[0] - mx, s.q[1] - my, s.q[2] - mz) < s.far + HALF) rocks.push(s);
-    for (const s of rocks) each((q, x, y, z) => { const d = inside(s.P, x, y, z, -V[q]); if (-d < V[q]) V[q] = -d; });
-    if (rough) each((q, x, y, z) => {
+    for (const s of rocks) put(V, X0, Y0, Z0, s.P, true);
+    if (rough) for (let q = 0; q < V.length; q++) {
+      const x = X0 + q % N * S, y = Y0 + ((q / N) | 0) % N * S, z = Z0 + ((q / N / N) | 0) * S;
       const m = clamp(-0.15 - noise3(this.seed + 1, (x / SIDE - 0.5) / 2.6, (y / SIDE - 0.5) / 2.2, (z / SIDE - 0.5) / 2.6), 0, 0.3) / 0.3;
       if (m > 0) V[q] += m * 2.4 * noise3(this.seed + 7, x / 8.5, y / 8.5, z / 8.5);
-    });
+    }
     // the beams, the tubes
     const segs = [], tubes = [], AX = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
     for (let c = K - 1; c <= K + 1; c++) for (let b = J - 1; b <= J + 1; b++) for (let a = I - 1; a <= I + 1; a++) AX.forEach(([x, y, z], d) => {
@@ -391,7 +412,7 @@ export class Rock {
       const a0 = lo(0, X0), a1 = hi(0, X0), b0 = lo(1, Y0), b1 = hi(1, Y0), c0 = lo(2, Z0), c1 = hi(2, Z0);
       for (let c = c0; c <= c1; c++) for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) f(a + b * N + c * N * N, X0 + a * S, Y0 + b * S, Z0 + c * S);
     };
-    for (const s of segs) if (close(s)) along(s, 8, (q, x, y, z) => { const w = toSegment(s, x, y, z); if (w < 8) V[q] = Math.min(V[q], w - BEAM - 1.6 * Math.max(0, noise3(this.seed + 8, x / 13, y / 13, z / 13))); });
+    for (const s of segs) if (close(s)) along(s, 8, (q, x, y, z) => { const w = toSegment(s, x, y, z); if (w < 8 && w - BEAM - 1.6 < V[q]) V[q] = Math.min(V[q], w - BEAM - 1.6 * Math.max(0, noise3(this.seed + 8, x / 13, y / 13, z / 13))); });
     for (const s of tubes) if (close(s)) along(s, TUBE + 12, (q, x, y, z) => { const w = TUBE - toSegment(s, x, y, z); if (w > V[q]) V[q] = w; });
     this.level(V, I, J, K, land);
     for (let q = 0; q < V.length; q++) if (Math.abs(V[q]) < NEAR) V[q] = V[q] < 0 ? -NEAR : NEAR;
@@ -420,20 +441,40 @@ export class Rock {
   // { n: unit normal into the air, v: [x, y, z, ...] a convex polygon, counter-clockwise seen from the air,
   //   held: whether it has holds on it, finish: texture layer, id }
   faces(i, j, k) {
-    const key = i + ',' + j + ',' + k;
+    const key = keyOf(i, j, k);
     let f = this.cubes.get(key);
     if (f) return f;
-    f = this._faces(i, j, k);
-    if (this.cubes.size > 60000) { let n = 20000; for (const c of this.cubes.keys()) { this.cubes.delete(c); if (--n < 0) break; } }
-    this.cubes.set(key, f);
-    return f;
+    const v = [0, 0, 0, 0, 0, 0, 0, 0];
+    for (let c = 0; c < 8; c++) v[c] = this.at(i + (c & 1), j + ((c >> 1) & 1), k + (c >> 2));
+    return this.cubes.put(key, this._faces(i, j, k, v));
   }
-  _faces(i, j, k) {
-    if (this.taken(i, j, k)) return NONE;
-    const v = [0, 1, 2, 3, 4, 5, 6, 7].map((c) => this.at(i + (c & 1), j + ((c >> 1) & 1), k + (c >> 2)));
+  // all the faces in cube (I, J, K) of 24 m, lattice cube by lattice cube (x fastest, then y, then z)
+  facesOf(I, J, K) {
+    const M = N + 1, V = new Float32Array(M * M * M), out = [], v = [0, 0, 0, 0, 0, 0, 0, 0];
+    for (let c = 0; c < 8; c++) {   // (its own points, and the first of the cubes after it)
+      const b = this.block(I + (c & 1), J + ((c >> 1) & 1), K + (c >> 2));
+      const x0 = c & 1 ? N : 0, y0 = c & 2 ? N : 0, z0 = c & 4 ? N : 0, nx = c & 1 ? 1 : N, ny = c & 2 ? 1 : N, nz = c & 4 ? 1 : N;
+      for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) V[x0 + x + (y0 + y) * M + (z0 + z) * M * M] = b[x + y * N + z * N * N];
+    }
+    let rooms = false;   // (is there any near enough for its outside walls to be here?)
+    for (let L = storey(J * N - 1); L <= storey(J * N + N) && !rooms; L++) for (let c = K - 1; c <= K + 1; c++) for (let a = I - 1; a <= I + 1; a++) {
+      const b = this.box(a, c, L);
+      if (b && b[0] <= J * N + N && b[1] >= J * N) rooms = true;
+    }
+    for (let k = 0; k < N; k++) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const o = i + j * M + k * M * M;
+      let air = 0;
+      for (let c = 0; c < 8; c++) if ((v[c] = V[o + (c & 1) + ((c >> 1) & 1) * M + (c >> 2) * M * M]) > 0) air++;
+      if (!air || (air === 8 && !rooms)) continue;
+      for (const f of this._faces(I * N + i, J * N + j, K * N + k, v, rooms)) out.push(f);
+    }
+    return out;
+  }
+  // (v: the values at its corners. rooms: could any of the cubes round it be taken?)
+  _faces(i, j, k, v, rooms = true) {
     let air = 0;
-    for (const x of v) if (x > 0) air++;
-    if (!air) return NONE;
+    for (let c = 0; c < 8; c++) if (v[c] > 0) air++;
+    if (!air || (rooms && this.taken(i, j, k))) return NONE;
     const out = [], id = hash(this.seed, i, j, k), pt = (c) => [(i + (c & 1)) * S, (j + ((c >> 1) & 1)) * S, (k + (c >> 2)) * S];
     // where the edge between two corners goes through the surface (always worked out from the lower of them, so
     // that every face that shares the edge gets the very same point)
@@ -444,8 +485,9 @@ export class Rock {
       out.push({ n, v: a, held, finish: this.finish(n, i, j, k), id: (id + Math.imul(t, 0x9e3779b1)) | 0 });
     };
     if (air < 8) for (let t = 0; t < 6; t++) {
-      const T = TETS[t], hi = T.filter((c) => v[c] > 0), lo = T.filter((c) => v[c] <= 0);
-      if (!hi.length || !lo.length) continue;
+      const T = TETS[t], full = (v[T[0]] > 0) + (v[T[1]] > 0) + (v[T[2]] > 0) + (v[7] > 0);
+      if (!full || full === 4) continue;
+      const hi = T.filter((c) => v[c] > 0), lo = T.filter((c) => v[c] <= 0);
       const g = [0, 0, 0];
       for (let s = 0; s < 3; s++) g[PATHS[t][s]] = v[T[s + 1]] - v[T[s]];
       const l = Math.hypot(g[0], g[1], g[2]), n = g.map((x) => x / l + 0);
@@ -453,7 +495,7 @@ export class Rock {
       put(n, wound(P, n), t);
     }
     // the outside of the rooms
-    for (let s = 0; s < 6; s++) {
+    if (rooms) for (let s = 0; s < 6; s++) {
       const [x, y, z] = SIX[s];
       if (!this.taken(i + x, j + y, k + z)) continue;
       const d = s >> 1, up = s & 1, e = d === 0 ? 1 : 0, f = d === 2 ? 1 : 2, base = up << d, n = [-x + 0, -y + 0, -z + 0];
@@ -492,12 +534,11 @@ export class Rock {
   // a number that is the same all over one shelf, and over whatever ground there is at its height in its plate:
   // so what you walk on changes where the level changes, and hardly anywhere else
   areaAt(x, y, z) {
-    const key = Math.round(x / S * 2) + ',' + Math.round(z / S * 2);
+    const key = keyOf(Math.round(x / S * 2), Math.round(z / S * 2), 0);
     let p = this.plates.get(key);
     if (!p) {
       const { best } = this.around(x, z);
-      if (this.plates.size > 20000) this.plates.clear();
-      this.plates.set(key, (p = [best[0], best[1], this.first(best[0], best[1])]));
+      p = this.plates.put(key, [best[0], best[1], this.first(best[0], best[1])]);
     }
     return frand(this.seed + 41, p[0], p[1], Math.round((y - p[2]) / PITCH));
   }

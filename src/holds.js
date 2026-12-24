@@ -94,7 +94,7 @@ export function tangents(n) {
   return { tv, tu: [tv[1] * n[2] - tv[2] * n[1], tv[2] * n[0] - tv[0] * n[2], tv[0] * n[1] - tv[1] * n[0]] };
 }
 export function faceHolds(seed, face) {
-  const { n, v } = face, { tu, tv } = tangents(n), m = v.length / 3, P = [];
+  const { n, v } = face, { tu, tv } = tangents(n), m = v.length / 3, P = [], E = [];
   let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
   const X = v[0], Y = v[1], Z = v[2];
   for (let i = 0; i < m; i++) {
@@ -102,12 +102,13 @@ export function faceHolds(seed, face) {
     P.push([a, b]);
     u0 = Math.min(u0, a); u1 = Math.max(u1, a); v0 = Math.min(v0, b); v1 = Math.max(v1, b);
   }
-  // clear of the edges (P is counter-clockwise, seen from in front)
+  // clear of the edges (P is counter-clockwise, seen from in front; E: from where, which way and how far each goes)
+  for (let i = 0; i < m; i++) {
+    const [ax, ay] = P[i], [bx, by] = P[(i + 1) % m], ex = bx - ax, ey = by - ay, l = Math.hypot(ex, ey);
+    if (l > 1e-6) E.push(ax, ay, ex, ey, l);
+  }
   const inside = (a, b) => {
-    for (let i = 0; i < m; i++) {
-      const [ax, ay] = P[i], [bx, by] = P[(i + 1) % m], ex = bx - ax, ey = by - ay, l = Math.hypot(ex, ey);
-      if (l > 1e-6 && ((b - ay) * ex - (a - ax) * ey) / l < EDGE) return false;
-    }
+    for (let i = 0; i < E.length; i += 5) if (((b - E[i + 1]) * E[i + 2] - (a - E[i]) * E[i + 3]) / E[i + 4] < EDGE) return false;
     return true;
   };
   const out = [], s = hash(seed, face.id, 5051);

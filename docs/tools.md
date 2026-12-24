@@ -24,7 +24,14 @@ node test/climb.test.mjs [n] [seeds] [minutes]          # climbing: made-up shap
 node test/assist.test.mjs                               # finding doors, the camcorder's lamp, the fast-forward mark
 node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels]   # simulated encounters
 VERBOSE=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 4 0  # ... one line per encounter
+node --import ./test/lib/three-loader.mjs test/bench.mjs [levels] [seeds]      # how long the world takes to come (not a test)
 ```
+
+`test/bench.mjs` runs the game's own `Chunks` with its workers as threads of Node, without a screen: the time until a level
+can be entered and until all of it is there, processor time, what each arrival and each `update` cost the main thread, and how near
+the edge of the loaded world comes to somebody running. The upload to the GPU is not in it, and wall times move by a third with whatever else the
+machine is doing, so compare two versions one after the other, more than once. A change that is only meant to be faster must
+leave every array of every block byte for byte the same: hash them before and after.
 
 Debug tools (`src/devtools.js`, only when the server runs with `--debug`, which sets
 `window.__DEVTOOLS` in the page): **M** draws the creature (body and every leg bone) and the exits

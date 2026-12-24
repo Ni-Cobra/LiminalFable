@@ -7,7 +7,7 @@
 //   4. the air over every cell, as heights: floor, ceiling, floor, ceiling ... (chunks.js)
 // Pure (no three.js, no DOM).
 import { B, CELL } from './genlib.js';
-import { S, N, SIDE } from './rock.js';
+import { S, N, SIDE, Cache, keyOf } from './rock.js';
 import { faceHolds, tangents } from './holds.js';
 import { batch } from './details.js';
 import { loose, compose, rotation } from './props.js';
@@ -61,17 +61,15 @@ class Around {
 }
 
 export class RockMesher {
-  constructor(world) { this.world = world; this.rock = world.rock; this.lampsOf = new Map(); this.grids = new Map(); this.arounds = new Map(); }
+  constructor(world) { this.world = world; this.rock = world.rock; this.lampsOf = new Cache(4000); this.grids = new Cache(1500); this.arounds = new Cache(60); }
   around(I, J, K) {
-    const key = I + ',' + J + ',' + K;
-    let a = this.arounds.get(key);
-    if (!a) { a = new Around(this.rock, I, J, K); if (this.arounds.size > 60) this.arounds.delete(this.arounds.keys().next().value); this.arounds.set(key, a); }
-    return a;
+    const key = keyOf(I, J, K);
+    return this.arounds.get(key) || this.arounds.put(key, new Around(this.rock, I, J, K));
   }
   // The lamps of a cube: square floodlights flat against whatever leans over the air, or stands up in it.
   // Each: { x, y, z (the middle of it), n, tu, tv, w, h, pow, col, dead, flick }
   lamps(I, J, K) {
-    const key = I + ',' + J + ',' + K;
+    const key = keyOf(I, J, K);
     let out = this.lampsOf.get(key);
     if (out) return out;
     out = [];
@@ -79,7 +77,7 @@ export class RockMesher {
     // most places are evenly lit, some are failing, in some the lamps are all one colour
     const mood = frand(rock.seed + 12, I >> 1, J >> 1, K >> 1), all = r() < .7 ? 0 : r.pick([1, 2]);
     const find = [];
-    for (let k = K * N; k < K * N + N; k++) for (let j = J * N; j < J * N + N; j++) for (let i = I * N; i < I * N + N; i++) for (const f of rock.faces(i, j, k)) {
+    for (const f of rock.facesOf(I, J, K)) {
       if (f.n[1] > .25) continue;
       const m = f.v.length / 3;
       let x = 0, y = 0, z = 0;
@@ -112,20 +110,26 @@ export class RockMesher {
       const x = m.side < 2 ? m.at + sg * .1 : t, z = m.side < 2 ? t : m.at + sg * .1, n = m.side < 2 ? [sg, 0, 0] : [0, 0, sg];
       out.push({ x, y, z, n, ...tangents(n), w: 1.1, h: .3, pow: 11, col: cols[1], dead: false, flick: false });
     }
-    if (this.lampsOf.size > 1500) this.lampsOf.clear();
-    this.lampsOf.set(key, out);
-    return out;
+    return this.lampsOf.put(key, out);
   }
   // power cuts, as in the rooms: -1 out, 0 failing, 1 on
   power(x, y, z) {
     const s = this.rock.seed + 14, a = vnoise(s, x / 31, (y * .8 + z) / 31), b = vnoise(s + 1, (y * 1.1 - z) / 31, x / 47), v = (a + b) / 2;
     return v < .2 ? -1 : v < .22 ? 0 : 1;
   }
-  // every working lamp that could light cube (I, J, K)
-  near(I, J, K) {
-    const out = [];
-    for (let c = K - 1; c <= K + 1; c++) for (let b = J - 1; b <= J + 1; b++) for (let a = I - 1; a <= I + 1; a++) for (const l of this.lamps(a, b, c)) if (!l.dead) out.push(l);
+  // every working lamp of the cubes round (I, J, K) that gives some point of it as much as `least`
+  near(I, J, K, least) {
+    const out = [], off = (v, n) => Math.max(0, n * SIDE - v, v - (n + 1) * SIDE);
+    for (let c = K - 1; c <= K + 1; c++) for (let b = J - 1; b <= J + 1; b++) for (let a = I - 1; a <= I + 1; a++) for (const l of this.lamps(a, b, c)) {
+      if (!l.dead && Math.hypot(off(l.x, I), off(l.y, J), off(l.z, K)) < RockMesher.reach(l, least)) out.push(l);
+    }
     return out;
+  }
+  // how far lamp l goes before it gives nothing `least` or brighter, even straight ahead (`falls`)
+  static reach(l, least) {
+    let d = 0;
+    while (d < REACH && l.pow * GAIN * (1 - (d / REACH) ** 2) ** 2 / (d * d + 9) >= least) d += .5;
+    return d + .1;
   }
   // what lamp l gives a point d metres away in direction (dx, dy, dz) from it, if nothing is in the way
   static falls(l, dx, dy, dz, d) {
@@ -136,7 +140,7 @@ export class RockMesher {
   }
   // the light in the air at the points of the lattice in one cube: r, g, b, flickering, N^3 each
   grid(I, J, K) {
-    const key = I + ',' + J + ',' + K;
+    const key = keyOf(I, J, K);
     let g = this.grids.get(key);
     if (g) return g;
     g = new Float32Array(N * N * N * 4);
@@ -144,22 +148,20 @@ export class RockMesher {
     let any = false;
     for (let q = 0; q < V.length; q++) if (V[q] > 0) { any = true; break; }
     if (any) {
-      const A = this.around(I, J, K), L = this.near(I, J, K);
+      const A = this.around(I, J, K), L = this.near(I, J, K, .015), far = L.map((l) => RockMesher.reach(l, .015) ** 2);
       for (let c = 0, q = 0; c < N; c++) for (let b = 0; b < N; b++) for (let a = 0; a < N; a++, q++) {
         if (V[q] < .1) continue;
         const x = X0 + a * S, y = Y0 + b * S, z = Z0 + c * S;
-        for (const l of L) {
-          const dx = x - l.x, dy = y - l.y, dz = z - l.z, d2 = dx * dx + dy * dy + dz * dz;
-          if (d2 > REACH * REACH) continue;
+        for (let h = 0; h < L.length; h++) {
+          const l = L[h], dx = x - l.x, dy = y - l.y, dz = z - l.z, d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > far[h]) continue;
           const d = Math.sqrt(d2) + .01, e = RockMesher.falls(l, dx, dy, dz, d);
           if (e < .015 || !A.sees(x, y, z, l, d)) continue;
           if (l.flick) g[q * 4 + 3] += e; else { g[q * 4] += e * l.col[0]; g[q * 4 + 1] += e * l.col[1]; g[q * 4 + 2] += e * l.col[2]; }
         }
       }
     }
-    if (this.grids.size > 400) { let n = 120; for (const k of this.grids.keys()) { this.grids.delete(k); if (--n < 0) break; } }
-    this.grids.set(key, g);
-    return g;
+    return this.grids.put(key, g);
   }
   // ... and spread through the air round it: (N + 3)^3 points from one before the cube's low corner
   spread(I, J, K) {
@@ -203,13 +205,12 @@ export class RockMesher {
   }
 
   build(I, J, K) {
-    const { rock, world } = this, all = [], X0 = I * SIDE, Y0 = J * SIDE, Z0 = K * SIDE;
-    for (let k = K * N; k < K * N + N; k++) for (let j = J * N; j < J * N + N; j++) for (let i = I * N; i < I * N + N; i++) for (const f of rock.faces(i, j, k)) all.push(f);
+    const { rock, world } = this, all = rock.facesOf(I, J, K), X0 = I * SIDE, Y0 = J * SIDE, Z0 = K * SIDE;
     const V = rock.block(I, J, K);
     let air = all.length > 0;
     for (let q = 0; q < V.length && !air; q++) air = V[q] > 0 && !rock.taken(I * N + q % N, J * N + ((q / N) | 0) % N, K * N + ((q / N / N) | 0));
     if (!air) return { type: 'rock', I, J, K, empty: true, values: V.slice(), transfer: [] };
-    const A = this.around(I, J, K), L = this.near(I, J, K), soft = this.spread(I, J, K);
+    const A = this.around(I, J, K), L = this.near(I, J, K, .012), far = L.map((l) => RockMesher.reach(l, .012) ** 2), soft = this.spread(I, J, K);
     // ---- the light where faces meet (the same for all of them but for the way they face)
     const seen = new Map();
     const lit = (x, y, z) => {
@@ -217,9 +218,9 @@ export class RockMesher {
       let s = seen.get(key);
       if (s) return s;
       s = { l: [], b: soft(x, y, z).slice() };
-      for (const l of L) {
-        const dx = x - l.x, dy = y - l.y, dz = z - l.z, d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 > REACH * REACH) continue;
+      for (let h = 0; h < L.length; h++) {
+        const l = L[h], dx = x - l.x, dy = y - l.y, dz = z - l.z, d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > far[h]) continue;
         const d = Math.sqrt(d2) + .01, e = RockMesher.falls(l, dx, dy, dz, d);
         if (e > .012 && A.sees(x, y, z, l, d)) s.l.push([l, e, -dx / d, -dy / d, -dz / d, d]);
       }

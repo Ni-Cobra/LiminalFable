@@ -42,6 +42,8 @@ are boxes taken out of it (`rock.box(bi, bj, L)`), open only at their doorways (
 - A face is level enough to walk on (`WALK_NY`) or it has holds. There is no third kind.
 - `rockmesh.js` lights and meshes it by cubes of 24 m, which `chunks.js` streams in all three directions: cubes within 88 m, the rooms of other floors
   within 60 m, dropped 14 m further out.
+- Every cube asks for the light, the lamps and the values two or three cubes round it, so nearly all the time goes into what neighbours share. The
+  caches (`Cache` in rock.js) must hold all that everything within 88 m needs at once: smaller ones still give the right answer, many times slower.
 - `air.js` gives the open air of the gym and the rooms as cells with many spaces (up to `STOREYS`, 12), to the nearest half metre, for the creature and its
   routes. For the faces themselves ask `rock.js`.
 

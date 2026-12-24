@@ -200,6 +200,7 @@ const beginning = (how) => (DEBUG ? params.get('opening') : how);
 async function loadLevel(level, view = null, tape = null) {
   water.reset();
   state.loading = true; state.level = level;
+  const start = chunks.setLevel(level, SEED);   // (first: the workers begin on it while the textures are painted here)
   for (let k = 0; k < texs.length; k++) if (k !== level && texs[k]) { texs[k].dispose(); texs[k] = null; }   // there is no going back
   if (!texs[level]) texs[level] = buildTextureArray(level, renderer);
   applyLook(level, worldMat, waterMat, texs[level]);
@@ -211,7 +212,6 @@ async function loadLevel(level, view = null, tape = null) {
   exitCache.clear();
   audio.setLevel(level);
   voice.hush(); monster.reset(level); player.boost = 1; lamp.reset();
-  const start = await chunks.setLevel(level, SEED);
   const near = chunks.instances.near = tape ? { x: start.x, y: start.y, z: start.z, r: 1.2, parts: [] } : null;
   if (DEBUG && params.has('x')) { start.x = +params.get('x'); start.z = +params.get('z'); start.y = +(params.get('y') ?? start.y); start.falling = true; }
   if (DEBUG && params.has('yaw')) start.yaw = +params.get('yaw');

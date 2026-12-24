@@ -9,8 +9,6 @@ import { B, CELL, LAYER, DOOR_H, NOWATER } from './genlib.js';
 import { fitOut, panelInset } from './details.js';
 import { hash } from './rng.js';
 
-const ROOMS = 4;   // the most spaces over one another in a room (`layers` in LEVELS)
-
 const PAD = 36;   // context cells around the block
 const BM = 8;     // bounce margin (= diffusion iterations)
 const LR = 27;    // light reach in cells
@@ -18,13 +16,24 @@ const AMBIENT = [[0.016, 0.014, 0.009], [0.022, 0.03, 0.034], [0.015, 0.014, 0.0
 const BOUNCE = [0.39, 0.5, 0.42, 0.44, 0.34];
 const GAIN = [0.38, 0.365, 0.305, 0.36, 0.56];     // overall fixture output per level
 
+// A list of numbers that grows. The mesher's own are kept from one block to the next (`BUFS`), and only
+// what is in them is copied out: they grow to the size of the biggest block and stay there
 class Buf {
   constructor(n, T = Float32Array) { this.a = new T(n); this.n = 0; this.T = T; }
+  empty() { this.n = 0; return this; }
   need(k) {
     if (this.n + k > this.a.length) { const b = new this.T(Math.max(this.a.length * 2, this.n + k)); b.set(this.a); this.a = b; }
   }
   done() { return this.a.slice(0, this.n); }
 }
+
+const BUFS = {
+  pos: new Buf(60000), lig: new Buf(80000), inf: new Buf(80000), idx: new Buf(40000, Uint32Array), direction: new Buf(60000, Int8Array),
+  wpos: new Buf(3000), wlig: new Buf(3000), widx: new Buf(1500, Uint32Array),
+};
+// s / n for the samples along a ray of n steps
+const FRACTIONS = [];
+const fractions = (n) => FRACTIONS[n] || (FRACTIONS[n] = Float64Array.from({ length: n }, (_, s) => s / n));
 
 // Coarse silhouettes for parts well above a plinth, and the empty air above
 // a swivel seat. Only the intervening ray samples see these heights.
@@ -83,6 +92,7 @@ export function buildChunk(world, bi, bj) {
     const ax0 = Math.max(T0, Math.floor(lx - LR)), ax1 = Math.min(T0 + TW - 1, Math.ceil(lx + LR));
     const az0 = Math.max(T0, Math.floor(lz - LR)), az1 = Math.min(T0 + TW - 1, Math.ceil(lz + LR));
     const sy = l.omni ? l.y : l.y - 0.12;
+    let last = 0;   // where along the ray to the last cell something was in the way: probably still is
     for (let tz = az0; tz <= az1; tz++) for (let tx = ax0; tx <= ax1; tx++) {
       const i = tx + tz * RW;
       if (F[i] > 5000) continue;
@@ -112,18 +122,20 @@ export function buildChunk(world, bi, bj) {
         E *= wnd * wnd;
         if (E < 0.004) continue;
         let vis = true;
-        for (let s = 1; s < steps; s++) {
-          const t = s / steps;
-          const j = Math.floor(lx + dx * t) + Math.floor(lz + dz * t) * RW;
+        // (any sample that is blocked will do, so begin with the likeliest and then take the rest in order)
+        const T = fractions(steps), guess = Math.floor(last * steps);
+        for (let n = guess ? 0 : 1; n < steps; n++) {
+          const t = T[n || guess];
+          const j = ((lx + dx * t) | 0) + ((lz + dz * t) | 0) * RW;
           const fj = j === i ? F[j] : cast[j];
-          if (fj > 5000) { vis = false; break; }
+          if (fj > 5000) { vis = false; last = t; break; }
           if (l.omni && !two) continue;
           const y = sy + (ty - sy) * t;
           if (y <= C[j] && (l.omni || y >= fj - 0.02)) continue;
           let q = 1;
           while (q < NL && !(y >= LF[q][j] - 0.02 && y <= LC[q][j])) q++;
           if (q < NL) continue;
-          vis = false; break;
+          vis = false; last = t; break;
         }
         if (!vis) continue;
         E *= GAIN[lv];
@@ -142,80 +154,40 @@ export function buildChunk(world, bi, bj) {
       }
     }
   }
-  // ---------------- bounce: diffuse the direct light through open cells
-  const open = [];
-  for (let k = 0; k < NL; k++) {
-    const o = new Uint8Array(TN), Fk = LF[k];
-    for (let z = 0; z < TW; z++) for (let x = 0; x < TW; x++) o[x + z * TW] = Fk[x + T0 + (z + T0) * RW] < 5000 ? 1 : 0;
-    open.push(o);
+  // ---------------- bounce: diffuse the direct light through open cells. All the open spaces in one
+  // list, storey by storey (space k of cell c is number c + k * TN), each with the ones next door
+  // that light spreads to: on a level with storeys those it overlaps in height
+  const open = new Int32Array(TN * NL), from = new Int32Array(TN * NL + 1), next = new Int32Array(TN * NL * 4 * NL);
+  let count = 0, links = 0;
+  for (let k = 0; k < NL; k++) for (let z = 0; z < TW; z++) for (let x = 0; x < TW; x++) {
+    const ri = x + T0 + (z + T0) * RW;
+    if (LF[k][ri] >= 5000) continue;
+    const c = x + z * TW;
+    open[count] = c + k * TN; from[count++] = links;
+    for (let d = 0; d < 4; d++) {
+      if (d === 0 ? x === 0 : d === 1 ? x === TW - 1 : d === 2 ? z === 0 : z === TW - 1) continue;
+      const nc = c + (d === 0 ? -1 : d === 1 ? 1 : d === 2 ? -TW : TW), rj = ri + (d === 0 ? -1 : d === 1 ? 1 : d === 2 ? -RW : RW);
+      for (let q = 0; q < NL; q++) if (LF[q][rj] < 5000 && (!two || Math.min(LC[k][ri], LC[q][rj]) - Math.max(LF[k][ri], LF[q][rj]) >= 0.5)) next[links++] = nc + q * TN;
+    }
   }
+  from[count] = links;
   const amb = AMBIENT[lv], bk = BOUNCE[lv];
-  const fin = [];
-  for (let k = 0; k < NL; k++) fin.push([]);
-  if (!two) {
-    const op = open[0];
-    for (let ch = 0; ch < 4; ch++) {
-      let a = Float32Array.from(L[0][ch]), b = new Float32Array(TN);
-      for (let it = 0; it < BM; it++) {
-        for (let z = 0; z < TW; z++) for (let x = 0; x < TW; x++) {
-          const k = x + z * TW;
-          if (!op[k]) { b[k] = 0; continue; }
-          let s = a[k] * 2, n = 2;
-          if (x > 0 && op[k - 1]) { s += a[k - 1]; n++; }
-          if (x < TW - 1 && op[k + 1]) { s += a[k + 1]; n++; }
-          if (z > 0 && op[k - TW]) { s += a[k - TW]; n++; }
-          if (z < TW - 1 && op[k + TW]) { s += a[k + TW]; n++; }
-          b[k] = s / n;
-        }
-        const t = a; a = b; b = t;
+  const fin = L.map(() => []);
+  for (let ch = 0; ch < 4; ch++) {
+    const direct = new Float32Array(TN * NL), o = new Float32Array(TN * NL);
+    L.forEach((l, k) => direct.set(l[ch], k * TN));
+    let a = direct, b = new Float32Array(TN * NL), spare = new Float32Array(TN * NL);
+    if (direct.some((v) => v > 0)) for (let it = 0; it < BM; it++) {
+      for (let e = 0; e < count; e++) {
+        const i = open[e], q0 = from[e], q1 = from[e + 1];
+        let v = a[i] * 2;
+        for (let q = q0; q < q1; q++) v += a[next[q]];
+        b[i] = v / (2 + q1 - q0);
       }
-      const d = L[0][ch], o = new Float32Array(TN);
-      for (let k = 0; k < TN; k++) o[k] = op[k] ? d[k] * 0.85 + a[k] * bk + (ch < 3 ? amb[ch] : 0) : 0;
-      fin[0].push(o);
+      const t = it ? a : spare; a = b; b = t;
     }
-  } else {
-    // storeys: light spreads between any two neighbouring spaces that overlap in height
-    // (conn: for each side of a space, which of the spaces next door it opens onto)
-    const OFF = [-1, 1, -TW, TW];
-    const conn = new Uint16Array(TN * NL);
-    for (let z = 0; z < TW; z++) for (let x = 0; x < TW; x++) {
-      const k = x + z * TW, ri = x + T0 + (z + T0) * RW;
-      for (let la = 0; la < NL; la++) {
-        if (!open[la][k]) continue;
-        const fa = LF[la][ri], ca = LC[la][ri];
-        let m = 0;
-        for (let d = 0; d < 4; d++) {
-          if ((d === 0 && x === 0) || (d === 1 && x === TW - 1) || (d === 2 && z === 0) || (d === 3 && z === TW - 1)) continue;
-          const nk = k + OFF[d], rj = ri + (d < 2 ? OFF[d] : d === 2 ? -RW : RW);
-          for (let lb = 0; lb < NL; lb++) {
-            if (!open[lb][nk]) continue;
-            if (Math.min(ca, LC[lb][rj]) - Math.max(fa, LF[lb][rj]) >= 0.5) m |= 1 << (d * ROOMS + lb);
-          }
-        }
-        conn[k * NL + la] = m;
-      }
-    }
-    for (let ch = 0; ch < 4; ch++) {
-      let a = L.map((l) => Float32Array.from(l[ch])), b = L.map(() => new Float32Array(TN));
-      for (let it = 0; it < BM; it++) {
-        for (let k = 0; k < TN; k++) for (let la = 0; la < NL; la++) {
-          if (!open[la][k]) { b[la][k] = 0; continue; }
-          let s = a[la][k] * 2, n = 2;
-          const m = conn[k * NL + la];
-          if (m) for (let d = 0; d < 4; d++) {
-            const nk = k + OFF[d];
-            for (let q = (m >> (d * ROOMS)) & 15, lb = 0; q; q >>= 1, lb++) if (q & 1) { s += a[lb][nk]; n++; }
-          }
-          b[la][k] = s / n;
-        }
-        const t = a; a = b; b = t;
-      }
-      for (let la = 0; la < NL; la++) {
-        const d = L[la][ch], o = new Float32Array(TN), op = open[la], al = a[la];
-        for (let k = 0; k < TN; k++) o[k] = op[k] ? d[k] * 0.85 + al[k] * bk + (ch < 3 ? amb[ch] : 0) : 0;
-        fin[la].push(o);
-      }
-    }
+    for (let e = 0; e < count; e++) { const i = open[e]; o[i] = direct[i] * 0.85 + a[i] * bk + (ch < 3 ? amb[ch] : 0); }
+    for (let k = 0; k < NL; k++) fin[k].push(o.subarray(k * TN, (k + 1) * TN));
   }
   // Keep the original plinths for collisions. Render real furniture in their place.
   const collision = all.map((d) => ({ F: d.F.slice(), fm: d.fm.slice() }));
@@ -228,19 +200,33 @@ export function buildChunk(world, bi, bj) {
   const { boxes, rods, glass, leaves, holds, balls, counts } = fitOut(world, reg, bi, bj, lighting);
 
   // ---------------- light at a grid vertex, seen from height y: the average of the spaces around
-  // the vertex that contain y (so a floor is not lit by the room above or below it)
-  const cl = new Float32Array(20);   // 4 corners x (r, g, b, flicker, occlusion)
-  const angles = new Float32Array(12), underProp = new Float32Array(4), upper = new Float32Array(16);
+  // the vertex that contain y (so a floor is not lit by the room above or below it). Which of them
+  // do is all it depends on, so it is kept for each vertex: the four cells round it, their floors, walls
+  // and ceilings mostly ask for the same
+  const VW = B + 1, VN = VW * VW;
+  const round = new Int32Array(VN).fill(-1);   // which spaces those were
+  const cl = new Float32Array(VN * 5);         // r, g, b, flicker, occlusion
+  const angles = new Float32Array(VN * 3), underProp = new Float32Array(VN), upper = new Float32Array(VN * 4);
+  const at = [0, 0, 0, 0];                     // the vertices of the cell in hand
   const AOT = [1, .83, .59, .42, .33];
   const corner = (ci, vx, vz, y) => {
-    let covered = 0, n = 0, r = 0, g = 0, b = 0, fl = 0, dx = 0, dy = 0, dz = 0, sum = .002;
-    let sr = 0, sg = 0, sb = 0, sf = 0;
-    for (let oz = -1; oz <= 0; oz++) for (let ox = -1; ox <= 0; ox++) {
-      const tx = vx + ox + BM, tz = vz + oz + BM, ri = tx + T0 + (tz + T0) * RW;
+    const v = at[ci] = vx + vz * VW, r0 = vx - 1 + PAD + (vz - 1 + PAD) * RW;
+    let spaces = 0;
+    for (let e = 0; e < 4; e++) {
+      const ri = r0 + (e & 1) + (e >> 1) * RW;
       let la = 0;
       while (la < NL && !(LF[la][ri] < 5000 && y >= LF[la][ri] && y <= LC[la][ri])) la++;
+      spaces |= la << (e * 4);
+    }
+    if (round[v] === spaces) return;
+    round[v] = spaces;
+    let covered = 0, n = 0, r = 0, g = 0, b = 0, fl = 0, dx = 0, dy = 0, dz = 0, sum = .002;
+    let sr = 0, sg = 0, sb = 0, sf = 0;
+    for (let e = 0; e < 4; e++) {
+      const la = (spaces >> (e * 4)) & 15;
       if (la === NL) continue;
-      const f = fin[la], k = tx + tz * TW;
+      const ox = (e & 1) - 1, oz = (e >> 1) - 1, ri = r0 + (e & 1) + (e >> 1) * RW;
+      const f = fin[la], k = vx + ox + BM + (vz + oz + BM) * TW;
       const m = moment[la], u = k * 4;
       if (collision[la].F[ri] > LF[la][ri] + .1) {
         // Contact is strongest on the side facing away from the lamps.
@@ -251,41 +237,42 @@ export function buildChunk(world, bi, bj) {
       dx += m[u]; dy += m[u + 1]; dz += m[u + 2]; sum += m[u + 3];
       n++; r += f[0][k]; g += f[1][k]; b += f[2][k]; fl += f[3][k];
     }
-    const o = ci * 5;
+    const o = v * 5, j = v * 4, scale = n ? 1 / n : 0;
     if (n) { cl[o] = r / n; cl[o + 1] = g / n; cl[o + 2] = b / n; cl[o + 3] = fl / n; }
     else cl[o] = cl[o + 1] = cl[o + 2] = cl[o + 3] = 0;
     cl[o + 4] = AOT[4 - n];
-    const j = ci * 4, scale = n ? 1 / n : 0;
     upper[j] = sr * scale; upper[j + 1] = sg * scale; upper[j + 2] = sb * scale; upper[j + 3] = sf * scale;
-    underProp[ci] = 1 / (1 + covered * .75);
-    angles[ci * 3] = dx / sum; angles[ci * 3 + 1] = dy / sum; angles[ci * 3 + 2] = dz / sum;
+    underProp[v] = 1 / (1 + covered * .75);
+    angles[v * 3] = dx / sum; angles[v * 3 + 1] = dy / sum; angles[v * 3 + 2] = dz / sum;
   };
 
   // ---------------- mesh
-  const pos = new Buf(60000), lig = new Buf(80000), inf = new Buf(80000), idx = new Buf(40000, Uint32Array);
-  const direction = new Buf(60000, Int8Array);
-  const wpos = new Buf(3000), wlig = new Buf(3000), widx = new Buf(1500, Uint32Array);
+  const { pos, lig, inf, idx, direction, wpos, wlig, widx } = BUFS;
+  for (const b of Object.values(BUFS)) b.empty();
   let nv = 0, fv = 0;
-  const vert = (x, y, z, r, g, b, a, h, hc, ci = -1) => {
-    direction.need(3);
-    for (let j = 0; j < 3; j++) direction.a[direction.n++] = ci < 0 ? 0 : Math.round(127 * angles[ci * 3 + j]);
-    pos.need(3); lig.need(4); inf.need(4);
-    pos.a[pos.n++] = x; pos.a[pos.n++] = y; pos.a[pos.n++] = z;
-    lig.a[lig.n++] = r; lig.a[lig.n++] = g; lig.a[lig.n++] = b; lig.a[lig.n++] = a;
-    inf.a[inf.n++] = 0; inf.a[inf.n++] = h; inf.a[inf.n++] = hc; inf.a[inf.n++] = 0;
+  // (v: the grid vertex whose light it has; its colour is r, g, b, a)
+  const vert = (x, y, z, r, g, b, a, h, hc, v = -1) => {
+    pos.need(3); lig.need(4); inf.need(4); direction.need(3);
+    const P = pos.a, G = lig.a, I = inf.a, D = direction.a, p = nv * 3, q = nv * 4;
+    P[p] = x; P[p + 1] = y; P[p + 2] = z;
+    G[q] = r; G[q + 1] = g; G[q + 2] = b; G[q + 3] = a;
+    I[q] = 0; I[q + 1] = h; I[q + 2] = hc; I[q + 3] = 0;
+    if (v < 0) D[p] = D[p + 1] = D[p + 2] = 0;
+    else { D[p] = Math.round(127 * angles[v * 3]); D[p + 1] = Math.round(127 * angles[v * 3 + 1]); D[p + 2] = Math.round(127 * angles[v * 3 + 2]); }
     nv++;
+    pos.n = direction.n = nv * 3; lig.n = inf.n = nv * 4;
   };
   // corners: 0 = (xa, za), 1 = (xb, za), 2 = (xa, zb), 3 = (xb, zb)
   const vl = (x, y, z, ci, m, h, hc) => {
-    const o = ci * 5;
+    const v = at[ci], o = v * 5;
     if (h === 0 && cl[o + 4] < .5) m *= .72;   // dirt in a closed inside corner
-    vert(x, y, z, cl[o] * m, cl[o + 1] * m, cl[o + 2] * m, cl[o + 3] * m, h, hc, ci);
+    vert(x, y, z, cl[o] * m, cl[o + 1] * m, cl[o + 2] * m, cl[o + 3] * m, h, hc, v);
     if (hc < 2) {
       const falloff = 1 - hc * .5;
-      for (let j = 0; j < 4; j++) lig.a[lig.n - 4 + j] += upper[ci * 4 + j] * falloff;
+      for (let j = 0; j < 4; j++) lig.a[lig.n - 4 + j] += upper[v * 4 + j] * falloff;
     }
   };
-  const vo = (x, y, z, ci, m) => vl(x, y, z, ci, m * cl[ci * 5 + 4], 100, 100);
+  const vo = (x, y, z, ci, m) => vl(x, y, z, ci, m * cl[at[ci] * 5 + 4], 100, 100);
   const face = (code, wl) => {
     const b0 = fv;
     for (let k = 0; k < 4; k++) { inf.a[(b0 + k) * 4] = code; inf.a[(b0 + k) * 4 + 3] = wl; }
@@ -317,7 +304,7 @@ export function buildChunk(world, bi, bj) {
     }
   };
   const ends = [[2, 0], [1, 3], [0, 1], [3, 2]];
-  const hot = ci => upper[4 * ci] + upper[4 * ci + 1] + upper[4 * ci + 2] + upper[4 * ci + 3] > .01;
+  const hot = ci => { const j = 4 * at[ci]; return upper[j] + upper[j + 1] + upper[j + 2] + upper[j + 3] > .01; };
   // wall strip for cell (x,z) facing direction d, from yb to yt
   const strip = (x, z, d, yb, yt, layer, hb, ht, cb, ct, mb, mt, wl) => {
     const a = ends[d][0], b = ends[d][1], code = layer * 4 + (d < 2 ? 1 : 2);
@@ -407,8 +394,8 @@ export function buildChunk(world, bi, bj) {
         vert(xb, a, zb, er, eg, eb, ea, 100, 100); vert(xb, a, za, er, eg, eb, ea, 100, 100);
         face(LAYER.LIGHT * 4, wl);
       } else {
-        vo(xa, a, za, 0, underProp[0]); vo(xa, a, zb, 2, underProp[2]);
-        vo(xb, a, zb, 3, underProp[3]); vo(xb, a, za, 1, underProp[1]);
+        vo(xa, a, za, 0, underProp[at[0]]); vo(xa, a, zb, 2, underProp[at[2]]);
+        vo(xb, a, zb, 3, underProp[at[3]]); vo(xb, a, za, 1, underProp[at[1]]);
         if (stains && lv === 0 && LFM[k][ri] <= 1) leak(bi * B + x, bj * B + z);
         face(LFM[k][ri] * 4, wl);
       }
@@ -431,7 +418,8 @@ export function buildChunk(world, bi, bj) {
         const b0 = wpos.n / 3;
         for (const [px, pz, ci] of [[xa, za, 0], [xa, zb, 2], [xb, zb, 3], [xb, za, 1]]) {
           wpos.a[wpos.n++] = px; wpos.a[wpos.n++] = wl; wpos.a[wpos.n++] = pz;
-          wlig.a[wlig.n++] = cl[ci * 5]; wlig.a[wlig.n++] = cl[ci * 5 + 1]; wlig.a[wlig.n++] = cl[ci * 5 + 2];
+          const o = at[ci] * 5;
+          wlig.a[wlig.n++] = cl[o]; wlig.a[wlig.n++] = cl[o + 1]; wlig.a[wlig.n++] = cl[o + 2];
         }
         widx.a[widx.n++] = b0; widx.a[widx.n++] = b0 + 1; widx.a[widx.n++] = b0 + 2; widx.a[widx.n++] = b0; widx.a[widx.n++] = b0 + 2; widx.a[widx.n++] = b0 + 3;
       }
