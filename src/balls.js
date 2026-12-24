@@ -85,10 +85,13 @@ export function ballMaterials(uniforms) {
         for (int b = -1; b <= 1; b++) for (int a = -1; a <= 1; a++) {
           int j = j0 + b;
           int i = int(floor(q.x / ${f(PX)} - .5 * float(j & 1) - .33 * float(l & 1))) + a;
+          vec3 c = vec3((float(i) + .5 + .5 * float(j & 1) + .33 * float(l & 1)) * ${f(PX)}, level - down, (float(j) + .5 + .4 * float(l & 1)) * ${f(PZ)});
+          // (most of the nine are missed however they lie: those need no hash)
+          vec3 w = vW - c;
+          float past = dot(w, d);
+          if (dot(w, w) - past * past > ${f((RB + 0.0302) ** 2 + 1e-4)}) continue;
           uint h = hashOf(ivec3(i, j, l));
-          vec3 c = vec3((float(i) + .5 + .5 * float(j & 1) + .33 * float(l & 1)) * ${f(PX)} + (float(h & 255u) / 255. - .5) * .034,
-                        level - down + (float((h >> 16) & 255u) / 255. - .5) * .036,
-                        (float(j) + .5 + .4 * float(l & 1)) * ${f(PZ)} + (float((h >> 8) & 255u) / 255. - .5) * .034);
+          c += vec3(float(h & 255u) / 255. - .5, float((h >> 16) & 255u) / 255. - .5, float((h >> 8) & 255u) / 255. - .5) * vec3(.034, .036, .034);
           vec3 o = vW - c;
           float m = dot(o, d), k = dot(o, o) - ${f(RB * RB)}, disc = m * m - k;
           if (disc < 0.) continue;
@@ -104,9 +107,12 @@ export function ballMaterials(uniforms) {
         uint who; bool mine = false;
         // Too far to tell one from another, the whole of it is one colour with patches in it.
         float px = dist * .0018, blur = smoothstep(.012, .05, px / max(.1, -d.y * .8 + .2));
-        vec3 patchy = uMean;
-        { ivec2 g = ivec2(floor(vW.xz / .21)); uint h = hashOf(ivec3(g, 7)); patchy = .82 * mix(uMean, uColours[int(h >> 29)], .34 * (1. - smoothstep(.02, .09, px)) + .1); }
-        vec3 field = light * patchy * (.62 + .3 * vn(vW.xz * 1.3)) + light * .05 * pow(1. - clamp(-d.y, 0., 1.), 3.) + .8 * lamp(vW, vec3(0., 1., 0.)) * uMean;
+        vec3 field = vec3(0.);
+        if (blur > 0.) {
+          ivec2 g = ivec2(floor(vW.xz / .21)); uint h = hashOf(ivec3(g, 7));
+          vec3 patchy = .82 * mix(uMean, uColours[int(h >> 29)], .34 * (1. - smoothstep(.02, .09, px)) + .1);
+          field = light * patchy * (.62 + .3 * vn(vW.xz * 1.3)) + light * .05 * pow(1. - clamp(-d.y, 0., 1.), 3.) + .8 * lamp(vW, vec3(0., 1., 0.)) * uMean;
+        }
         if (blur >= 1.) col = field;
         else {
           float level = vW.y;
@@ -126,19 +132,28 @@ export function ballMaterials(uniforms) {
 }
 
 // a ball drawn by itself: aBall its middle, aMoved how far it is from where it lay (it has rolled that far), aTint its colour and how much
-// is packed round it, aLight; aSeam: the hash its seam comes from
+// is packed round it, aLight; aSeam: the hash its seam comes from.
+// They lie in heaps, five or ten of them behind one another in every pixel, and a shader that writes the depth is run for them all.
+// So the square stands where its ball is nearest, the shader promises only ever to push that further away
+// (EXT_conservative_depth; main.js asks for it), and they are drawn nearest first (ballpit.js): what is hidden costs nothing.
+// Raw, since the promise has to come before everything three.js would put in front.
 export function oneBall(uniforms) {
-  return new THREE.ShaderMaterial({
-    uniforms,
+  return new THREE.RawShaderMaterial({
+    uniforms, glslVersion: THREE.GLSL3,
     vertexShader: /* glsl */ `
+      #define attribute in
+      #define varying out
+      precision highp float;
+      uniform mat4 projectionMatrix, viewMatrix; uniform vec3 cameraPosition;
+      attribute vec3 position;
       attribute vec3 aBall, aMoved; attribute vec4 aTint, aLight; attribute float aSeam;
       varying vec3 vC, vP, vAxis; varying vec4 vTint, vLight;
       void main(){
         vec3 to = cameraPosition - aBall; float d = max(length(to), ${f(RB * 1.05)}); vec3 z = to / d;
         vec3 x = normalize(cross(vec3(0.,1.,.001), z)), y = cross(z, x);
-        float s = ${f(RB)} * d / sqrt(max(d*d - ${f(RB * RB)}, 1e-5));
+        float front = max(d - ${f(RB + 0.001)}, min(d, .07)), s = ${f(RB)} * front / sqrt(max(d*d - ${f(RB * RB)}, 1e-5));   // (but never nearer than the lens can see)
         vC = aBall; vTint = aTint; vLight = aLight;
-        vP = aBall + (x * position.x + y * position.y) * s * 1.04;
+        vP = cameraPosition - z * front + (x * position.x + y * position.y) * s * 1.04;
         vec3 a = normalize(fract(aSeam * vec3(.7548, .5698, .3281) * 97.) - .5), m = aMoved;
         float roll = length(m.xz) / ${f(RB)};
         if (roll > .001) { vec3 k = normalize(vec3(m.z, 0., -m.x)); a = a * cos(roll) + cross(k, a) * sin(roll) + k * dot(k, a) * (1. - cos(roll)); }
@@ -146,8 +161,17 @@ export function oneBall(uniforms) {
         gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
       }`,
     fragmentShader: /* glsl */ `
-      precision highp float;
-      uniform mat4 projectionMatrix;
+      #ifdef GL_EXT_conservative_depth
+      #extension GL_EXT_conservative_depth : enable
+      #endif
+      #define varying in
+      precision highp float; precision highp int;
+      #ifdef GL_EXT_conservative_depth
+      layout(depth_greater) out highp float gl_FragDepth;
+      #endif
+      out highp vec4 colour;
+      #define gl_FragColor colour
+      uniform mat4 projectionMatrix, viewMatrix; uniform vec3 cameraPosition;
       varying vec3 vC, vP, vAxis; varying vec4 vTint, vLight;
       ${SHADE}
       void main(){

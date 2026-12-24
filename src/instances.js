@@ -78,9 +78,10 @@ export function instanceFactory(uniforms) {
   // how far each is. The cube's own mesh draws the simpler ones and leaves out those nearer than CLOSE; `close` meshes
   // (one for each stretch of the eighths of the cube that are near, made when first needed) draw those and no others.
   const beyond = makeDetailMaterial(uniforms, { holds: hold.shapes, split: 1 }), within = makeDetailMaterial(uniforms, { holds: hold.shapes, split: -1 });
-  const make = (data, kind, bounds, counts) => {
-    // (somebody wants to know what is drawn round a place: the arrays are gone once they are on the GPU)
-    if (make.near && kind !== 4 && Math.hypot(make.near.x - bounds.center.x, make.near.z - bounds.center.z) < bounds.radius + 3) partsNear(make.near, data, INSTANCE_FLOATS, make.near.parts);
+  // near: { x, y, z, r, parts }: somebody wants to know what is drawn round a place (opening.js), and the arrays are
+  // gone once they are on the GPU: parts fills up as blocks arrive
+  const make = (data, kind, bounds, counts, near) => {
+    if (near && kind !== 4 && Math.hypot(near.x - bounds.center.x, near.z - bounds.center.z) < bounds.radius + 3) partsNear(near, data, INSTANCE_FLOATS, near.parts);
     const base = dies[kind], g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', base.attributes.position);
     g.setAttribute('normal', base.attributes.normal);
@@ -120,6 +121,6 @@ export function instanceFactory(uniforms) {
     };
     return mesh;
   };
-  make.near = null;   // { x, y, z, r, parts }: parts fills up as blocks arrive (opening.js)
+  make.materials = [...materials, beyond, within];
   return make;
 }

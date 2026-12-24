@@ -1,19 +1,27 @@
 // Generation worker: owns the World for the current level and answers chunk requests. (There can be
-// several of them side by side: each has a World of its own, and they agree because everything does)
+// several of them side by side: each has a World of its own, and they agree because everything does). Some only
+// paint: a layer of a level's surfaces at a time (paints.js)
 import { World } from './worldgen.js';
 import { buildChunk } from './chunkgen.js';
 import { RockMesher } from './rockmesh.js';
+import { paintLayer } from './textures.js';
 
 let world = null, mesher = null, run = 0;   // (run: which loading of a level this is for: chunks.js)
 
 self.onmessage = (e) => {
   const m = e.data;
+  if (m.type === 'paint') {
+    const p = paintLayer(m.level, m.layer);
+    self.postMessage({ layer: m.layer, ...p }, p ? [p.color.buffer, p.relief.buffer] : []);
+    return;
+  }
   if (m.type === 'init') {
     world = new World(m.level, m.seed); run = m.run;
     mesher = world.rock ? new RockMesher(world) : null;
     return;
   }
   if (m.run !== run) return;
+  if (m.type === 'start') { self.postMessage({ type: 'start', run, start: world.findStart() }); return; }
   const c = m.type === 'rock' ? mesher.build(m.I, m.J, m.K) : buildChunk(world.floor(m.L), m.bi, m.bj);
   const transfer = c.transfer;
   delete c.transfer;

@@ -10,7 +10,7 @@ import { makeRng } from '../src/rng.js';
 import { ROOMS } from '../src/mall-rooms.js';
 import { PLASTIC } from '../src/arch-play.js';
 import './lib/three-loader.mjs';
-const { buildTextureArray, UV_SCALE, NL } = await import('../src/textures.js');
+const { paintLayer, UV_SCALE, NL, S } = await import('../src/textures.js');
 
 // The studio bevels its own solids. Test the actual instanced die too. Every
 // chamfer must face out, and each directed edge needs an opposite neighbour.
@@ -244,18 +244,17 @@ function checkCube(world, mesher, I, J, K, repeat) {
 }
 
 for (const level of LEVELS.keys()) {
-  // DataArrayTexture needs no WebGL context. Check the real recipes and
-  // ensure that no mesh uses one of this level's unpainted array slots.
-  const maps = buildTextureArray(level, { capabilities: { getMaxAnisotropy: () => 1 } });
-  const { width, height, depth, data } = maps.color.image;
-  assert.equal(depth, NL);
-  assert.equal(maps.surface.image.data.length, data.length);
+  // Check the real recipes and ensure that no mesh uses one of this level's unpainted array slots.
   painted.clear();
-  for (let n = 0; n < NL; n++) if (data[4 * n * width * height + 3] === 255) {
+  for (let n = 0; n < NL; n++) {
+    const layer = paintLayer(level, n);
+    if (!layer) continue;
+    assert.equal(layer.color.length, S * S * 4);
+    assert.equal(layer.relief.length, layer.color.length);
+    assert.equal(layer.color[3], 255);
     assert.ok(UV_SCALE[level][n] > 0);
     painted.add(n);
   }
-  maps.dispose();
   const world = new World(level, 1234);
   const [x, z] = world.startBlock;
   check(world, x, z, true);

@@ -109,6 +109,21 @@ bathroom tile, kitchen lino and concrete) and paints 9 as pebbledash, since it h
 dark layer.
 
 
+## Going from level to level
+
+A fall from one level to the next is one fall, so nobody may have to wait in the dark. The next level is made while this one is still being
+played (`ahead.js`): within `SOON` (80 m) of a way out, by one worker that is given nothing new while a block of this level is missing, first the
+3×3 blocks round the start, then the surfaces a layer at a time, then two blocks further. Each mesh and each painted layer goes to the GPU by itself, one a
+frame (`Ahead.show` draws a triangle of it into a target nobody sees). Further than `LATER` (120 m) from any way out it is all let go of again.
+On the way out (as soon as the picture darkens) everything there is works on it.
+
+`loadLevel` is only the change: it takes over what is ready. If that is not all there yet (fast-forward, the arrow keys, a very quick jump), the level left behind stays
+in place, still, behind black or white, and the sound of the way down goes on (`passage`, `onTheWay`): a wait is distance, never a frozen frame. The level is taken up
+from there (`arrive`): the fall from the offices comes out of the shaft over the pool at the speed it had, the playground's slide throws you out sitting.
+The tape after a catch is loaded while its card is on the screen, with the surfaces that are there already. All shaders are compiled at boot.
+
+Whatever is added to a level must keep to this: no new work on the main thread when a level begins, and new materials go in the list at the end of main.js that is compiled at boot.
+
 ## Furniture and loose objects
 
 The light bake and collision keep the raised cells of each floor-standing piece.
@@ -140,7 +155,9 @@ everything that asks for one asks for the other: collision, `stances`, the creat
 geometry. Every ball in the world has three whole numbers, and `site` (heap.js) says from those where it lies and what colour it is; the same function in GLSL
 (balls.js) lets a flat sheet over the pit find, for every pixel, the ball its ray meets, down to two layers, and blend into the mean colour with distance.
 Within `REACH` (1.5 m) of the body the sheet leaves them out and `Heap` has them, at the same places, as up to 3600 real ones that collide with the body, the lens and
-one another and go home on springs that are stiff at the edge, so there is no seam. With the eyes under them everything within half a metre of the lens is real as well.
+one another and go home on springs that are stiff at the edge, so there is no seam. They are what a pit costs: squares with a ball traced in each, five to ten behind one another
+in every pixel. So `BallPit.sort` hands them over nearest first, and `oneBall` promises never to bring a depth nearer (`EXT_conservative_depth`), which lets the GPU skip the hidden ones;
+where there is no such extension they are only slower. With the eyes under them everything within half a metre of the lens is real as well.
 
 A zone's `slides` are lines of points `SEG` (0.3 m) apart along the bottom of a trough, with a radius, a colour and whether it is a tube. `slidemesh.js` sweeps them in the worker, each
 block its own stretch; the block a slide begins in sends the line along (`slides`) for the body (`slide.js`) and the creature (`pipes.js`).

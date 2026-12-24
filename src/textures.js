@@ -1,7 +1,6 @@
 // All surfaces are painted procedurally into colour and microsurface arrays (NL layers of 512 px).
-import * as THREE from 'three';
-
-const S = 512;
+// Pure (no three.js, no DOM): a worker paints them, a layer at a time (worker.js, paints.js)
+export const S = 512;
 export const NL = 24;
 
 function rnd(x, y, s) {
@@ -554,64 +553,46 @@ export const UV_SCALE = [
   pad([0.5, 0.25, 0.8, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 0.5, 1, 0.25, 1, 0.25, 1, 1, 1, 0.5, 1, 0.33, 0.5, 1, 1, 0.5]),
 ];
 
-export function buildTextureArray(level, renderer) {
-  const layers = paint(level);
-  const data = new Uint8Array(S * S * 4 * NL);
-  const relief = new Uint8Array(data.length);
-  const heights = new Float32Array(S * S);
-  // Per-layer microsurface roughness. The second array holds tangent slopes,
-  // local roughness and grout coverage, mipmapped in linear space.
-  const rough = [
-    [.95,.96,.78,.82,.91,.84,.48,.41,.53,.9,.51],
-    [.28,.23,.22,.23,.84,.79,.19,.28,.8,.9,.39],
-    [.28,.23,.46,.39,.84,.78,.98,.85,.39,.93,.35,.9,.51,.27,.39,.9,.32,.4,.36,.38],
-    [.9,.95,.26,.97,.8,.83,.62,.93,.42,.9,.75,.62,.47,.72,.27,.9,.78,.5,.36,.8,.95,.76,.88,.86],
-    [.78,.81,.62,.85,.82,.79,.69,.97,.45,.86,.75,.9,.97,.96,.78,.9,.78,.45,.51,.41,.76,.32,.43,.88],
-    [.86,.97,.46,.47,.47,.83,.47,.47,.5,.9,.6,.78,.93,.58,.3,.9,.85,.47,.27,.36,.62,.8,.97,.9]
-  ][level];
-  const byte = v => Math.max(0, Math.min(255, v * 255));
+// Per-layer microsurface roughness
+const ROUGH = [
+  [.95,.96,.78,.82,.91,.84,.48,.41,.53,.9,.51],
+  [.28,.23,.22,.23,.84,.79,.19,.28,.8,.9,.39],
+  [.28,.23,.46,.39,.84,.78,.98,.85,.39,.93,.35,.9,.51,.27,.39,.9,.32,.4,.36,.38],
+  [.9,.95,.26,.97,.8,.83,.62,.93,.42,.9,.75,.62,.47,.72,.27,.9,.78,.5,.36,.8,.95,.76,.88,.86],
+  [.78,.81,.62,.85,.82,.79,.69,.97,.45,.86,.75,.9,.97,.96,.78,.9,.78,.45,.51,.41,.76,.32,.43,.88],
+  [.86,.97,.46,.47,.47,.83,.47,.47,.5,.9,.6,.78,.93,.58,.3,.9,.85,.47,.27,.36,.62,.8,.97,.9],
+];
+const byte = v => Math.max(0, Math.min(255, v * 255));
 
-  for (let l = 0; l < NL; l++) {
-    const fn = layers[l];
-    if (!fn) continue;
-    const polish = rough[l] ?? .9;
-    const depth = level === 1 ? .57 : polish > .7 ? .56 : .22;
-    let o = l * S * S * 4;
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const c = fn(x, y);
-      data[o++] = Math.max(0, Math.min(255, c[0] * 255));
-      data[o++] = Math.max(0, Math.min(255, c[1] * 255));
-      data[o++] = Math.max(0, Math.min(255, c[2] * 255));
-      data[o++] = 255;
-      relief[o - 1] = c[3] ? 255 : 0;
-      heights[x + y * S] = (c[0] + 2 * c[1] + c[2]) * .25;
-    }
-    o = l * S * S * 4;
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const i = x + y * S;
-      const dx = heights[((x + 1) & 511) + y * S] - heights[((x - 1) & 511) + y * S];
-      const dy = heights[x + ((y + 1) & 511) * S] - heights[x + ((y - 1) & 511) * S];
-      relief[o++] = byte(.5 - dx * depth);
-      relief[o++] = byte(.5 - dy * depth);
-      relief[o++] = byte(polish + .11 * (rnd(x, y, l) - .5) + .36 * (Math.abs(dx) + Math.abs(dy)));
-      o++;  // coverage from the paint pass
-    }
+// One layer of a level: its colours, and its microsurface (tangent slopes, local roughness and grout
+// coverage, to be mipmapped in linear space). null: nothing is painted there
+let recipe = { level: -1, layers: null };
+export function paintLayer(level, l) {
+  if (recipe.level !== level) recipe = { level, layers: paint(level) };
+  const fn = recipe.layers[l];
+  if (!fn) return null;
+  const color = new Uint8Array(S * S * 4), relief = new Uint8Array(color.length), heights = new Float32Array(S * S);
+  const polish = ROUGH[level][l] ?? .9;
+  const depth = level === 1 ? .57 : polish > .7 ? .56 : .22;
+  let o = 0;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const c = fn(x, y);
+    color[o++] = Math.max(0, Math.min(255, c[0] * 255));
+    color[o++] = Math.max(0, Math.min(255, c[1] * 255));
+    color[o++] = Math.max(0, Math.min(255, c[2] * 255));
+    color[o++] = 255;
+    relief[o - 1] = c[3] ? 255 : 0;
+    heights[x + y * S] = (c[0] + 2 * c[1] + c[2]) * .25;
   }
-  const color = texture(data, THREE.SRGBColorSpace, renderer);
-  const surface = texture(relief, THREE.NoColorSpace, renderer);
-  return { color, surface, dispose() { color.dispose(); surface.dispose(); } };
-}
-
-function texture(data, space, renderer) {
-  const tex = new THREE.DataArrayTexture(data, S, S, NL);
-  tex.format = THREE.RGBAFormat;
-  tex.type = THREE.UnsignedByteType;
-  tex.colorSpace = space;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = true;
-  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  tex.needsUpdate = true;
-  return tex;
+  o = 0;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = x + y * S;
+    const dx = heights[((x + 1) & 511) + y * S] - heights[((x - 1) & 511) + y * S];
+    const dy = heights[x + ((y + 1) & 511) * S] - heights[x + ((y - 1) & 511) * S];
+    relief[o++] = byte(.5 - dx * depth);
+    relief[o++] = byte(.5 - dy * depth);
+    relief[o++] = byte(polish + .11 * (rnd(x, y, l) - .5) + .36 * (Math.abs(dx) + Math.abs(dy)));
+    o++;  // coverage from the paint pass
+  }
+  return { color, relief };
 }

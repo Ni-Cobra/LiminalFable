@@ -129,7 +129,8 @@ Two warnings that matter more than anything in the docs:
   plan (`arch-estate.js`: a sixth level, kept but not played), `slidemesh.js` the slides, `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `chunkgen.js`
   light baking and meshing, `worker.js` the shell around them.
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,
-  `instances.js` draws the props, `nav.js` finds routes on foot and through the air, `pipes.js` makes the slides solid to the creature.
+  `ahead.js` has the next level ready before you get there, `paints.js` puts its surfaces on the GPU, `instances.js` draws the props, `nav.js` finds routes on foot and through the air,
+  `pipes.js` makes the slides solid to the creature.
 - **The operator**: `player.js` the walker and swimmer, `jump.js` the takeoff, `solid.js` the exact faces round them, `climb.js` the climber, `legs.js` the biped, `aim.js` the gaze,
   `opening.js` how a tape begins,
   `pit.js` the body in balls, `slide.js` the body on a slide,

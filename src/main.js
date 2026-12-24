@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { World, LEVELS, nextLevel, prevLevel, B, CELL } from './worldgen.js';
-import { buildTextureArray } from './textures.js';
+import { Ahead } from './ahead.js';
 import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR, NGLOW } from './materials.js';
 import { Post } from './post.js';
 import { Water } from './water.js';
@@ -17,6 +17,7 @@ import { Toys } from './toys.js';
 import { Osd } from './osd.js';
 import { Touch } from './touch.js';
 import { Lamp, LAMP, brightness } from './lamp.js';
+import { GRAVITY } from './jump.js';
 
 const params = new URLSearchParams(location.search);
 const newSeed = () => (Math.random() * 0x7fffffff) | 0;
@@ -31,6 +32,7 @@ const deadEl = document.getElementById('dead'), tapeEl = document.getElementById
 const nextEl = document.getElementById('next'), snowEl = document.getElementById('snow');
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.getContext().getExtension('EXT_conservative_depth');   // (balls.js oneBall)
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(LENS.fov, LENS.aspect, 0.06, 260);
@@ -38,6 +40,7 @@ camera.rotation.order = 'YXZ';
 const post = new Post(renderer);
 const worldMat = makeWorldMaterial(), waterMat = makeWaterMaterial();
 const chunks = new Chunks(scene, worldMat, waterMat);
+const ahead = new Ahead(renderer, chunks);   // the level that comes next
 post.reflection = new Reflection(chunks);
 const water = new Water(scene, chunks);
 const ballpit = new BallPit(scene, chunks, worldMat.uniforms), toys = new Toys(scene, chunks, worldMat.uniforms);   // (the playground's: they do nothing elsewhere)
@@ -60,16 +63,18 @@ const state = {
   mode: 'boot', level: 0, loading: true, switching: false, arriving: false, fade: 1, fadeTo: 1, fadeRate: 0.6, white: 0, time: 0,
   played: 0,          // seconds of footage on this tape
   loose: false,       // playing without the mouse captured (a pause that was refused)
+  way: null,          // how they are getting to the next level, while that is not ready (`passage`)
   refused: -1,        // when the deck last refused a pause (s, wall clock)
   menuAt: 0,          // when the deck was last paused (s, wall clock; its page of controls comes up a moment later)
   exitD: 1e9,         // how far the nearest way out was, last frame
   caughtT: 0,
 };
 const wall = () => performance.now() / 1000;   // the deck's own timing runs on real seconds, whatever the frame rate
+const SEAM = 1.5;     // from one joint of a slide to the next (m)
 const CAUGHT = 0.3;   // how long the last scream in your face lasts before the tape stops
 const fear = { seedT: 0, fov: LENS.fov, jolt: 0, wave: 0, drop: 0, dropT: 3 };
-const texs = [];
-let logic = null;
+let paints = null;   // the surfaces of this level (paints.js)
+let logic = null, waiting = null, another = null;   // (waiting: who wants to know when the level ahead is ready; another: the tape after a catch)
 const exitCache = new Map();
 const sense = { lightAmt: 0, flickNear: 0, waterNear: 0, music: 0, roomH: 2.6, timer: 0 };
 const white = { milk: 0 };   // how far into the white of the baths' way out the eye is
@@ -199,38 +204,58 @@ function pause() {
 // on its feet at once, unless it asks for one (?opening=).
 const beginning = (how) => (DEBUG ? params.get('opening') : how);
 // view: { yaw, pitch } to keep looking the way you were; tape: how one begins here (null: it does not)
-async function loadLevel(level, view = null, tape = null) {
+// way: how they came through the last level's exit (`passage`). The level left behind stays where it is, behind black
+// or white, until the next one is ready (ahead.js): if it is already, nothing here waits.
+async function loadLevel(level, view = null, tape = null, way = null) {
+  state.loading = true;
+  ahead.want(level, SEED, paints, !logic && DEBUG ? place : null);
+  ahead.hurry = true;
+  if (!ahead.ready) { state.way = way; await new Promise((res) => { waiting = res; }); state.way = null; }
+  const got = ahead.take(), { start } = got;
   water.reset();
-  state.loading = true; state.level = level;
-  const start = chunks.setLevel(level, SEED);   // (first: the workers begin on it while the textures are painted here)
-  for (let k = 0; k < texs.length; k++) if (k !== level && texs[k]) { texs[k].dispose(); texs[k] = null; }   // there is no going back
-  if (!texs[level]) texs[level] = buildTextureArray(level, renderer);
-  applyLook(level, worldMat, waterMat, texs[level]);
+  state.level = level;
+  applyLook(level, worldMat, waterMat, got.paints);
+  if (paints !== got.paints) { paints?.dispose(); paints = got.paints; }   // there is no going back
   const k = LOOK[level], u = post.final.uniforms;
   u.uExposure.value = k.exposure; u.uNoise.value = k.noise; u.uTint.value.set(...k.tint); u.uBloom.value = k.bloom;
   renderer.setClearColor(new THREE.Color(...k.clear), 1);
-  logic = new World(level, SEED);
+  logic = chunks.world;
   chunks.holdSeed = logic.seed;   // (the holds on a wall are where the mesher put them: holds.js)
   exitCache.clear();
   audio.setLevel(level);
   voice.hush(); monster.reset(level); player.boost = 1; lamp.reset();
-  const near = chunks.instances.near = tape ? { x: start.x, y: start.y, z: start.z, r: 1.2, parts: [] } : null;
-  if (DEBUG && params.has('x')) { start.x = +params.get('x'); start.z = +params.get('z'); start.y = +(params.get('y') ?? start.y); start.falling = true; }
-  if (DEBUG && params.has('yaw')) start.yaw = +params.get('yaw');
   player.spawn(start);
   if (view) { if (!start.face) player.yaw = view.yaw; player.pitch = view.pitch; }   // (a start inside somewhere faces its way out)
   if (DEBUG && params.has('pitch')) player.pitch = +params.get('pitch');
+  if (way) arrive(way, start);
   handheld.reset(player);
-  await new Promise((res) => {
-    const iv = setInterval(() => { if (chunks.readyAround(player.x, player.z, 1)) { clearInterval(iv); res(); } }, 40);
-  });
-  chunks.instances.near = null;
-  if (tape) player.begin(tape, near.parts);
+  if (tape && got.near) player.begin(tape, got.near.parts);
   camera.position.set(player.x, player.eyeY(), player.z);
   camera.rotation.set(player.pitch, player.yaw, 0);
   if (player.opening) handheld.view(camera);   // (the picture behind the deck's page, before PLAY)
   post.cut();
   state.loading = false;
+  chunks.update(player.x, player.z, FAR[1], player.y);
+}
+// (?x=, ?z=, ?y=, ?yaw=: the first tape begins there)
+function place(start) {
+  if (params.has('x')) { start.x = +params.get('x'); start.z = +params.get('z'); start.y = +(params.get('y') ?? start.y); start.falling = true; }
+  if (params.has('yaw')) start.yaw = +params.get('yaw');
+}
+// How somebody goes through a way out: falling, sliding or sinking, and how fast. It goes on for as long as the dark
+// does, which is mostly no time at all; and the next level takes it up from there.
+const passage = () => ({ fall: player.grounded || player.slide.on ? 0 : Math.max(0, -player.vy), slide: player.slide.on ? player.slide.v : 0, tube: player.slide.tube, under: player.under, run: 0 });
+function onTheWay(dt, w) {
+  if (w.fall) w.fall = Math.min(36, w.fall + GRAVITY * dt);
+  if (w.slide && (w.run += w.slide * dt) > SEAM) { w.run -= SEAM; audio.seam(w.slide); }
+}
+function arrive(w, start) {
+  if (start.falling) {   // the same fall, out of the dark over the pool: from higher up, as it is faster
+    if (w.fall) { player.y = start.y + 13; player.vy = -Math.min(20, w.fall); }
+  } else if (w.slide || w.fall) {   // thrown out, sitting, and on to their feet
+    player.y = start.y + .45; player.vy = -3; player.grounded = false;
+    if (w.slide) { player.slide.low = 1.1; audio.slideOut(w.slide); }
+  }
 }
 
 // a level can have floors of rooms one over another (worldgen.js `floor`): each is a plan of its own, with its own ways out
@@ -358,7 +383,7 @@ function surfaceKind(surface = player.surface, depth = player.waterDepth) {
 function finish() {
   state.mode = 'ending';
   state.white = 1; state.fade = 1; state.fadeTo = 1;
-  audio.end(); voice.hush(); monster.remove();
+  audio.end(); voice.hush(); monster.remove(); ahead.drop();
   if (document.exitPointerLock) document.exitPointerLock();
   setTimeout(() => endEl.classList.add('show'), 2600);
 }
@@ -400,11 +425,13 @@ function die() {
   tcEl.textContent = `${two(t / 3600)}:${two((t / 60) % 60)}:${two(t % 60)}:${two((t % 1) * 25)}`;
   deadEl.classList.add('show');
   if (document.exitPointerLock) document.exitPointerLock();
+  // (the next tape is found and wound to its beginning while they read the card)
+  if (!params.has('seed')) SEED = newSeed();
+  another = loadLevel(state.level, null, beginning('next'));   // (from the level it stopped on)
 }
 // the next tape: another world, from the beginning
 function restart() {
   if (state.mode !== 'dead') return;
-  if (!params.has('seed')) SEED = newSeed();
   osd.seed(SEED);   // another tape, another night
   Object.assign(state, { mode: DEBUG ? 'play' : 'menu', menuAt: wall(), white: 0, fade: 1, fadeTo: 1, played: 0, loose: false, switching: false, arriving: false });
   for (const k in keys) keys[k] = false;
@@ -413,7 +440,7 @@ function restart() {
   deadEl.classList.remove('show');
   audio.restore();
   enter();   // the click is a gesture, so the mouse can be taken straight back
-  loadLevel(state.level, null, beginning('next')).then(() => { state.fadeTo = 0; state.fadeRate = player.opening ? 4 : 0.5; });   // (from the level it stopped on)
+  another.then(() => { state.fadeTo = 0; state.fadeRate = player.opening ? 4 : 0.5; });
 }
 nextEl.addEventListener('click', restart);
 // tape noise behind the end card
@@ -448,11 +475,21 @@ function adapt(dt) {
 
 // ---------------------------------------------------------------- frame
 let last = performance.now();
+const SOON = 80, LATER = 120;   // how near a way out the next level is made ready, and how far from any it is let go of (m)
+let heard = null;               // what audio.js was last told
+function prepare() {
+  ahead.step(!chunks.inflight);
+  if (waiting && ahead.ready) { const go = waiting; waiting = null; go(); }
+}
 function frame(now) {
   requestAnimationFrame(frame);
   const raw = (now - last) / 1000, dt = Math.min(0.05, raw);
   last = now;
-  if (state.mode === 'dead') { drawSnow(now); return; }
+  if (state.mode === 'dead') {
+    drawSnow(now); prepare();
+    if (!state.loading) chunks.update(player.x, player.z, FAR[1], player.y);
+    return;
+  }
   if (!DEBUG) adapt(raw);
   state.time += dt;
   let extraFade = 0;
@@ -510,7 +547,7 @@ function frame(now) {
       else if (ev.type === 'bubbles') audio.bubbles(ev.n, ev.deep);
     }
   }
-  chunks.update(player.x, player.z, dev?.noclip ? Infinity : FAR[1], player.y);
+  if (!state.loading) chunks.update(player.x, player.z, dev?.noclip ? Infinity : FAR[1], player.y);
 
   let ex = { e: null, d: 1e9 };
   if (logic && !state.loading) {
@@ -521,15 +558,21 @@ function frame(now) {
     const pr = onFloor(floorAt(player.y)).exitProgress(ex.e, player.x, player.y, player.z);
     extraFade = pr.fade;
     if (!state.arriving && state.mode !== 'ending') state.white = pr.white ? 1 : 0;
+    const to = nextLevel(state.level);
+    if (to !== null && state.mode === 'play' && !state.switching) {   // on the way out? then have the next one ready
+      if (ex.d < SOON || pr.fade > 0) { ahead.want(to, SEED); ahead.hurry = pr.fade > 0; } else if (ex.d > LATER) ahead.drop();
+    }
     if (pr.done && state.mode === 'play' && !state.switching) {
-      if (nextLevel(state.level) === null) finish();
+      if (to === null) finish();
       else {
         const white = pr.white;
         state.switching = true; state.fade = 1; state.fadeTo = 1; state.white = white ? 1 : 0; state.arriving = white;
-        loadLevel(nextLevel(state.level), { yaw: player.yaw, pitch: player.pitch }).then(() => { state.switching = false; state.fadeTo = 0; state.fadeRate = state.level === 1 ? 1.6 : 0.45; });
+        loadLevel(to, { yaw: player.yaw, pitch: player.pitch }, null, passage()).then(() => { state.switching = false; state.fadeTo = 0; state.fadeRate = state.level === 1 ? 1.6 : 0.45; });
+        if (!state.loading) ex = nearestExit();   // (they are there)
       }
     }
   }
+  prepare();
 
   updateWhite(dt, ex.e);
 
@@ -632,12 +675,16 @@ function frame(now) {
   if (audio.ctx && logic && !state.loading) {
     const e = ex.e, source = rel(e.x, e.z);
     const depth = state.level <= 1 || state.level === 5 ? Math.max(0, e.base - player.y) : 0;   // (down the pit, down to the light)
-    audio.update(dt, {
+    audio.update(dt, heard = {
       exitDist: Math.max(0, ex.d - depth * 0.5),
       exitFront: source.front,
       lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear, music: sense.music,
       under, swim: player.swimming, buried: ballpit.dark, slide: player.slide.on ? player.slide.v : 0, tube: player.slide.tube, brake: player.slide.braking, wade: player.pit.depth > .1 ? player.pit.depth * player.speed : 0, fall: player.grounded || player.slide.on ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
     });
+  }
+  if (state.way && heard) {   // (still on the way there: it only goes on)
+    onTheWay(dt, state.way);
+    audio.update(dt, { ...heard, ...state.way });
   }
   {
     const r = monster.active ? rel(monster.x, monster.z) : { d: 99, pan: 0, front: 1 };
@@ -671,6 +718,14 @@ function frame(now) {
 }
 
 // ---------------------------------------------------------------- boot
+// Every shader there is, compiled now and not when the first ball, leaf or leg comes into view.
+{
+  const all = new THREE.Scene(), one = new THREE.PlaneGeometry();
+  for (const m of [worldMat, waterMat, ...chunks.instances.materials, chunks.ballMat(0)]) all.add(new THREE.Mesh(one, m));
+  renderer.setRenderTarget(ahead.target);
+  renderer.compile(all, camera); renderer.compile(scene, camera);
+  renderer.setRenderTarget(null);
+}
 loadLevel(START, null, beginning('first')).then(() => {
   state.mode = 'menu';
   state.fadeTo = 0; state.fadeRate = 0.5;
@@ -697,7 +752,7 @@ function tp(x, z, yaw, pitch = 0, y = player.y) {
 }
 if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, post, state, nextLevel, prevLevel, loadLevel, tp, seed: () => SEED });
 window.__game = {
-  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, canvas, osd, lamp,
+  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, canvas, osd, lamp, ahead,
   get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,
   // put the thing `dist` metres ahead of (or behind) the player; it still has to be looked at
   summon: (dist, behind) => monster.summon({ player, camera }, dist, behind),
