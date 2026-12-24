@@ -99,12 +99,14 @@ go in `docs/`.
 node serve.mjs            # http://localhost:5173 (ES modules + worker need http, not file://)
 node serve.mjs --debug    # ... with the debug tools (M x-ray, C noclip, V clean view, ←/→ level)
 npm test                  # generator, meshes, operator / tape / footsteps, jumps / water, climbing, doors / lamp, routes, encounter fairness
+npm run test:quick        # the same on small samples, for everyday use
 npm run dist              # copies the game into dist/
 ```
 
-`npm test` must stay green. After touching `worldgen.js` or an `arch-*.js` file, also run a larger
-radius and dump a few zones to look at them; after changing `TUNE`, run the encounter test. The
-commands are in [docs/tools.md](docs/tools.md).
+`npm run test:quick` is the everyday check: run it once, when a change is done. `npm test` is the
+thorough one and must stay green too, but it is slow: keep it for changes that reach everywhere.
+After touching `worldgen.js` or an `arch-*.js` file, dump a few zones to look at them; after changing
+`TUNE`, run the encounter test. The commands are in [docs/tools.md](docs/tools.md).
 
 Two warnings that matter more than anything in the docs:
 

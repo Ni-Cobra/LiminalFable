@@ -9,6 +9,7 @@ visual checks and Sculta. Part of the agent docs; start at [AGENTS.md](../AGENTS
 node serve.mjs            # http://localhost:5173 (ES modules + worker need http, not file://)
 node serve.mjs --debug    # ... with the debug tools in the page (M x-ray, C noclip, V clean view, ←/→ level)
 npm test                  # generator, meshes, operator / tape / footsteps, jumps / water, climbing, doors / lamp, route finder, encounter fairness (must stay green)
+npm run test:quick        # the short version: every test file on small samples, at the same time; the everyday check
 npm run dist              # copies the game into dist/
 node test/gen.test.mjs 14 2,3                           # larger radius, only levels 2 and 3
 node test/gen.test.mjs 13 3 1234,8,99                   # ... on these seeds
