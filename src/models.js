@@ -157,6 +157,12 @@ export function model(name, w, d, h, r, box) {
       for (let i = 0; i < 3; i++) box(.58, .815 + i * .031, .04, .27, .032, .34, i === 1 ? walnut : paper, 0, r.range(-.21, .21));
       break;
     }
+    case 'doorframe': {   // (an opening `w` wide in a wall that does not come up to its head)
+      const trim = 0x755a3c;
+      for (const s of pair) box(s * (w / 2 + .024), h / 2, 0, .075, h, .13, trim, WOOD);
+      box(0, h + .036, 0, w + .15, .075, .15, trim, WOOD);
+      break;
+    }
     case 'chair': {
       rod(0, .245, 0, .07, .38, ink);
       rod(0, .15, 0, .093, .17, rubber);

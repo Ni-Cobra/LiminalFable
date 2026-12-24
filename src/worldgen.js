@@ -21,7 +21,7 @@
 //     flats thirty metres deep on the lines between them; the sports centre is built upwards: its
 //     zones are metres above and below each other, and its rooms are stacked inside them
 //
-// Archetypes live here (the shared, older ones) and in arch-baths.js / arch-mall.js /
+// Archetypes live here (the shared, older ones) and in arch-carpet.js / arch-baths.js / arch-mall.js /
 // arch-sports.js / arch-estate.js.
 
 import { hash, frand, makeRng, vnoise } from './rng.js';
@@ -33,6 +33,7 @@ import { Rock } from './rock.js';
 import { ESTATE, streets, estatePortal, estateBand, estateForced, estateExit, estateStartable } from './arch-estate.js';
 
 import { officeFurniture, records } from './setpieces.js';
+import { nested, halfwalls } from './arch-carpet.js';
 
 const START_CLEAR = 5.6, START_FAR = 6.8;   // blocks (24 m): about 135-165 m
 export { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER };
@@ -45,7 +46,7 @@ export const PLAYED = 4;
 export const LEVELS = [
   { // 0 — carpet, wallpaper, fluorescent tubes: a lattice of rooms behind doors
     water: false, levelAmp: 1.2, cuts: 0.27,
-    arch: [['maze', 26], ['offices', 18], ['pillars', 12], ['terrace', 9], ['plinths', 9], ['arcade', 8], ['hills', 7], ['void', 8], ['records', 9]],
+    arch: [['maze', 26], ['offices', 18], ['pillars', 12], ['terrace', 9], ['plinths', 9], ['arcade', 8], ['hills', 7], ['void', 8], ['records', 9], ['nested', 5], ['halfwalls', 4]],
     startArch: 'maze', exitArch: 'pitroom', start: 'floor',
     palettes: [
       [{ floor: 0, floor2: 1, basin: 1, wall: 2, wall2: 5, ceil: 4 }, 40],
@@ -136,6 +137,7 @@ const SIZEW = {
   void: [0.25, 1, 4], cistern: [0.25, 1, 4], pillars: [1, 1.6, 1.6], hills: [1, 1.6, 1.6],
   stores: [0.35, 1.2, 2.4], close: [0, 0, 6], hall: [1, 1.5, 0.5], park: [0.6, 1, 2.5], carpark: [1, 1, 0.4],
   climbing: [1, 1.2, 0.9], stadium: [0.12, 1, 3.6], weights: [1, 1.1, 0.5], lockers: [1.2, 1, 0.3], service: [1, 1, 0.8],
+  nested: [0.5, 1, 2], halfwalls: [0.3, 1, 3],
   baths: [1, 0.7, 0.5], lanes: [1, 1.4, 0.8], rings: [1.3, 0.8, 0.5], cascade: [0.3, 1.6, 1.2], well: [1.3, 0.8, 0.5],
 };
 
@@ -152,7 +154,7 @@ const stairsCount = (delta) => Math.max(0, Math.ceil(Math.abs(delta) / STEP - 1e
 // ------------------------------------------------------------------------------------------
 // Archetypes
 // ------------------------------------------------------------------------------------------
-const ARCH = { records };
+const ARCH = { records, nested, halfwalls };
 
 // Irregular lattice of partitions. A random spanning tree guarantees every room is reachable,
 // then extra edges are opened / windowed so it never reads as a "maze puzzle".

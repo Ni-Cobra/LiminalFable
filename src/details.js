@@ -238,7 +238,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
   const IRON = ['dumbbell', 'dumbbell', 'kettlebell', 'plate', 'plate', 'medicine', 'bottle', 'shoe', 'skipping'];
   const LODGED = ['football', 'basketball', 'medicine', 'bowling', 'racket', 'bat', 'dumbbell', 'plate', 'kettlebell', 'shoe', 'volleyball'];
   const HEAVY = ['bench', 'treadmill', 'bike', 'hurdle', 'box', 'press', 'barbell', 'javelin', 'javelin', 'cone'];
-  const arch = sports ? world.zoneAt(bi, bj).arch : '';
+  const { arch } = world.zoneAt(bi, bj);
   const lost = (x, z, X, Z, i, k) => {
     const S = spaces[k], f = S.F[i], c = S.C[i], q = frand(seed, x, z, 1201 + k);
     // (on level ground, and with nothing overhead changing within a cell of it)
@@ -435,6 +435,12 @@ export function fitOut(world, reg, bi, bj, lighting) {
           continue;
         }
         if (!inside || wet) continue;
+        // a wall that stops at the chest has its skirting too, and a wooden edge to its top
+        if (arch === 'halfwalls' && F[j] < 5000 && F[j] > f + .95) {
+          wallOrigin();
+          rail(.061, .014, .122, .034, 0x604832, 1);
+          rail(F[j] - f - .018, .008, .045, .036, 0x755a3c, 1);
+        }
         if (solid) {
           wallOrigin();
           const q = frand(seed, x, z, 717 + s + 4 * k);

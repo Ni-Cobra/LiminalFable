@@ -117,7 +117,7 @@ Two warnings that matter more than anything in the docs:
 
 - **Generator** (pure, no three.js or DOM; runs in a worker and in Node): `rng.js` hashes,
   `genlib.js` shared pieces and the swimming rule, `worldgen.js` levels, zones, portals, exits and
-  the start, `arch-baths.js` / `arch-mall.js` / `arch-sports.js` each level's own archetypes and
+  the start, `arch-carpet.js` / `arch-baths.js` / `arch-mall.js` / `arch-sports.js` each level's own archetypes and
   plan (`arch-estate.js`: a fifth level, kept but not played), `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `chunkgen.js`
   light baking and meshing, `worker.js` the shell around them.
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,

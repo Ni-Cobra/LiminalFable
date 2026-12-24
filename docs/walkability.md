@@ -132,6 +132,9 @@ Things learned the hard way:
   taken near its floor. So paint a fixture's sides from the aisle cell in front of it (never
   from a cell that also faces a room wall: it would paint the whole wall), and do not let a deep
   cell face a tall wall (it draws all of it, dark): close a deep well with a parapet instead.
+- A wall you are meant to see over (`halfwalls`) must be higher than a jump (`JUMP_UP`, 0.8 m) and low enough to look
+  down past (1.1 m at most). The creature flies over it while you walk round, so give such a room more ways through than a
+  spanning tree: about half of the other walls have an opening too, some of them wide.
 - After touching `worldgen.js` or an `arch-*.js` file, run `npm test` (pass a larger radius, e.g. `node
   test/gen.test.mjs 14`, for more coverage) and dump a few zones to look at them (`TRAPS=1` shows
   where the trap footprints are).

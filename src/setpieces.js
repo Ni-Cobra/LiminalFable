@@ -36,16 +36,18 @@ export const records = {
 // and only if it continues past BOTH ends. Don't stand in a light or beside a door.
 export function officeFurniture(c, r) {
   const { W, D, base, zd } = c;
-  if (!['maze', 'offices', 'pillars', 'arcade'].includes(zd.arch)) return;
+  if (!['maze', 'offices', 'pillars', 'arcade', 'halfwalls'].includes(zd.arch)) return;
+  // (a wall that stops at the chest will do to stand things against)
+  const backs = (x, z) => c.sol(x, z) || (zd.arch === 'halfwalls' && c.inb(x, z) && Math.abs(c.F[c.i(x, z)] - base - 1.05) < .06);
   const avoid = new Uint8Array(W * D);
   for (const l of c.pending) for (let z = l.z; z < l.z + l.d; z++)
     for (let x = l.x; x < l.x + l.w; x++) if (c.inb(x, z)) avoid[c.i(x, z)] = 1;
-  const limit = (zd.arch === 'offices' ? 16 : zd.arch === 'pillars' ? 4 : 9) * zd.bw * zd.bh;
+  const limit = c.props.length + (zd.arch === 'offices' ? 16 : zd.arch === 'pillars' ? 4 : 9) * zd.bw * zd.bh;
   for (let tries = 0; tries < W * D && c.props.length < limit; tries++) {
     const [dx, dz] = r.pick([[0, 1], [1, 0], [0, -1], [-1, 0]]);
     const x0 = r.int(3, W - 4), z0 = r.int(3, D - 4);
     const at = (u, v) => [x0 + dz * u + dx * v, z0 - dx * u + dz * v];
-    const wall = c.sol(...at(0, -1));
+    const wall = backs(...at(0, -1));
     if (!wall && (tries < W * D / 2 || r() < .88)) continue;
     const [name, w, d, h] = r.pick([['desk', 4, 2, .8], ['files', 2, 1, 1.36], ['chair', 2, 2, .91],
       ['cartons', 2, 1, .84], ['copier', 2, 2, 1.16], ['files', 4, 1, 1.98], ['sofa', 4, 2, .45]]);
@@ -53,7 +55,7 @@ export function officeFurniture(c, r) {
     for (let u = -2; u < w + 2 && ok; u++) for (let v = wall ? -1 : -2; v < d + 2; v++) {
       const [x, z] = at(u, v), i = c.i(x, z);
       const inside = u >= 0 && u < w && v >= 0 && v < d;
-      if (!c.inb(x, z) || (wall && v === -1 ? !c.sol(x, z) :
+      if (!c.inb(x, z) || (wall && v === -1 ? !backs(x, z) :
           Math.abs(c.F[i] - base) > .01 || c.C[i] < base + 2.19 || c.keep[i] || c.dd[i] ||
           (inside && (avoid[i] || (zd.isStart && Math.hypot(x - 24, z - 24) < 6))))) { ok = false; break; }
     }
