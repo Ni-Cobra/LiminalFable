@@ -14,6 +14,14 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   somewhere you cannot see from where you stand (a room by your way, round a corner). It checks
   it can fly to you, and puts its legs down out of your sight; if any part of it would be on
   screen it tries elsewhere.
+- **Where walls stop at the chest** (`pen`: from five ways out of twelve there is, within 5 m, something in the way that
+  you could look over; level 0's `halfwalls`, and corners like it anywhere) it lies down: its body half a metre off the floor, below the tops of the walls,
+  and most of its legs up over them to the ceiling (`TUNE.crouch`). Out of sight is then judged for the body alone where it lies, but
+  the legs must still be off the screen as it arrives. With low walls all round *you* there is hardly a place they would not show, so
+  half the tries are just past the edge of the picture (`beside`): turn, and they are standing there over the walls. It lies
+  still like that until it is seen, and then it stands up (`reframe`).
+- **Rooms nested in rooms** (`inside`): coming to such a place, it is six times out of ten in the innermost of them, where the
+  ceiling is lowest and it hardly fits; its legs come out through the doors. With the doors in line you look through all of them at it.
 - **Lurking**: it does not come to you. It waits where it arrived, perfectly still, and rattles
   and croaks now and then. Nothing it does brings it into view: any settling of the body and every
   leg swing is posed in advance and refused if any bone would show (`hiddenAt`, `swingHidden`).
@@ -37,8 +45,10 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   itself over an edge you would have had to walk round slows it to 55% for half a second; water
   under it slows it exactly as it slows you (`wade`: down to `SWIM_SPEED` over deep water, while
   you swim), and in a low, narrow place (a ceiling under 3.2 m and a wall within 0.8 m: a
-  doorway, a corridor of flats) it has to fold itself through and goes at 75% (`cramped`). That is
-  what keeps runners able to escape, in the open and in narrow places. **Someone on a climbing wall** goes up slower than
+  doorway, a corridor of flats) it has to fold itself through and goes at 75% (`cramped`), and at a turn sharper than some 50° it has
+  its legs to bring round: 60% for a third of a second (`corner`), about what the corner cost you. After somebody who dropped more than 1.5 m
+  and had to pick themselves up, it does not come down on top of them: it gathers itself at the edge and feels its way down, as after a climber, for up to
+  1.5 s (`drop`). All that is what keeps runners able to escape, in the open and in narrow places. **Someone on a climbing wall** goes up slower than
   anyone walks, and in the sports centre nearly every way out is up a wall, so it must not eat up on each what they gained on the flat: while you
   hang there, and after it for three times as long as that was (3 s at most: tapping at a wall buys nothing), it feels its way (`wall`), from its full speed 34 m off down to 1 m/s within 5 m. You climb at about 0.85 m/s,
   1.75 hurrying, so a head start stays one; hanging still does not save you, anywhere. In the climbing gym it goes through the open air as air.js has it, and distances there count
@@ -73,6 +83,7 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   1.25 m/s within 2.5 m (`TUNE.balls`), as with someone on a wall: standing or wading away does not save you, a head start does. With your eyes under
   them it sees nothing of you and you nothing of it. Lie still there for 0.7 s (`hush`) and it has lost you: it feels its way (2.2 m/s) to where it
   last heard you, circles over the place for 7–12 s (`sniff`) and is gone. Move, or work your way up, and it knows again, and has you if it is there.
+- **Slides are solid** to it (`pipes.js`): it goes over, under or round the tubes and chutes, puts its feet down on them, and is hidden by them.
 - **Frames**: routes there count going up and down as well as across (`tiers` in nav.js), or it would lose everybody by coming over the top.
 - **Slides**: it cannot take hold of somebody on one, and does not follow down it: it makes for the last place you stood, and learns where you are when you land.
 - **Caught** (within 1.5 m across, no more than 1.8 m above or below your chest, nothing between,
@@ -108,6 +119,9 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   for floor, wall or ceiling and steps there (the hip must reach it in a clear line), never with
   both neighbours in the air. Knees bend toward open air (a few candidate planes are tested
   against the cells).
+- **The runner in the test** runs as somebody would who keeps their head: every second it works out how soon the creature could be anywhere, and
+  takes a way, eight seconds long, on which it is everywhere first (`escape`); it goes up a wall only with the time for it, and slows for tight corners. It knows its
+  way about as no player does, so what it measures is whether there *is* a way out, not how hard it is to find.
 - Change `TUNE`, then run the encounter test: it fails if a frozen or walking player escapes, if
   runners mostly do not, if the spotted delay is off, if it is in reach and does not catch, if it
   ever has someone whose head is under water, if it does not camp over a diver or gives up over

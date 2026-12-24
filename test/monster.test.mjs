@@ -17,26 +17,52 @@
 // and when it gives up it is gone while nothing of it is on screen (unless it is camping over a
 // diver: then it does not give up at all), and it never has anyone whose head is under water.
 //
-//   node --import ./test/lib/three-loader.mjs test/monster.test.mjs [encounters per level and policy] [levels]
+//   node --import ./test/lib/three-loader.mjs test/monster.test.mjs [encounters per level and policy] [levels] [policies]
 import * as THREE from 'three';
 import { World, LEVELS } from '../src/worldgen.js';
 import { LOOK } from '../src/materials.js';
 import { SENSITIVITY } from '../src/aim.js';
 import { LENS } from '../src/handheld.js';
 import { Player, RISE } from '../src/player.js';
-import { CELL, SWIM } from '../src/genlib.js';
+import { CELL, SWIM, STOREYS } from '../src/genlib.js';
 import { Monster, TUNE } from '../src/monster.js';
-import { Nav } from '../src/nav.js';
+import { Nav, MOVES } from '../src/nav.js';
 import { Cells } from './lib/cells.mjs';
 
 const DT = 1 / 60;
+const AHEAD = 8, LEAD = 1;   // (s) how far ahead a runner thinks, and how long before it could be there they want to be anywhere (or nearly what they have now, if that is less)
 const N = +(process.argv[2] ?? 6);
 const LVS = process.argv[3] !== undefined ? process.argv[3].split(',').map(Number) : LEVELS.map((_, k) => k);
+const ONLY = process.argv[4]?.split(',');   // just these players, and none of the set pieces after them
 const VERBOSE = !!process.env.VERBOSE;
 
 function seedRandom(seed) {
   let a = seed >>> 0;
   Math.random = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+// how long to every place (nav.g, in seconds) from node `from`, going 1 / `pace` m/s, no further than `max` nor on from anywhere `ok` says no to
+// (up a wall it goes nearly as slowly as they do, so a metre of that costs a runner little of their lead)
+function flood(nav, from, pace, max, ok) {
+  const at = nav.stamp, W = 256;
+  nav.hn = 0; nav.gs[from] = at; nav.g[from] = nav.f[from] = 0; nav.from[from] = -1; nav.closed[from] = 0; nav.push(from);
+  while (nav.hn) {
+    const a = nav.pop();
+    if (nav.closed[a]) continue;
+    nav.closed[a] = 1;
+    if (!ok(a, nav.g[a])) { nav.gs[a] = 0; continue; }
+    const p = (a / STOREYS) | 0, x = p % W, z = p >> 8;
+    for (let k = 0; k < (nav.fly ? 4 : 8); k++) {
+      const [dx, dz, cells] = MOVES[k];
+      for (let l = 0, n = nav.places(x + dx, z + dz); l < n; l++) {
+        const b = (x + dx + (z + dz) * W) * STOREYS + l, how = nav.edge(a, b, k);
+        if (!how) continue;
+        const g = nav.g[a] + cells * CELL * pace / (nav.swim[b] && !nav.fly ? .5 : 1) + (how === 2 ? Math.abs(nav.stand[b] - nav.stand[a]) * .35 : 0);
+        if (g > max || (nav.gs[b] === at && nav.g[b] <= g)) continue;
+        nav.gs[b] = at; nav.closed[b] = 0; nav.g[b] = nav.f[b] = g; nav.from[b] = a; nav.push(b);
+      }
+    }
+  }
 }
 
 class Sim {
@@ -50,6 +76,7 @@ class Sim {
     this.cam.rotation.order = 'YXZ';
     this.monster = new Monster(new THREE.Scene(), this.cells, { uFogCol: { value: new THREE.Vector3() }, uFogDen: { value: LOOK[level].fogDen } });
     this.nav = new Nav(this.cells, { climb: true });   // the scripted player's own sense of direction
+    this.hunter = new Nav(this.cells, { fly: true });  // ... and of its
     this.player.spawn(this.world.findStart());
     this.t = 0; this.route = null; this.ri = 0; this.stuck = 0; this.replan = 0; this.tag = '';
     this.up = false;       // on a wall, or taking hold of it: Space is held (and only as long as it is)
@@ -73,6 +100,7 @@ class Sim {
         fail(`${this.tag}: unexpected ${e.type} during silent transition ${was} -> ${m.state}`);
     }
     if (was === 'chase' && m.state === 'none' && onScreen) fail(`${this.tag}: gave up and vanished in plain view`);
+    if (this.level === 5 && m.active && !m.open(m.x, m.by, m.z)) fail(`${this.tag}: inside something at (${m.x.toFixed(1)}, ${m.by.toFixed(1)}, ${m.z.toFixed(1)}), ${m.state}`);   // (a slide, say)
     // as in the game (main.js): seeing it makes the operator flinch
     if (m.events.some((e) => e.type === 'seen')) p.body.flinch(1);
     this.t += DT;
@@ -106,6 +134,7 @@ class Sim {
     }
     return false;
   }
+  inGym() { const p = this.player, n = this.nav.nodeAt(p.x, p.y, p.z); return n >= 0 && this.nav.gym((n / STOREYS) | 0, p.y); }
   stop() { this.keys = {}; this.up = false; }
   halt() { this.stop(); this.scale = this.astray = null; }
   // The runner is subject to the same turn delay as the player.
@@ -125,15 +154,16 @@ class Sim {
     return null;
   }
   look(q) { const p = this.player; this.face(q.x, q.z, Math.max(-1.2, Math.min(1.2, Math.atan2(q.y - p.eyeY(), Math.hypot(q.x - p.x, q.z - p.z))))); }
-  // plan a route to somewhere 25-45 m off, preferring places far from `ax, az` (what is being fled)
-  // or, exploring, places more or less ahead
-  plan(ax, az) {
+  // plan a route: exploring, to somewhere 25-45 m off, more or less ahead; running, see escape()
+  plan(fleeing = false) {
     const p = this.player, nav = this.nav;
     nav.recentre(p.x, p.z);
+    const had = this.route;
     this.route = null;
     // (standing on something narrower than a route can be: off it, any way)
     if (this.astray) return false;
     if (this.cells.rock && nav.nodeAt(p.x, p.y, p.z) < 0) { const a = Math.random() * 7; this.astray = { t: 1.2, x: Math.sin(a) * 9, z: Math.cos(a) * 9 }; return false; }
+    if (fleeing) return this.escape(had);
     let best = null, bs = -1e9;
     for (let k = 0; k < 14; k++) {
       const a = Math.random() * Math.PI * 2, r = 25 + Math.random() * 20;
@@ -141,10 +171,7 @@ class Sim {
       if (id < 0) continue;
       const x = nav.wx(id), z = nav.wz(id), y = nav.stand[id];
       const fwd = ((x - p.x) * -Math.sin(p.yaw) + (z - p.z) * -Math.cos(p.yaw)) / Math.max(1, Math.hypot(x - p.x, z - p.z));
-      // Already running? Prefer a way out that preserves momentum
-      // over a U-turn through the pursuing creature.
-      const along = ((x-p.x)*p.vx + (z-p.z)*p.vz) / Math.max(1,Math.hypot(x-p.x,z-p.z));
-      const s = ax === undefined ? fwd + Math.random() * 1.2 : Math.hypot(x - ax, z - az) + 1.5*along - 0.5 * Math.hypot(x - p.x, z - p.z) + Math.random() * 4;
+      const s = fwd + Math.random() * 1.2;
       if (s > bs) { bs = s; best = [x, y, z]; }
     }
     if (!best) return false;
@@ -153,6 +180,43 @@ class Sim {
     if (nav.state !== 'done') return false;
     this.route = nav.path; this.ri = 0;
     return true;
+  }
+  // Running, as anyone in their right mind does it: not back past the thing that is after them, nor to the foot of a
+  // wall with it at their heels. How soon it could be at every place there is, then every place they can be at before
+  // it, all the way there: of those, as far as they can see to run (AHEAD seconds), the one with the most room behind
+  // them. The way they are on already will do for as long as it leads on and it cannot cut them off.
+  escape(had, spare = .75) {
+    const p = this.player, m = this.monster, nav = this.nav, its = this.hunter, { vx, vz } = p, v = Math.hypot(vx, vz) || 1;
+    its.recentre(p.x, p.z);
+    const a = nav.nodeAt(p.x, p.y, p.z), b = its.nodeAt(m.x, m.by, m.z);
+    this.corner = 0;
+    if (a < 0) return false;
+    if (b >= 0) flood(its, b, 1 / (m.boost > 0 ? TUNE.boostSpeed : TUNE.chaseSpeed), AHEAD + 3, () => true);
+    // (how long until it could be at a place to stand)
+    const reach = (id) => {
+      const P = (id / STOREYS | 0), y = nav.stand[id] + 1;
+      for (let l = 0, n = its.places(P % 256, P >> 8); l < n; l++) { const q = P * STOREYS + l; if (y > its.stand[q] - 1 && y < its.head[q] + 1 && its.gs[q] === its.stamp) return its.g[q]; }
+      return AHEAD + 3;
+    };
+    const enough = Math.min(LEAD, reach(a)) * spare;
+    let best = a, bs = -1e9;
+    flood(nav, a, 1 / (5 * TUNE.playerBoost), AHEAD + 2, (id, t) => {
+      const lead = reach(id) - t;
+      if (lead < enough && t) return false;
+      const dx = nav.wx(id) - p.x, dz = nav.wz(id) - p.z;
+      const s = t + .4 * Math.min(lead, 4) + (dx * vx + dz * vz) / v / Math.max(8, Math.hypot(dx, dz));
+      if (s > bs && t < AHEAD) { bs = s; best = id; }
+      return true;
+    });
+    if (nav.g[best] < 3 && spare > .3) return this.escape(had, spare - .25);   // (nearly cornered: closer past it, then)
+    if (had && had.length - this.ri > 24) {
+      let ok = true;
+      for (let k = this.ri + 1; k < had.length && ok; k++) { const q = nav.nodeAt(had[k].x, had[k].y, had[k].z, 0); ok = q >= 0 && nav.gs[q] === nav.stamp; }
+      if (ok) { this.route = had; return true; }
+    }
+    nav.goal = best; nav.finish(); nav.state = 'idle';
+    this.route = nav.path; this.ri = 0;
+    return this.route.length > 1;
   }
   // hold the keys that follow the route; returns false when there is none left
   follow(run) {
@@ -170,16 +234,21 @@ class Sim {
       if (!p.climber.on && p.grounded && p.y > s.y + .5) { this.scale = null; return false; }
       s.t += DT; s.idle = p.climber.on && p.y > s.best + .05 ? 0 : s.idle + DT; s.best = Math.max(s.best, p.y);
       if (s.idle > 5) { this.scale = null; return false; }
+      // (run past the foot of it: back there first)
+      if (p.grounded && s.t < 2 && Math.hypot(s.x - p.x, s.z - p.z) > .6) { this.face(s.x, s.z); this.keys.KeyW = Math.cos(p.body.aim.yaw.goal - p.yaw) > .8; return true; }
       if (!p.climber.on) this.face(p.x + s.dx, p.z + s.dz);
       this.keys.KeyW = p.climber.on || Math.cos(p.body.aim.yaw.goal - p.yaw) > .8; this.keys.ShiftLeft = run;
       this.up = this.keys.KeyW && (p.climber.on || p.climber.push > .03 || !p.grounded);   // (up against it, or it would be a jump)
       return true;
     }
+    // (a slope that turns out too steep for shoes: hands on it, too)
+    if (this.at !== this.ri || this.on !== R) { this.at = this.ri; this.on = R; this.since = this.t; }
+    if (this.cells.rock && !top.climb && this.t - this.since > .4 && R.slice(this.ri, this.ri + 4).some((q) => q.y > p.y + .4) && this.inGym()) { this.scale = { dx: (top.x - foot.x) * 3, dz: (top.z - foot.z) * 3, y: p.y, best: p.y, idle: 0, t: 0 }; return true; }
     if (this.cells.rock && top.climb && Math.hypot(foot.x - p.x, foot.z - p.z) < .45) {
       let e = this.ri + 1;
       while (e + 1 < R.length && R[e + 1].climb) e++;
       const dx = top.x - foot.x, dz = top.z - foot.z, rise = Math.max(...R.slice(this.ri, e + 1).map((q) => q.y)) - foot.y;
-      if (rise > .5) { this.scale = { dx: dx * 3, dz: dz * 3, y: p.y, rise, best: p.y, idle: 0, t: 0 }; return true; }
+      if (rise > .5) { this.scale = { dx: dx * 3, dz: dz * 3, x: foot.x, z: foot.z, y: p.y, best: p.y, idle: 0, t: 0 }; return true; }
     }
     if (top.climb && !p.climber.on && p.grounded && Math.abs(p.y - top.y) < .3) { this.ri++; this.stuck = 0; return true; }
     if (top.climb && (p.climber.on || Math.hypot(foot.x - p.x, foot.z - p.z) < .3)) {
@@ -217,6 +286,7 @@ class Sim {
     this.keys.KeyA = Math.sin(delta) > .38;
     this.keys.KeyD = Math.sin(delta) < -.38;
     this.keys.ShiftLeft = run;
+    if (run && d < 1.2 && p.speed > 2.5 && p.vx * dx + p.vz * dz < .35 * d * p.speed) this.keys = {};   // (too fast for a corner this tight)
     this.stuck = p.speed < 0.5 ? this.stuck + DT : 0;
     if (this.stuck > 0.6) { this.stuck = 0; this.ri = Math.min(R.length - 1, this.ri + 1); }
     return true;
@@ -225,9 +295,9 @@ class Sim {
     const m = this.monster;
     for (let t = 0; t < seconds; t += DT) {
       this.replan -= DT;
-      if (!this.route || (fleeing && this.replan <= 0)) {
-        this.replan = 3;
-        this.plan(fleeing ? m.x : undefined, fleeing ? m.z : undefined);
+      if (!this.route || (fleeing && this.replan <= 0 && !this.scale)) {
+        this.replan = 1;
+        this.plan(fleeing);
       }
       if (!this.follow(run)) this.route = null;
       const ev = this.step();
@@ -287,7 +357,7 @@ function encounter(level, seed, policy, k = 0) {
   sim.stop();
   if (!seen) { res.outcome = m.state === 'none' ? 'left' : 'waiting'; if (policy === 'ignore' && m.chasing) fail(`${tag}: chased a player who never looked`); return res; }
   if (policy === 'ignore') fail(`${tag}: was "seen" by a player who never turned round`);
-  res.seenAt = sim.dist(); sim.replan = 0;    // abandon the exploration route
+  res.seenAt = sim.dist(); sim.route = null;    // abandon the exploration route
   { const bs = 48 * CELL, zd = sim.world.zoneAt(Math.floor(p.x / bs), Math.floor(p.z / bs)); res.where = `${zd.arch}${p.y > zd.base + 2 ? ' upstairs' : ''} (${p.x.toFixed(0)}, ${p.z.toFixed(0)})`; }
   if (res.seenAt < 6) fail(`${tag}: first seen at ${res.seenAt.toFixed(1)} m`);
   // ---- the chase
@@ -357,7 +427,7 @@ function encounter(level, seed, policy, k = 0) {
 const t0 = performance.now();
 const realRandom = Math.random;
 for (const level of LVS) {
-  for (const policy of level === 1 ? ['ignore', 'freeze', 'walk', 'flee', 'dive'] : ['ignore', 'freeze', 'walk', 'flee']) {
+  for (const policy of ONLY || (level === 1 ? ['ignore', 'freeze', 'walk', 'flee', 'dive'] : ['ignore', 'freeze', 'walk', 'flee'])) {
     const R = [], n = policy === 'dive' ? 3 * N : N;   // (not every diver gets to water in time: give them more goes)
     for (let k = 0; k < n; k++) R.push(encounter(level, 1000 + k * 37, policy, k));
     const met = R.filter((r) => r.arrived), saw = met.filter((r) => r.seenAt !== null);
@@ -419,7 +489,7 @@ function plunge(seed, comeUp) {
   if (VERBOSE) console.log(`  ${tag}: ${r.outcome}, it came within ${r.campMin.toFixed(1)} m of the diver`);
   return r;
 }
-if (LVS.includes(1)) {
+if (!ONLY && LVS.includes(1)) {
   const R = [];
   for (let k = 0; k < Math.max(4, N); k++) { const r = plunge(3000 + k * 41, k % 2 === 1); if (r) R.push(r); }
   const under = R.filter((r) => r.safe), stay = under.filter((r) => !r.comeUp), up = under.filter((r) => r.comeUp && r.upAbove);
@@ -428,7 +498,7 @@ if (LVS.includes(1)) {
 }
 // Level 1's way out is a pool with the light at the bottom. Diving into it with the thing already
 // after you must still get you out: it camps over you, cannot reach you, and you sink to the light.
-if (LVS.includes(1)) {
+if (!ONLY && LVS.includes(1)) {
   let tried = 0, out = 0;
   for (let k = 0; k < Math.max(2, N >> 1); k++) {
     const seed = 2000 + k * 53;
@@ -516,7 +586,7 @@ function rideAway(seed) {
   }
   return { rode };
 }
-if (LVS.includes(5)) {
+if (!ONLY && LVS.includes(5)) {
   const R = [], S = [];
   for (let k = 0; k < 4; k++) { const r = bury(5000 + k * 31, k % 2 === 1); if (r) R.push(r); const s = rideAway(6000 + k * 23); if (s) S.push(s); }
   const lie = R.filter((r) => !r.comeUp), up = R.filter((r) => r.comeUp), avg = (a) => (a.reduce((s, r) => s + r.t, 0) / a.length).toFixed(1);
@@ -552,8 +622,8 @@ function wallChase(seed, hang) {
     let near = 1e9;
     for (; r.t < 40; r.t += DT) {
       if (r.hung) { sim.halt(); sim.up = true; }   // (and there they stay, Space held, whatever comes)
-      else if (r.up) { if (!sim.route || !sim.follow(true)) sim.plan(m.x, m.z); }
-      else { if (!sim.follow(true) && !sim.scale && !sim.astray) sim.plan(m.x, m.z); if (hang && p.climber.on && !p.climber.mantle && p.y > foot.y + .8) { r.hung = true; sim.halt(); sim.up = true; } }
+      else if (r.up) { if (!sim.route || !sim.follow(true)) sim.plan(true); }
+      else { if (!sim.follow(true) && !sim.scale && !sim.astray) sim.plan(true); if (hang && p.climber.on && !p.climber.mantle && p.y > foot.y + .8) { r.hung = true; sim.halt(); sim.up = true; } }
       sim.step();
       if (!p.climber.on && p.grounded && p.y > Math.min(top.y, foot.y + 6) - .6) r.up = true;
       if (!r.up) near = Math.min(near, sim.dist());
@@ -567,7 +637,7 @@ function wallChase(seed, hang) {
   }
   return null;
 }
-if (LVS.includes(3)) {
+if (!ONLY && LVS.includes(3)) {
   const up = [], hung = [];
   for (let k = 0; k < Math.max(6, 2 * N); k++) { const r = wallChase(4000 + k * 29, false); if (r) up.push(r); }
   for (let k = 0; k < Math.max(6, N); k++) { const r = wallChase(4000 + k * 29, true); if (r) hung.push(r); }

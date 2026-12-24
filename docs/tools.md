@@ -23,7 +23,7 @@ node test/footage.test.mjs                              # the operator's body, s
 node test/water.test.mjs                                # takeoff, landing, plunge, buoyancy, climb, wet lens, waves and spray
 node test/climb.test.mjs [n] [seeds] [minutes]          # climbing: made-up shapes, n real walls per seed, minutes of random keys in the gym per seed
 node test/assist.test.mjs                               # finding doors, the camcorder's lamp, the fast-forward mark
-node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels]   # simulated encounters
+node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels] [players]   # simulated encounters (players: only these, e.g. flee; 60 3 flee is a sample to trust, 5 minutes)
 VERBOSE=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 4 0  # ... one line per encounter
 node --import ./test/lib/three-loader.mjs test/bench.mjs [levels] [seeds]      # how long the world takes to come (not a test)
 ```

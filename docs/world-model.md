@@ -139,7 +139,7 @@ Within `REACH` (1.5 m) of the body the sheet leaves them out and `Heap` has them
 one another and go home on springs that are stiff at the edge, so there is no seam. With the eyes under them everything within half a metre of the lens is real as well.
 
 A zone's `slides` are lines of points `SEG` (0.3 m) apart along the bottom of a trough, with a radius, a colour and whether it is a tube. `slidemesh.js` sweeps them in the worker, each
-block its own stretch; the block a slide begins in sends the line along (`slides`) for the body (`slide.js`).
+block its own stretch; the block a slide begins in sends the line along (`slides`) for the body (`slide.js`) and the creature (`pipes.js`).
 
 `toys` is a list of loose things (x, y, z, kind, colour): balls that got out, balloons against the ceiling or on the floor. `toys.js` keeps and moves them on the main thread.
 

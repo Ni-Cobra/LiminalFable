@@ -28,6 +28,7 @@ import { wade, openTo, ballPace } from './genlib.js';
 import { Nav, RV } from './nav.js';
 import { FAR } from './materials.js';
 import { raycast } from './solid.js';
+import { pipesAt, within, crossed } from './pipes.js';
 
 export const TUNE = {
   first: [30, 10],        // seconds into a level before it can turn up: base, random extra
@@ -36,6 +37,9 @@ export const TUNE = {
   lurk: [16, 50],         // it lies in wait this far ahead of you (m), out of sight ...
   cone: Math.PI / 4,      // ... within this angle either side of the way you have been going and looking ...
   heading: 5,             // ... over the last so many seconds
+  crouch: [0.5, 5, 5],    // where the walls stop at the chest it lies behind them: this high (m), if this many ways out of twelve come to such a wall within so far (m)
+  beside: [0.72, 1.05],   // ... and then this far (rad) to one side of where you look, just off the picture
+  nest: 0.6,              // where rooms are nested in rooms, how often it is in the innermost
   front: 1.75,            // never further than this (rad) from where you look as it arrives
   behind: [1.9, 2.5],     // left this far off your way (rad) for so long (s), it goes to wait somewhere else
   seeMin: 9.5,            // it is never first seen from closer than this; unseen, it goes away instead
@@ -52,8 +56,10 @@ export const TUNE = {
   loseDist: 38, loseSight: [10, 20], loseTime: [26, 15],  // it gives up: this far (or 5 m further than it began), [after seconds (unsighted / in all), if further than]
   playerBoost: 1.2,
   climb: [0.55, 0.5],     // over an edge you would have had to walk round: this much speed, for so long (s)
+  corner: [0.6, 0.6, 0.35],   // a turn sharper than this (cosine): it has its legs to bring round, as you have your feet: this much speed, for so long (s)
   cramped: [3.2, 0.8, 0.75],   // under a ceiling lower than this (m), with a wall closer than this (m) either way (a doorway, a corridor of flats), its legs cannot reach out ahead: this much speed
   wall: [5, 34, 1.0, 3],  // someone climbing: it feels its way after them, slower the nearer it is, from its full speed this far off (m, the second) down to this near (the first), where it makes so much (m/s); and on for at most so long (s) after they are off the wall
+  drop: [1.5, 0.35, 1.5], // someone who has just gone over an edge higher than this (m) had to pick themselves up at the bottom: it feels its way down after them as it does after a climber, for so long (s) per metre, at most so long
   dry: 0.8,               // over water its body keeps this high above the surface (it never goes in; its feet stand on it)
   safe: 0.2,              // it cannot reach a head whose eyes are this far (m) under the surface ...
   campY: 0.9,             // ... so it camps: hovers this high over the water above the diver, as fast as it chases, never tiring ...
@@ -69,6 +75,7 @@ const NLEG = 12;
 const UP = new THREE.Vector3(0, 1, 0);
 const POLES = [0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2, Math.PI];
 const PROBES = [[0, 0, 0], [1.8, 0.2, 0], [-1.8, 0.2, 0], [0, 0.2, 1.8], [0, 0.2, -1.8], [0, 1.0, 0]];   // around the body
+const LOW = [[0, 0, 0], [0.6, 0, 0], [-0.6, 0, 0], [0, 0, 0.6], [0, 0, -0.6], [0, 0.5, 0]];   // ... when it lies down
 const SWING = [0.08, 0.16, 0.25, 0.33, 0.41, 0.5, 0.58, 0.66, 0.75, 0.83, 0.91, 1];   // where a step is checked on its way
 const SIZE = 1.25;        // the body
 // "out of sight" is judged from anywhere this close to the lens (m): standing still, the operator
@@ -282,7 +289,8 @@ export class Monster {
     if (this.chunks.rock) { const b = this.room3(Math.floor(x / CELL), Math.floor(z / CELL), y); if (!b || y < b[0] || y > b[1]) return this.chunks.rock.value(x, y, z) > 0; }
     const c = this.air.cell(Math.floor(x / CELL), Math.floor(z / CELL));
     if (!c) return false;
-    const i = this.air.ci;
+    const i = this.air.ci, L = pipesAt(this.air, c, Math.floor(x / CELL), Math.floor(z / CELL));
+    if (L && within(L, x, y, z)) return false;
     if (y >= c.F[i] && y <= c.C[i]) return !wet || (y >= c.wat[i] && !(c.bal && y < c.bal[i]));
     return openTo(c, i, y, y);
   }
@@ -306,6 +314,8 @@ export class Monster {
       h.x = ox + dx * a; h.y = oy + dy * a; h.z = oz + dz * a; h.d = a;
       const ax = Math.floor(h.x / CELL), az = Math.floor(h.z / CELL), bx = Math.floor((ox + dx * b) / CELL), bz = Math.floor((oz + dz * b) / CELL);
       h.nx = 0; h.ny = 0; h.nz = 0;
+      const X = ox + dx * b, Y = oy + dy * b, Z = oz + dz * b, c = this.air.cell(bx, bz), L = c && pipesAt(this.air, c, bx, bz), q = L && within(L, X, Y, Z);
+      if (q) { h.nx = (X - q.x) / q.r; h.ny = (Y - q.y) / q.r; h.nz = (Z - q.z) / q.r; return true; }   // (a slide: it stands on them)
       if ((ax === bx && az === bz) || (wet && dy < 0 && this.wetAt(ox + dx * b, oy + dy * b, oz + dz * b))) h.ny = dy > 0 ? -1 : 1;   // (water is always a floor)
       else if (ax !== bx && (az === bz || Math.abs(dx) > Math.abs(dz))) h.nx = ax > bx ? 1 : -1;
       else h.nz = az > bz ? 1 : -1;
@@ -329,6 +339,8 @@ export class Monster {
     let t0 = 0, first = true;
     for (let guard = 0; guard < 4096; guard++) {
       const last = gx === ex && gz === ez, t1 = last ? 1 : Math.min(tx, tz, 1);
+      const c = this.chunks.rock ? null : this.air.cell(gx, gz), L = c && pipesAt(this.air, c, gx, gz);
+      if (L && crossed(L, ax, ay, az, bx, by, bz)) return false;   // (nobody sees through a slide)
       if (!first && !last) {
         const y0 = ay + dy * t0, y1 = ay + dy * t1;
         let lo = Math.min(y0, y1), hi = Math.max(y0, y1), rock = false;
@@ -385,8 +397,8 @@ export class Monster {
   // how close to the floor of the band nav.bandAt() last found its body may come
   pad() { return this.nav.wet ? TUNE.dry : 0.45; }
   // could the player see the body at (x, y, z) from the eye e (if they turned that way)?
-  exposed(e, x, y, z) {
-    for (const o of PROBES) if (this.clear(e.x, e.y, e.z, x + o[0], y + o[1], z + o[2])) return true;
+  exposed(e, x, y, z, low = false) {
+    for (const o of low ? LOW : PROBES) if (this.clear(e.x, e.y, e.z, x + o[0], y + o[1], z + o[2])) return true;
     return false;
   }
 
@@ -418,24 +430,50 @@ export class Monster {
     const p = env.player, nav = this.nav;
     nav.recentre(p.x, p.z);
     const e = env.camera.position, way = this.heading(p);
+    // among walls you can see over there is nowhere out of sight for its legs but just past the edge of the picture:
+    // half the time it is there, and they stand up over the walls when you turn
+    const over = this.pen(p.x, p.y, p.z);
     for (let k = 0; k < 16; k++) {
-      const ang = way + rnd(-TUNE.cone, TUNE.cone), r = rnd(TUNE.lurk[0], TUNE.lurk[1]);
-      const cx = p.x - Math.sin(ang) * r, cz = p.z - Math.cos(ang) * r;
+      const inmost = Math.random() < TUNE.nest;
+      const side = over && k & 1, ang = side ? p.yaw + (Math.random() < 0.5 ? -1 : 1) * rnd(TUNE.beside[0], TUNE.beside[1]) : way + rnd(-TUNE.cone, TUNE.cone), r = rnd(TUNE.lurk[0], TUNE.lurk[1]);
+      const [cx, cz] = this.inside(p.x - Math.sin(ang) * r, p.z - Math.cos(ang) * r, inmost);
       nav.recentre((p.x + cx) / 2, (p.z + cz) / 2);   // the search window has to hold both ends
       const id = nav.nodeAt(cx, p.y + 1.6, cz, 4, 3);
       if (id < 0) continue;
-      const x = nav.wx(id), z = nav.wz(id), lo = nav.stand[id], hi = nav.head[id], y = this.keepDry(x, hover(lo, hi), z);
+      const x = nav.wx(id), z = nav.wz(id), lo = nav.stand[id], hi = nav.head[id], low = this.pen(x, lo, z), wide = side && low ? 0.25 : 0.15, y = this.keepDry(x, low ? lo + TUNE.crouch[0] : hover(lo, hi), z);
       const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
-      if (d < TUNE.lurk[0] - 1 || this.offWay(p, x, z) > TUNE.cone + 0.15) continue;
+      if (d < TUNE.lurk[0] - 1 || this.offWay(p, x, z) > TUNE.cone + wide) continue;
       if (Math.abs(wrap(Math.atan2(-dx, -dz) - p.yaw)) > TUNE.front) continue;   // never behind you
-      if (this.exposed(e, x, y, z)) continue;
-      this.cand = { x, y, z, lo, hi };
+      if (this.exposed(e, x, y, z, low)) continue;
+      this.cand = { x, y, z, lo, hi, low };
       if (nav.begin(x, y, z, p.x, p.y + 1.4, p.z) !== 'busy') continue;
       this.state = 'pending';
       return;
     }
   }
+  // where rooms are nested in rooms the ceiling comes down with every one of them: the lowest about here is the innermost,
+  // and in there it hardly fits, and its legs come out through the doors
+  inside(x, z, wanted) {
+    const at = (x, z) => { const c = this.air.cell(Math.floor(x / CELL), Math.floor(z / CELL)); return c && c.zone?.arch === 'nested' && c.C[this.air.ci] - c.F[this.air.ci]; };
+    let best = wanted && at(x, z), bx = x, bz = z;
+    if (best) for (let k = 0; k < 60; k++) {
+      const a = rnd(0, 7), r = rnd(0, 12), h = at(x + Math.sin(a) * r, z + Math.cos(a) * r);
+      if (h > 1.6 && h < best - 0.01) { best = h; bx = x + Math.sin(a) * r; bz = z + Math.cos(a) * r; }
+    }
+    return [bx, bz];
+  }
+  // is (x, z), on the floor at lo, a place among walls that something lying down can hide behind and somebody standing can see over?
+  pen(x, lo, z) {
+    let n = 0;
+    for (let k = 0; k < 12; k++) for (let d = 0.5, s = Math.sin(k * Math.PI / 6), c = Math.cos(k * Math.PI / 6); d < TUNE.crouch[2]; d += 0.4) {
+      if (this.open(x + s * d, lo + 0.6, z + c * d)) continue;
+      if (this.open(x + s * d, lo + 1.5, z + c * d) && this.open(x + s * d, lo + 2, z + c * d)) n++;
+      break;
+    }
+    return n >= TUNE.crouch[1];
+  }
   place(c, env, cam) {
+    this.low = !!c.low;
     this.x = c.x; this.z = c.z; this.by = c.y; this.fy = c.lo; this.room = c.hi - c.lo;
     this.yaw = Math.atan2(-(env.player.x - c.x), -(env.player.z - c.z));
     this.vx = this.vz = 0; this.speed = 0;
@@ -460,7 +498,8 @@ export class Monster {
     const id = nav.nodeAt(p.x - Math.sin(p.yaw) * dist * s, p.y + 1.6, p.z - Math.cos(p.yaw) * dist * s, 6, 4);
     if (id < 0) return false;
     const lo = nav.stand[id], hi = nav.head[id], x = nav.wx(id), z = nav.wz(id);
-    this.place({ x, y: this.keepDry(x, hover(lo, hi), z), z, lo, hi }, env, null);
+    const low = this.pen(x, lo, z);
+    this.place({ x, y: this.keepDry(x, low ? lo + TUNE.crouch[0] : hover(lo, hi), z), z, lo, hi, low }, env, null);
     this.state = 'stalk'; this.behindT = 0; this.patience = 1e9;
     return true;
   }
@@ -494,7 +533,7 @@ export class Monster {
       const c = this.cand, e = cam.position;
       // the player may have turned round in the meantime
       const d = Math.hypot(c.x - p.x, c.z - p.z), off = Math.abs(wrap(Math.atan2(-(c.x - p.x), -(c.z - p.z)) - p.yaw));
-      let ok = s === 'done' && this.nav.path.length < 480 && !env.quiet && d >= TUNE.lurk[0] - 2 && off <= TUNE.front + 0.2 && !this.exposed(e, c.x, c.y, c.z);
+      let ok = s === 'done' && this.nav.path.length < 480 && !env.quiet && d >= TUNE.lurk[0] - 2 && off <= TUNE.front + 0.2 && !this.exposed(e, c.x, c.y, c.z, c.low);
       if (ok) {
         this.place(c, env, cam);
         this.wide = WIDE;
@@ -582,12 +621,18 @@ export class Monster {
         // in a low, narrow place it has to fold itself through, and it is slower there
         if (this.room < TUNE.cramped[0] && !this.nav.bandAt(this.x, this.by, this.z, TUNE.cramped[1])) sp *= TUNE.cramped[2];
       }
+      if (this.turn > 0 && !this.camp) { this.turn -= dt; sp *= TUNE.corner[1]; }
       if (this.climb > 0) { this.climb -= dt; sp *= TUNE.climb[0]; }
       // someone on a wall goes up slower than anyone walks, and in this place there is a wall on every
       // way out: it must not eat up on each of them what they gained on the flat. A head start is still
       // a head start up there (and hanging still is no way out)
       // (it is as long about it afterwards as they were up there, three times over: touching a wall is not climbing it)
       this.wallT = p.climber.on ? Math.min(TUNE.wall[3], Math.max(.1, this.wallT) + 3 * dt) : Math.max(0, this.wallT - dt);
+      // (nor go down a hole on top of them: it gathers itself at the edge of it first)
+      if (p.grounded || p.swimming || p.climber.on || p.slide.on) {
+        if (p.grounded && this.fell - p.y > TUNE.drop[0]) this.wallT = Math.max(this.wallT, Math.min(TUNE.drop[2], (this.fell - p.y) * TUNE.drop[1]));
+        this.fell = p.y;
+      } else this.fell = Math.max(this.fell, p.y);
       if (this.wallT > 0 && !this.camp) {
         const k = clamp((Math.hypot(dist, this.by - (p.y + 1.3)) - TUNE.wall[0]) / (TUNE.wall[1] - TUNE.wall[0]), 0, 1);
         sp = Math.min(sp, TUNE.wall[2] + (sp - TUNE.wall[2]) * k);
@@ -619,6 +664,7 @@ export class Monster {
 
   // it has been seen: if only by a leg, it will move so that you see the rest of it
   spot() {
+    this.low = false;
     this.state = 'spot'; this.spotT = 0; this.headFirst = this.head; this.frame = null; this.frameT = 0;
     this.frameLeft = this.head ? 0 : TUNE.reframe[1];
   }
@@ -693,8 +739,8 @@ export class Monster {
     this.state = 'chase'; this.chaseT = fresh ? 0 : TUNE.rear; this.boost = fresh ? TUNE.boostTime + Math.max(0, this.dist - 25) / TUNE.boostSpeed : 0;   // seen from far off, a longer lunge
     this.loseAt = Math.max(TUNE.loseDist, this.dist + 5);
     this.closing = fresh && this.dist > TUNE.approach[0];   // seen from far off, it comes anyway: you have to outrun it
-    this.lostT = 0; this.stuckT = 0; this.planT = 0; this.path = null; this.direct = false; this.giveUp = false; this.hidden = false; this.climb = this.wallT = 0; this.hid = false; this.sniffT = 0;
-    this.tx = this.x; this.ty = this.by; this.tz = this.z;
+    this.lostT = 0; this.stuckT = 0; this.planT = 0; this.path = null; this.direct = false; this.giveUp = false; this.hidden = false; this.climb = this.turn = this.wallT = 0; this.hid = false; this.sniffT = 0;
+    this.tx = this.x; this.ty = this.by; this.tz = this.z; this.fell = -1e9;
     this.events.push({ type: 'seen', x: this.x, z: this.z });
   }
   // you went under: it cannot follow you in, so it waits above you (no lunge, no tiring, no
@@ -771,7 +817,7 @@ export class Monster {
     // the band of air it is in now
     let lo = this.fy, hi = this.fy + this.room, pad = 0.45;   // (over water it keeps further off: TUNE.dry)
     if (nav.bandAt(this.x, this.by, this.z)) { lo = nav.lo; hi = nav.hi; pad = this.pad(); }
-    if (ty === null) ty = hover(lo, hi);
+    if (ty === null) ty = this.low ? this.by : hover(lo, hi);
     let wx = 0, wz = 0;
     this.moved = false;
     // climbing and sinking come out of the same speed as going forward
@@ -781,6 +827,7 @@ export class Monster {
     if (go) {
       const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);
       if (d > 1e-3) {
+        if (this.speed > 3 && dx * this.vx + dz * this.vz < TUNE.corner[0] * d * this.speed) this.turn = TUNE.corner[2];
         const dyv = clamp(ty, lo + pad, hi - 0.45) - this.by, l3 = Math.hypot(d, dyv);
         vshare = (budget * Math.abs(dyv)) / l3;   // its share of the speed goes up or down at the same time
         const st = Math.min(d, (budget * d) / l3), ux = dx / d, uz = dz / d, y0 = this.by - RV, y1 = this.by + RV;
@@ -947,7 +994,8 @@ export class Monster {
     let best = -1e9, found = false;
     for (let k = 0; k < 8; k++) {
       // its own way first; if there is nothing that way in reach (a hall too tall for it), the floor, then anything level
-      const role = k < 4 ? L.role : k < 6 ? 0 : 1;
+      // (lying down, most of them go up over the walls round it, to whatever there is out there)
+      const role = this.low && L.role === 0 && k < 3 ? 2 : k < 4 ? L.role : k < 6 ? 0 : 1;
       const az = L.az + (k ? rnd(-0.6, 0.6) : 0);
       let el = role === 0 ? -aim(below) : role === 2 ? aim(above) : rnd(-0.3, 0.35);
       if (k) el += rnd(-0.2, 0.2);

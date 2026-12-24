@@ -13,11 +13,12 @@
 // footprint with an open band at least GAP tall (on any storey), and it may move to the next
 // footprint if the two bands overlap by GAP. Pits, railings, stairs and the voids between storeys
 // are all just air; walls, windows and floor slabs are not, and the band starts at the surface of
-// any water (it flies over water, never through it).
+// any water (it flies over water, never through it). A slide in the way cuts a band in two, over it and under it (pipes.js).
 //
 // In the gym of a level of rock (rock.js) every face too steep to walk on has holds on it, so with `{ climb: true }`
 // a walker may go up and down all of them there, but for those that lean out over it (there are ways round).
 import { CELL, SWIM_SPEED, SINK, ballPace, STOREYS, BODY, STEP_UP, newStances, stances, sameSpaces, climbTop, openTo, floorOf, ceilOf } from './genlib.js';
+import { pipesAt, swept } from './pipes.js';
 
 const WS = 256, WN = WS * WS, NODES = WN * STOREYS;   // the search window, in cells (128 m square)
 const UP = STEP_UP + 1e-3;
@@ -26,7 +27,7 @@ const IN_BALLS = ballPace(SINK);
 export const GAP = 1.3;                // the band a flying body needs
 export const RH = 0.3, RV = 0.4;       // ... and the box it is judged by: half-width, half-height
 // dx, dz, cells, side (0 W, 1 E, 2 N, 3 S)
-const MOVES = [[1, 0, 1, 1], [-1, 0, 1, 0], [0, 1, 1, 3], [0, -1, 1, 2], [2, 0, 2, 1], [-2, 0, 2, 0], [0, 2, 2, 3], [0, -2, 2, 2]];
+export const MOVES = [[1, 0, 1, 1], [-1, 0, 1, 0], [0, 1, 1, 3], [0, -1, 1, 2], [2, 0, 2, 1], [-2, 0, 2, 0], [0, 2, 2, 3], [0, -2, 2, 2]];
 
 export class Nav {
   constructor(cells, opts = {}) {
@@ -83,11 +84,30 @@ export class Nav {
       if (c.zone && S.stand[0] < c.zone.base - 40) n = 0;
     }
     let id = p * STOREYS;
+    const pipes = this.fly && n ? this.pipes(x, z) : null;
+    if (pipes) return (this.count[p] = this.around(id, n, pipes, (this.ox + x + 1) * CELL, (this.oz + z + 1) * CELL));
     for (let k = 0; k < n; k++) {
       if (S.steep[k] && !this.gym(p, S.stand[k])) continue;   // (in the rooms a slope is a flight of blocks, with nothing to hold)
       this.stand[id] = S.stand[k]; this.head[id] = S.head[k]; this.spaces[id] = S.at[k]; this.swim[id] = S.swim[k]; this.out[id] = S.out[k]; this.steep[id++] = S.steep[k];
     }
     return (this.count[p] = id - p * STOREYS);
+  }
+  // the slides about footprint (x, z), or null
+  pipes(x, z) {
+    const c = this.cells.cell(this.ox + x + 1, this.oz + z + 1);
+    return c && pipesAt(this.cells, c, this.ox + x + 1, this.oz + z + 1);
+  }
+  // the n bands in S, less the slides that go through them, as nodes from `id` on
+  around(id, n, pipes, wx, wz) {
+    const S = this.S, near = pipes.filter((q) => (q.x - wx) ** 2 + (q.z - wz) ** 2 < (q.r + RH) ** 2).sort((a, b) => a.y - a.r - b.y + b.r);
+    let m = 0;
+    for (let k = 0; k < n; k++) {
+      let lo = S.stand[k];
+      const add = (hi) => { if (hi - lo >= GAP && m < STOREYS) { this.stand[id + m] = lo; this.head[id + m] = hi; this.spaces[id + m] = S.at[k]; this.swim[id + m] = S.swim[k]; this.out[id + m] = S.out[k]; this.steep[id + m++] = S.steep[k]; } };
+      for (const q of near) if (q.y + q.r > lo && q.y - q.r < S.head[k]) { add(q.y - q.r); lo = Math.max(lo, q.y + q.r); }
+      add(S.head[k]);
+    }
+    return m;
   }
   // is there gym, not a room, at height y over footprint p?
   gym(p, y) {
@@ -265,6 +285,13 @@ export class Nav {
         if (h < hi) hi = h;
       }
     }
+    // (over or under a slide, whichever side of it y is)
+    const c = cs.cell(Math.floor(x / CELL), Math.floor(z / CELL)), L = c && pipesAt(cs, c, Math.floor(x / CELL), Math.floor(z / CELL));
+    if (L) for (const q of L) {
+      if ((q.x - x) ** 2 + (q.z - z) ** 2 >= (q.r + rh) ** 2) continue;
+      if (y > q.y) { if (q.y + q.r > lo && hi - q.y - q.r > 0.95) { lo = q.y + q.r; wet = false; } }
+      else if (q.y - q.r < hi && q.y - q.r - lo > 0.95) hi = q.y - q.r;
+    }
     this.lo = lo; this.hi = hi; this.wet = wet;
     return true;
   }
@@ -279,6 +306,8 @@ export class Nav {
       if (!c) return false;
       const i = cs.ci;
       if (!openTo(c, i, ylo, yhi) || (ylo < c.wat[i] && ylo >= c.F[i]) || (c.bal && ylo < c.bal[i] && ylo >= c.F[i])) return false;
+      const L = pipesAt(cs, c, gx, gz);
+      if (L && swept(L, x0, z0, x1, z1, ylo, yhi, rh)) return false;
     }
     return true;
   }
