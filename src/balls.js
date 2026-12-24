@@ -109,8 +109,11 @@ export function ballMaterials(uniforms) {
         float px = dist * .0018, blur = smoothstep(.012, .05, px / max(.1, -d.y * .8 + .2));
         vec3 field = vec3(0.);
         if (blur > 0.) {
-          ivec2 g = ivec2(floor(vW.xz / .21)); uint h = hashOf(ivec3(g, 7));
-          vec3 patchy = .82 * mix(uMean, uColours[int(h >> 29)], .34 * (1. - smoothstep(.02, .09, px)) + .1);
+          // (soft blots of four of its colours, a few balls wide: squares of them would look like brickwork)
+          vec2 q = mat2(.8, .6, -.6, .8) * vW.xz * 6.3;
+          vec4 blot = vec4(vn(q), vn(q.yx + 17.3), vn(q * 1.13 + 41.), vn(q.yx * .9 - 23.)); blot *= blot * blot; blot /= dot(blot, vec4(1.)) + .001;
+          vec3 four = blot.x * uColours[0] + blot.y * uColours[1] + blot.z * uColours[2] + blot.w * uColours[3];
+          vec3 patchy = .82 * mix(uMean, four, .42 * (1. - smoothstep(.02, .1, px)) + .08);
           field = light * patchy * (.62 + .3 * vn(vW.xz * 1.3)) + light * .05 * pow(1. - clamp(-d.y, 0., 1.), 3.) + .8 * lamp(vW, vec3(0., 1., 0.)) * uMean;
         }
         if (blur >= 1.) col = field;

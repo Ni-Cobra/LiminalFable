@@ -32,6 +32,7 @@ import { MALL, HALL_FLOORS, mallForced, mallPortal, mallExit, mallStartable, mal
 import { SPORTS, sportsBase, sportsExit, sportsPlan, sportsBounds, rockFinish, FINAL_HOUSE } from './arch-sports.js';
 import { Rock } from './rock.js';
 import { PLAY, CHUTE } from './arch-play.js';
+import { dress } from './threshold.js';
 import { ESTATE, streets, estatePortal, estateBand, estateForced, estateExit, estateStartable } from './arch-estate.js';
 
 import { officeFurniture, records } from './setpieces.js';
@@ -112,7 +113,7 @@ export const LEVELS = [
     // rooms, a rock without end in any direction (rock.js), and `plan` says which blocks are rooms
     rock: true, plan: sportsPlan, bounds: sportsBounds, finish: rockFinish, rg: 8,
     exitAt: sportsExit, exitSize: 4,   // the way out is a house in the middle of a stadium of 4x4 blocks
-    startArch: 'lockers', exitArch: 'final', start: 'floor',
+    startArch: 'lockers', exitArch: 'final', start: 'floor', post: (c, r) => dress(c, r, false),
     palettes: [
       [{ floor: 0, floor2: 18, basin: 12, wall: 6, wall2: 5, ceil: 17, climb: 4 }, 40],
       [{ floor: 0, floor2: 12, basin: 12, wall: 5, wall2: 6, ceil: 17, climb: 4 }, 30],
@@ -144,7 +145,7 @@ export const LEVELS = [
     // walk there are the ones it can only fall or slide along, into balls (`balls`: cells may have them, `bal`)
     water: false, balls: true, levelAmp: 0.7, cuts: 0.3, layers: 4, deep: 26, header: 3.2,
     arch: [['frame', 36], ['sea', 14], ['shafts', 12], ['party', 14], ['burrow', 12], ['splash', 7], ['blocks', 8]],
-    startArch: 'cloaks', exitArch: 'chute', start: 'floor',
+    startArch: 'cloaks', exitArch: 'chute', start: 'floor', post: dress,
     palettes: [
       [{ floor: 0, floor2: 1, basin: 23, wall: 13, wall2: 5, ceil: 16 }, 40],
       [{ floor: 2, floor2: 0, basin: 23, wall: 5, wall2: 13, ceil: 16 }, 34],

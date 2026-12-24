@@ -28,6 +28,7 @@ Checklists for a new archetype, level or surface. Part of the agent docs; start 
   way out of a pit is any floor at most `CLIMB` over them. A mix of colours is a row of `SETS` in balls.js (and a weight in `_makeZone`).
 - **Slide**: `slide(c, r, x, y, z, dx, dz, end, ok, o)` in arch-play.js finds a line from a mouth (a hole 2 cells wide and 1.3 m high in a wall one cell thick) down to height `end`.
   It must let go of you over something, 2.5 m on from its end as well. It never counts as a way through.
+- **Escalator**: cells for the steps, with their sides a metre higher; then a piece `cell` on each side cell (draws it as a bare step), `escalator` for every five steps (its deck, pane and handrail; `h` 0.75, `y` 0.75 under the third step, front so that +x is up) and `newel` where it begins. `dim` on a prop scales its light.
 - **Something loose** (a ball, a balloon): `toy` in arch-play.js, a kind in toys.js.
 - **Hold**: a kind in `holds.js` (`SHAPE`, a case in `shapePoint`, `KINDS`).
 - **Surface**: paint a free layer in `textures.js` (up to `NL` = 24), set its scale in

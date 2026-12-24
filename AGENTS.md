@@ -127,7 +127,7 @@ Two warnings that matter more than anything in the docs:
 - **Generator** (pure, no three.js or DOM; runs in a worker and in Node): `rng.js` hashes,
   `genlib.js` shared pieces and the swimming rule, `worldgen.js` levels, zones, portals, exits and
   the start, `arch-carpet.js` / `arch-baths.js` / `arch-mall.js` (`mall-rooms.js`: its big rooms) / `arch-play.js` / `arch-sports.js` each level's own archetypes and
-  plan (`arch-estate.js`: a sixth level, kept but not played), `stairs.js` the sections level 0 stands on and the staircases between them, `slidemesh.js` the slides, `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `chunkgen.js`
+  plan (`arch-estate.js`: a sixth level, kept but not played), `stairs.js` the sections level 0 stands on and the staircases between them, `slidemesh.js` the slides, `threshold.js` the finish inside doorways, `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `chunkgen.js`
   light baking and meshing, `worker.js` the shell around them.
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,
   `ahead.js` has the next level ready before you get there, `paints.js` puts its surfaces on the GPU, `instances.js` draws the props, `nav.js` finds routes on foot and through the air,

@@ -16,6 +16,7 @@
 import { piece } from './setpieces.js';
 import { hash, frand, vnoise, makeRng } from './rng.js';
 import { B, CELL, STEP, LAYER, distField } from './genlib.js';
+import { noted } from './threshold.js';
 
 export const PLAY = {};
 
@@ -24,7 +25,7 @@ export const MATS = 0, ROADS = 1, LINO = 2, RED = 3, YELLOW = 4, BLUE = 6, GREEN
 export const DECK = 16, ORANGE = 17, WET = 18, AQUA = 19, PLY = 20, PARTY = 21, FELT = 22, FLOOR = 23;
 const PADS = [RED, YELLOW, BLUE, GREEN, ORANGE];
 // the plastic of the slides (linear light, as it tints what comes through it)
-const PLASTICS = [[1.0, 0.12, 0.07], [1.0, 0.6, 0.06], [0.08, 0.28, 1.0], [0.1, 0.72, 0.2], [1.0, 0.33, 0.05], [0.62, 0.2, 0.9]];
+const PLASTICS = [[0.56, 0.03, 0.018], [0.6, 0.29, 0.012], [0.02, 0.1, 0.5], [0.022, 0.3, 0.06], [0.6, 0.13, 0.012], [0.24, 0.05, 0.38]];
 // how a pit's balls are mixed (balls.js has the colours of each)
 export const MIXES = 6;
 
@@ -499,15 +500,17 @@ PLAY.shafts = {
 // Furniture: name -> cells across, cells deep, height
 // ------------------------------------------------------------------------------------------
 const KIT = {
-  pegs: [6, 1, 0.3], cubbies: [4, 1, 0.9], laid: [7, 2, 0.55], laid2: [11, 2, 0.55], rocker: [2, 1, 0.75], shapes: [3, 2, 0.6], basin: [4, 1, 0.55], toadstool: [2, 2, 0.5], tower: [2, 2, 1.3], cartons: [2, 1, 0.84],
+  pegs: [6, 1, 0.3], cubbies: [4, 1, 0.9], laid: [7, 2, 0.55], laid2: [11, 2, 0.55], rocker: [2, 1, 0.75], shapes: [3, 2, 0.6], trough: [4, 1, 0.55], toadstool: [2, 2, 0.5], tower: [2, 2, 1.3], cartons: [2, 1, 0.84],
 };
 // Stand a piece at (x, z), its front towards side s (0 W, 1 E, 2 N, 3 S), if there are two clear cells round it; with its back
 // to a wall if `wall`, which must go on past both its ends
+// (the zone's own outside walls are only put up once it is done, and those to the east and south are the neighbour's)
+const walled = (c, x, z) => x <= 0 || z <= 0 || x >= c.W || z >= c.D || c.sol(x, z);
 function stand(c, name, x, z, s, wall = false) {
   const [across, deep, h] = KIT[name], w = s < 2 ? deep : across, d = s < 2 ? across : deep, back = s ^ 1, y = c.F[c.i(x, z)];
   for (let v = z - 2; v < z + d + 2; v++) for (let u = x - 2; u < x + w + 2; u++) {
     const off = back === 0 ? x - u : back === 1 ? u - x - w + 1 : back === 2 ? z - v : v - z - d + 1;
-    if (wall && off > 0) { if (off === 1 && !c.sol(u, v)) return false; continue; }
+    if (wall && off > 0) { if (off === 1 && !walled(c, u, v)) return false; continue; }
     if (!c.inb(u, v)) return false;
     const i = c.i(u, v), inside = u >= x && v >= z && u < x + w && v < z + d;
     if (c.keep[i] || Math.abs(c.F[i] - y) > 0.01 || c.C[i] - y < 2.1 || c.dd[i] || (c.decks && c.decks[0].F[i] < 5000 && inside) || (c.bal && c.bal[i] > y)) return false;
@@ -518,12 +521,12 @@ function stand(c, name, x, z, s, wall = false) {
   return true;
 }
 // up against whatever walls there are
-function lineWalls(c, r, names, n, tries = 260) {
+function lineWalls(c, r, names, n, tries = 900 * c.zd.bw * c.zd.bh) {
   for (let t = 0; t < tries && n > 0; t++) {
-    const name = r.pick(names), s = r.int(0, 3), x = r.int(2, c.W - 4), z = r.int(2, c.D - 4);
+    const name = r.pick(names), s = r.int(0, 3), x = r.int(1, c.W - 1), z = r.int(1, c.D - 1);
     if (c.sol(x, z)) continue;
     const deep = KIT[name][1], bx = s === 0 ? x + deep : s === 1 ? x - 1 : x, bz = s === 2 ? z + deep : s === 3 ? z - 1 : z;
-    if (!c.sol(bx, bz)) continue;
+    if (!walled(c, bx, bz)) continue;
     if (stand(c, name, x, z, s, true)) n--;
   }
 }
@@ -591,7 +594,7 @@ PLAY.party = {
         for (let k = 0; k < 4; k++) stand(c, r.pick(['shapes', 'tower', 'rocker', 'toadstool', 'rocker']), r.int(m.x0 + 2, m.x1 - 5), r.int(m.z0 + 2, m.z1 - 5), r.int(0, 3));
       }
     }
-    lineWalls(c, r, ['pegs', 'pegs', 'cubbies', 'basin', 'cartons', 'shapes'], 9 * c.zd.bw * c.zd.bh);
+    lineWalls(c, r, ['pegs', 'pegs', 'cubbies', 'trough', 'cartons', 'shapes'], 9 * c.zd.bw * c.zd.bh);
     strays(c, r);
   },
 };
@@ -677,17 +680,18 @@ PLAY.burrow = {
 PLAY.splash = {
   H: (r) => r.pick([3.2, 4, 5]),
   gen(c, r) {
-    const { W, D, base } = c, S = r.pick([13, 15, 17]), hue = colours(r), taken = [];
+    const { W, D, base } = c, S = r.pick([13, 15, 17]), hue = colours(r);
+    c.fm.fill(WET);
     for (let z = 7; z + 5 < D; z += S) for (let x = 7; x + 5 < W; x += S) {
       const a = r.range(3.2, S / 2 - 1.6), cx = x + r.int(0, 3), cz = z + r.int(0, 3), n = Math.ceil(a) + 2, dry = r() < 0.2;
       if (cx - n < 3 || cz - n < 3 || cx + n > W - 3 || cz + n > D - 3 || c.anyKeep(cx - n, cz - n, cx + n, cz + n)) continue;
-      const deep = r() < 0.75 ? 0.3 : 0.45, ring = r.pick(hue);
+      const deep = r() < 0.75 ? 0.3 : 0.45, ring = r.int(0, 3);
       for (let v = -n; v < n; v++) for (let u = -n; u < n; u++) {
         const e = Math.hypot(u + 0.5, v + 0.5), i = c.i(cx + u, cz + v);
         if (e < a) { c.F[i] = base - deep; c.fm[i] = AQUA; c.wm[i] = AQUA; if (!dry) c.wat[i] = base - 0.08; }
-        else if (e < a + 1.1) c.fm[i] = ring;
       }
-      taken.push([cx, cz, a]);
+      // the ring blown up round it: only to look at, you step over it
+      c.props.push({ name: 'inflated', x: c.gx0 + cx - n, z: c.gz0 + cz - n, w: 2 * n, d: 2 * n, yaw: ring * Math.PI / 2, y: base, h: a * CELL });
       if (r() < 0.35) toy(c, SUNK, cx, base - deep, cz, r.int(0, 5));
     }
     for (let k = 0; k < 24; k++) stand(c, r.pick(['toadstool', 'rocker', 'shapes']), r.int(4, W - 6), r.int(4, D - 6), r.int(0, 3));
@@ -709,7 +713,7 @@ PLAY.blocks = {
     const block = (x0, z0, x1, z1, y0, y1, hu) => {   // solid from y0 to y1 over its cells
       for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
         const i = c.i(x, z);
-        if (y0 <= 0) { c.single(x, z, base + y1, base + H); c.fm[i] = c.wm[i] = hu; }
+        if (y0 <= 0) { c.single(x, z, base + y1, base + H); c.fm[i] = c.wm[i] = hu; c.cm[i] = c.pal.ceil; }
         else c.column(x, z, [[base, base + y0, { f: c.pal.floor, w: hu, c: hu }], [base + y1, base + H, { f: hu, w: hu, c: c.pal.ceil }]]);
       }
       for (let z = z0 - 1; z <= z1; z++) for (let x = x0 - 1; x <= x1; x++) if (c.inb(x, z) && onFloor(c, c.i(x, z)) && c.decks[0].F[c.i(x, z)] > 5000) c.wm[c.i(x, z)] = hu;
@@ -767,9 +771,11 @@ PLAY.chute = {
     // straight in, then round and round. (Cells to metres: the middle of the hole, and 2 m out from it)
     const [x0, z0] = at(-a, 4), [x1, z1] = at(-a + 1, 4), dx = x1 - x0, dz = z1 - z0, across = at(-a, 5), sx = across[0] - x0, sz = across[1] - z0;
     const mx = (c.gx0 + px) * CELL, mz = (c.gz0 + pz) * CELL, ex = mx - dx * a * CELL + sx * 2, ez = mz - dz * a * CELL + sz * 2;
-    slide(c, r, ex - dx * 0.5, base + h + 0.1, ez - dz * 0.5, dx, dz, base - 42, () => true, { spiral: (dx * sz - dz * sx > 0 ? 1 : -1) * 2, lead: a * CELL + 0.5, steep: 0.4, tries: 1, r: 0.62, colour: [1.0, 0.27, 0.03], glow: 0.42 });
+    slide(c, r, ex - dx * 0.5, base + h + 0.1, ez - dz * 0.5, dx, dz, base - 42, () => true, { spiral: (dx * sz - dz * sx > 0 ? 1 : -1) * 2, lead: a * CELL + 0.5, steep: 0.4, tries: 1, r: 0.62, colour: [0.86, 0.17, 0.014], glow: 0.5 });
     for (const y of [0.6, 2.2, 4]) c.light(px - 1, pz - 1, 2, 2, { ghost: true, y: base + y, E: 1, col: 6 });
     for (let z = 6; z < D - 3; z += 9) for (let x = 6; x < W - 3; x += 9) c.panel(x, z, { dead: true, well: 0, size: [2, 2] });
     strays(c, r, 3);
   },
 };
+
+for (const a of Object.values(PLAY)) a.gen = noted(a.gen);

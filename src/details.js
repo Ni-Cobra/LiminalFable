@@ -75,6 +75,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
     if (owned) {
       origin(x * CELL, p.y, z * CELL, p.yaw, i, spaceAt(i, p.y + p.h));
       const width = side ? p.d : p.w, depth = side ? p.w : p.d;
+      if (p.dim !== undefined) light = light.map((v, k) => (k < 4 ? v * p.dim : v));   // (going down into the dark)
       const rng = makeRng(hash(seed, p.x, p.z, p.y * 10));
       if (p.floor == null) model(p.name, width * CELL, depth * CELL, p.h, rng, emit);
       else {
@@ -139,13 +140,14 @@ export function fitOut(world, reg, bi, bj, lighting) {
   }
 
   const offsets = [-1, 1, -stride, stride];
+  const joinery = level === 0 || level === 4 ? 1 : 0;   // (door frames of wood; elsewhere of pressed steel, painted)
   const door = (start, end) => {
     // Leaf and panels are textured. A real jamb and latch throw a shadow over them.
     const trim = level === 0 ? 0x705038 : level === 2 ? 0x787b79 : level === 3 ? 0x6b7378 : 0xcac1ab;
-    rail(2.067, .029, .077, .063, trim, 1);
-    if (start) emit(-.213, 1.022, .025, .073, 2.044, .056, trim, 1);
+    rail(2.067, .029, .077, .063, trim, joinery);
+    if (start) emit(-.213, 1.022, .025, .073, 2.044, .056, trim, joinery);
     if (end) {
-      emit(.213, 1.022, .025, .073, 2.044, .056, trim, 1);
+      emit(.213, 1.022, .025, .073, 2.044, .056, trim, joinery);
       emit(.104, .99, .016, .052, .143, .03, nickel, metal);
       tube(.104, 1, .05, .016, .055, PI / 2);
       emit(.047, 1, .082, .15, .02, .026, 0xb7a06e, metal);
@@ -477,9 +479,9 @@ export function fitOut(world, reg, bi, bj, lighting) {
           // Header and jambs, fitted from outside the opening.
           wallOrigin();
           const trim = level === 0 ? 0x755a3c : level === 2 ? 0x6f7072 : level === 3 ? 0x6b7378 : 0xd7cdb5;
-          rail(C[j] - f + .036, .01, .077, .05, trim, 1);
+          rail(C[j] - f + .036, .01, .077, .05, trim, joinery);
           for (const t of pair) if (F[j + along * t] > f + 2.1)
-            emit(.25 * t, (C[j] - f) / 2 + .009, .009, .074, C[j] - f + .018, .056, trim, 1);
+            emit(.25 * t, (C[j] - f) / 2 + .009, .009, .074, C[j] - f + .018, .056, trim, joinery);
         }
       }
     }

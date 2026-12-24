@@ -227,17 +227,31 @@ export function makeWorldMaterial() {
         vec2 tuv = sampleUV * uScale[li];
         if (li == 8) tuv = vec2(vInfo.z, vInfo.y / 2.1);
         // (the playground's painted walls: what is on them begins at their foot, and the last of it goes on up)
-        if (uLevel == 5 && axis > .5 && !face && (li == 11 || li == 13)) tuv.y = clamp(vInfo.y < 90. ? vInfo.y * uScale[li].y : .97, .004, .97);
+        if (uLevel == 5 && axis > .5 && !face && (li == 11 || li == 13)) tuv.y = clamp(vInfo.y == 100. ? .97 : (vInfo.y < 90. ? vInfo.y : vInfo.y - 100.) * uScale[li].y, .004, .97);
         vec3 alb = texture(uTex, vec3(tuv, layer)).rgb;
         vec4 micro = texture(uSurface, vec3(tuv, layer));
         vec3 V = normalize(vV);
+        if (uLevel == 3 && !face && axis > .5 && (li == 6 || li == 5)) {
+          // The sports centre's walls have gloss paint to the height of an elbow, one colour to a stretch of building
+          vec2 side = axis < 1.5 ? vec2(sign(V.x), 0.) : vec2(0., sign(V.z));
+          float pick = h21(floor((vW.xz + .2 * side) / 24.) * 1.37 + 9.1), high = vInfo.y < 90. ? vInfo.y : vInfo.y - 100. + 200. * step(vInfo.y, 100.);
+          vec3 coat = pick < .24 ? vec3(.62,.86,.72) : pick < .46 ? vec3(.52,.74,.93) : pick < .64 ? vec3(1.08,.86,.47) : pick < .76 ? vec3(.86,.45,.36) : vec3(.93,.95,.93);
+          if (li == 5 && abs(high + vInfo.z - 5.75) < .55) pick = 1.;   // (but the squash courts are white from top to bottom: 5.4 to 6.2 m)
+          if (pick > .76) coat = vec3(1.,.99,.95);
+          float edge = 1.24 + .004 * vn(uv * 9.), soft = .006 + fwidth(high);
+          alb *= mix(coat, vec3(1.05,1.03,.96), smoothstep(edge - soft, edge + soft, high));
+          if (pick <= .76) alb = mix(alb, coat * .22, (1. - smoothstep(.022, .022 + soft, abs(high - edge))) * .8);
+          if (high < edge) micro.b *= .72;
+        }
         vec3 N = axis < .5 ? vec3(0.,sign(V.y),0.) : axis < 1.5 ? vec3(sign(V.x),0.,0.) : vec3(0.,0.,sign(V.z));
         vec2 slope = micro.rg * 2. - 1.;
-        vec3 T = vec3(0.), U = vec3(0.);
+        vec3 T = vec3(0.), U = vec3(0.), incident = vIncident;
         if (face) {   // flat: which way it faces is the way its picture lies in space. (T, U: tangents() in holds.js)
           vec3 q = cross(dFdx(vW), dFdy(vW));
           float l = length(q);
           N = l > 1e-14 ? q / l : V;
+          // (the plastic of a slide knows which way it faces, and is round. Its light comes from over it)
+          if (uLevel == 5 && li == 14) { N = normalize(vIncident + vec3(0.,1e-5,0.)); incident = vec3(.12,.62,.2); }
           if (dot(N, V) < 0.) N = -N;
           U = vec3(0.,1.,0.) - N.y * N;
           if (length(U) < .12) U = vec3(1.,0.,0.) - N.x * N;
@@ -253,7 +267,7 @@ export function makeWorldMaterial() {
           float damp = vn(uv * vec2(.8,.45) + g * .33);
           float runoff = axis < .5 ? vn(uv * 3.6) : vn(uv * vec2(14.,.77) + vn(uv * vec2(6.,1.2)) * .42);
           float mask = smoothstep(.62,.85,damp * .63 + g * .3 + runoff * .17);
-          float aged = mask * (face ? .07 : axis < .5 ? .31 : .17 + .13 * runoff);   // (nothing ever leaked in the gym)
+          float aged = mask * (face ? .07 : axis < .5 ? (uLevel == 3 && N.y < 0. ? .12 : .31) : .17 + .13 * runoff);   // (nothing ever leaked in the gym)
           if (face) g = mix(g, .6, .6);
           else if (axis < .5) {
             // A brown tide mark around an old leak. The carpet has a softer,
@@ -308,8 +322,8 @@ export function makeWorldMaterial() {
           fogc = uHorizon;
         } else if (li != 15) {
           // The first moment is small in indirect light. Keep the bounce soft there.
-          float strength = min(1., length(vIncident));
-          vec3 L = vIncident / max(.01, length(vIncident));
+          float strength = min(1., length(incident));
+          vec3 L = incident / max(.01, length(incident));
           float facing = dot(normal,L);
           float diffuse = wallish > .5 || (face && abs(N.y) < .7) ? .53 + .76 * max(0., facing) : .81 + .26 * facing;
           if (N.y < -.5) diffuse = .78;
@@ -330,6 +344,8 @@ export function makeWorldMaterial() {
             float r = roughness * (street ? .49 : 1.);
             float rate = (.085 + .69 * fresnel) * (1. - r) * wet;
             vec2 warp = (slope * .04 + vec2(g-.5, vn(uv*5.)-.5) * .008);
+            // (never up the picture: past the foot of a wall the mirror has whatever is behind it)
+            warp.y = -.006 - abs(warp.y) - .5 * abs(warp.x);
             vec3 reflected = mirror(slot, warp, .3 + r*4.);
             col = mix(col, reflected, rate) + reflected * .05 * wet * sheen;
           }

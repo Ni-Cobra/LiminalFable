@@ -361,8 +361,9 @@ export function buildChunk(world, bi, bj) {
       strip(cx, cz, cd, s, s + 3, cwm, 100, 100, 100, 100, 0.6, 0.12, cwl);
       strip(cx, cz, cd, s + 3, s + 9, cwm, 100, 100, 100, 100, 0.12, 0, cwl);
       strip(cx, cz, cd, s + 9, t, cwm, 100, 100, 100, 100, 0, 0, cwl);
-    } else if (atCeil) strip(cx, cz, cd, s, t, cwm, 100, 100, hgt, 0, cglow, cglow, cwl);
-    else strip(cx, cz, cd, s, t, cwm, 100, 100, 100, 100, 1, 1, cwl);   // the edge of a deck
+    // (over 100: a wall that does not go down to the floor, and how far over it: for the paintings that go on over a door)
+    } else if (atCeil) strip(cx, cz, cd, s, t, cwm, 100 + s - ca, 100 + t - ca, hgt, 0, cglow, cglow, cwl);
+    else strip(cx, cz, cd, s, t, cwm, 100 + s - ca, 100 + t - ca, 100, 100, 1, 1, cwl);   // the edge of a deck
   };
 
   let top = 0;   // the highest space of the block
@@ -480,8 +481,11 @@ export function buildChunk(world, bi, bj) {
       while (k + 1 < NL && LF[k + 1][i] < 5000 && LF[k + 1][i] <= y) k++;
       return LF[k][i] > 5000 ? [0, 0, 0, 0] : fin[k].map((l) => l[q]);
     };
-    const [lo, hi] = meshSlides(home.slides, bi, bj, lamp, (p, uv, l, layer) => {
-      for (let k = 0; k < 4; k++) vert(p[k][0], p[k][1], p[k][2], l[k][0], l[k][1], l[k][2], l[k][3], uv[k][0], uv[k][1]);
+    const [lo, hi] = meshSlides(home.slides, bi, bj, lamp, (p, uv, l, layer, facing) => {
+      for (let k = 0; k < 4; k++) {
+        vert(p[k][0], p[k][1], p[k][2], l[k][0], l[k][1], l[k][2], l[k][3], uv[k][0], uv[k][1]);
+        for (let j = 0; j < 3; j++) direction.a[direction.n - 3 + j] = Math.round(127 * facing[k][j]);   // (which way it faces, in place of where the light is from)
+      }
       face(layer * 4 + 3, -1e4);
     });
     yMin = Math.min(yMin, lo); yMax = Math.max(yMax, hi);

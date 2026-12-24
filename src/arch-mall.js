@@ -661,6 +661,18 @@ function hallway(c, r, exit) {
         c.fm[i] = k > 8 ? DARK : edge ? METAL : TREAD; c.wm[i] = k > 4 ? DARK : METAL;
       }
     }
+    // Drawn as an escalator: bare steps where the cells of its sides are, decks and handrails over them, paler the
+    // higher they are, and gone where the dark begins
+    const up = ax ? [0, -e.dir] : [-e.dir, 0], front = [-up[1], up[0]];
+    for (const j of [0, 3]) {
+      const q = XZ(e.u(0), e.vc + j), i = c.i(...q);
+      piece(c, 'newel', q, q, [-front[0], -front[1]], base, 1, c.fm[i]); c.F[i] = base + 1;
+      for (let k = 1; k <= 24; k++) { const p = XZ(e.u(k), e.vc + j); piece(c, 'cell', p, p, [0, 1], base - k * RISE, 1, k > 8 ? DARK : METAL); }
+    }
+    for (let k = 1, n = 0; k + 4 <= 24; k += 5, n++) {
+      piece(c, 'escalator', XZ(e.u(k), e.vc), XZ(e.u(k + 4), e.vc + 3), front, base - (k + 2) * RISE - 0.75, 0.75, null);
+      c.props.at(-1).dim = [1, 0.4, 0.06, 0][n];
+    }
     // the only lights on: the comb at the head and the balustrade tops beside it
     for (const j of [1, 2]) { const [x, z] = XZ(e.u(0), e.vc + j); c.light(x, z, 1, 1, { floor: true, col: WHITE, E: 0.35, well: 0, stay: true, flick: false, emi: 2.4 }); }
     for (let k = 1; k <= 4; k++) for (const j of [-1, 4]) { const [x, z] = XZ(e.u(k), e.vc + j); c.light(x, z, 1, 1, { floor: true, col: WHITE, E: 0.22, well: 0, stay: true, flick: false, emi: 1.2 }); }

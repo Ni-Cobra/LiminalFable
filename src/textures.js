@@ -154,7 +154,7 @@ const bond = (nx, ny, base, mortar, vary, seed) => (x, y) => {
   return mul(clay, kiln * face * (lip < 1.25 ? .56 : lip < 2.4 ? 1.13 : 1));
 };
 const speckle = (base, amt, seed, big = 0.985) => (x, y) => {
-  const k = 1 - amt / 2 + amt * rnd(x, y, seed), peb = rnd(x >> 1, y >> 1, seed + 3) > big ? 1.9 : 1;
+  const k = 1 - amt / 2 + amt * rnd(x, y, seed), peb = rnd(x >> 1, y >> 1, seed + 3) > big ? 1.32 : 1;   // (paler than that and a dark wall is a night sky)
   return mul(base, k * peb * (0.85 + 0.3 * fbm(x, y, 5, seed + 5)));
 };
 
@@ -240,7 +240,7 @@ function paint(level) {
       const rib = ((x >> 2) & 1) ^ ((y >> 5) & 1) ? 1 : 0.62;
       return mul([0.34, 0.35, 0.37], rib * (0.9 + 0.2 * rnd(x >> 2, y >> 2, 216)));
     };
-    L[13] = (x, y) => mul([0.56, 0.57, 0.59], 0.85 + 0.3 * tn(x, y, 3, 96, 218));   // brushed metal
+    L[13] = (x, y) => mul([0.56, 0.57, 0.59], 0.9 + 0.09 * tn(x, y, 3, 170, 218) + 0.07 * tn(x, y, 2, 47, 219) + 0.05 * fbm(x, y, 3, 221));   // brushed metal
     L[14] = wood([.62, .46, .27], 8, 252, true);
     L[16] = boards(12, [0.47, 0.48, 0.5], 220, 0.5);        // roller shutter
     L[17] = (x, y) => {  // teal laminate in tall strips
@@ -316,10 +316,11 @@ function paint(level) {
     };
     L[4] = nuts([.9, .905, .895], 441, true);
     L[5] = plaster([.72, .725, .7], 445, .09);
-    L[6] = (() => {   // painted blockwork, too many coats of it
-      const b = bond(5, 10, [.66, .675, .66], [.6, .61, .6], .06, 446);
-      return (x, y) => mix(b(x, y), [.655, .67, .655], .62);
-    })();
+    L[6] = (x, y) => {   // painted blockwork, too many coats of it: 40 cm by 20, the joints half filled, runs and roller marks
+      const h = S / 10, w = S / 5, row = Math.floor(y / h), u = (x + (row & 1) * w / 2) % w, v = y - row * h, e = Math.min(u, w - u, v, h - v), one = rnd(Math.floor((x + (row & 1) * w / 2) / w) % 5, row, 446);
+      const joint = e < 1.4 ? .74 : e < 3.2 ? (v > h - 4 ? 1.06 : .9) : 1, pit = rnd(x >> 1, y >> 1, 447) > .985 && e > 3 ? .87 : 1;
+      return mul([.655, .67, .65], joint * pit * (.965 + .05 * one) * (.9 + .1 * tn(x, y, 80, 80, 448) + .08 * fbm(x, y, 5, 449)));
+    };
     L[7] = granules([.43, .15, .105], [[.3, .1, .07], [.56, .24, .17]], .3, 451);   // running track
     L[8] = (x, y) => {   // a flush door: a slot of wired glass, a push plate, a kick plate
       const u = x / S, v = y / S;
@@ -340,9 +341,9 @@ function paint(level) {
     L[12] = (x, y) => {   // crash mats: vinyl over foam, 2 m x 1 m, taped where they meet
       const ey = Math.min(y % (S / 2), S / 2 - 1 - y % (S / 2)), ex = Math.min(x, S - 1 - x), e = Math.min(ex, ey);
       if (e < 1.5) return [.02, .024, .04];
-      const crease = Math.abs(tn(x, y, 9, 7, 465) - .5) < .012 ? .8 : 1, puff = Math.min(1, .72 + e / 90);
-      const dust = Math.max(0, tn(x, y, 13, 9, 466) - .58) * .5;
-      return mix(mul([.085, .165, .36], puff * crease * (.9 + .14 * fbm(x, y, 6, 467) + .05 * rnd(x, y, 468))), [.6, .6, .6], dust * .5);
+      const pull = ey < ex ? tn(x, y, 58, 5, 465) : tn(x, y, 5, 50, 465), fold = Math.max(0, pull - .5) * Math.exp(-e / (10 + 34 * tn(x, y, 7, 6, 464))), slack = tn(x + .6 * y, y - .3 * x + S, 6, 9, 463);
+      const dust = Math.max(0, tn(x + y, x - y, 9, 7, 466) - .55) * .45;
+      return mix(mul([.085, .165, .36], Math.min(1, .74 + e / 90) * (1 - .8 * fold) * (.9 + .16 * slack + .06 * fbm(x, y, 6, 467) + .05 * rnd(x, y, 468))), [.6, .6, .6], dust * .45);
     };
     L[13] = nuts([.67, .52, .345], 471, false);
     L[14] = tiles(10, [.74, .78, .77], [.4, .42, .41], .06, 475);
@@ -358,9 +359,10 @@ function paint(level) {
     L[18] = (() => {   // corridor vinyl: one colour, marbled, scuffed
       const base = [.33, .4, .42];
       return (x, y) => {
-        const m = tn(x + 20 * tn(x, y, 6, 6, 485), y, 22, 22, 486), k = rnd(x, y, 487) > .985 ? 1.4 : 1;
-        const scuff = tn(x + y, y, 40, 5, 488) > .9 ? .74 : 1;
-        return mul(base, k * scuff * (.84 + .26 * m + .06 * rnd(x, y, 489)));
+        // (the marbling runs aslant, in smears a few centimetres long; heels have left their black here and there)
+        const u = x + y + 14 * tn(x, y, 9, 9, 485), v = x - y + 14 * tn(x, y, 8, 8, 484), m = .6 * tn(u, v, 17, 46, 486) + .4 * tn(u, v, 41, 97, 483), bright = rnd(x, y, 487) > .988 ? 1.25 : 1;
+        const a = tn(x, y, 13, 11, 488), heel = Math.abs(a - .5) < .022 && tn(x, y, 7, 6, 489) > .8 ? .8 + .1 * rnd(x, y, 482) : 1;
+        return mul(base, bright * heel * (.8 + .32 * m + .06 * rnd(x, y, 481)));
       };
     })();
     L[19] = nuts([.5, .34, .17], 491, true);
@@ -369,25 +371,29 @@ function paint(level) {
     L[22] = speckle([.42, .42, .405], .2, 497, .995);
     L[23] = granules([.12, .27, .37], [[.16, .34, .46], [.08, .19, .27]], .34, 499);   // hard court
   } else if (level === 5) {   // the playground
-    // vinyl over foam, in squares of a metre with a welt between them; sat on, leant on, gone dull
+    // vinyl over foam, in squares of a metre with a welt between them, the skin gathered where it is pulled over the edge;
+    // sat on, leant on, gone dull
     const pad = (base, seed) => (x, y) => {
-      const q = S / 2, fx = x % q, fy = y % q, e = Math.min(fx, q - 1 - fx, fy, q - 1 - fy);
-      if (e < 1.5) return mul(base, .16);
-      const welt = e < 7 ? .74 + .5 * Math.sin((e - 1.5) / 5.5 * Math.PI) : 1, puff = Math.min(1, .72 + e / 120);
-      const crease = Math.abs(tn(x, y, 9, 7, seed) - .5) < .011 && e > 12 ? .82 : 1;
-      const shine = Math.max(0, tn(x, y, 5, 4, seed + 1) - .5) * .5, rub = tn(x + y * .4, y, 38, 8, seed + 2) > .87 ? .84 : 1;
-      const c = mul(base, welt * puff * crease * rub * (.88 + .14 * fbm(x, y, 5, seed + 3) + .05 * rnd(x, y, seed + 4)));
-      return mix(c, [.62, .6, .56], shine * .3);
+      const q = S / 2, fx = x % q, fy = y % q, ex = Math.min(fx, q - 1 - fx), ey = Math.min(fy, q - 1 - fy), e = Math.min(ex, ey), one = rnd(Math.floor(x / q), Math.floor(y / q), seed + 6);
+      if (e < 1.5) return mul(base, .2);
+      const welt = e < 7 ? .74 + .42 * Math.sin((e - 1.5) / 5.5 * Math.PI) : e < 9 ? .8 : 1, puff = Math.min(1, .78 + e / 150);
+      const pull = ex < ey ? tn(x, y, 5, 62, seed) : tn(x, y, 62, 5, seed), fold = Math.max(0, pull - .52) * Math.exp(-e / (16 + 26 * tn(x, y, 6, 6, seed + 1)));
+      const slack = tn(x + .5 * y, y - .3 * x + S, 6, 9, seed + 2), worn = Math.max(0, tn(x, y, 5, 4, seed + 7) - .52);
+      const c = mul(base, welt * puff * (1 - .72 * fold) * (.93 + .1 * one) * (.93 + .1 * slack) * (.95 + .05 * fbm(x, y, 6, seed + 3) + .045 * rnd(x, y, seed + 4)));
+      return mix(c, [.55, .53, .5], .22 * worn + (e > 9 && rnd(x >> 1, y >> 1, seed + 5) > .996 ? .1 : 0));
     };
-    const jig = [[.13, .3, .47], [.56, .2, .13], [.6, .47, .15], [.2, .4, .21]];
-    L[0] = (x, y) => {   // jigsaw mats, a metre each: four colours that were bright once
-      const q = S / 2, wave = (t) => { const f = (t % (S / 8)) / (S / 8); return Math.abs(f - .5) < .2 ? 7 : -1; };
-      let tx = x + ((((x + q / 2) % q) - q / 2) ** 2 < 100 ? wave(y) : 0), ty = y + ((((y + q / 2) % q) - q / 2) ** 2 < 100 ? wave(x) : 0);
-      tx = ((tx % S) + S) % S; ty = ((ty % S) + S) % S;
-      const fx = tx % q, fy = ty % q, e = Math.min(fx, q - fx, fy, q - fy), c = jig[Math.floor(tx / q) + 2 * Math.floor(ty / q)];
-      const grain = rnd(x, y, 511), tex = ((x >> 1) + (y >> 1)) % 3 ? 1 : .9, dirt = fbm(x, y, 6, 512);
-      return mix(mul(c, (e < 1.6 ? .3 : 1) * tex * (.82 + .2 * grain)), [.27, .26, .24], .12 + .5 * Math.max(0, dirt - .45));
-    };
+    const jig = [[.15, .27, .39], [.47, .19, .14], [.53, .425, .19], [.21, .36, .22]];
+    L[0] = (() => {   // jigsaw mats, a metre each: four colours that were bright once
+      const q = S / 2, near = (t) => Math.abs((t + q / 2) % q - q / 2) < 10;
+      // (tabs, widest at their tip)
+      const tab = (t, across) => { const f = (((t % (S / 8)) + S / 8) % (S / 8)) / (S / 8), o = ((across + q / 2) % q) - q / 2; return Math.abs(f - .5) < .2 + .006 * o ? 7 : -1; };
+      const which = (x, y) => { const u = x + (near(x) ? tab(y, x) : 0), v = y + (near(y) ? tab(x, y) : 0); return (Math.floor((u + S) / q) & 1) + 2 * (Math.floor((v + S) / q) & 1); };
+      return (x, y) => {
+        const id = which(x, y), cut = id !== which(x + 2, y) || id !== which(x, y + 2) || id !== which(x + 1, y + 1), lip = !cut && (id !== which(x + 5, y) || id !== which(x, y + 5));
+        const tex = ((x >> 1) + (y >> 1)) % 3 ? 1 : .93, dirt = fbm(x, y, 6, 512);
+        return mix(mul(jig[id], (cut ? .34 : lip ? 1.08 : 1) * tex * (.84 + .16 * rnd(x, y, 511))), [.27, .26, .24], .14 + .5 * Math.max(0, dirt - .45));
+      };
+    })();
     L[1] = (() => {   // the rug with the roads on it: four metres of town, over and over
       const grass = carpet([.2, .33, .15], 521), tar = carpet([.17, .17, .18], 522), roofs = [[.52, .14, .1], [.6, .45, .12], [.14, .25, .47], [.5, .5, .47]];
       return (x, y) => {
@@ -412,7 +418,11 @@ function paint(level) {
     L[11] = (x, y) => {   // somebody painted this: hills, a sky, clouds with a hard edge. v: the wall from its foot, 4 m
       const u = x / S, v = y / S, brush = .93 + .1 * tn(x, y, 5, 60, 581) + .05 * rnd(x, y, 582), w = Math.PI * 2;
       const near = .16 + .05 * Math.sin(u * w + 1) + .025 * Math.sin(2 * u * w), far = .27 + .055 * Math.sin(u * w + 4) + .02 * Math.sin(3 * u * w + 2);
-      if (v < near) { const f = rnd(x >> 4, y >> 4, 583); return mul(f > .965 ? [.74, .7, .6] : [.2, .4, .16], brush); }
+      if (v < near) {   // (daisies: a dab of the brush each)
+          const q = 24, cx = Math.floor(x / q), cy = Math.floor(y / q), f = rnd(cx, cy, 583), dx = x - (cx + .3 + .4 * rnd(cx, cy, 586)) * q, dy = y - (cy + .3 + .4 * rnd(cx, cy, 587)) * q, d = Math.hypot(dx, dy);
+          if (f > .8 && d < 5.4 * (.78 + .22 * Math.cos(5 * Math.atan2(dy, dx) + 9 * f))) return mul(d < 1.7 ? [.72, .52, .12] : f > .95 ? [.68, .36, .34] : [.76, .74, .66], brush);
+          return mul([.2, .4, .16], brush * (rnd(x >> 1, y >> 3, 588) > .9 ? 1.13 : 1));
+        }
       if (v < far) return mul([.32, .5, .2], brush);
       for (let k = 0; k < 4; k++) {
         const cx = rnd(k, 1, 584), cy = .45 + .42 * rnd(k, 2, 584);
@@ -435,13 +445,13 @@ function paint(level) {
     };
     L[14] = (x, y) => {   // moulded plastic, white (its colour is the light's): a seam to a length, fine scratches along it
       const u = x / S, seam = Math.min(u, 1 - u);
-      return mul([.93, .93, .93], (seam < .012 ? .42 : seam < .03 ? 1.05 : 1) * (.9 + .1 * tn(x, y, 3, 150, 605) + .05 * fbm(x, y, 5, 606)));
+return mul([.93, .93, .93], (seam < .012 ? .42 : seam < .03 ? 1.05 : 1) * (.95 + .02 * tn(x, y, 2, 190, 605) + .05 * fbm(x, y, 5, 606)));
     };
     L[16] = (x, y) => {   // a black roof with its ribs and ducts, so that nobody looks up
       const q = S / 4, f = (x % q) / q, k = f < .08 ? .4 : f < .16 ? .8 : f > .62 ? (f < .7 ? 1.3 : .7) : 1;
       return mul([.1, .1, .115], k * (.85 + .3 * fbm(x, y, 5, 611)));
     };
-    L[18] = tiles(8, [.76, .78, .73], [.42, .42, .39], .06, 615, [.7, .6, .3]);
+    L[18] = tiles(8, [.76, .78, .73], [.42, .42, .39], .06, 615, [.56, .7, .68]);
     L[19] = (x, y) => {   // the bottom of a paddling pool: aqua paint, and fish that all swim one way
       const base = mul([.2, .54, .6], .9 + .14 * fbm(x, y, 4, 621) + .04 * rnd(x, y, 622)), q = S / 3, cx = Math.floor(x / q), cy = Math.floor(y / q);
       const u = (x - (cx + .35 + .3 * rnd(cx, cy, 623)) * q) / q, v = (y - (cy + .35 + .3 * rnd(cx, cy, 624)) * q) / q;
@@ -450,11 +460,16 @@ function paint(level) {
       return fish ? mix(base, [[.72, .4, .12], [.7, .62, .2], [.62, .2, .2]][(cx + cy) % 3], .82) : base;
     };
     L[20] = wood([.5, .36, .22], 2, 631);
-    L[21] = (x, y) => {   // party paper: pale, with balloons printed on it, slightly out of register
-      const c = mul([.75, .69, .6], .94 + .07 * tn(x, y, 40, 3, 641) + .04 * rnd(x, y, 642)), q = S / 5;
-      const row = Math.floor(y / q), xx = (x + (row & 1) * q / 2) % S, col = Math.floor(xx / q), u = xx / q - col - .5, v = y / q - row - .56;
-      if (Math.hypot(u / .2, v / .25) < 1) { const sh = Math.hypot(u + .07, v - .1) < .035; return sh ? c : mul([[.62, .25, .2], [.25, .42, .56], [.7, .55, .24], [.35, .5, .32]][(col + 2 * row) % 4], .9 + .1 * rnd(x, y, 643)); }
-      return Math.abs(u - .03 * Math.sin(v * 24)) < .011 && v < -.24 ? mul(c, .55) : c;
+    L[21] = (x, y) => {   // party paper: pale, with balloons printed on it in threes, slightly out of register, and gone thin (2 m to the picture)
+      const c = mul([.74, .685, .59], .94 + .07 * tn(x, y, 40, 3, 641) + .04 * rnd(x, y, 642)), q = S / 5, dye = [[.62, .25, .2], [.25, .42, .56], [.7, .55, .24], [.35, .5, .32]];
+      const row = Math.floor(y / q), xx = (x + (row & 1) * q / 2) % S, col = Math.floor(xx / q), u = xx / q - col - .5, v = y / q - row - .5, h = Math.floor(rnd(col, row, 644) * 4), flip = rnd(col, row, 645) < .5 ? -1 : 1;
+      for (const [k, bx, by, R] of [[0, -.13, .16, .092], [1, .13, .2, .098], [2, .015, .3, .104]]) {
+        const du = u * flip - bx, dv = v - by, d = Math.hypot(du / R, dv / (R * 1.24));
+        if (d < 1) return mix(c, dye[(h + k) % 4], (Math.hypot(du + R * .35, dv - R * .5) < R * .2 ? .25 : .6) + .12 * tn(x, y, 60, 60, 646));
+        if (dv < 0 && v > -.3 && Math.abs(u * flip - bx * Math.max(0, (v + .3) / (by + .3)) ** .7) < .006) return mul(c, .7);
+      }
+      if (Math.abs(v + .3) < .02 && Math.abs(u) < .045 - 1.2 * Math.abs(v + .3)) return mix(c, dye[h], .6);
+      return Math.hypot(((u + .5) % .5) - .25, ((v + .55) % .5) - .25) < .009 ? mul(c, .78) : c;
     };
     L[22] = carpet([.075, .078, .1], 651);
     L[23] = plaster([.05, .05, .055], 655, .4);
@@ -550,7 +565,7 @@ export const UV_SCALE = [
   pad([0.5, 0.5, 1, 1, 1, 0.5, 0.8, 0.5, 1, 0.5, 2, 1, 0.8, 1, 1, 1, 1, 1, 1, 1, 1, 0.5, 0.5, 1]),
   pad([1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 1, 0.5, 0.5, 1, 0.5, 0.5, 1, 1, 1, 1, 0.5, 0.5, 0.75, 1, 0.5, 1]),
   pad([1, 1, 1, 1, 0.5, 0.5, 1, 0.5, 1, 0.5, 0.5, 0.25, 0.5, 0.6, 1, 1, 1, 1, 1, 1, 0.5, 1, 1, 0.5]),
-  pad([0.5, 0.25, 0.8, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 0.5, 1, 0.25, 1, 0.25, 1, 1, 1, 0.5, 1, 0.33, 0.5, 1, 1, 0.5]),
+  pad([0.5, 0.25, 0.8, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 0.5, 1, 0.25, 1, 0.25, 1, 1, 1, 0.5, 1, 0.33, 0.5, 0.5, 1, 0.5]),
 ];
 
 // Per-layer microsurface roughness

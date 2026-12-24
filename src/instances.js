@@ -70,9 +70,24 @@ function holdDie() {
   return { g, shapes };
 }
 
+// A unit cylinder drawn three ways, for `ranges`: round, twelve-sided, and seven-sided for what is a few pixels wide.
+function drum() {
+  const pos = [], norm = [], idx = [], g = new THREE.BufferGeometry();
+  g.userData.ranges = [28, 12, 7].map((n) => {
+    const c = new THREE.CylinderGeometry(.5, .5, 1, n), from = pos.length / 3, start = idx.length;
+    pos.push(...c.attributes.position.array); norm.push(...c.attributes.normal.array);
+    for (const i of c.index.array) idx.push(i + from);
+    return [start, c.index.count];
+  });
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+  g.setIndex(idx);
+  return g;
+}
+
 export function instanceFactory(uniforms) {
   const shape = die(), hold = holdDie();
-  const dies = [shape, new THREE.CylinderGeometry(.5, .5, 1, 12), shape, blade(), hold.g, new THREE.SphereGeometry(.5, 20, 14)];
+  const dies = [shape, drum(), shape, blade(), hold.g, new THREE.SphereGeometry(.5, 20, 14)];
   const materials = dies.map((_, i) => makeDetailMaterial(uniforms, { curved: i === 1 || i === 3 || i === 5, glass: i === 2, leaf: i === 3, holds: i === 4 && hold.shapes, ball: i === 5 }));
   // The holds of the gym, thousands in every cube: which of them are drawn full round is decided hold by hold, by
   // how far each is. The cube's own mesh draws the simpler ones and leaves out those nearer than CLOSE; `close` meshes
@@ -97,7 +112,7 @@ export function instanceFactory(uniforms) {
     put(g, 0);
     g.instanceCount = counts[0];
     g.userData.counts = counts;
-    g.userData.ranges = base.userData.ranges;
+    g.userData.ranges = base.userData.ranges; g.userData.round = kind === 1;
     if (base.userData.ranges) { g.instanceCount = counts[2]; g.setDrawRange(...base.userData.ranges[2]); }   // (until chunks.js has looked how near it is)
     g.boundingSphere = bounds.clone();
     g.boundingSphere.radius += 3;

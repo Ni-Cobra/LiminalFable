@@ -15,6 +15,7 @@
 // `service` works on a grid of 1 m (two cells), so that anything it leaves open is wide enough for a body.
 import { piece } from './setpieces.js';
 import { litHouse, litPlan } from './arch-estate.js';
+import { noted } from './threshold.js';
 import { hash, frand, vnoise, makeRng } from './rng.js';
 import { B, STEP, SOLID, LAYER, WALK_NY, SIDES, distField, walkable } from './genlib.js';
 
@@ -153,7 +154,7 @@ function stand(c, r, name, x, z, s, y, wall = false, scale = 0) {
     if (behind && wall) {
       // (the row right behind it must be wall, from well before it to well past it)
       const off = back === 0 ? x - u : back === 1 ? u - x - w + 1 : back === 2 ? z - v : v - z - d + 1;
-      if (off === 1 && !c.sol(u, v) && level(u, v, 0) !== 0) return false;
+      if (off === 1 && u > 0 && v > 0 && !c.sol(u, v) && level(u, v, 0) !== 0) return false;   // (0: the zone's own outside wall, put up later)
       continue;
     }
     if (level(u, v, inside ? h + 0.3 : 2.1) !== 1) return false;
@@ -183,7 +184,7 @@ function stroke(c, x0, z0, x1, z1, w, colour, lift = 0) {
   }
 }
 function arc(c, x, z, R, a0, a1, w, colour, lift) {
-  const n = Math.max(3, Math.ceil(Math.abs(a1 - a0) * Math.max(3, R) / 2.2));
+  const n = Math.max(3, Math.ceil(Math.abs(a1 - a0) * Math.max(3, R) / 1.6));
   for (let k = 0; k < n; k++) {
     const a = a0 + (a1 - a0) * k / n, b = a0 + (a1 - a0) * (k + 1) / n;
     stroke(c, x + R * Math.cos(a), z + R * Math.sin(a), x + R * Math.cos(b), z + R * Math.sin(b), w, colour, lift);
@@ -679,6 +680,22 @@ SPORTS.service = {
       }
       c.light(2 * S.x + 1, 2 * S.z + 1, 2, 2, { up: space(2 * S.x + 1, 2 * S.z + 1), E: 0.9, stay: true });
     }
+    // ---- pipes under the ceiling, along whatever wall a corridor has, for as long as it goes on
+    levels.forEach((f, k) => {
+      const O = (x, z) => x >= 1 && z >= 1 && x < M && z < N && occ[k][x + z * M] === 1 && shaft[x + z * M] < 0 && !kept[x + z * M];
+      for (const ax of [0, 1]) for (let v = 1; v < (ax ? M : N) - 1; v++) for (const sg of [-1, 1]) {
+        const at = (u, w) => (ax ? [w, u] : [u, w]), run = (u) => O(...at(u, v)) && !O(...at(u, v + sg)) && occ[k][at(u, v + sg)[0] + at(u, v + sg)[1] * M] !== 1;
+        for (let u = 1; u < (ax ? N : M) - 1; u++) {
+          if (!run(u)) continue;
+          let e = u; while (run(e)) e++;
+          if (e - u >= 4 && r() < 0.6) for (let a = u; a < e; a += 4) {
+            const b = Math.min(e, a + 4), q = 2 * v + (sg > 0 ? 1 : 0), [p0, p1] = [at(2 * a, q), at(2 * b - 1, q)];
+            piece(c, 'pipes' + (((ax ? sg > 0 : sg < 0) ? a === u : b === e) + 2 * ((ax ? sg > 0 : sg < 0) ? b === e : a === u)), p0, p1, ax ? [-sg, 0] : [0, -sg], f, 0, null);
+          }
+          u = e;
+        }
+      }
+    });
     // ---- light and lockers along the way
     levels.forEach((f, k) => {
       const lit = [];
@@ -728,3 +745,5 @@ SPORTS.final = {
     }
   },
 };
+
+for (const n of ['weights', 'lockers', 'passages', 'courts', 'stadium']) SPORTS[n].gen = noted(SPORTS[n].gen);

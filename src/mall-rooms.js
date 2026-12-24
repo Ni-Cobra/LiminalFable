@@ -330,6 +330,14 @@ export function atrium({ c, r, split, wall, hits, leaves, style }) {
           hang(x, z, s + (edge ? 1 : 0), roof, { ...steel, f: edge ? METAL : TREAD, w: v ? METAL : wl });   // (the first lane has the gallery's edge beside it)
           if (edge && s - 0.7 >= base + 1) c.C[c.i(x, z)] = s - 0.7;
         }
+        // what is drawn of it: bare steps where the cells of its sides are, and on them, 2.5 m at a time, the decks and the rails
+        const [xa, za] = A(us, 0), [xb, zb] = A(us + 1, 0), up = [xb - xa, zb - za];
+        for (let j = 0; j < STEPS; j++) for (const v of [0, 3]) { const q = A(us + j, v); piece(c, 'cell', q, q, [0, 1], L0 + 0.25 * (j + 1), 1, METAL); }
+        for (let j = 0; j < STEPS; j += 5) piece(c, 'escalator', A(us + j, 0), A(us + j + 4, 3), [-up[1], up[0]], L0 + 0.25 * j, 0.75, null);
+        if (!k) for (const v of [0, 3]) {   // (and where they begin, if that is on the ground)
+          const q = A(us - 1, v), i = c.i(...q);
+          c.F[i] = L0 + 1.25; piece(c, 'newel', q, q, [-up[1], up[0]], L0, 1.25, c.fm[i]);
+        }
         // a landing at either end, level with the gallery
         for (const [u0, fl, away] of [[us + STEPS, y(k + 1), 3], ...(k ? [[us - 4, L0, 0]] : [])]) for (let j = 0; j < 4; j++) for (let v = 0; v < 4; v++) {
           const [x, z] = A(u0 + j, v), pane = v === 3 || j === away, roof = c.C[c.i(x, z)];

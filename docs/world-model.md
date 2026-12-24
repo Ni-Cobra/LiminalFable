@@ -77,7 +77,9 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
   to the neighbours. The owner carves the door and, if levels differ, a stair vestibule running
   inward (on level 0 the stairs are laid out by `stairs.js` instead, see Sections). Portal spans start at ≥ 16 cells along the edge so vestibules never collide.
 - The **keep mask** reserves vestibules and mouths. Archetypes may write anywhere; keep cells are
-  reset to flat base floor afterwards. Anything an archetype builds must be reachable from keep.
+  reset to flat base floor afterwards, in the zone's palette. (On the playground and in the sports centre's rooms
+  `threshold.js` then gives them back the finish the archetype had there, or the nearest one: `noted` round `gen`, `dress` as
+  the level's `post`. In the sports centre only walls and ceiling: what lies at a door is a mat.) Anything an archetype builds must be reachable from keep.
 - Cells `[18, 44)²` of a single-block zone are always keep-free — exits live there (not in the
   sports centre, whose exit house stands in the middle of a 4×4 zone, nor on the estate, whose exits and start are in a
   courtyard's middle blocks; its exit house plans itself from `groupSides`).
@@ -176,7 +178,7 @@ one another and go home on springs that are stiff at the edge, so there is no se
 in every pixel. So `BallPit.sort` hands them over nearest first, and `oneBall` promises never to bring a depth nearer (`EXT_conservative_depth`), which lets the GPU skip the hidden ones;
 where there is no such extension they are only slower. With the eyes under them everything within half a metre of the lens is real as well.
 
-A zone's `slides` are lines of points `SEG` (0.3 m) apart along the bottom of a trough, with a radius, a colour and whether it is a tube. `slidemesh.js` sweeps them in the worker, each
+A zone's `slides` are lines of points `SEG` (0.3 m) apart along the bottom of a trough, with a radius, a colour and whether it is a tube. `slidemesh.js` sweeps them in the worker (`aIncident` holds which way the plastic faces, so that they are shaded round), each
 block its own stretch; the block a slide begins in sends the line along (`slides`) for the body (`slide.js`) and the creature (`pipes.js`).
 
 `toys` is a list of loose things (x, y, z, kind, colour): balls that got out, balloons against the ceiling or on the floor. `toys.js` keeps and moves them on the main thread.
@@ -248,6 +250,11 @@ escape. The shader breaks up the remaining foam into smaller streaks and patches
 ## Wear and trim
 
 Wear comes from rules, never from placement.
+
+Per level the shader paints two things by a wall's height (`aInfo.y`: metres over its foot; 100 and up means a wall that
+begins higher, over a door say, 100 + how high): the playground's pictures (layers 11 and 13) start at the skirting and go on over the doors, and the sports
+centre's plaster and block work (5 and 6) have gloss paint up to 1.24 m, its colour hashed from the 24 m block the room side of the wall is in.
+Steel door frames are painted steel, only levels 0 and 4 have wooden ones (`joinery`).
 
 - **Leaks.** On levels 0 and 2, one 5 m square in four has an old leak over a tile or plaster
   ceiling (`leak` in chunkgen, from a hash of the square). The mesher writes the mark's local

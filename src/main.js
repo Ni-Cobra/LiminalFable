@@ -225,7 +225,8 @@ async function loadLevel(level, view = null, tape = null, way = null) {
   audio.setLevel(level);
   voice.hush(); monster.reset(level); player.boost = 1; lamp.reset();
   player.spawn(start);
-  if (view) { if (!start.face) player.yaw = view.yaw; player.pitch = view.pitch; }   // (a start inside somewhere faces its way out)
+  // (a start inside somewhere faces its way out; and whoever comes on foot, or out of a slide, comes out of the dark facing the room, not the wall)
+  if (view) { if (!start.face && (start.falling || !way)) player.yaw = view.yaw; player.pitch = view.pitch; }
   if (DEBUG && params.has('pitch')) player.pitch = +params.get('pitch');
   if (way) arrive(way, start);
   handheld.reset(player);

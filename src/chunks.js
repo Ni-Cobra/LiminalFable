@@ -279,7 +279,8 @@ export class Chunks {
       const g = mesh.geometry;
       g.instanceCount = g.userData.counts[tier];
       // (there are thousands of holds, full round only close to: src/instances.js)
-      if (mesh.userData.close) {
+      if (g.userData.round) g.setDrawRange(...g.userData.ranges[near < 5 ? 0 : far < 40 ? 1 : 2]);
+      else if (mesh.userData.close) {
         g.instanceCount = g.userData.counts[far < 34 ? 0 : far < 52 ? 1 : 2];
         g.setDrawRange(...g.userData.ranges[near < 10 ? 1 : 2]);
         this.close(c, mesh, near < CLOSE + 3);
