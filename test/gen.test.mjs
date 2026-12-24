@@ -9,9 +9,10 @@
 // let itself sink, as deep as the water goes; so nothing may come lower over deep water than a
 // swimmer's head, or a body swimming back up could be held under.
 import { World, LEVELS, B, STEP, PIT_DEPTH, NOWATER } from '../src/worldgen.js';
-import { SWIM, CLIMB, STOREYS, STEP_UP, BODY as EYE, SIDES, newStances, stances, sameSpaces, climbTop, holdOf } from '../src/genlib.js';
+import { SWIM, CLIMB, STOREYS, STEP_UP, JUMP_UP, BODY as EYE, SIDES, FLOOR, FLOOR_LOW, newStances, stances, sameSpaces, climbTop, holdOf } from '../src/genlib.js';
 import { Player } from '../src/player.js';
 import { Cells } from './lib/cells.mjs';
+import { checkRock } from './lib/rock.mjs';
 
 // The level 1 exit is a pool with the light at the bottom: someone who lets go of Space at its
 // surface should reach the bottom promptly. Check the duration of the descent.
@@ -31,7 +32,7 @@ function diveExit(w, e) {
   return { err: `never got there (fade ${fade.toFixed(2)}, stopped at ${(e.y - p.y).toFixed(1)} m under)` };
 }
 
-const UP = STEP_UP + 1e-3;
+const UP = STEP_UP + 1e-3, LEAP = JUMP_UP + 1e-3;
 
 function analyze(world, zd) {
   const d = world.getData(zd);
@@ -60,7 +61,7 @@ function analyze(world, zd) {
   // bottom up (src/genlib.js `stances`: on the highest thing under it, floor or deep water, every
   // side-by-side pair of cells no more than a step apart, with headroom)
   const NN = N * STOREYS, count = new Uint8Array(N), S = newStances();
-  const valid = new Uint8Array(NN), stand = new Float32Array(NN), head = new Float32Array(NN), swim = new Uint8Array(NN), at = new Uint8Array(NN);
+  const valid = new Uint8Array(NN), stand = new Float32Array(NN), head = new Float32Array(NN), swim = new Uint8Array(NN), at = new Uint16Array(NN);
   for (let z = 0; z < D - 1; z++) for (let x = 0; x < W - 1; x++) {
     const i = x + z * W, n = stances(S, cells, x, z);
     count[i] = n;
@@ -81,6 +82,8 @@ function analyze(world, zd) {
     // along a wall you hang on, onto something beside it
     if (generous && dist === 1 && stand[b] > stand[a] + UP && head[a] >= stand[b] + EYE) for (const s of side < 2 ? [2, 3] : [0, 1]) if (held(a, s) && held(b, s)) return true;
     if (!sameSpaces(at[a], at[b], dx, dz)) return false;             // cannot change storey inside a cell
+    // (a jump, onto something next to them or a cell further on)
+    if (generous && !swim[a] && side >= 0 && stand[b] <= stand[a] + LEAP && head[a] >= stand[b] + EYE) return true;
     const out = swim[a] && stand[b] <= stand[a] + SWIM + CLIMB;      // climbing out of the water onto a ledge
     if (dist === 1) return generous ? out || stand[b] <= stand[a] + UP : (out || stand[b] <= stand[a] + UP) && head[b] >= stand[a] + EYE - 1e-3;
     if (generous) return (out || stand[b] <= stand[a] + UP) && (!reg.decks || head[b] > stand[a]);   // never through a deck
@@ -89,7 +92,7 @@ function analyze(world, zd) {
   const held = (a, s) => {
     const p = (a / STOREYS) | 0, k = [0, 1, 0, 2][s];
     cells.cell((p % W) + (k & 1), ((p / W) | 0) + (k >> 1));
-    return (holdOf(reg, cells.ci, (at[a] >> (k * 2)) & 3) >> s) & 1;
+    return (holdOf(reg, cells.ci, (at[a] >> (k * 4)) & 15) >> s) & 1;
   };
   const moves = [];
   for (const s of [1, 2]) SIDES.forEach(([dx, dz], k) => moves.push([dx * s, dz * s, s, k]));
@@ -114,7 +117,7 @@ function analyze(world, zd) {
   // (a portal on the ground is at the floor of the zone that owns it, stairs and all, unless it is
   // over a climb; one upstairs, on the highest space there is)
   const A = anchors.map(({ a: [x, z], p }) => {
-    const i = (x + z * W) * STOREYS, y = p.climb || p.side === 0 || p.side === 2 ? p.nb.base : zd.base;
+    const i = (x + z * W) * STOREYS, y = !p.rock && (p.climb || p.side === 0 || p.side === 2) ? p.nb.base : zd.base;
     for (let k = 0; k < STOREYS; k++) if (valid[i + k] && Math.abs(stand[i + k] - y) < .5) return i + k;
     return -1;
   });
@@ -129,7 +132,7 @@ function analyze(world, zd) {
   AU.forEach((a, k) => { if (!valid[a] || stand[a] < zd.base + 2) errs.push(`upper anchor ${k} (side ${upper[k].p.side}) invalid`); });
   if (!A.length) errs.push('no portal on the ground');
   if (errs.length) return { errs, reg, W, D, M };
-  const R = bfs([A[0]], moves, false, false), Bk = bfs([A[0]], moves, false, true), G = bfs(A.concat(AU), gmoves, true, false);
+  const R = bfs([A[0]], moves, false, false), Bk = bfs([A[0]], moves, false, true), G = bfs(A.concat(AU), gmoves, true, false), Out = bfs([A[0]], moves, true, true);
   A.forEach((a, k) => { if (!R[a] || !Bk[a]) errs.push(`portal ${k} (side ${anchors[k].p.side}, ${anchors[k].p.kind}) not connected fwd=${R[a]} back=${Bk[a]}`); });
   AU.forEach((a, k) => {
     const p = upper[k].p, face = p.side === 0 || p.side === 2 ? 1 : 0;   // which face of the line this zone is on
@@ -140,7 +143,9 @@ function analyze(world, zd) {
   const trap = new Uint8Array(N);
   // (where there are platforms all over the place someone will jump from one to another: there
   // must be a way out of everywhere there is to stand)
-  for (let i = 0; i < NN; i++) if ((G[i] || (world.cfg.tall && !zd.isExit && valid[i])) && !Bk[i]) { traps++; if (first === null) first = i; trap[(i / STOREYS) | 0] = 1; }
+  // (what lies wholly in the margin is for the zone next door to answer for: here it is cut off all round)
+  const mine = (i) => { const p = (i / STOREYS) | 0, x = p % W, z = (p / W) | 0; return x >= M - 1 && z >= M - 1 && x < M + d.W && z < M + d.D; };
+  for (let i = 0; i < NN; i++) if (mine(i) && (G[i] || (world.cfg.tall && !zd.isExit && valid[i])) && !Bk[i] && !Out[i]) { traps++; if (first === null) first = i; trap[(i / STOREYS) | 0] = 1; }
   if (traps) { const fp = (first / STOREYS) | 0; errs.push(`${traps} trap nodes, first at local (${(fp % W) - M}, ${((fp / W) | 0) - M}) place ${first % STOREYS} stand=${stand[first].toFixed(2)} base=${zd.base.toFixed(2)}`); }
   let reach = 0, open = 0, reach2 = 0, climbs = 0;
   for (let i = 0; i < NN; i++) { if (valid[i]) open++; if (R[i]) { reach++; if (at[i]) reach2++; } }
@@ -160,6 +165,59 @@ function analyze(world, zd) {
     for (const a of A) if (!flat[a]) climbs++;
   }
   return { errs, reach, open, reach2, reg, W, D, M, trap, climbs };
+}
+
+// A room set in rock (level 3): it keeps inside what the rock leaves it, and has a wall all round it with
+// nothing open in it towards the gym but the doorways.
+function enclosed(w, zd) {
+  const d = w.getData(zd), errs = [], spaces = [d, ...(d.decks || [])];
+  for (let b = 0; b < zd.bh; b++) for (let a = 0; a < zd.bw; a++) {
+    const box = w.rock.box(zd.bx + a, zd.bz + b, w.L);
+    if (box[0] * 3 < w.lift + FLOOR_LOW || box[1] * 3 > w.lift + FLOOR_LOW + FLOOR) errs.push(`its box ${box[0] * 3}..${box[1] * 3} is not on its floor`);
+    let lo = 1e9, hi = -1e9;
+    for (let z = b * B; z < b * B + B; z++) for (let x = a * B; x < a * B + B; x++) for (const s of spaces) if (s.F[x + z * d.W] < 5000) { lo = Math.min(lo, s.F[x + z * d.W]); hi = Math.max(hi, s.C[x + z * d.W]); }
+    if (lo < box[0] * 3 || hi > box[1] * 3) errs.push(`its rooms go from ${lo.toFixed(1)} to ${hi.toFixed(1)}, its box from ${box[0] * 3} to ${box[1] * 3}`);
+  }
+  let holes = 0;
+  for (const p of d.ports) if (p.nb.arch === 'climbing') for (let t = p.blk * B; t < p.blk * B + B; t++) {
+    const i = p.side < 2 ? (p.side ? d.W - 1 : 0) + t * d.W : t + (p.side === 3 ? d.D - 1 : 0) * d.W;
+    if (spaces.some((s) => s.F[i] < 5000) !== (t >= p.a && t < p.a + p.w)) holes++;
+  }
+  if (holes) errs.push(`${holes} cells of its outside wall are open where there is no doorway, or the other way round`);
+  return errs;
+}
+// The floors of such a level: each its own plan and its own ways out, the same whatever order they are asked
+// for in; and the rock they are set in, closed and all in one piece from one floor to the next.
+const FLOORS = [-2, -1, 0, 1, 2, 3];
+function floors(seed, level) {
+  const w = new World(level, seed), v = new World(level, seed), errs = [], [a, b] = w.startBlock, R = 10, plan = {}, exits = {};
+  for (const L of FLOORS) {
+    const f = w.floor(L);
+    plan[L] = '';
+    for (let j = b - R; j < b + R; j++) for (let i = a - R; i < a + R; i++) plan[L] += f.zoneAt(i, j).arch[0];
+    exits[L] = 0;
+    for (let rz = -2; rz <= 2; rz++) for (let rx = -2; rx <= 2; rx++) { const e = f.exitInfo(rx, rz); if (e) { exits[L]++; if (w.rock.floorAt(e.y) !== L) errs.push(`an exit of floor ${L} is on floor ${w.rock.floorAt(e.y)}`); } }
+    if (exits[L] < 5) errs.push(`only ${exits[L]} exits on floor ${L}`);
+    for (const M of FLOORS) if (M < L) { let same = 0; for (let k = 0; k < plan[L].length; k++) if (plan[L][k] === plan[M][k]) same++; if (same / plan[L].length > 0.8) errs.push(`floor ${L} is floor ${M} again`); }
+  }
+  for (const L of [...FLOORS].reverse()) {
+    const f = v.floor(L), g = w.floor(L);
+    for (let k = 0; k < 6; k++) {
+      const i = a - 3 + k, j = b + 2 - k, p = f.fillRegion(i * B, j * B, B, B), q = g.fillRegion(i * B, j * B, B, B);
+      if (p.F.some((y, n) => y !== q.F[n]) || p.fm.some((y, n) => y !== q.fm[n])) errs.push(`block ${i},${j} of floor ${L} depends on what was asked for before it`);
+      for (let n = 0; n < 40; n++) { const x = i * 24 + n * 0.61, y = L * FLOOR + n * 0.9, z = j * 24 + 7; if (w.rock.value(x, y, z) !== v.rock.value(x, y, z)) { errs.push(`the rock at ${x}, ${y}, ${z} depends on what was asked for before it`); break; } }
+    }
+  }
+  // (round the doorway into the gym nearest the start)
+  let c = [a, b], near = 1e9;
+  for (let j = b - 8; j <= b + 8; j++) for (let i = a - 8; i <= a + 8; i++) { const d = Math.hypot(i - a, j - b); if (d < near && w.rock.mouths(i, j).length) { near = d; c = [i, j]; } }
+  const r = checkRock(w, c[0] - 3, c[1] - 3, c[0] + 4, c[1] + 4, -1, 4);
+  errs.push(...r.errs);
+  if (r.lost || r.open) errs.push(`${r.lost} doorways cut off, ${r.open} open edges`);
+  if (r.floors.length < 2) errs.push('there are doorways on one floor only');
+  if (errs.length) console.log(`seed ${seed} L${level} floors:`, errs.slice(0, 8).join(' | '));
+  console.log(`seed ${seed} L${level} floors ${FLOORS[0]}..${FLOORS.at(-1)}: exits ${Object.values(exits)}; rock: ${r.faces} faces, ${(100 * r.main).toFixed(1)}% in one piece, ${r.doors} doorways on floors ${r.floors} joined`);
+  return errs.length;
 }
 
 // up: which storey above the first to draw (0: the ground)
@@ -207,11 +265,14 @@ if (args[0] === 'dump') {
   for (let bj = -12; bj < 12; bj++) for (let bi = -12; bi < 12; bi++) { const zd = w.zoneAt(bi, bj); if (zd.arch === args[2]) console.log(bi, bj, zd.bw, zd.bh); }
 } else {
   let bad = 0, total = 0;
-  const R = +(args[0] ?? 9);
+  const range = +(args[0] ?? 9);
   const LVS = args[1] !== undefined ? args[1].split(',').map(Number) : LEVELS.map((_, k) => k);   // optional: which levels
   const SEEDS = args[2] !== undefined ? args[2].split(',').map(Number) : [1234, 99, 4242, 7, 31337];   // optional: which seeds
   for (const seed of SEEDS) for (const level of LVS) {
-    const w = new World(level, seed);
+    const ground = new World(level, seed), layers = ground.rock ? FLOORS : [0];
+    if (ground.rock && floors(seed, level)) bad++;
+    for (const L of layers) {
+    const w = ground.floor(L), R = L ? Math.min(5, range) : range;
     const counts = {}, seen = new Set();
     const t0 = performance.now();
     let reach = 0, open = 0, reach2 = 0, climbs = 0;
@@ -220,12 +281,14 @@ if (args[0] === 'dump') {
       if (seen.has(zd.key)) continue;
       seen.add(zd.key);
       counts[zd.arch] = (counts[zd.arch] || 0) + 1;
+      if (w.rock && zd.arch === 'climbing') continue;   // (it is what `floors` looks at)
       const res = analyze(w, zd);
+      if (w.rock) res.errs.push(...enclosed(w, zd));
       total++;
       reach += res.reach || 0; open += res.open || 0; reach2 += res.reach2 || 0; climbs += res.climbs ? 1 : 0;
       if (res.errs.length) { bad++; if (bad <= 25) console.log(`seed ${seed} L${level} zone ${zd.key} ${zd.arch} ${zd.bw}x${zd.bh}:`, res.errs.join(' | ')); }
     }
-    const s = w.findStart(), e = [];
+    const s = ground.findStart(), e = [];
     for (let rz = -3; rz <= 3; rz++) for (let rx = -3; rx <= 3; rx++) { const x = w.exitInfo(rx, rz); if (x) e.push(Math.hypot(x.x - s.x, x.z - s.z)); }
     let dive = '';
     if (level === 1) {
@@ -239,7 +302,8 @@ if (args[0] === 'dump') {
       }
       dive = `, ${n} exit pools dived, worst ${worst.toFixed(1)} s under water`;
     }
-    console.log(`seed ${seed} L${level}: ${seen.size} zones in ${(performance.now() - t0).toFixed(0)}ms, reachable ${(100 * reach / open).toFixed(1)}%${w.cfg.layers ? ` (${(100 * reach2 / reach).toFixed(0)}% of it upstairs)` : ''}${w.cfg.climbs ? `, ${(100 * climbs / seen.size).toFixed(0)}% of zones cannot be crossed without climbing` : ''}, start->nearest exit ${Math.min(...e).toFixed(0)}m${dive}`, JSON.stringify(counts));
+    console.log(`seed ${seed} L${level}${L ? ` floor ${L}` : ''}: ${seen.size} zones in ${(performance.now() - t0).toFixed(0)}ms, reachable ${(100 * reach / open).toFixed(1)}%${w.cfg.layers ? ` (${(100 * reach2 / reach).toFixed(0)}% of it upstairs)` : ''}${w.cfg.climbs ? `, ${(100 * climbs / seen.size).toFixed(0)}% of zones cannot be crossed without climbing` : ''}, start->nearest exit ${Math.min(...e).toFixed(0)}m${dive}`, JSON.stringify(counts));
+    }
   }
   console.log(bad ? `FAILED: ${bad}/${total} zones with problems` : `OK: ${total} zones, all portals connected, no traps`);
   process.exit(bad ? 1 : 0);

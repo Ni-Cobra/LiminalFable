@@ -207,25 +207,34 @@ every climb so the time to start running again stays consistent.
 contact and any slip use the same timing as the hands. If caught, `release` starts with the actual
 orientation of the recorder, including when it is on the tile.
 
-### Climbing (`climb.js`, `holds.js`)
+### Climbing (`climb.js`, `solid.js`, `holds.js`)
 
-In front of a wall with holds, Space (or the comma key) takes hold of it instead of jumping, also out of the air. Forward or Space
-is up, back is down, left and right along (as the wall lies to someone looking the way you do), Shift hurries. Look away from the wall and
-press forward or Space to let go. On a touch screen walking into the wall is enough.
+In front of holds, Space (or the comma key) takes hold of them instead of jumping, also out of the air (not falling faster
+than 14 m/s). Forward or Space is up, back is down, left and right along. As long as the same keys are held the operator
+carries on the way they were going, round every corner: up a wall, out along the roof over it, up over its lip. On a
+roof a new press goes the way they look. Look away from the surface and press forward or Space, or press Space while
+going back, to let go. On a touch screen walking into the wall is enough. Up a wall goes at about 0.85 m/s, twice that
+with Shift (`PACE`, `HURRY`); a roof is about 30% slower.
+
+**The surface is exact.** `solid.js` gathers the real faces round the body (`Near`): those of the climbing gym (`rock.js`),
+which the mesher draws too, and the sides of the cells in rooms. The chest keeps `OUT` (0.42 m) off whatever is nearest.
+The way off the surface (`N`) is a blend of the faces near the chest, head and hips, so where two walls meet the body
+turns from one onto the other; the way they are going (`go`) and the way their body lies (`b`) are carried round with it.
+The chest, head and hips are pushed out of every face, and the lens never comes nearer to one than 10 cm (`clearLens`).
+Anything new that moves the body on a wall must go through the same push.
 
 There is no climbing cycle. `Climber` hangs a body from four limbs, each on a hold that is really there:
 
-- **Who moves.** The limb left furthest behind goes next. Never both hands or both feet at once, and rarely a hand and the foot on the same side.
+- **Who moves.** The limb left furthest behind goes next, two at once in a hurry. Never both hands or both feet, and rarely a hand and the foot on the same side.
 - **Where to.** `reach` looks at the holds round the place that limb would like to be, a little ahead in the direction of travel, and weighs
   distance, how good the hold is and what the other limbs are on. Nothing there: a palm or a shoe is pressed on the wall.
-- **The body** hangs where the limbs that hold it put it, leans into each move, and is pulled back when an arm or a leg is at full length. No limb ever stretches.
+- **The body** surges and leans with each move, and is pulled back when an arm or a leg is at full length. No limb ever stretches.
 - **Uneven on purpose.** The length, height and time of each reach vary, a hand sometimes has to feel for the hold again, a foot sometimes
   cuts loose (a small drop, never a fall), forearms tire on bad holds (`pump`) and shake, and someone who stops hangs there and shakes out one hand, then the other.
-- **The top** (`getOver`). When both hands are on the edge and there is room to stand: a push that nearly runs out half way, a knee, and up, in 1.1–1.5 s.
-  It gets out from under anything overhanging, and shuffles a hand off a lower ledge next door, by itself.
+- **The top** (`getOver`). Where there is room to stand over an edge: a push that nearly runs out half way, a knee, and up.
 
-Meanwhile the camcorder hangs on its strap by the shoulder (`tuck` in handheld.js). It still looks where you look, from about 60 cm
-off the wall, but both hands are busy, so every reach, slip and pull goes straight into the picture. `climb.js` reports `grab`,
+Meanwhile the camcorder hangs on its strap by the shoulder (`tuck` in handheld.js). It still looks where you look, but both hands
+are busy, so every reach, slip and pull goes straight into the picture. `climb.js` reports `grab`,
 `hold`, `scuff`, `slip`, `mantle`, `knee` and `letGo` for the sound.
 
 ### What makes the operator vary (`handheld.js`, `legs.js`, `climb.js`)
@@ -551,7 +560,7 @@ These use `Math.random`; they never touch the simulation.
 | Finding doors: reach, width, commitment | `doorway.js` | `REACH`, `ROOM`, `FACING`, `commit` |
 | The lamp: when it comes on, the beam | `lamp.js`, `materials.js` | `LAMP`, `lamp()` |
 | Step variety, stumbles | `legs.js` | `heavy`, `risk`, `force` in `plant` |
-| Climbing: reach, pace, slips | `climb.js` | `HAND`, `FOOT` (`lead`, `time`, `per`), `reach`, `land`, `getOver` |
+| Climbing: speed, reach, slips, steering | `climb.js` | `PACE`, `HURRY`, `HAND`, `FOOT` (`lead`, `time`, `per`), `reach`, `land`, `getOver`, `steer` |
 | How quickly the picture goes up a step | `player.js` | `follow` |
 | Drift, holding the shot | `handheld.js` | `loose`, `driftYaw`, `driftPitch`, `hold` |
 | Weight shifts | `handheld.js` | `shiftT`, `weightGoal` |

@@ -206,7 +206,8 @@ export function makeWorldMaterial() {
         float layer = floor(code / 4.0 + 0.01);
         float axis = code - layer * 4.0;
         int li = int(layer);
-        vec2 uv = axis < 0.5 ? vW.xz : (axis < 1.5 ? vec2(vW.z, vW.y) : vec2(vW.x, vW.y));
+        bool face = axis > 2.5;   // one of the rock's, at any angle (rockmesh.js: it brings its own uv)
+        vec2 uv = face ? vInfo.yz : axis < 0.5 ? vW.xz : (axis < 1.5 ? vec2(vW.z, vW.y) : vec2(vW.x, vW.y));
         float wdep = vInfo.w - vW.y;
         vec2 sampleUV = uv;
         if (wdep > 0. && cameraPosition.y > vInfo.w) {
@@ -224,7 +225,17 @@ export function makeWorldMaterial() {
         vec3 V = normalize(vV);
         vec3 N = axis < .5 ? vec3(0.,sign(V.y),0.) : axis < 1.5 ? vec3(sign(V.x),0.,0.) : vec3(0.,0.,sign(V.z));
         vec2 slope = micro.rg * 2. - 1.;
-        vec3 bump = axis < .5 ? slope.xxy * vec3(1.,0.,1.) : axis < 1.5 ? vec3(0.,slope.y,slope.x) : vec3(slope,0.);
+        vec3 T = vec3(0.), U = vec3(0.);
+        if (face) {   // flat: which way it faces is the way its picture lies in space. (T, U: tangents() in holds.js)
+          vec3 q = cross(dFdx(vW), dFdy(vW));
+          float l = length(q);
+          N = l > 1e-14 ? q / l : V;
+          if (dot(N, V) < 0.) N = -N;
+          U = vec3(0.,1.,0.) - N.y * N;
+          if (length(U) < .12) U = vec3(1.,0.,0.) - N.x * N;
+          U = normalize(U); T = cross(U, N);
+        }
+        vec3 bump = face ? T * slope.x + U * slope.y : axis < .5 ? slope.xxy * vec3(1.,0.,1.) : axis < 1.5 ? vec3(0.,slope.y,slope.x) : vec3(slope,0.);
         vec3 normal = normalize(N + bump);
         float roughness = micro.b;
         float gl = (li == 14 || li == 16) ? 0.0 : layer;   // paint on the ground weathers with the ground
@@ -234,8 +245,9 @@ export function makeWorldMaterial() {
           float damp = vn(uv * vec2(.8,.45) + g * .33);
           float runoff = axis < .5 ? vn(uv * 3.6) : vn(uv * vec2(14.,.77) + vn(uv * vec2(6.,1.2)) * .42);
           float mask = smoothstep(.62,.85,damp * .63 + g * .3 + runoff * .17);
-          float aged = mask * (axis < .5 ? .31 : .17 + .13 * runoff);
-          if (axis < .5) {
+          float aged = mask * (face ? .07 : axis < .5 ? .31 : .17 + .13 * runoff);   // (nothing ever leaked in the gym)
+          if (face) g = mix(g, .6, .6);
+          else if (axis < .5) {
             // A brown tide mark around an old leak. The carpet has a softer,
             // darker patch directly below it. Reuse the grain to break the rim.
             if (abs(vInfo.y) < 2. && abs(vInfo.z) < 2.) {
@@ -261,7 +273,7 @@ export function makeWorldMaterial() {
             alb *= 1. - .24 * smoothstep(.989,1.,roll) * (1. - smoothstep(.005,.04,fwidth(uv.x)));
           }
         }
-        float wallish = step(0.5, axis);
+        float wallish = face ? 0. : step(0.5, axis);
         if (wallish > 0.5 && uBase > 0.5 && li != 8 && vInfo.y < 0.1) alb = uBaseCol * (0.8 + 0.4 * g);
         vec3 light = vLight.rgb + uFlickCol * vLight.a * uFlick;
         if (uPanic.x > 0.0) {   // something is after you: whole stretches of the lighting drop out and come back
@@ -291,7 +303,7 @@ export function makeWorldMaterial() {
           float strength = min(1., length(vIncident));
           vec3 L = vIncident / max(.01, length(vIncident));
           float facing = dot(normal,L);
-          float diffuse = wallish > .5 ? .53 + .76 * max(0., facing) : .81 + .26 * facing;
+          float diffuse = wallish > .5 || (face && abs(N.y) < .7) ? .53 + .76 * max(0., facing) : .81 + .26 * facing;
           if (N.y < -.5) diffuse = .78;
           col *= mix(1., diffuse, strength) * (1. + dot(bump,L) * .65);
           vec3 H = normalize(L + V + vec3(.0001));
@@ -463,8 +475,10 @@ export function applyLook(level, world, water, tex) {
 }
 
 // Instanced assemblies share the bake, blackouts, creature and fog with the architecture.
-// `holds`: the shapes of the climbing holds (instances.js), which take the place of the vertices.
-export function makeDetailMaterial(uniforms, { curved, glass, leaf, holds, ball }) {
+// `holds`: the shapes of the climbing holds (instances.js), which take the place of the vertices; `split`: only those
+// further from the lens than CLOSE (1), or only those nearer (-1).
+export const CLOSE = 8;   // (m)
+export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, holds, ball, split = 0 }) {
   return new THREE.ShaderMaterial({
     uniforms: holds ? { ...uniforms, uShapes: { value: holds } } : uniforms,
     transparent: glass, depthWrite: !glass, side: leaf || holds ? THREE.DoubleSide : THREE.FrontSide,
@@ -494,6 +508,7 @@ export function makeDetailMaterial(uniforms, { curved, glass, leaf, holds, ball 
         vN = rotatePart(aFinish.a == 3. ? normal + .26 * vLocal : normalize(normal / s));`}
         vFinish = aFinish; vLight = aLight; vIncident = aIncident;
         gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
+        ${split ? `if (distance(cameraPosition, aOrigin) ${split > 0 ? '<' : '>='} ${CLOSE.toFixed(1)}) gl_Position = vec4(2., 2., 2., 1.);` : ''}
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uFogCol, uFlickCol; uniform float uFogDen, uFlick;

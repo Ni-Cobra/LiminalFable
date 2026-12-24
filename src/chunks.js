@@ -1,8 +1,16 @@
 // Streams blocks of the world in and out around the player. Generation happens in a module
 // worker; if that is unavailable the same code runs on the main thread.
+//
+// On a level whose rooms are set in rock (rock.js) there are floors of them over one another, and between
+// them the gym, in cubes of 24 m that come and go in all three directions. `rock` is the rock itself
+// (null elsewhere), `air` the open space of all of it as cells (air.js; elsewhere the very same as `cell`).
 import * as THREE from 'three';
 import { instanceFactory } from './instances.js';
-import { B, CELL } from './worldgen.js';
+import { CLOSE } from './materials.js';
+import { B, CELL, LEVELS, World } from './worldgen.js';
+import { FLOOR, FLOOR_LOW } from './genlib.js';
+import { S, SIDE } from './rock.js';
+import { Air } from './air.js';
 
 // once a buffer is on the GPU, the main-thread copy is never read again (collision and the
 // creature use the cell arrays, not the meshes): let it go, so each block is held once, not twice
@@ -10,6 +18,11 @@ function release() { this.array = null; }
 const attr = (a, n) => new THREE.BufferAttribute(a, n).onUpload(release);
 
 const RADIUS = 5;   // blocks streamed in around yours: the world reaches at least 120 m along an axis
+const DEEP = 88;    // ... but on a level of rock this far (m), up and down as well
+const OTHERS = 60;  // ... and the rooms of the floors you are not on this far: they show through their doorways
+const KEEP = 14;    // what is this much further away than that is let go of
+const WORKERS = Math.max(1, Math.min(4, (globalThis.navigator?.hardwareConcurrency || 4) - 2));
+const AHEAD = 2;    // things asked of each worker at a time
 
 export class Chunks {
   constructor(scene, worldMat, waterMat) {
@@ -21,63 +34,99 @@ export class Chunks {
     this.ci = 0; this._lc = null; this._lbi = NaN; this._lbj = NaN;
     this.onStart = null;
     this.local = null;
+    this.rock = null; this.air = this; this.cubes = new Map(); this.floor = 0; this.x = this.y = this.z = 0; this.scan = true; this.want = [];
+    this.pool = []; this.busy = [];   // (more workers, for levels of rock; and how much each has to do)
+    this.worker = this.hire();
+    if (!this.worker) this.goLocal();
+  }
+  hire() {
     try {
-      this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-      this.worker.onmessage = (e) => this.onMsg(e.data);
-      this.worker.onerror = () => this.goLocal();
-    } catch (e) { this.goLocal(); }
+      const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+      w.onmessage = (e) => this.onMsg(e.data);
+      w.onerror = () => this.goLocal();
+      return w;
+    } catch (e) { return null; }
   }
   async goLocal() {
     if (this.local) return;
-    this.worker = null;
-    const [{ World }, { buildChunk }] = await Promise.all([import('./worldgen.js'), import('./chunkgen.js')]);
-    this.local = { World, buildChunk, world: null };
+    this.local = {}; this.worker = null;
+    for (const w of this.pool) w?.terminate();
+    this.pool = [];
+    const [{ buildChunk }, { RockMesher }] = await Promise.all([import('./chunkgen.js'), import('./rockmesh.js')]);
+    this.local = { buildChunk, RockMesher, world: null };
     // replay what the worker never answered
     if (this.level >= 0) {
       for (const [k, c] of this.map) if (!c.F) this.map.delete(k);
-      this.inflight = 0;
-      this.send({ type: 'init', level: this.level, seed: this.seed });
+      for (const [k, c] of this.cubes) if (!c.in) this.cubes.delete(k);
+      this.inflight = 0; this.busy = [0]; this.scan = true;
+      this.send({ type: 'init', level: this.level, seed: this.seed, start: true });
     }
   }
   send(m) {
-    if (this.worker) { this.worker.postMessage(m); return; }
-    if (!this.local) return;
+    if (this.worker) { (m.from ? this.pool[m.from - 1] : this.worker).postMessage(m); return; }
+    if (!this.local?.buildChunk) return;
     setTimeout(() => {
       const L = this.local;
-      if (m.type === 'init') { L.world = new L.World(m.level, m.seed); this.onMsg({ type: 'ready', level: m.level, start: L.world.findStart() }); }
-      else if (L.world && L.world.level === m.level) { const c = L.buildChunk(L.world, m.bi, m.bj); delete c.transfer; this.onMsg({ type: 'chunk', level: m.level, ...c }); }
+      if (m.type === 'init') { L.world = new World(m.level, m.seed); L.mesher = L.world.rock && new L.RockMesher(L.world); this.onMsg({ type: 'ready', level: m.level, start: L.world.findStart() }); }
+      else if (L.world && L.world.level === m.level) {
+        const c = m.type === 'rock' ? L.mesher.build(m.I, m.J, m.K) : L.buildChunk(L.world.floor(m.L), m.bi, m.bj);
+        delete c.transfer;
+        this.onMsg({ type: m.type, level: m.level, from: 0, L: m.L, ...c });
+      }
     }, 0);
   }
   setLevel(level, seed) {
     this.clear();
     this.level = level; this.seed = seed;
-    return new Promise((res) => { this.onStart = res; this.send({ type: 'init', level, seed }); });
+    const world = LEVELS[level].rock ? new World(level, seed) : null;
+    this.rock = world && world.rock;
+    this.air = world ? new Air(this.rock, (bi, bj, L) => this.get(bi, bj, L), (I, J, K) => Chunks.there(this.cubes.get(I + ',' + J + ',' + K))) : this;
+    if (world && this.worker) while (this.pool.length < WORKERS - 1) { const w = this.hire(); if (!w) break; this.pool.push(w); }
+    if (!world) { for (const w of this.pool) w.terminate(); this.pool = []; }
+    this.busy = new Array(this.pool.length + 1).fill(0);
+    return new Promise((res) => {
+      this.onStart = res;
+      this.pool.forEach((w, k) => this.send({ type: 'init', level, seed, from: k + 1 }));
+      this.send({ type: 'init', level, seed, start: true });
+    });
   }
   clear() {
     for (const c of this.map.values()) this.drop(c);
-    this.map.clear(); this.inflight = 0; this.horizon = 0; this._lc = null; this._lbi = NaN;
+    for (const c of this.cubes.values()) this.drop(c);
+    this.map.clear(); this.cubes.clear(); this.rock = null; this.air = this; this.scan = true; this.want = []; this.inflight = 0; this.horizon = 0; this._lc = null; this._lbi = NaN;
   }
   drop(c) {
     if (c.details) for (const mesh of c.details) { this.scene.remove(mesh); mesh.geometry.dispose(); }
+    if (c.eighths) for (const e of c.eighths) if (e) for (const m of e) { this.scene.remove(m); m.geometry.dispose(); }
     if (c.mesh) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); }
     if (c.water) { this.scene.remove(c.water); c.water.geometry.dispose(); }
   }
   onMsg(m) {
     if (m.level !== this.level) return;
     if (m.type === 'ready') { if (this.onStart) { this.onStart(m.start); this.onStart = null; } return; }
-    const key = m.bi + ',' + m.bj;
-    const c = this.map.get(key);
+    const rock = m.type === 'rock', c = rock ? this.cubes.get(m.I + ',' + m.J + ',' + m.K) : this.map.get(m.bi + ',' + m.bj + ',' + (m.L || 0));
     this.inflight = Math.max(0, this.inflight - 1);
-    if (!c || c.F) return;
+    if (this.rock) { this.busy[m.from || 0]--; this.scan = true; this.ask(); }
+    if (!c || c.F || c.in) return;
+    if (rock) {
+      this.rock.know(m.I, m.J, m.K, m.values);
+      Object.assign(c, { in: true, spanCount: m.spanCount, spans: m.spans, glow: m.glow, lights: m.lights || [] });
+      this.air.forget(m.I, m.K); this._lc = null; this._lbi = NaN;
+      if (m.empty || !m.pos.length) return;
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', attr(m.pos, 3));
     g.setAttribute('aLight', attr(m.light, 4));
     g.setAttribute('aIncident', new THREE.BufferAttribute(m.direction, 3, true).onUpload(release));
     g.setAttribute('aInfo', attr(m.info, 4));
     g.setIndex(attr(m.index, 1));
-    const half = (B * CELL) / 2, cx = m.bi * B * CELL + half, cz = m.bj * B * CELL + half;
-    const cy = (m.yMin + m.yMax) / 2, hy = (m.yMax - m.yMin) / 2 + 0.5;
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), Math.hypot(half, half, hy));
+    const half = (B * CELL) / 2;
+    if (rock) g.boundingSphere = new THREE.Sphere(new THREE.Vector3((m.I + .5) * SIDE, (m.J + .5) * SIDE, (m.K + .5) * SIDE), Math.sqrt(3) * half);
+    else {
+      const cx = m.bi * B * CELL + half, cz = m.bj * B * CELL + half;
+      const cy = (m.yMin + m.yMax) / 2, hy = (m.yMax - m.yMin) / 2 + 0.5;
+      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), Math.hypot(half, half, hy));
+    }
     c.mesh = new THREE.Mesh(g, this.worldMat);
     c.mesh.matrixAutoUpdate = false;
     c.mesh.layers.enable(1); // static scenery visible to the reflection camera
@@ -88,6 +137,7 @@ export class Chunks {
       this.scene.add(mesh);
       c.details.push(mesh);
     }
+    if (rock) return;
     if (m.windex.length) {
       const w = new THREE.BufferGeometry();
       w.setAttribute('position', attr(m.wpos, 3));
@@ -102,30 +152,21 @@ export class Chunks {
     c.F = m.F; c.C = m.C; c.wat = m.wat; c.fm = m.fm; c.lights = m.lights; c.zone = m.zone;
     c.lit = m.lit; c.hold = m.hold;   // baked brightness per cell, and the walls with holds on them
     c.decks = m.decks;   // the storeys above, where there are any: { F, C, fm, lit, hold } each (genlib.js)
+    if (this.rock) this.air.forget(m.bi, m.bj);
   }
   // request what is missing (nearest first), drop what is far
-  update(x, z, viewLimit = Infinity) {
+  update(x, z, viewLimit = Infinity, y = 0) {
     const side = B * CELL;
     const pbi = Math.floor(x / side), pbj = Math.floor(z / side);
     this.pbi = pbi; this.pbj = pbj;
     if (this.level < 0 || this.onStart) return;
+    if (this.rock) { this.stream(x, y, z, viewLimit); return; }
     for (const [k, c] of this.map) {
       if (c.details) {
         const dx = Math.abs((c.bi + .5) * side - x), dz = Math.abs((c.bj + .5) * side - z);
         // Both the eye and its reflections see only the clear colour beyond
         // the far fade. Keep a margin for the lens moving around the operator.
-        const near = Math.hypot(Math.max(0, dx - side / 2), Math.max(0, dz - side / 2));
-        c.mesh.visible = near <= viewLimit + 2;
-        if (c.water) c.water.visible = c.mesh.visible;
-        const far = Math.hypot(dx, dz);
-        const tier = far < 40 ? 0 : far < 66 ? 1 : 2;
-        for (const mesh of c.details) {
-          const g = mesh.geometry;
-          g.instanceCount = g.userData.counts[tier];
-          // (the holds of a wall are full round only close to: src/instances.js)
-          if (g.userData.ranges) g.setDrawRange(...g.userData.ranges[far < 25 ? 0 : 1]);
-          mesh.visible = c.mesh.visible && far < 124 && g.instanceCount > 0;
-        }
+        this.show(c, Math.hypot(Math.max(0, dx - side / 2), Math.max(0, dz - side / 2)), Math.hypot(dx, dz), viewLimit);
       }
       if (Math.max(Math.abs(c.bi - pbi), Math.abs(c.bj - pbj)) > RADIUS + 1) { this.drop(c); this.map.delete(k); if (!c.F) this.inflight = Math.max(0, this.inflight - 1); }
     }
@@ -135,7 +176,7 @@ export class Chunks {
     // blocks), using the player's actual position within the current block.
     let reach = (RADIUS * side) ** 2;
     for (let dj = -RADIUS; dj <= RADIUS; dj++) for (let di = -RADIUS; di <= RADIUS; di++) {
-      const key = pbi + di + ',' + (pbj + dj);
+      const key = pbi + di + ',' + (pbj + dj) + ',0';
       const current = this.map.get(key);
       if (current?.F) continue;
       const dx = Math.max(0, Math.abs((pbi + di + .5) * side - x) - side / 2);
@@ -148,24 +189,127 @@ export class Chunks {
     want.sort((a, b) => a[0] - b[0]);
     for (const [, bi, bj, key] of want) {
       if (this.inflight >= 3) break;
-      this.map.set(key, { bi, bj, F: null });
+      this.map.set(key, { bi, bj, L: 0, F: null });
       this.inflight++;
-      this.send({ type: 'chunk', level: this.level, bi, bj });
+      this.send({ type: 'chunk', level: this.level, bi, bj, L: 0 });
     }
     this._lc = null; this._lbi = NaN;
   }
-  get(bi, bj) { const c = this.map.get(bi + ',' + bj); return c && c.F ? c : null; }
-  // cell lookup in global cell coords; sets this.ci to the index inside the returned chunk
-  cell(gx, gz) {
+  // what of a block is drawn, `near` metres from it (`far`: from its middle)
+  show(c, near, far, viewLimit) {
+    c.mesh.visible = near <= viewLimit + 2;
+    if (c.water) c.water.visible = c.mesh.visible;
+    const tier = far < 40 ? 0 : far < 66 ? 1 : 2;
+    for (const mesh of c.details) {
+      const g = mesh.geometry;
+      g.instanceCount = g.userData.counts[tier];
+      // (there are thousands of holds, full round only close to: src/instances.js)
+      if (mesh.userData.close) {
+        g.instanceCount = g.userData.counts[far < 34 ? 0 : far < 52 ? 1 : 2];
+        g.setDrawRange(...g.userData.ranges[near < 10 ? 1 : 2]);
+        this.close(c, mesh, near < CLOSE + 3);
+      } else if (g.userData.ranges) {
+        g.instanceCount = g.userData.counts[far < 28 ? 0 : far < 52 ? 1 : 2];
+        g.setDrawRange(...g.userData.ranges[far < 17 ? 0 : far < 28 ? 1 : 2]);
+      }
+      mesh.visible = c.mesh.visible && far < 124 && g.instanceCount > 0;
+    }
+  }
+  // the full round holds of a cube of the gym, in those eighths of it that are near (instances.js)
+  close(c, mesh, near) {
+    const E = c.eighths;
+    if (!near) { if (E) for (const e of E) if (e) for (const m of e) m.visible = false; return; }
+    const o = c.eighths || (c.eighths = new Array(8).fill(null)), h = SIDE / 2;
+    for (let e = 0; e < 8; e++) {
+      const x = c.I * SIDE + (e & 1) * h, y = c.J * SIDE + (e >> 1 & 1) * h, z = c.K * SIDE + (e >> 2) * h;
+      const d = Math.hypot(Math.max(0, x - this.x, this.x - x - h), Math.max(0, y - this.y - 1, this.y + 1 - y - h), Math.max(0, z - this.z, this.z - z - h));
+      const on = d < CLOSE + 1;
+      if (on && !o[e]) { o[e] = mesh.userData.close(e); for (const m of o[e]) this.scene.add(m); }
+      if (o[e]) for (const m of o[e]) m.visible = on && c.mesh.visible;
+    }
+  }
+  // ---- the same for a level of rock: cubes of gym all round, and the rooms of every floor that is near
+  static there(c) { return c && c.in ? c : null; }
+  // how far (x, y, z) is from block column (bi, bj) between heights y0 and y1
+  static off(x, y, z, bi, bj, y0, y1) {
+    return Math.hypot(Math.max(0, bi * SIDE - x, x - (bi + 1) * SIDE), Math.max(0, y0 - y, y - y1), Math.max(0, bj * SIDE - z, z - (bj + 1) * SIDE));
+  }
+  stream(x, y, z, viewLimit) {
+    this.x = x; this.y = y; this.z = z;
+    this.floor = this.rock.floorAt(y + .9);
+    this.air.at(y + .9);
+    for (const c of this.map.values()) if (c.details) this.show(c, Chunks.off(x, y, z, c.bi, c.bj, c.y0, c.y1), Math.hypot((c.bi + .5) * SIDE - x, (c.y0 + c.y1) / 2 - y, (c.bj + .5) * SIDE - z), viewLimit);
+    for (const c of this.cubes.values()) if (c.details) this.show(c, Chunks.off(x, y, z, c.I, c.K, c.J * SIDE, c.J * SIDE + SIDE), Math.hypot((c.I + .5) * SIDE - x, (c.J + .5) * SIDE - y, (c.K + .5) * SIDE - z), viewLimit);
+    // (what is there and what is missing changes slowly: look again only after a while, or when something came)
+    const s = this.at || (this.at = [1e9, 0, 0]);
+    if (!this.scan && Math.max(Math.abs(s[0] - x), Math.abs(s[1] - y), Math.abs(s[2] - z)) < 1) return;
+    this.scan = false; this.at = [x, y, z];
+    const limit = (c) => (c.L === this.floor ? DEEP : OTHERS);
+    for (const [k, c] of this.map) if (Chunks.off(x, y, z, c.bi, c.bj, c.y0, c.y1) > limit(c) + KEEP) { this.map.delete(k); this.drop(c); this.air.forget(c.bi, c.bj); }
+    for (const [k, c] of this.cubes) if (Chunks.off(x, y, z, c.I, c.K, c.J * SIDE, c.J * SIDE + SIDE) > DEEP + KEEP) { this.cubes.delete(k); this.drop(c); this.air.forget(c.I, c.K); }
+    const want = [], n = Math.ceil(DEEP / SIDE), I = Math.floor(x / SIDE), J = Math.floor(y / SIDE), K = Math.floor(z / SIDE);
+    let reach = DEEP;
+    for (let k = K - n; k <= K + n; k++) for (let i = I - n; i <= I + n; i++) {
+      for (let j = J - n; j <= J + n; j++) {
+        const d = Chunks.off(x, y, z, i, k, j * SIDE, j * SIDE + SIDE);
+        if (d > DEEP) continue;
+        const key = i + ',' + j + ',' + k, c = this.cubes.get(key);
+        if (c?.in) continue;
+        if (d < reach) reach = d;
+        if (!c) want.push([d, key, { type: 'rock', I: i, J: j, K: k }]);
+      }
+      for (let L = Math.floor((y - DEEP - FLOOR_LOW) / FLOOR); L <= Math.floor((y + DEEP - FLOOR_LOW) / FLOOR); L++) {
+        const b = this.rock.box(i, k, L), d = b ? Chunks.off(x, y, z, i, k, b[0] * S, b[1] * S) : 1e9;
+        if (d > (L === this.floor ? DEEP : OTHERS)) continue;
+        const key = i + ',' + k + ',' + L, c = this.map.get(key);
+        if (c?.F) continue;
+        if (d < reach) reach = d;
+        if (!c) want.push([d, key, { type: 'chunk', bi: i, bj: k, L, y0: b[0] * S, y1: b[1] * S }]);
+      }
+    }
+    this.horizon = reach;
+    want.sort((a, b) => a[0] - b[0]);
+    this.want = want.reverse();
+    this.ask();
+    this._lc = null; this._lbi = NaN;
+  }
+  // give every worker something to do, nearest first
+  ask() {
+    while (this.want.length) {
+      let from = 0;
+      for (let k = 1; k < this.busy.length; k++) if (this.busy[k] < this.busy[from]) from = k;
+      if (this.busy[from] >= AHEAD) return;
+      const [, key, m] = this.want.pop(), rock = m.type === 'rock';
+      if ((rock ? this.cubes : this.map).has(key)) continue;
+      this.busy[from]++; this.inflight++;
+      if (rock) this.cubes.set(key, { I: m.I, J: m.J, K: m.K, in: false }); else this.map.set(key, { bi: m.bi, bj: m.bj, L: m.L, y0: m.y0, y1: m.y1, F: null });
+      this.send({ ...m, level: this.level, from });
+    }
+  }
+  // (on a level of rock: of the floor you are on, and where that is all gym its lights and nothing else)
+  get(bi, bj, L = this.floor) {
+    const c = this.map.get(bi + ',' + bj + ',' + L);
+    if (c) return c.F ? c : null;
+    return this.rock && !this.rock.box(bi, bj, L) ? Chunks.there(this.cubes.get(bi + ',' + Math.floor(this.y / SIDE) + ',' + bj)) : null;
+  }
+  // cell lookup in global cell coords; sets this.ci to the index inside the returned chunk. On a level with
+  // floors the cell is that of the floor height y is on (yours, if not given or none that there could be); where there is no room there,
+  // the air of the gym (air.js)
+  cell(gx, gz, y) {
     const bi = Math.floor(gx / B), bj = Math.floor(gz / B);
     let c;
-    if (this._lc && this._lbi === bi && this._lbj === bj) c = this._lc;
+    if (this.rock) {
+      const h = Math.abs(y) < 4900 ? y : this.y, L = this.rock.floorAt(h), J = Math.floor(h / SIDE);
+      if (this._lc && this._lbi === bi && this._lbj === bj && this._lL === L && this._lJ === J) c = this._lc;
+      else { c = this.rock.box(bi, bj, L) ? this.get(bi, bj, L) : this.air.column(bi, bj, J); this._lc = c; this._lbi = bi; this._lbj = bj; this._lL = L; this._lJ = J; }
+    } else if (this._lc && this._lbi === bi && this._lbj === bj) c = this._lc;
     else { c = this.get(bi, bj); this._lc = c; this._lbi = bi; this._lbj = bj; }
     if (!c) return null;
     this.ci = gx - bi * B + (gz - bj * B) * B;
     return c;
   }
   readyAround(x, z, rad) {
+    if (this.rock) return this.horizon > rad * SIDE;
     const pbi = Math.floor(x / (B * CELL)), pbj = Math.floor(z / (B * CELL));
     for (let dj = -rad; dj <= rad; dj++) for (let di = -rad; di <= rad; di++) if (!this.get(pbi + di, pbj + dj)) return false;
     return true;

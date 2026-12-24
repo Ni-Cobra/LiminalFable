@@ -264,20 +264,20 @@ function paint(level) {
     // holds, chalk where hands have been, and black streaks of rubber where shoes have
     const nuts = (base, seed, paint) => (x, y) => {
       const px = S / 2, py = S, ex = Math.min(x % px, px - 1 - x % px), ey = Math.min(y % py, py - 1 - y % py), edge = Math.min(ex, ey);
-      if (edge < 1) return [.07, .065, .06];
+      if (edge < 1) return paint ? mul(base, .6) : [.07, .065, .06];   // (white panels are filled and painted over: you hardly see where they meet)
       // (rows 18 cm apart, every other one shifted by half a space)
       const q = S / 10, row = Math.floor(y / q), off = row & 1 ? q / 2 : 0, u = (x + off) % q - q / 2, v = y - (row + .5) * q, d = Math.hypot(u, v);
-      if (d < 2.1) return [.025, .023, .02];
+      if (d < (paint ? 1.5 : 2.1)) return paint ? [.2, .2, .2] : [.025, .023, .02];
       const grit = rnd(x, y, seed), sweep = tn(x, y, 9, 21, seed + 3);
       let c = paint
-        ? mul(base, .86 + .13 * grit + .12 * fbm(x, y, 6, seed + 1))
+        ? mul(base, .94 + .05 * grit + .07 * fbm(x, y, 6, seed + 1))
         : mul(base, (.8 + .25 * tn(x + 9 * tn(x, y, 5, 3, seed), y, 6, 88, seed + 1) + .07 * grit) * (.93 + .12 * rnd(Math.floor(x / px), 0, seed + 4)));
-      if (d < 3.6) c = mul(c, 1.22 - .3 * (v > 0));   // the lip of the hole
+      if (d < (paint ? 2.5 : 3.6)) c = mul(c, paint ? .86 : 1.22 - .3 * (v > 0));   // the lip of the hole
       const chalk = Math.max(0, tn(x, y, 11, 13, seed + 6) - .62) * 1.5 * (.5 + .5 * tn(x, y, 61, 57, seed + 7));
-      c = mix(c, [.8, .79, .76], Math.min(.5, chalk));
+      c = mix(c, paint ? [.99, .985, .97] : [.8, .79, .76], Math.min(.5, chalk));
       const scuff = tn(x + y * .4, y, 46, 9, seed + 8) > .86 && tn(x, y, 7, 5, seed + 9) > .5;
-      if (scuff) c = mul(c, .62 + .3 * sweep);
-      return edge < 2.6 ? mul(c, .78) : c;
+      if (scuff) c = mul(c, paint ? .82 + .15 * sweep : .62 + .3 * sweep);
+      return edge < 2.6 ? mul(c, paint ? .93 : .78) : c;
     };
     const granules = (base, flecks, amount, seed) => (x, y) => {
       const h = rnd(x >> 1, y >> 1, seed), g = rnd(x, y, seed + 1);
@@ -304,7 +304,7 @@ function paint(level) {
       const dent = Math.max(0, tn(x, y, 10, 10, 433) - .6) * .7, h = rnd(x, y, 434);
       return mul([.71, .595, .415], (.86 + .055 * ripple - dent * .4 + .19 * (h - .5) + .12 * tn(x, y, 120, 120, 435)) * (h > .994 ? 1.28 : h < .012 ? .6 : 1));
     };
-    L[4] = nuts([.56, .575, .575], 441, true);
+    L[4] = nuts([.9, .905, .895], 441, true);
     L[5] = plaster([.72, .725, .7], 445, .09);
     L[6] = (() => {   // painted blockwork, too many coats of it
       const b = bond(5, 10, [.66, .675, .66], [.6, .61, .6], .06, 446);

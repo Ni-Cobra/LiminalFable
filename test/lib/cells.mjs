@@ -1,17 +1,35 @@
 // The cell lookup Chunks gives the game, straight from the generator (no meshing, no worker).
 import { B } from '../../src/worldgen.js';
+import { Air, spansOf } from '../../src/air.js';
+import { SIDE } from '../../src/rock.js';
 
 export class Cells {
-  constructor(world) { this.world = world; this.map = new Map(); this.ci = 0; this.holdSeed = world.seed; }
-  cell(gx, gz) {
-    const bi = Math.floor(gx / B), bj = Math.floor(gz / B), key = bi + ',' + bj;
+  constructor(world) {
+    this.world = world; this.map = new Map(); this.ci = 0; this.holdSeed = world.seed; this.rock = world.rock; this.y = 0;
+    const cubes = new Map();
+    this.air = this.rock ? new Air(this.rock, (bi, bj, L) => this.block(bi, bj, L), (I, J, K) => {
+      const key = I + ',' + J + ',' + K;
+      if (!cubes.has(key)) { if (cubes.size > 300) cubes.clear(); cubes.set(key, spansOf(this.rock, I, J, K)); }
+      return cubes.get(key);
+    }) : this;
+  }
+  // the player is at height y now (as chunks.update is told)
+  follow(y) { this.y = y; if (this.rock) this.air.at(y + 0.9); }
+  block(bi, bj, L = 0) {
+    const key = bi + ',' + bj + ',' + L;
     let c = this.map.get(key);
     if (!c) {
-      const r = this.world.fillRegion(bi * B, bj * B, B, B);
-      c = { F: r.F, C: r.C, wat: r.wat, fm: r.fm, hold: r.hold, decks: r.decks, zone: { base: this.world.zoneAt(bi, bj).base } };
+      const w = L ? this.world.floor(L) : this.world, r = w.fillRegion(bi * B, bj * B, B, B);
+      c = { F: r.F, C: r.C, wat: r.wat, fm: r.fm, hold: r.hold, decks: r.decks, zone: { base: w.zoneAt(bi, bj).base } };
       this.map.set(key, c);
     }
-    this.ci = gx - bi * B + (gz - bj * B) * B;
     return c;
+  }
+  // (y: as in Chunks; without it, on the floor of `this.y`)
+  cell(gx, gz, h) {
+    const y = Math.abs(h) < 4900 ? h : this.y;
+    const bi = Math.floor(gx / B), bj = Math.floor(gz / B), L = this.rock ? this.rock.floorAt(y) : 0;
+    this.ci = gx - bi * B + (gz - bj * B) * B;
+    return !this.rock || this.rock.box(bi, bj, L) ? this.block(bi, bj, L) : this.air.column(bi, bj, Math.floor(y / SIDE));
   }
 }

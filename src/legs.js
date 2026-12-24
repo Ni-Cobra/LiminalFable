@@ -4,8 +4,10 @@
 import { CELL, STEP_UP, BODY, storeyAt, floorOf, ceilOf, finishOf } from './genlib.js';
 import { frand } from './rng.js';
 import { Doorway } from './doorway.js';
+import { groundAt, isRock } from './solid.js';
 import { Joint, bend, clamp, offset, point, unit, wrap } from './kinematics.js';
 
+const STEP = STEP_UP + .02;
 const MASS = 74, G = 9.81, ANKLE = .082, THIGH = .476, SHIN = .464;
 const smooth = x => x*x*(3-2*x);
 const foot = side => ({
@@ -20,10 +22,16 @@ function place(p, target, x, z) {
   for (let k = 4; k >= 0; k--) {
     target.x = p.x + (x - p.x)*k/4;
     target.z = p.z + (z - p.z)*k/4;
-    const c = ch.cell(Math.floor(target.x/CELL), Math.floor(target.z/CELL));
+    const c = ch.cell(Math.floor(target.x/CELL), Math.floor(target.z/CELL), p.y+.9);
     if (!c) continue;
-    const i = ch.ci, s = storeyAt(c, i, p.y, STEP_UP), f = floorOf(c, i, s);
-    if (f > p.y+STEP_UP || f < p.y-STEP_UP || ceilOf(c, i, s)-f < BODY) continue;
+    if (p.rocky && isRock(ch, Math.floor(target.x/CELL), Math.floor(target.z/CELL), p.y+.9)) {
+      const g = groundAt(p.near.faces, target.x, target.z, p.y+STEP_UP, .03);
+      if (!g || g.y < p.y-STEP_UP) continue;
+      target.y = g.y + ANKLE; target.surface = g.f.finish; target.depth = 0;
+      return;
+    }
+    const i = ch.ci, s = storeyAt(c, i, p.y, STEP), f = floorOf(c, i, s);
+    if (f > p.y+STEP || f < p.y-STEP || ceilOf(c, i, s)-f < BODY) continue;
     target.y = f + ANKLE;
     target.surface = finishOf(c, i, s);
     target.depth = s ? 0 : Math.max(0, c.wat[i]-f);

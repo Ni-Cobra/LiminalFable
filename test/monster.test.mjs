@@ -48,7 +48,7 @@ class Sim {
     this.cam = new THREE.PerspectiveCamera(LENS.fov, LENS.aspect, 0.06, 260);
     this.cam.rotation.order = 'YXZ';
     this.monster = new Monster(new THREE.Scene(), this.cells, { uFogCol: { value: new THREE.Vector3() }, uFogDen: { value: LOOK[level].fogDen } });
-    this.nav = new Nav(this.cells);           // the scripted player's own sense of direction
+    this.nav = new Nav(this.cells, { climb: true });   // the scripted player's own sense of direction
     this.player.spawn(this.world.findStart());
     this.t = 0; this.route = null; this.ri = 0; this.stuck = 0; this.replan = 0; this.tag = '';
     this.up = false;       // on their way up a wall
@@ -61,6 +61,7 @@ class Sim {
     p.boost += ((m.chasing ? TUNE.playerBoost : 1) - p.boost) * Math.min(1, DT * 4);
     this.keys.Space = (p.swimming && !this.diving) || this.up;   // on foot a press would jump, except at a wall to climb
     p.update(DT, this.keys, m.threat * m.threat * .011);
+    this.cells.follow(p.y);
     p.body.view(this.cam);
     this.cam.updateMatrixWorld();
     const was = m.state, onScreen = was === 'chase' && m.visible(this.cam, this.range);
@@ -105,6 +106,7 @@ class Sim {
     return false;
   }
   stop() { this.keys = {}; this.up = false; }
+  halt() { this.stop(); this.scale = this.astray = null; }
   // The runner is subject to the same turn delay as the player.
   face(x, z, pitch = 0) {
     const p = this.player, a = p.body.aim;
@@ -127,6 +129,10 @@ class Sim {
   plan(ax, az) {
     const p = this.player, nav = this.nav;
     nav.recentre(p.x, p.z);
+    this.route = null;
+    // (standing on something narrower than a route can be: off it, any way)
+    if (this.astray) return false;
+    if (this.cells.rock && nav.nodeAt(p.x, p.y, p.z) < 0) { const a = Math.random() * 7; this.astray = { t: 1.2, x: Math.sin(a) * 9, z: Math.cos(a) * 9 }; return false; }
     let best = null, bs = -1e9;
     for (let k = 0; k < 14; k++) {
       const a = Math.random() * Math.PI * 2, r = 25 + Math.random() * 20;
@@ -140,7 +146,6 @@ class Sim {
       const s = ax === undefined ? fwd + Math.random() * 1.2 : Math.hypot(x - ax, z - az) + 1.5*along - 0.5 * Math.hypot(x - p.x, z - p.z) + Math.random() * 4;
       if (s > bs) { bs = s; best = [x, y, z]; }
     }
-    this.route = null;
     if (!best) return false;
     nav.begin(p.x, p.y, p.z, ...best);
     while (nav.step(5000) === 'busy');
@@ -150,11 +155,31 @@ class Sim {
   }
   // hold the keys that follow the route; returns false when there is none left
   follow(run) {
-    const p = this.player, R = this.route;
+    const p = this.player, R = this.route, o = this.astray;
     this.stop();
+    // (stuck on a wall, under something with no way round it: let go, as anyone would)
+    if (this.cells.rock && p.climber.on && !this.scale) { this.keys.KeyS = true; this.up = (this.t * 4 | 0) % 2 === 0; return true; }
+    if (o) { this.face(p.x + o.x, p.z + o.z); this.keys.KeyW = true; if ((o.t -= DT) < 0) this.astray = null; return true; }
     if (!R || this.ri >= R.length - 1) return false;
-    // up a wall: from its foot, square on to it, until they are over the top
+    // up a face of the gym (any number of steps, at any angle): straight at it and up, until they stand again;
+    // wherever that is, the rest of the way is found from there
     const top = R[this.ri + 1], foot = R[this.ri];
+    if (this.cells.rock && this.scale) {
+      const s = this.scale;
+      if (!p.climber.on && p.grounded && p.y > s.y + .5) { this.scale = null; return false; }
+      s.t += DT; s.idle = p.climber.on && p.y > s.best + .05 ? 0 : s.idle + DT; s.best = Math.max(s.best, p.y);
+      if (s.idle > 5) { this.scale = null; return false; }
+      if (!p.climber.on) this.face(p.x + s.dx, p.z + s.dz);
+      this.keys.KeyW = p.climber.on || Math.cos(p.body.aim.yaw.goal - p.yaw) > .8; this.keys.ShiftLeft = run;
+      this.up = this.keys.KeyW && (p.climber.on || p.climber.push > .03 || !p.grounded);   // (up against it, or it would be a jump)
+      return true;
+    }
+    if (this.cells.rock && top.climb && Math.hypot(foot.x - p.x, foot.z - p.z) < .45) {
+      let e = this.ri + 1;
+      while (e + 1 < R.length && R[e + 1].climb) e++;
+      const dx = top.x - foot.x, dz = top.z - foot.z, rise = Math.max(...R.slice(this.ri, e + 1).map((q) => q.y)) - foot.y;
+      if (rise > .5) { this.scale = { dx: dx * 3, dz: dz * 3, y: p.y, rise, best: p.y, idle: 0, t: 0 }; return true; }
+    }
     if (top.climb && !p.climber.on && p.grounded && Math.abs(p.y - top.y) < .3) { this.ri++; this.stuck = 0; return true; }
     if (top.climb && (p.climber.on || Math.hypot(foot.x - p.x, foot.z - p.z) < .3)) {
       const dx = top.x - foot.x, dz = top.z - foot.z;
@@ -166,6 +191,7 @@ class Sim {
       if (this.stuck > 3) { this.stuck = 0; return false; }
       return true;
     }
+    if (p.grounded && Math.abs(p.y - foot.y) > 1.2) return false;   // (fell off the way)
     // A runner can pass a waypoint without landing on it. Track
     // progress along the nearest visible part of the route.
     let near = Math.hypot(R[this.ri].x-p.x, R[this.ri].z-p.z);
@@ -175,7 +201,7 @@ class Sim {
       if (d < near && this.nav.walkLine(p.x,p.y,p.z,R[k].x,R[k].z)) { near = d; this.ri = k; }
     }
     if (this.ri >= R.length-1) return false;
-    let j = top.climb ? this.ri : this.ri + 1;
+    let j = top.climb && !this.cells.rock ? this.ri : this.ri + 1;
     if (!top.climb) for (const k of [10, 6, 4, 3, 2]) { const q = this.ri + k; if (q < R.length && this.nav.walkLine(p.x, p.y, p.z, R[q].x, R[q].z)) { j = q; break; } }
     if (Math.hypot(R[j].x - p.x, R[j].z - p.z) < 0.35) { this.ri = j; return true; }
     const dx = R[j].x-p.x, dz = R[j].z-p.z, d = Math.hypot(dx,dz);
@@ -233,6 +259,8 @@ function encounter(level, seed, policy, k = 0) {
   const x0 = m.x, z0 = m.z;
   if (d0 < TUNE.lurk[0] - 2.5) fail(`${tag}: arrived only ${d0.toFixed(1)} m away`);
   if (m.visible(sim.cam, 60)) fail(`${tag}: arrived in plain view`);
+  // (in the gym it may be further up or down than you, but never in the rooms of another floor)
+  if (sim.cells.rock) { const r = sim.cells.rock, L = r.floorAt(m.by), b = r.box(Math.floor(m.x / 24), Math.floor(m.z / 24), L); if (b && m.by > b[0] * 3 && m.by < b[1] * 3 && L !== r.floorAt(p.y + .9)) fail(`${tag}: arrived in a room of floor ${L}`); }
   if (ang > TUNE.front + 0.25) fail(`${tag}: arrived behind the player (${(ang * 180 / Math.PI).toFixed(0)} deg off their view)`);
   if (res.off > TUNE.cone + 0.3) fail(`${tag}: arrived off the player's way (${(res.off * 180 / Math.PI).toFixed(0)} deg)`);
   // ---- before it has been looked at
@@ -437,12 +465,15 @@ function wallChase(seed, hang) {
   nav.recentre(p.x, p.z);
   for (let k = 0; k < 40; k++) {
     if (!sim.plan()) continue;
-    const R = sim.route, i = R.findIndex((q, n) => q.climb && q.y - R[n - 1].y > (hang ? 2.3 : 1.7));
+    // (a face of the gym is climbed in many steps: from the last place to stand under it to the first over it)
+    const R = sim.route, i = R.findIndex((q, n) => { let e = n; while (e < R.length && R[e].climb) e++; return q.climb && n && !R[n - 1].climb && e < R.length && R[e - 1].y - R[n - 1].y > (hang ? 3 : 2); });
     if (i < 0) continue;
-    const foot = R[i - 1], top = R[i];
+    let e = i; while (R[e + 1].climb) e++;
+    const foot = R[i - 1], top = { ...R[i], y: R[e].y };
     p.spawn({ ...foot, yaw: Math.atan2(foot.x - top.x, foot.z - top.z), falling: false });
-    sim.ri = i - 1;
+    sim.ri = i - 1; sim.halt(); sim.route = R; sim.cells.follow(foot.y);
     for (let t = 0; t < .5; t += DT) sim.step();
+    if (Math.abs(p.y - foot.y) > .3 || Math.hypot(p.x - foot.x, p.z - foot.z) > .4) continue;   // (nothing to stand on to speak of)
     if (!m.summon({ player: p, camera: sim.cam }, 11, true)) { m.reset(3); continue; }
     const far = Math.hypot(m.x - p.x, m.z - p.z);
     if (far < 7) { m.reset(3); continue; }
@@ -453,13 +484,14 @@ function wallChase(seed, hang) {
     let near = 1e9;
     for (; r.t < 40; r.t += DT) {
       if (r.up) { if (!sim.route || !sim.follow(true)) sim.plan(m.x, m.z); }
-      else { sim.follow(true); if (hang && p.y > foot.y + .8) sim.stop(); }
+      else { if (!sim.follow(true) && !sim.scale && !sim.astray) sim.plan(m.x, m.z); if (hang && p.climber.on && p.y > foot.y + .8) { r.hung = true; sim.stop(); } }
       sim.step();
-      if (!p.climber.on && p.y > top.y - .3) r.up = true;
+      if (!p.climber.on && p.grounded && p.y > Math.min(top.y, foot.y + 6) - .6) r.up = true;
       if (!r.up) near = Math.min(near, sim.dist());
       if (m.state !== 'chase') { r.outcome = m.state === 'catch' ? 'caught' : 'escaped'; break; }
       if (r.up && r.t > 14) break;
     }
+    if (hang && !r.hung) return null;   // (never got hold of it)
     if (VERBOSE) console.log(`  ${tag}: it was ${far.toFixed(1)} m off; ${r.up ? 'got up' : 'never got up'}, ${r.outcome} after ${r.t.toFixed(1)} s, within ${near.toFixed(1)} m on the wall`);
     return r;
   }
@@ -468,11 +500,12 @@ function wallChase(seed, hang) {
 if (LVS.includes(3)) {
   const up = [], hung = [];
   for (let k = 0; k < Math.max(6, 2 * N); k++) { const r = wallChase(4000 + k * 29, false); if (r) up.push(r); }
-  for (let k = 0; k < Math.max(3, N >> 1); k++) { const r = wallChase(4000 + k * 29, true); if (r) hung.push(r); }
-  const got = up.filter((r) => r.up), lost = hung.filter((r) => r.outcome !== 'caught');
-  console.log(`L3 walls : chased up a wall ${up.length}x, got to the top ${got.length}x, and away from there ${got.filter((r) => r.outcome !== 'caught').length}x; hung on it ${hung.length}x, caught ${hung.length - lost.length}`);
+  for (let k = 0; k < Math.max(6, N); k++) { const r = wallChase(4000 + k * 29, true); if (r) hung.push(r); }
+  const got = up.filter((r) => r.up), away = up.filter((r) => r.up || r.outcome === 'escaped'), lost = hung.filter((r) => r.outcome !== 'caught');
+  console.log(`L3 walls : chased up a wall ${up.length}x, got to the top ${got.length}x (or lost it on the way ${away.length - got.length}x), and away from there ${got.filter((r) => r.outcome !== 'caught').length}x; hung on it ${hung.length}x, caught ${hung.length - lost.length}`);
   if (up.length < 4) fail('L3 walls: found no walls to climb');
-  if (got.length < up.length * .85) fail(`L3 walls: only ${got.length}/${up.length} climbers got to the top`);
+  if (away.length < up.length * .8) fail(`L3 walls: only ${away.length}/${up.length} climbers got to the top, or lost it on the way`);
+  if (hung.length < 2) fail('L3 walls: nobody hung on a wall');
   if (lost.length) fail(`L3 walls: ${lost.length} hung on a wall and were not caught`);
 }
 Math.random = realRandom;

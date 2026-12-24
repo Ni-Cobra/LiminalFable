@@ -1,15 +1,15 @@
 // Plan the last stride and the push while there is still ground to push on.
-// After takeoff only gravity, water and contact can change the flight.
-import { CELL, SWIM, STEP_UP, BODY as TALL, storeyAt, floorOf, ceilOf } from './genlib.js';
+// After takeoff only gravity, water and contact can change the flight, but for a lean onto a ledge.
+import { CELL, SWIM, STEP_UP, JUMP_UP, BODY as TALL, storeyAt, floorOf, ceilOf } from './genlib.js';
 import { unit } from './kinematics.js';
 
 export const GRAVITY = 9.81;
-const HEIGHT = .5, LIFT = Math.sqrt(2 * GRAVITY * HEIGHT), FLIGHT = 2 * LIFT / GRAVITY;
+const HEIGHT = JUMP_UP + .03, LIFT = Math.sqrt(2 * GRAVITY * HEIGHT), FLIGHT = 2 * LIFT / GRAVITY;
 
 // Look along the actual run-up, on this storey. A drop in the floor is a
 // gap even when there is a water surface level with the starting bank.
 function drop(p, dx, dz, distance) {
-  const c = p.chunks.cell(Math.floor((p.x + dx*distance)/CELL), Math.floor((p.z + dz*distance)/CELL));
+  const c = p.chunks.cell(Math.floor((p.x + dx*distance)/CELL), Math.floor((p.z + dz*distance)/CELL), p.y + .9);
   if (!c) return false;
   const i = p.chunks.ci;
   return floorOf(c, i, storeyAt(c, i, p.y, HEIGHT)) < p.y - STEP_UP;
@@ -21,7 +21,7 @@ function drop(p, dx, dz, distance) {
 // push; not where `noGap` (by a way out, which is a drop you mean to take). (Anything a jump could
 // land them on is no higher than a step: they just walk up it.) Never at a wall, nothing without a
 // bank to land on, and never standing or slow: routes never need a jump, so when in doubt it walks.
-const BANK = .32;   // how much higher than the takeoff the far bank may be
+const BANK = .5;   // how much higher than the takeoff the far bank may be
 export function autoJump(p, run, noGap = false) {
   const j = p.jump;
   if (noGap || !p.grounded || p.swimming || p.climb || p.climber.on || j.loading || j.airborne || j.down || p.waterDepth >= SWIM) return false;
@@ -29,7 +29,7 @@ export function autoJump(p, run, noGap = false) {
   if (v < .8) return false;
   const dx = p.vx/v, dz = p.vz/v;
   const at = (d) => {
-    const c = p.chunks.cell(Math.floor((p.x + dx*d)/CELL), Math.floor((p.z + dz*d)/CELL));
+    const c = p.chunks.cell(Math.floor((p.x + dx*d)/CELL), Math.floor((p.z + dz*d)/CELL), p.y + .9);
     if (!c) return null;
     const i = p.chunks.ci, k = storeyAt(c, i, p.y, HEIGHT), f = floorOf(c, i, k);
     return f > 5000 ? null : { f, c: ceilOf(c, i, k) };
@@ -98,7 +98,7 @@ export class Jump {
     if (this.time + 1e-8 < this.duration) return;
     const v = Math.hypot(p.vx, p.vz);
     const dx = this.plant?.dx ?? p.vx/(v || 1), dz = this.plant?.dz ?? p.vz/(v || 1);
-    const limit = this.sprint ? 4 : 3;
+    const limit = this.sprint ? 4.6 : 3;
     let reach = v * FLIGHT;
     if (moving && (v > .1 || this.plant)) {
       // Aim a shoe-length onto the far side. On level ground preserve
@@ -122,6 +122,14 @@ export class Jump {
     this.crouch = 0; this.loading = false; this.airborne = true;
     this.time = 0;
     p.events.push({ type: 'jump', run: this.sprint, x: p.x, z: p.z });
+  }
+  // Up against the thing they are jumping onto, the wall has taken all their speed by the time they are
+  // over its edge: lean onto it. Never faster than a slow walk, so a jump in the open goes where it was aimed.
+  lean(dt, p, wx, wz) {
+    const w = Math.hypot(wx, wz);
+    if (!this.airborne || w < .1) return;
+    const on = (p.vx*wx + p.vz*wz)/w;
+    if (on < 1.5) { const k = Math.min(1.5 - on, 14*dt)/w; p.vx += wx*k; p.vz += wz*k; }
   }
   travel(dt) {
     // Resolve the fraction of a step that actually precedes touchdown

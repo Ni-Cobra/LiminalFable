@@ -1,7 +1,7 @@
-// Level 3 — the sports centre. It is built upwards. Neighbouring zones stand at very different
-// heights (`sportsBase`), so the way from one to the next is often up a climbing wall
-// (worldgen.js `climbPortal`), and inside a zone there are floors over floors:
-//   climbing  irregular blocks, pits, tunnels, caves and lofts in one tall hall (see below)
+// Level 3 — the sports centre. It is built upwards: floor over floor of rooms (rock.js, `FLOOR`), each with a
+// plan of its own, set in a climbing gym with no end to it, which is the only way from one floor to another
+// and often from one room to the next. The rooms are here:
+//   climbing  the gym, as the rooms see it: nothing but their doorways (the rest is rock.js)
 //   stadium   a playing field under a ceiling, and lines painted all over it that mean nothing
 //   weights   ranks of machines, all facing the same way, and a mezzanine
 //   lockers   changing rooms and showers
@@ -9,12 +9,11 @@
 //   final     the biggest stadium there is, dark, and in the middle of the grass a house (arch-estate.js)
 //             with every light on: the way out
 //
-// `climbing` and `service` work on a grid of 1 m (two cells), so that anything they leave open is wide
-// enough for a body and any wall they make is wide enough to climb.
+// `service` works on a grid of 1 m (two cells), so that anything it leaves open is wide enough for a body.
 import { piece } from './setpieces.js';
 import { litHouse, litPlan } from './arch-estate.js';
-import { hash, frand, vnoise } from './rng.js';
-import { B, STEP, RG, SOLID, LAYER, STEP_UP, SIDES, distField, walkable } from './genlib.js';
+import { hash, frand, vnoise, makeRng } from './rng.js';
+import { B, STEP, SOLID, LAYER, WALK_NY, SIDES, distField, walkable } from './genlib.js';
 
 export const SPORTS = {};
 
@@ -24,21 +23,82 @@ export const ROOF = 16, DECK = 17, VINYL = 18, PANEL2 = 19, CARPET = 20, PAPER =
 const WHITE = LAYER.PLASTER;
 
 const q2 = (v) => Math.round(v / STEP) * STEP;
-const HEAD = 1.9;   // clear height that counts as a way through
 
 // ------------------------------------------------------------------------------------------
-// The lie of the land: storeys of 1.8 m under a slow noise, and a step or two either way. Next door
-// is as likely as not to be a climb away (CLIMB_OVER, genlib.js).
+// The lie of the land. In squares of 4x4 blocks: some are one stadium, some hold a stadium of 3x3 and
+// what is left round it; the rest, 2x2 blocks at a time, is either rooms or gym, by a slow noise, so
+// that the gym comes in stretches a hundred metres across and more. Gym blocks are zones of their
+// own, with nothing in them but the doorways of their neighbours: what is there is rock (rock.js).
 // ------------------------------------------------------------------------------------------
+export function sportsPlan(world, bi, bj) {
+  const X = Math.floor(bi / 4), Z = Math.floor(bj / 4), key = X + ',' + Z, all = (world.plans = world.plans || new Map());
+  let P = all.get(key);
+  if (!P) all.set(key, (P = lay(world, X * 4, Z * 4)));
+  return P[bi - X * 4 + (bj - Z * 4) * 4];
+}
+function lay(world, x0, z0) {
+  const r = makeRng(hash(world.seed, x0, z0, 611)), out = new Array(16).fill(null);
+  const put = (x, z, w, d, arch) => { const p = { bx: x0 + x, bz: z0 + z, bw: w, bh: d, arch }; for (let b = z; b < z + d; b++) for (let a = x; a < x + w; a++) out[a + b * 4] = p; };
+  if (world.isExit(x0, z0)) { put(0, 0, 4, 4, 'final'); return out; }
+  const [sx, sz] = world.startBlock, home = !world.L && sx >= x0 && sz >= z0 && sx < x0 + 4 && sz < z0 + 4, k = r();
+  if (!home && k < 0.08) { put(0, 0, 4, 4, 'stadium'); return out; }
+  if (!home && k < 0.26) put(r.int(0, 1), r.int(0, 1), 3, 3, 'stadium');
+  if (home) put(sx - x0, sz - z0, 1, 1, null);
+  for (let b = 0; b < 4; b += 2) for (let a = 0; a < 4; a += 2) {
+    const gym = vnoise(world.seed + 613, (x0 + a) / 5.3, (z0 + b) / 5.3) > (home ? 0.3 : 0.38) || r() < 0.12;
+    const shape = r();
+    for (let v = 0; v < 2; v++) for (let u = 0; u < 2; u++) {
+      const x = a + u, z = b + v;
+      if (out[x + z * 4]) continue;
+      const w = !gym && u === 0 && shape < 0.3 && !out[x + 1 + z * 4] ? 2 : 1, d = !gym && v === 0 && shape > 0.7 && !out[x + (z + 1) * 4] ? 2 : 1;
+      put(x, z, w, d, gym ? 'climbing' : r.weighted([['weights', 34], ['lockers', 30], ['service', 36]]));
+    }
+  }
+  return out;
+}
+// Rooms stand at heights of their own, a few storeys either way. (Never within a hand of a multiple of
+// the rock's lattice: the level ground in front of their doors would come out as slivers. And with all that is
+// over and under them they stay within the height of their floor: genlib.js FLOOR)
 export function sportsBase(world, bx, bz, bw, bh) {
   const n = vnoise(world.seed + 11, (bx + bw / 2) / 1.7, (bz + bh / 2) / 1.7), j = frand(world.seed, bx, bz, 61);
-  return q2(Math.round((n - 0.5) * 7) * 1.8 + (j < 0.5 ? 0 : j < 0.7 ? 0.4 : j < 0.88 ? -0.4 : 0.8)) + 0;
+  let y = q2(Math.round((n - 0.5) * 7) * 1.8 + (j < 0.5 ? 0 : j < 0.7 ? 0.4 : j < 0.88 ? -0.4 : 0.8));
+  y = Math.max(-5.4, Math.min(5.4, y));
+  const m = ((y % 3) + 3) % 3;
+  if (m < 0.5) y = q2(y + 0.6); else if (m > 2.5) y = q2(y - 0.6);
+  return y + world.lift;
 }
-// the way out is the corner block of a zone of 2x2 (LEVELS[3].exitSize)
+// how far down and up a zone's rooms can go: the rock keeps out of there
+const UNDER = { stadium: 5.2, final: 7.2, service: 8.4, lockers: 0.4, weights: 0.4 }, OVER = { service: 11.4 };
+export function sportsBounds(world, zd) {
+  let hi = zd.base + Math.max(zd.H, OVER[zd.arch] || 0);
+  for (const p of world.zonePortals(zd)) if (p.climb) hi = Math.max(hi, p.nb.base + 3.6);
+  return [zd.base - UNDER[zd.arch], hi];
+}
+// the way out is a zone of 4x4 blocks (LEVELS[3].exitSize), one to a region of 8x8
 export function sportsExit(world, rx, rz) {
-  const h = hash(world.seed, rx, rz, 101);
-  return [rx * RG + 2 * (h & 1), rz * RG + 2 * ((h >>> 8) & 1)];
+  const h = hash(world.seed, rx, rz, 101), n = world.rg;
+  return [rx * n + 4 * (h & 1), rz * n + 4 * ((h >>> 8) & 1)];
 }
+// what a face of the gym is covered with: whatever you climb on is white, and what you walk on the same all
+// over one shelf (`area`, 0..1: rock.js `areaAt`)
+export function rockFinish(n, area) {
+  return n[1] < WALK_NY ? PANEL : area < 0.5 ? MAT : area < 0.75 ? VINYL : BOARDS;
+}
+// a block of gym, as the rooms next to it see it through their doorways: a few metres of open air. What
+// is really there is rock.js's business
+SPORTS.climbing = {
+  H: () => 6,
+  gen(c) {
+    const { W, D } = c;
+    for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) c.setSolid(x, z);
+    for (const p of c.ports) for (let t = p.a - 4; t < p.a + p.w + 4; t++) for (let k = 0; k < 8; k++) {
+      const x = p.side === 0 ? k : p.side === 1 ? W - 1 - k : t, z = p.side === 2 ? k : p.side === 3 ? D - 1 - k : t, i = c.i(x, z);
+      const near = k === 0 ? t >= p.a && t < p.a + p.w : true;
+      if (!near) continue;
+      c.single(x, z, p.nb.base, p.nb.base + (k === 0 ? p.h : 5)); c.fm[i] = MAT; c.wm[i] = PANEL; c.cm[i] = PANEL;
+    }
+  },
+};
 
 // raise the floor at height y of cell (x, z), whichever space of it that is, by h
 function raise(c, x, z, y, h) {
@@ -134,210 +194,6 @@ function scribble(c, r, count, x0 = 2, z0 = 2, x1 = c.W - 2, z1 = c.D - 2) {
 }
 
 // ------------------------------------------------------------------------------------------
-// The climbing gym. Rectangles (some with a corner cut off) dropped on top of one another leave the
-// plan in irregular pieces; each piece gets a height of its own, from pits to blocks near the
-// ceiling. A random tree over them says which must be joined: where two are more than a step
-// apart, the wall between them has holds on it. Then pieces are hollowed out: a tunnel under one, a
-// loft over another, a low roof, each only if every join the tree needs still holds and the new
-// space has a way in, which then has to hold as well. So all of it can be got to, and out of.
-// ------------------------------------------------------------------------------------------
-// can a body get between space [fa, ca] of a and space [fb, cb] of b, which are side by side?
-// 0 no, 1 on foot, 2 climbing up from a to b, 3 climbing up from b to a
-function joint(a, ka, b, kb) {
-  const [fa, ca] = a.spaces[ka], [fb, cb] = b.spaces[kb];
-  if (Math.min(ca, cb) - Math.max(fa, fb) < HEAD) return 0;
-  if (Math.abs(fa - fb) <= STEP_UP + 1e-6) return 1;
-  const up = fa < fb, U = up ? b : a, ku = up ? kb : ka, low = up ? fa : fb;
-  if (ku && U.spaces[ku - 1][1] > low + 1e-3) return 0;   // the wall opens on the way up
-  return up ? 2 : 3;
-}
-const spaceOn = (g, f) => g.spaces.findIndex((s) => Math.abs(s[0] - f) < 0.01);
-
-SPORTS.climbing = {
-  H: (r, lv, size) => (size === 4 ? r.pick([8.4, 10, 11.6]) : r.pick([6.2, 7.4, 8.6, 10])),
-  gen(c, r) {
-    const { W, D, base, H } = c, M = W >> 1, N = D >> 1, top = base + H;
-    // ---- the pieces, on the 1 m grid. (The first row and column of a zone are half wall: they go with
-    // the ones next to them, and nothing depends on getting through there.)
-    const id = new Int32Array(M * N), size = r.int(5, 11), n = Math.round((M * N) / (size * size * 0.42));
-    for (let k = 1; k <= n; k++) {
-      const w = r.int(2, size), d = r.int(2, size), x0 = r.int(-1, M - 2), z0 = r.int(-1, N - 2), cut = r() < 0.34 ? r.int(0, 3) : -1, lip = r.int(2, Math.max(2, Math.min(w, d)));
-      for (let z = Math.max(0, z0); z < Math.min(N, z0 + d); z++) for (let x = Math.max(0, x0); x < Math.min(M, x0 + w); x++) {
-        const a = cut & 1 ? x0 + w - 1 - x : x - x0, b = cut & 2 ? z0 + d - 1 - z : z - z0;
-        if (cut >= 0 && a + b < lip) continue;
-        id[x + z * M] = k;
-      }
-    }
-    for (let z = 0; z < N; z++) for (let x = 0; x < M; x++)
-      for (let q = 0; q < 4; q++) if (c.keep[c.i(2 * x + (q & 1), 2 * z + (q >> 1))]) id[x + z * M] = -1;
-    const of = new Int32Array(M * N).fill(-1), P = [];
-    for (let z = 1; z < N; z++) for (let x = 1; x < M; x++) {
-      if (of[x + z * M] >= 0) continue;
-      const k = P.length, want = id[x + z * M], cells = [x + z * M];
-      of[x + z * M] = k;
-      for (let h = 0; h < cells.length; h++) {
-        const u = cells[h] % M, v = (cells[h] / M) | 0;
-        for (const [dx, dz] of SIDES) {
-          const a = u + dx, b = v + dz, j = a + b * M;
-          if (a < 1 || b < 1 || a >= M || b >= N || of[j] >= 0 || id[j] !== want) continue;
-          of[j] = k; cells.push(j);
-        }
-      }
-      P.push({ k, cells, keep: want === -1, spaces: null, need: [] });
-    }
-    // crumbs go to whichever neighbour they have most to do with
-    for (const p of P) if (!p.keep && p.cells.length < 3) {
-      const near = new Map();
-      for (const j of p.cells) for (const [dx, dz] of SIDES) {
-        const a = (j % M) + dx, b = ((j / M) | 0) + dz, k = a < 1 || b < 1 || a >= M || b >= N ? p.k : of[a + b * M];
-        if (k !== p.k && !P[k].keep) near.set(k, (near.get(k) || 0) + 1);
-      }
-      let best = -1;
-      for (const [k, v] of near) if (best < 0 || v > near.get(best)) best = k;
-      if (best < 0) continue;
-      for (const j of p.cells) { of[j] = best; P[best].cells.push(j); }
-      p.cells = [];
-    }
-    for (let z = 0; z < N; z++) of[z * M] = of[1 + z * M];
-    for (let x = 0; x < M; x++) of[x] = of[x + M];
-    of[0] = of[1 + M];
-    // ---- heights
-    const rise = H - 3, pits = r() < 0.4 ? 0.16 : 0.04, steep = r.range(0.15, 0.45);
-    for (const p of P) {
-      let h = 0;
-      if (!p.keep) {
-        const x = r();
-        if (x < pits) h = -r.range(1.2, 4);
-        else if (x < 0.2) h = 0;
-        else if (x < 0.32) h = 0.4;
-        else if (x < 0.46) h = r.range(1, 2.2);
-        else if (x < 1 - steep) h = r.range(2.2, Math.min(4.6, rise));
-        else h = r.range(3, rise);
-      }
-      p.h = base + q2(h); p.spaces = [[p.h, top]];
-    }
-    // ---- who is next to whom: every metre of border, seen from the first of the two
-    const edges = new Map();
-    for (let z = 1; z < N; z++) for (let x = 1; x < M; x++) for (const s of [1, 3]) {
-      const u = x + SIDES[s][0], v = z + SIDES[s][1];
-      if (u >= M || v >= N) continue;
-      const a = of[x + z * M], b = of[u + v * M];
-      if (a === b) continue;
-      const key = Math.min(a, b) * 4096 + Math.max(a, b);
-      let e = edges.get(key);
-      if (!e) edges.set(key, (e = { a: P[Math.min(a, b)], b: P[Math.max(a, b)], at: [] }));
-      e.at.push(a < b ? [x, z, s] : [u, v, s ^ 1]);
-    }
-    const E = [...edges.values()], touch = P.map(() => []);
-    for (const e of E) { touch[e.a.k].push(e); touch[e.b.k].push(e); }
-    // ---- the tree (every pair can be joined while each piece is a single space up to the ceiling)
-    const uf = P.map((_, k) => k), find = (a) => { while (uf[a] !== a) a = uf[a] = uf[uf[a]]; return a; };
-    const link = (e, fa, fb) => { const l = { e, fa, fb }; e.a.need.push(l); e.b.need.push(l); };
-    for (const e of E) e.cost = Math.abs(e.a.h - e.b.h) * 0.6 + r() * 5;
-    for (const e of [...E].sort((p, q) => p.cost - q.cost)) {
-      const a = find(e.a.k), b = find(e.b.k);
-      if (a !== b) { uf[a] = b; link(e, e.a.h, e.b.h); }
-    }
-    // ---- hollow them out
-    const holds = (p) => p.need.every(({ e, fa, fb }) => { const ka = spaceOn(e.a, fa), kb = spaceOn(e.b, fb); return ka >= 0 && kb >= 0 && joint(e.a, ka, e.b, kb); });
-    // give p these spaces if all it is needed for still works, and the one with its floor at `f` can be got into
-    const reshape = (p, spaces, f) => {
-      const was = p.spaces;
-      p.spaces = spaces;
-      if (holds(p)) {
-        if (f === undefined) return true;
-        const ways = [];
-        for (const e of touch[p.k]) {
-          const o = e.a === p ? e.b : e.a, kp = spaceOn(p, f);
-          o.spaces.forEach((s, ko) => { if (e.a === p ? joint(p, kp, o, ko) : joint(o, ko, p, kp)) ways.push([e, s[0]]); });
-        }
-        if (ways.length) {
-          const [e, g] = r.pick(ways);
-          if (e.a === p) link(e, f, g); else link(e, g, f);
-          return true;
-        }
-      }
-      p.spaces = was;
-      return false;
-    };
-    const most = c.cfg.layers;
-    for (let round = 0; round < 3; round++) for (const p of r.shuffle([...P])) {
-      if (p.keep || !p.cells.length || p.spaces.length >= most) continue;
-      const s = p.spaces, x = r();
-      if (x < 0.62) {   // a tunnel under it, at the level of somewhere next door
-        const low = s[0][0], o = r.pick(touch[p.k]), q = o.a === p ? o.b : o.a;
-        const g = q2(r.pick(q.spaces)[0] + r.pick([0, 0, 0, 0.4, -0.4, 1.2]));
-        if (low - 0.5 - g < 2.2) continue;
-        reshape(p, [[g, Math.min(low - 0.5, g + r.pick([2.2, 2.4, 2.8, 3.6]))], ...s], g);
-      } else if (x < 0.88) {   // a loft over it
-        const [f, C] = s[s.length - 1];
-        if (C - f < 5.4) continue;
-        const e = q2(r.range(2.4, C - f - 2.9)), g = q2(f + e + 0.5);
-        reshape(p, [...s.slice(0, -1), [f, f + e], [g, C]], g);
-      } else {   // a low roof
-        const [f, C] = s[s.length - 1];
-        if (C < top || C - f < 3.2) continue;
-        reshape(p, [...s.slice(0, -1), [f, q2(f + r.range(2.4, Math.min(4.4, C - f)))]]);
-      }
-    }
-    // ---- write it down
-    const { pal } = c, panels = r() < 0.5 ? [pal.climb, PLY] : [pal.climb, PLY, r.pick([PANEL, PANEL2]), WHITE], ground = r.pick([MAT, MAT, pal.floor]);
-    for (let z = 0; z < N; z++) for (let x = 0; x < M; x++) {
-      const p = P[of[x + z * M]];
-      if (p.keep) continue;
-      const wall = panels[Math.floor(vnoise(c.zd.seed + 5, x / 4.3, z / 4.3) * 0.999 * panels.length)];
-      const list = p.spaces.map(([f, C], k) => {
-        const inside = C < top - 0.01, high = f > base + 1.3;
-        return [f, C, { f: inside && high ? PLY : high ? (p.k % 3 ? pal.floor2 : PLY) : f < base - 0.5 ? MAT : ground, w: inside && p.k % 4 === 0 ? BLOCK : wall, c: inside ? (p.k % 2 ? PLY : CONCRETE) : pal.ceil }];
-      });
-      for (let q = 0; q < 4; q++) c.column(2 * x + (q & 1), 2 * z + (q >> 1), list);
-    }
-    // ---- the holds: on every wall that has to be climbed, on some that could be, and on some that go nowhere
-    const cover = (x, z, s, k) => {   // side s of the metre (x, z)
-      for (let q = 0; q < 2; q++) c.setHold(2 * x + (s < 2 ? s : q), 2 * z + (s < 2 ? q : s - 2), k, s);
-    };
-    const wall = (e, ka, kb, how) => { for (const [x, z, s] of e.at) if (how === 2) cover(x, z, s, ka); else cover(x + SIDES[s][0], z + SIDES[s][1], s ^ 1, kb); };
-    const must = new Set();
-    for (const p of P) for (const { e, fa, fb } of p.need) {
-      const ka = spaceOn(e.a, fa), kb = spaceOn(e.b, fb), how = joint(e.a, ka, e.b, kb);
-      if (how > 1) { wall(e, ka, kb, how); must.add(e); }
-    }
-    const spare = r.range(0.25, 0.7);
-    for (const e of E) e.a.spaces.forEach((_, ka) => e.b.spaces.forEach((__, kb) => { const how = joint(e.a, ka, e.b, kb); if (how > 1 && r() < spare) wall(e, ka, kb, how); }));
-    // (the hall's own walls, in stretches)
-    for (let t = 1; t < Math.max(M, N); t++) for (let s = 0; s < 4; s++) {
-      if (t >= (s < 2 ? N : M) || vnoise(c.zd.seed + 40 + s, t / 5, 0) < 0.52) continue;
-      if (c.ports.some((p) => p.side === s && 2 * t + 2 > p.a - 1 && 2 * t < p.a + p.w + 1)) continue;
-      const x = s === 0 ? 0 : s === 1 ? M - 1 : t, z = s === 2 ? 0 : s === 3 ? N - 1 : t, p = P[of[x + z * M]];
-      if (p.keep) continue;
-      for (let q = 0; q < 2; q++) {
-        const cx = s < 2 ? (s ? W - 1 : 1) : 2 * x + q, cz = s < 2 ? 2 * z + q : (s === 3 ? D - 1 : 1);
-        c.setHold(cx, cz, p.spaces.length - 1, s);
-      }
-    }
-    // ---- light: a grid under the roof, and something in every tunnel
-    const px = r.int(4, 6), ox = r.int(1, px), oz = r.int(1, px);
-    for (let z = oz; z < N - 1; z += px) for (let x = ox; x < M - 1; x += px) {
-      const p = P[of[x + z * M]];
-      if (r() < 0.86) c.light(2 * x, 2 * z, 2, 2, { up: p.spaces.length - 1 });
-    }
-    for (const p of P) p.spaces.forEach(([f, C], k) => {
-      if (C > top - 0.01 && !p.keep) return;
-      if (p.keep) return;
-      const lit = [];
-      for (const j of r.shuffle([...p.cells])) {
-        const x = j % M, z = (j / M) | 0;
-        if (lit.length > p.cells.length / 12 || lit.some(([a, b]) => Math.hypot(a - x, b - z) < 4)) continue;
-        lit.push([x, z]);
-        c.light(2 * x, 2 * z, 2, 2, { up: k, E: 0.6 });
-      }
-    });
-    // ---- a few things left lying about on the ground
-    strew(c, r, ['bench', 'box', 'mats', 'bench'], 2 * c.zd.bw * c.zd.bh, base);
-  },
-};
-
-// ------------------------------------------------------------------------------------------
 // A stadium: a field, whatever it is made of, and ground that may be a bowl of terraces, dunes, or
 // flat with stands put down anywhere
 // ------------------------------------------------------------------------------------------
@@ -358,7 +214,8 @@ function bleacher(c, r, rows) {
   const s = r.int(0, 3), len = 2 * r.int(4, 13), deep = rows * 2;
   const w = s < 2 ? deep : len, d = s < 2 ? len : deep, x0 = 2 * r.int(2, (c.W - w >> 1) - 2), z0 = 2 * r.int(2, (c.D - d >> 1) - 2);
   if (x0 < 4 || z0 < 4 || x0 + w > c.W - 4 || z0 + d > c.D - 4 || c.anyKeep(x0 - 3, z0 - 3, x0 + w + 3, z0 + d + 3)) return;
-  for (let z = z0 - 2; z < z0 + d + 2; z++) for (let x = x0 - 2; x < x0 + w + 2; x++) if (Math.abs(c.F[c.i(x, z)] - c.base) > 0.01) return;
+  // (well clear of the next one: a pillar between two of them must leave a way past it)
+  for (let z = Math.max(1, z0 - 5); z < Math.min(c.D, z0 + d + 5); z++) for (let x = Math.max(1, x0 - 5); x < Math.min(c.W, x0 + w + 5); x++) if (Math.abs(c.F[c.i(x, z)] - c.base) > 0.01) return;
   for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) {
     const t = s === 0 ? x0 + w - 1 - x : s === 1 ? x - x0 : s === 2 ? z0 + d - 1 - z : z - z0, i = c.i(x, z);
     c.F[i] = c.base + 0.4 * ((t >> 1) + 1); c.fm[i] = (t >> 1) % 2 ? CONCRETE : c.pal.floor2; c.wm[i] = CONCRETE;
@@ -370,7 +227,7 @@ function floodlights(c, r, pitch, p, o) {
   for (let z = z0; z < c.D - 3; z += pitch) for (let x = x0; x < c.W - 3; x += pitch) if (r() < p) c.panel(x, z, { size: r() < 0.5 ? [2, 4] : [4, 2], ...o });
 }
 SPORTS.stadium = {
-  H: (r, lv, size) => (size === 4 ? r.pick([8.6, 10, 12.2]) : size === 2 ? r.pick([6, 7.2, 8.6]) : r.pick([4.6, 5.6])),
+  H: (r, lv, size) => (size > 9 ? r.pick([15, 17.4, 20]) : r.pick([12.2, 14, 16.4])),
   gen(c, r) {
     const { W, D, base } = c, main = r.pick(FIELD), kind = r.weighted([['flat', 38], ['bowl', 27], ['dunes', main === BOARDS || main === COURT ? 0 : 24], ['trenches', 11]]);
     c.fm.fill(main); c.wm.fill(r() < 0.5 ? BLOCK : c.pal.wall2);
@@ -533,6 +390,8 @@ SPORTS.service = {
     const occ = levels.map(() => new Uint8Array(n)), shaft = new Int8Array(n).fill(-1), shafts = [];
     const kept = new Uint8Array(n);
     for (let z = 0; z < N; z++) for (let x = 0; x < M; x++) for (let q = 0; q < 4; q++) if (c.keep[c.i(2 * x + (q & 1), 2 * z + (q >> 1))]) kept[x + z * M] = 1;
+    // (the last square on the far sides is half wall: a way along there would be too narrow for a body)
+    for (let j = 0; j < n; j++) if ((j % M === M - 1 || j >= n - M) && !kept[j]) for (const o of occ) o[j] = 2;
     const terms = levels.map(() => []);   // the places each level has to join up
     // nothing under or over the vestibules, and each a place level `home` must reach
     const seen = new Uint8Array(n);
@@ -667,31 +526,31 @@ SPORTS.service = {
 // The end: a bowl of terraces, the biggest field in the building with its floodlights off, and in
 // the middle of the grass somebody's house. Fixed plan (exitInfo needs it without generating).
 // ------------------------------------------------------------------------------------------
-const DEEP = 3.2, ROWS = DEEP / 0.4;
+const DEEP = 6.4, ROWS = DEEP / 0.4;
 const PLOT = 22;                                     // the house and a metre or two round it, in cells
-const at0 = (2 * B - PLOT) >> 1;
+const at0 = (4 * B - PLOT) >> 1;
 const finalMap = (dir) => (u, v) => (dir === 2 ? [at0 + u, at0 + v] : dir === 3 ? [at0 + u, at0 + PLOT - 1 - v] : dir === 0 ? [at0 + v, at0 + u] : [at0 + PLOT - 1 - v, at0 + u]);
 export const FINAL_HOUSE = { ground: -DEEP, plan: (dir) => litPlan(dir, finalMap(dir)) };
 SPORTS.final = {
-  H: () => 10,
+  H: () => 16,
   gen(c, r) {
     const { W, D, base } = c;
-    c.ring(4);
+    c.ring(6);
     const dist = distField(W, D, c.keep, true), lawn = base - DEEP;
     c.wm.fill(BLOCK);
     for (let i = 0; i < W * D; i++) if (!c.keep[i]) {
       const n = Math.min(ROWS, Math.floor((dist[i] - 1) / 2) + 1);
       c.F[i] = base - 0.4 * n; c.fm[i] = n < ROWS ? CONCRETE : TURF; c.wm[i] = CONCRETE;
     }
-    scribble(c, r, 34, 24, 24, W - 24, D - 24);
+    scribble(c, r, 90, 42, 42, W - 42, D - 42);
     const dir = c.world.exitSpot(c.zd.bx, c.zd.bz).dir, P = finalMap(dir);
     // (nothing painted where the house is)
     const [gx, gz] = [c.gx0 + at0, c.gz0 + at0];
     c.marks = c.marks.filter((m) => Math.max(m.x0, m.x1) < gx || Math.min(m.x0, m.x1) > gx + PLOT || Math.max(m.z0, m.z1) < gz || Math.min(m.z0, m.z1) > gz + PLOT);
     litHouse(c, P, lawn, { roof: ROOF, sky: c.pal.ceil, plaster: PAPER, soffit: WHITE, siding: CLAP, floor: CARPET, path: CONCRETE, lamp: 5 });
     // a few of the floodlights still work, up over the terraces
-    for (let k = 0; k < 16; k++) {
-      const a = k / 16 * 2 * Math.PI, R = 0.41 * W;
+    for (let k = 0; k < 28; k++) {
+      const a = k / 28 * 2 * Math.PI, R = 0.41 * W;
       c.panel(Math.round(W / 2 + R * Math.cos(a)), Math.round(D / 2 + R * Math.sin(a)), { size: [2, 2], E: 0.5, dead: r() < 0.6, flick: r() < 0.3, stay: false });
     }
   },

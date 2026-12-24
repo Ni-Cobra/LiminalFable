@@ -45,7 +45,7 @@ export class Waves {
     this.nextFoam.fill(0);
     this.level = level; this.gx = gx; this.gz = gz;
     for (let j = 0; j < CELLS; j++) for (let i = 0; i < CELLS; i++) {
-      const c = this.chunks.cell(gx+i, gz+j), k = this.chunks.ci;
+      const c = this.chunks.cell(gx+i, gz+j, level), k = this.chunks.ci;
       const wet = c && c.F[k] < level && Math.abs(c.wat[k]-level) < .01;
       for (let r = 0; r < RES; r++) {
         const start = (j*RES+r)*N + i*RES;
@@ -263,7 +263,7 @@ export class Water {
         d.vx *= Math.exp(-dt*4); d.vz *= Math.exp(-dt*4);
       } else d.vy -= 9.81*dt;
       d.x += dt*d.vx; d.y += dt*d.vy; d.z += dt*d.vz;
-      const c = w.chunks.cell(Math.floor(d.x/CELL), Math.floor(d.z/CELL)), i = w.chunks.ci;
+      const c = w.chunks.cell(Math.floor(d.x/CELL), Math.floor(d.z/CELL), d.y), i = w.chunks.ci;
       if (!c || d.y < c.F[i] || d.y > c.C[i] || (air && c.wat[i] !== w.level)) { d.life = 0; continue; }
       if (air ? d.y >= w.level : d.y <= w.level) {
         if (Math.abs(d.size) > .016 && c.wat[i] === w.level) w.disturb(d.x,d.z,.14,.006,.2);
@@ -306,7 +306,7 @@ export class Water {
       const x = e.x ?? p.x, z = e.z ?? p.z;
       let level = e.level ?? p.waterLevel;
       if (e.type === 'step' && e.depth > .03) {
-        const c = w.chunks.cell(Math.floor(x/CELL), Math.floor(z/CELL));
+        const c = w.chunks.cell(Math.floor(x/CELL), Math.floor(z/CELL), p.y);
         if (!c) continue;
         level = c.wat[w.chunks.ci];
       } else if (!wet && e.level === undefined) continue;

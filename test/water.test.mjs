@@ -38,10 +38,10 @@ for (const fps of [20, 60, 144]) {
     }
     assert.equal(jumps,1); assert.equal(lands,1);
     assert.ok(low < 1.53, 'knees flex before takeoff');
-    close(peak,.5,.005); close(p.y,0); close(p.z,0);
+    close(peak,.83,.012); close(p.y,0); close(p.z,0);
   }
   for (const run of [false,true]) {
-    const limit = run ? 4 : 3;
+    const limit = run ? 4.6 : 3;
     for (const gap of [1.5, 2.5, limit, limit+.5]) {
       const p = player((x,z) => z < 0 && z >= -2*gap ? water : floor, 7);
       let launch, pressed, landed = false;

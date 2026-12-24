@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { World, LEVELS, PLAYED, B, CELL, RG } from './worldgen.js';
+import { World, LEVELS, PLAYED, B, CELL } from './worldgen.js';
 import { buildTextureArray } from './textures.js';
 import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR, NGLOW } from './materials.js';
 import { Post } from './post.js';
@@ -223,13 +223,18 @@ async function loadLevel(level, view = null) {   // view: { yaw, pitch } to keep
   state.loading = false;
 }
 
+// a level can have floors of rooms one over another (worldgen.js `floor`): each is a plan of its own, with its own ways out
+const floorAt = (y) => (logic.rock?.floorAt ? logic.rock.floorAt(y) : 0);
+const onFloor = (L) => (L ? logic.floor(L) : logic);
+
 function nearestExit() {
-  const rx = Math.floor(player.x / (RG * B * CELL)), rz = Math.floor(player.z / (RG * B * CELL));
+  const L = floorAt(player.y), on = onFloor(L);
+  const side = logic.rg * B * CELL, rx = Math.floor(player.x / side), rz = Math.floor(player.z / side);
   let best = null, bd = 1e9;
   for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {   // the exits near the start are cleared away: look further
-    const key = rx + i + ',' + (rz + j);
+    const key = rx + i + ',' + (rz + j) + ',' + L;
     let e = exitCache.get(key);
-    if (e === undefined) { e = logic.exitInfo(rx + i, rz + j); exitCache.set(key, e); }
+    if (e === undefined) { e = on.exitInfo(rx + i, rz + j); if (e) e.floor = L; exitCache.set(key, e); }
     if (!e) continue;
     const d = Math.hypot(e.x - player.x, e.z - player.z);
     if (d < bd) { bd = d; best = e; }
@@ -243,7 +248,7 @@ function nearestExit() {
 function updateWhite(dt, e) {
   const wu = worldMat.uniforms, au = waterMat.uniforms, near = [];
   if (state.level === 1 && !state.loading) {
-    for (const x of exitCache.values()) if (x && Math.hypot(x.x - player.x, x.z - player.z) < 160) near.push(x);
+    for (const x of exitCache.values()) if (x && x.floor === floorAt(player.y) && Math.hypot(x.x - player.x, x.z - player.z) < 160) near.push(x);
     near.sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z));
   }
   for (let k = 0; k < NGLOW; k++) {
@@ -313,7 +318,7 @@ function updateSense() {
   let wet = 0, tot = 0, mus = 0;
   const gx = Math.floor(player.x / CELL), gz = Math.floor(player.z / CELL);
   for (let dz = -10; dz <= 10; dz += 2) for (let dx = -10; dx <= 10; dx += 2) {
-    const c = chunks.cell(gx + dx, gz + dz);
+    const c = chunks.cell(gx + dx, gz + dz, player.y);
     if (!c) continue;
     tot++;
     if (c.wat[chunks.ci] > c.F[chunks.ci] && c.F[chunks.ci] < 5000) wet++;
@@ -479,7 +484,7 @@ function frame(now) {
       else if (ev.type === 'bubbles') audio.bubbles(ev.n, ev.deep);
     }
   }
-  chunks.update(player.x, player.z, dev?.noclip ? Infinity : FAR[1]);
+  chunks.update(player.x, player.z, dev?.noclip ? Infinity : FAR[1], player.y);
 
   let ex = { e: null, d: 1e9 };
   if (logic && !state.loading) {
@@ -487,7 +492,7 @@ function frame(now) {
     state.exitD = ex.d;
     // every exit is a place you go through (down a pit, up a stair, down an escalator, into a
     // lit room); the screen fades with how far through you are, then you are somewhere else
-    const pr = logic.exitProgress(ex.e, player.x, player.y, player.z);
+    const pr = onFloor(floorAt(player.y)).exitProgress(ex.e, player.x, player.y, player.z);
     extraFade = pr.fade;
     if (!state.arriving && state.mode !== 'ending') state.white = pr.white ? 1 : 0;
     if (pr.done && state.mode === 'play' && !state.switching) {
@@ -646,13 +651,13 @@ loadLevel(START).then(() => {
 requestAnimationFrame(frame);
 
 // debug / test hook: jump to the nearest standable spot around a world position
-function tp(x, z, yaw, pitch = 0) {
+function tp(x, z, yaw, pitch = 0, y = player.y) {
   const gx = Math.floor(x / CELL), gz = Math.floor(z / CELL);
   for (let rad = 0; rad < 40; rad++) for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) {
     if (Math.max(Math.abs(dx), Math.abs(dz)) !== rad) continue;
     let ok = true, f = null;
     for (let b = -1; b <= 1 && ok; b++) for (let a = -1; a <= 1; a++) {
-      const c = chunks.cell(gx + dx + a, gz + dz + b);
+      const c = chunks.cell(gx + dx + a, gz + dz + b, y);
       if (!c) return false;
       const ff = c.F[chunks.ci];
       if (ff > 5000 || c.C[chunks.ci] - ff < 2 || (f !== null && Math.abs(ff - f) > 0.01)) { ok = false; break; }

@@ -25,10 +25,11 @@
 // arch-sports.js / arch-estate.js.
 
 import { hash, frand, makeRng, vnoise } from './rng.js';
-import { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER, CLIMB_OVER, Ctx, distField, lines, addWater } from './genlib.js';
+import { CELL, B, STEP, RG, SOLID, NOWATER, FLOOR, PIT_DEPTH, DOOR_H, SLAB, LAYER, CLIMB_OVER, Ctx, distField, lines, addWater } from './genlib.js';
 import { BATHS, EXIT_DEPTH, EXIT_HALF } from './arch-baths.js';
 import { MALL, HALL_FLOORS, mallForced, mallPortal, mallExit, mallStartable, mallPost, escalatorHead, hallStart } from './arch-mall.js';
-import { SPORTS, sportsBase, sportsExit, FINAL_HOUSE } from './arch-sports.js';
+import { SPORTS, sportsBase, sportsExit, sportsPlan, sportsBounds, rockFinish, FINAL_HOUSE } from './arch-sports.js';
+import { Rock } from './rock.js';
 import { ESTATE, streets, estatePortal, estateBand, estateForced, estateExit, estateStartable } from './arch-estate.js';
 
 import { officeFurniture, records } from './setpieces.js';
@@ -96,13 +97,16 @@ export const LEVELS = [
     // and ledges are stacked up to four deep. Mostly climbing gyms, then stadiums (under a ceiling),
     // weight rooms, changing rooms and service corridors on three levels
     water: false, base: sportsBase, cuts: 0.36, layers: 4, climbs: true, tall: true, salt: 4,
-    arch: [['climbing', 46], ['stadium', 15], ['weights', 14], ['lockers', 11], ['service', 14]],
-    exitAt: sportsExit, exitSize: 2,   // the way out is a house in the middle of a stadium of 2x2 blocks
+    arch: [['weights', 14], ['lockers', 11], ['service', 14]],
+    // the climbing gym is not made of cells at all: it is what there is between, over and under the
+    // rooms, a rock without end in any direction (rock.js), and `plan` says which blocks are rooms
+    rock: true, plan: sportsPlan, bounds: sportsBounds, finish: rockFinish, rg: 8,
+    exitAt: sportsExit, exitSize: 4,   // the way out is a house in the middle of a stadium of 4x4 blocks
     startArch: 'lockers', exitArch: 'final', start: 'floor',
     palettes: [
       [{ floor: 0, floor2: 18, basin: 12, wall: 6, wall2: 5, ceil: 17, climb: 4 }, 40],
-      [{ floor: 0, floor2: 12, basin: 12, wall: 5, wall2: 6, ceil: 17, climb: 13 }, 30],
-      [{ floor: 12, floor2: 0, basin: 0, wall: 6, wall2: 5, ceil: 5, climb: 19 }, 30],
+      [{ floor: 0, floor2: 12, basin: 12, wall: 5, wall2: 6, ceil: 17, climb: 4 }, 30],
+      [{ floor: 12, floor2: 0, basin: 0, wall: 6, wall2: 5, ceil: 5, climb: 4 }, 30],
     ],
     lightCols: [[0.95, 1.0, 1.04], [1.0, 0.92, 0.76], [0.8, 1.02, 0.9], [1, 1, 1], [1.0, 0.7, 0.4], [1.0, 0.76, 0.46]],   // (the last: the lamps in the house)
     lightColW: [[0, 66], [1, 22], [2, 12]],
@@ -619,14 +623,29 @@ const NONE = { fade: 0, white: false, done: false };
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
 export class World {
-  constructor(level, seed) {
+  constructor(level, seed, ground = null, L = 0) {   // (ground, L: see `floor`)
     this.level = level;
     this.cfg = LEVELS[level];
-    this.seed = hash(seed >>> 0, this.cfg.salt ?? level, 77);
+    this.seed = ground ? hash(ground.seed, L, 909) : hash(seed >>> 0, this.cfg.salt ?? level, 77);
+    this.L = L; this.lift = L * FLOOR; this.ground = ground || this;
     this.zones = new Map();
     this.byBlock = new Map();
     this.data = new Map();
-    this.startBlock = this._pickStart();
+    this.rg = this.cfg.rg || RG;   // blocks per exit region
+    this.startBlock = ground ? ground.startBlock : this._pickStart();   // (no way out right over the start either)
+    this.rock = ground ? ground.rock : this.cfg.rock ? new Rock(this) : null;
+    this.floors = new Map();
+  }
+  // Floor L of a level with floors: a world with a plan and exits of its own, L x FLOOR metres higher than
+  // this one, in the same rock. (The start is on floor 0, which is the level itself)
+  floor(L) {
+    if (this.ground !== this) return this.ground.floor(L);
+    if (!L || !this.rock) return this;
+    let w = this.floors.get(L);
+    if (w) this.floors.delete(L);   // (the one used longest ago goes first)
+    else { w = new World(this.level, 0, this, L); if (this.floors.size >= 8) this.floors.delete(this.floors.keys().next().value); }
+    this.floors.set(L, w);
+    return w;
   }
 
   // the exit block of region (rx, rz): one per region, except that there is none within
@@ -634,7 +653,7 @@ export class World {
   rawExitBlock(rx, rz) {
     if (this.cfg.exitAt) return this.cfg.exitAt(this, rx, rz);   // the level puts it somewhere of its own
     const h = hash(this.seed, rx, rz, 101);
-    return [rx * RG + (h % RG), rz * RG + ((h >>> 8) % RG)];
+    return [rx * RG + (h % RG), rz * RG + ((h >>> 8) % RG)];   // (a level with regions of its own has `exitAt`)
   }
   exitBlock(rx, rz) {
     const e = this.rawExitBlock(rx, rz), s = this.startBlock;
@@ -643,7 +662,7 @@ export class World {
   // how far (blocks) an exit is from the middle of block (bi, bj)
   _apart(e, bi, bj) { const o = ((this.cfg.exitSize || 1) - 1) / 2; return Math.hypot(e[0] + o - bi, e[1] + o - bj); }
   isExit(bi, bj) {
-    const e = this.exitBlock(Math.floor(bi / RG), Math.floor(bj / RG));
+    const e = this.exitBlock(Math.floor(bi / this.rg), Math.floor(bj / this.rg));
     return !!e && e[0] === bi && e[1] === bj;
   }
   // the start is a block START_CLEAR to START_FAR blocks (about 135-165 m) from the nearest exit
@@ -653,7 +672,7 @@ export class World {
     const exits = [];
     for (let rz = -4; rz <= 4; rz++) for (let rx = -4; rx <= 4; rx++) exits.push(this.rawExitBlock(rx, rz));
     const all = [];
-    for (let bj = -RG; bj < 2 * RG; bj++) for (let bi = -RG; bi < 2 * RG; bi++) {
+    for (let bj = -this.rg; bj < 2 * this.rg; bj++) for (let bi = -this.rg; bi < 2 * this.rg; bi++) {
       let m = 99;
       for (const e of exits) { const d = this._apart(e, bi, bj); if (d >= START_CLEAR) m = Math.min(m, d); }
       all.push([bi, bj, m]);
@@ -663,7 +682,7 @@ export class World {
     if (!list.length) { const lo = Math.min(...ok.map((c) => c[2])); list = ok.filter((c) => c[2] <= lo + 0.3); }
     return list[hash(this.seed, 5, 5, 5) % list.length];
   }
-  isStart(bi, bj) { return this.startBlock[0] === bi && this.startBlock[1] === bj; }
+  isStart(bi, bj) { return !this.L && this.startBlock[0] === bi && this.startBlock[1] === bj; }
 
   // where exactly the exit sits inside its block (local cells)
   exitSpot(bi, bj) {
@@ -726,7 +745,6 @@ export class World {
   groupPattern(gi, gj) {
     for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
       const bi = gi * 2 + i, bj = gj * 2 + j;
-      if (this.cfg.exitSize === 2 && this.isExit(bi, bj)) return 1;
       if (this.isExit(bi, bj) || this.isStart(bi, bj) || (this.cfg.forced && this.cfg.forced(this, bi, bj))) return 0;
     }
     const h = hash(this.seed, gi, gj, 303) % 100, p = this.cfg.patterns;
@@ -737,28 +755,31 @@ export class World {
     const bk = bi + ',' + bj;
     let zd = this.byBlock.get(bk);
     if (zd) return zd;
+    const plan = this.cfg.plan && this.cfg.plan(this, bi, bj);
     const gi = Math.floor(bi / 2), gj = Math.floor(bj / 2);
-    const p = this.groupPattern(gi, gj);
+    const p = plan ? 0 : this.groupPattern(gi, gj);
     let bx = bi, bz = bj, bw = 1, bh = 1;
-    if (p === 1) { bx = gi * 2; bz = gj * 2; bw = 2; bh = 2; }
+    if (plan) { bx = plan.bx; bz = plan.bz; bw = plan.bw; bh = plan.bh; }
+    else if (p === 1) { bx = gi * 2; bz = gj * 2; bw = 2; bh = 2; }
     else if (p === 2) { bx = gi * 2; bw = 2; }
     else if (p === 3) { bz = gj * 2; bh = 2; }
     const key = bx + ',' + bz;
     zd = this.zones.get(key);
-    if (!zd) { zd = this._makeZone(bx, bz, bw, bh); this.zones.set(key, zd); }
+    if (!zd) { zd = this._makeZone(bx, bz, bw, bh, plan && plan.arch); this.zones.set(key, zd); }
     this.byBlock.set(bk, zd);
     return zd;
   }
 
-  _makeZone(bx, bz, bw, bh) {
+  _makeZone(bx, bz, bw, bh, planned = null) {
     const cfg = this.cfg, lv = this.level;
     const seed = hash(this.seed, bx, bz, 7);
     const r = makeRng(seed);
     const isExit = this.isExit(bx, bz), isStart = this.isStart(bx, bz);
-    const big = bw * bh, si = big === 4 ? 2 : big === 2 ? 1 : 0;
+    const big = bw * bh, si = big >= 4 ? 2 : big === 2 ? 1 : 0;
     let arch;
     if (isExit) arch = cfg.exitArch;
     else if (isStart) arch = cfg.startArch;
+    else if (planned) arch = planned;
     else arch = (cfg.forced && cfg.forced(this, bx, bz)) || r.weighted(cfg.arch.map(([a, w]) => [a, SIZEW[a] ? w * SIZEW[a][si] : w]));
     const cx = bx + bw / 2, cz = bz + bh / 2;
     const base = cfg.base ? cfg.base(this, bx, bz, bw, bh) : Math.round(((vnoise(this.seed + 11, cx / 3.2, cz / 3.2) - 0.5) * 2 * cfg.levelAmp) / STEP) * STEP + 0;
@@ -807,7 +828,10 @@ export class World {
     return { pos, w, kind: pick[0] };
   }
 
+  // how low and how high the rooms of a zone go (metres; a level with rock round its rooms)
+  bounds(zd) { return this.cfg.bounds(this, zd); }
   zonePortals(zd) {
+    if (zd.ports) return zd.ports;
     const out = [];
     for (let j = 0; j < zd.bh; j++) {
       const bj = zd.bz + j;
@@ -823,11 +847,26 @@ export class World {
       p = this.portal(bi, zd.bz + zd.bh, 1);
       out.push({ ...p, side: 3, a: i * B + p.pos, blk: i, nb: this.zoneAt(bi, zd.bz + zd.bh) });
     }
+    if (this.rock) {
+      // (the gym has no walls and no doors of its own. Where a room looks onto it the wall is the room's,
+      // on every side, and the doorway is near the middle of the block, at the room's own floor)
+      const gym = zd.arch === 'climbing';
+      for (let k = out.length - 1; k >= 0; k--) {
+        const p = out[k], other = p.nb.arch === 'climbing';
+        if (gym && other) { out.splice(k, 1); continue; }
+        if (gym === other) continue;
+        const r = makeRng(hash(this.seed, p.side < 2 ? zd.bx + (p.side ? zd.bw : 0) : zd.bx + p.blk, p.side < 2 ? zd.bz + p.blk : zd.bz + (p.side === 3 ? zd.bh : 0), 41 + (p.side >> 1)));
+        const w = r.pick([3, 4, 6, 8, 10, 12]), room = gym ? p.nb : zd;
+        p.rock = true; p.w = w; p.pos = r.int(18, 30 - w); p.a = p.blk * B + p.pos; p.kind = 'mouth';
+        p.h = Math.min(r.pick([2.4, 3.2, 4.4]), Math.floor((room.H - 0.2) / STEP) * STEP);
+      }
+    }
     for (const p of out) {
-      const rise = p.nb.base - zd.base;
+      const rise = p.rock ? 0 : p.nb.base - zd.base;
       p.climb = !!this.cfg.climbs && Math.abs(rise) > CLIMB_OVER;   // (too far apart for a flight of stairs)
       p.n = !p.climb && (p.side === 0 || p.side === 2) ? stairsCount(rise) : 0;
     }
+    if (this.rock) zd.ports = out;
     return out;
   }
 
@@ -841,7 +880,7 @@ export class World {
   }
 
   _generate(zd) {
-    const cfg = this.cfg;
+    const cfg = this.cfg, gym = !!this.rock && zd.arch === 'climbing';
     const c = new Ctx(this, zd);
     const r = makeRng(hash(zd.seed, 5));
     const { W, D, base } = c;
@@ -853,26 +892,41 @@ export class World {
       const k = cfg.band ? cfg.band(this, zd) : [cfg.road, cfg.road, cfg.road, cfg.road];
       for (let z = 0; z < D; z++) for (let x = 0; x < W; x++)
         if (x < k[0] || W - 1 - x < k[1] || z < k[2] || D - 1 - z < k[3]) c.keep[x + z * W] = 1;
-    } else for (const p of ports) {
+    } else if (!gym) for (const p of ports) {
       if (p.side === 0) c.markKeep(1, p.a - 2, p.n + 4, p.a + p.w + 2);
-      else if (p.side === 1) c.markKeep(W - 3, p.a - 2, W, p.a + p.w + 2);
+      else if (p.side === 1) c.markKeep(W - (p.rock ? 4 : 3), p.a - 2, W, p.a + p.w + 2);
       else if (p.side === 2) c.markKeep(p.a - 2, 1, p.a + p.w + 2, p.n + 4);
-      else c.markKeep(p.a - 2, D - 3, p.a + p.w + 2, D);
+      else c.markKeep(p.a - 2, D - (p.rock ? 4 : 3), p.a + p.w + 2, D);
     }
+    // (a room's outside walls to the east and south, where there is no neighbour to have them)
+    const shut = () => { if (this.rock && !gym) for (const p of ports) if (p.rock && p.side & 1) for (let t = p.blk * B; t < p.blk * B + B; t++) c.setSolid(p.side < 2 ? W - 1 : t, p.side < 2 ? t : D - 1); };
+    shut();
     ARCH[zd.arch].gen(c, r);
+    shut();
     // vestibules stay clear and level
-    for (let i = 0; i < W * D; i++) if (c.keep[i]) {
+    if (!gym) for (let i = 0; i < W * D; i++) if (c.keep[i]) {
       c.F[i] = base; c.C[i] = base + c.H; c.dd[i] = 0; c.fm[i] = c.pal.floor; c.wm[i] = c.pal.wall; c.cm[i] = c.pal.ceil; c.wat[i] = NOWATER;
       const held = c.hold ? c.hold[i] : 0;   // (a wall beside it may be the way up from it)
       c.bare(i);
       if (held) { c.hold[i] = held; c.wm[i] = c.pal.climb; }
     }
-    if (!cfg.open) {
+    if (gym) c.keep.fill(1);
+    else if (!cfg.open) {
+      shut();   // (the vestibules reach the edge)
       for (let z = 0; z < D; z++) c.setSolid(0, z);
       for (let x = 0; x < W; x++) c.setSolid(x, 0);
       // carve own (W / N) portals, with stairs when the neighbour sits at another level
       for (const p of ports) {
         if (p.climb) climbPortal(c, p);
+        if (p.rock) {
+          const e = p.side & 1, V = p.side < 2 ? W : D;
+          for (let t = p.a; t < p.a + p.w; t++) {
+            const x = p.side < 2 ? (e ? V - 1 : 0) : t, z = p.side < 2 ? t : e ? V - 1 : 0, i = c.i(x, z);
+            c.single(x, z, base, base + p.h);
+            c.fm[i] = c.pal.floor; c.wm[i] = c.pal.wall; c.cm[i] = c.pal.ceil; c.wat[i] = NOWATER;
+          }
+          continue;
+        }
         if (p.side !== 0 && p.side !== 2) continue;
         const nb = p.nb, n = p.n;
         if (p.climb) {   // an opening at the higher of the two floors

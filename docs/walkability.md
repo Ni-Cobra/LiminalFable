@@ -12,26 +12,34 @@ footprint; `sameSpaces`; `climbTop`), and shared by the test, `nav.js` and the p
 much without falling. The generator's own stairs still rise 0.2 m a cell. The feet are on a step at
 once and the weight follows from rest (`Player.follow`), so the picture never snaps up it.
 
-**Climbing walls** (`holds.js`, `climb.js`; levels with `climbs`). Each space of a cell has a mask of the sides
+**Climbing walls in rooms** (`holds.js`, `climb.js`; levels with `climbs`). Each space of a cell has a mask of the sides
 on which its wall has holds (`hold`, bit per side in the order of `SIDES`: W, E, N, S). In the model a body on a footprint
 may go up a side if both cells of the footprint on that side have holds there, the wall ends (`wallTop`) at the
 same height for both to within a step, there is room for it over its head all the way, and there is a place to stand on the footprint two cells on. It
 may always drop off again. So:
 
 - Give a wall that must be climbed holds over **at least two cells**, square on to a footprint you can stand on,
-  and at least two cells of floor to stand on beyond its edge (`climbing` and `service` work on a 1 m grid for this).
+  and at least two cells of floor to stand on beyond its edge (`service` works on a 1 m grid for this).
 - Nothing may hang over the way up: not a deck, not the roof of a tunnel next door.
 - The holds themselves need no thought. They are a pure function of (seed, wall, place), every tile has one,
   and the mesher and the hands use the same list (`columnHolds`).
 
-`test/climb.test.mjs` then sends the real operator up walls the generator counts on, on real zones.
+**The climbing gym** (`rock.js`) is not made of cells, and the model above does not apply inside it. It has one
+rule instead: a face is either level enough to walk on (`n.y` ≥ `WALK_NY`, 0.7, about 45°) or it has holds on it
+(`faceHolds`). The air is one connected piece and so is the solid, so whoever can walk and climb can reach all of
+the surface between them, and leave all of it. Never make a face that is neither, and never a surface cut off
+from the rest. In a cleft too narrow to fall through, the body stands (`wedge` in player.js).
+
+`test/climb.test.mjs` sends the real operator up made-up shapes at every angle and up walls the generator counts on
+in real rooms, then lets one loose in the gym with random keys: neither the body nor the lens may ever be inside anything.
 
 **Jumping** (`jump.js`, `player.js`). Routes remain walkable without jumping. One press of
 Space on foot starts a countermovement. It takes 0.36 s standing, about 0.30 s walking
 and 0.20 s sprinting. The last stride shortens at a drop. The operator looks along the
 run-up for the far bank and aims a shoe-length onto it, keeping their pace over flat ground.
-The push gives a 0.5 m rise under 9.81 m/s² gravity. Horizontal reach at takeoff height
-is capped at 3 m, or 4 m sprinting. A lower floor leaves you in free fall with the same
+The push gives a 0.83 m rise under 9.81 m/s² gravity, enough to get onto anything up to `JUMP_UP`
+(0.8 m); as they come over the edge they lean onto what they have just cleared (`Jump.lean`). Horizontal reach at takeoff height
+is capped at 3 m, or 4.6 m sprinting. A lower floor leaves you in free fall with the same
 momentum. The normal step allowance is disabled during flight and the plunge, so a near
 miss cannot turn into a stair step. The lowest ceiling over the body limits the arc.
 On a touch screen there is no Space: `autoJump` presses it for you, at a drop with a bank at about the

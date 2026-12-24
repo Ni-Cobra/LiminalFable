@@ -7,14 +7,22 @@ export const STEP = 0.2;      // stair rise
 export const RG = 4;          // blocks per exit region
 export const SOLID = 1e4;
 export const NOWATER = -1e4;
+// a level whose rooms are set in rock (rock.js) has floors of them, one over another without end: floor L is all
+// between L x FLOOR + FLOOR_LOW and as much under the next one. (Without end but for this: a cell whose floor is over
+// 5000 is solid, so there are about a hundred of them up and a hundred down)
+export const FLOOR = 48, FLOOR_LOW = -18;
 export const PIT_DEPTH = 90;
 export const DOOR_H = 2.1;
 export const SLAB = 0.4;      // thickness of the deck between two storeys
-export const STOREYS = 4;     // the most open spaces a cell can have, one above the other (`layers` in LEVELS)
+export const STOREYS = 12;    // the most open spaces a cell can have, one above the other (rooms: `layers` in LEVELS, 4 at most; the rest is for the gym over and under them: air.js)
 
 // The body (player.js, nav.js, the tests): how tall it stands, and the highest thing it steps onto
 // without a jump or its hands. The generator's own stairs rise STEP at a time.
 export const BODY = 1.75, STEP_UP = 0.5;
+export const JUMP_UP = 0.8;       // ... and with a jump (jump.js)
+// how steep a face of rock (rock.js) may be and still be walked on: the least its normal may point up.
+// Every steeper one, a wall, an overhang or a roof, has holds on it
+export const WALK_NY = 0.7;
 export const CLIMB_OVER = 1.61;   // (levels with `climbs`) zones further apart in height than this are joined by a wall to climb
 
 // texture layers shared by convention between levels
@@ -76,15 +84,16 @@ export const holdOf = (c, i, k) => (k ? c.decks[k - 1].hold : c.hold)?.[i] || 0;
 // one above the other. `cells` is anything with the `cell(gx, gz)` / `ci` lookup of Chunks. Fills S
 // (see `newStances`) and returns how many there are. Each stands on the highest thing under it (a
 // floor, or water too deep to stand in), every two cells side by side no more than a step apart,
-// with room over it. S.at[n]: the space it is in in each of the cells, two bits a cell: a body
+// with room over it. S.at[n]: the space it is in in each of the cells, four bits a cell: a body
 // never changes storey inside a cell. `fly`: bands of air at least that tall instead, for something
-// that is carried through them.
+// that is carried through them. `steep`: on a slope too steep to stand on as well (for someone who climbs it; S.steep says which).
 export const newStances = () => ({
-  n: 0, stand: new Float32Array(STOREYS), head: new Float32Array(STOREYS), swim: new Uint8Array(STOREYS), at: new Uint8Array(STOREYS),
+  n: 0, stand: new Float32Array(STOREYS), head: new Float32Array(STOREYS), swim: new Uint8Array(STOREYS), steep: new Uint8Array(STOREYS), at: new Uint16Array(STOREYS),
   f: new Float64Array(STOREYS * 4), c: new Float64Array(STOREYS * 4), w: new Uint8Array(4), m: new Uint8Array(4),
 });
 const PAIRS = [[0, 1], [2, 3], [0, 2], [1, 3]];
-export function stances(S, cells, x, z, fly = 0) {
+const NEXT = [0, 0, 0, 0];
+export function stances(S, cells, x, z, fly = 0, steep = false) {
   S.n = 0;
   for (let k = 0; k < 4; k++) {
     const c = cells.cell(x + (k & 1), z + (k >> 1)), i = cells.ci;
@@ -97,25 +106,31 @@ export function stances(S, cells, x, z, fly = 0) {
     S.m[k] = m;
   }
   let last = -1e9;
+  NEXT[0] = NEXT[1] = NEXT[2] = NEXT[3] = 0;
   while (S.n < STOREYS) {
     // the next floor up, among the four cells
     let y = 1e9;
-    for (let k = 0; k < 4; k++) for (let m = 0; m < S.m[k]; m++) { const f = S.f[k * STOREYS + m]; if (f > last + 1e-3 && f < y) y = f; }
+    for (let k = 0; k < 4; k++) {
+      let m = NEXT[k];
+      while (m < S.m[k] && S.f[k * STOREYS + m] <= last + 1e-3) m++;
+      NEXT[k] = m;   // (they are in order: what is under the last one is done with)
+      if (m < S.m[k] && S.f[k * STOREYS + m] < y) y = S.f[k * STOREYS + m];
+    }
     if (y > 5000) break;
     last = y;
-    let ok = true, hi = 1e9, swim = 0, at = 0;
+    let ok = true, hi = 1e9, swim = 0, at = 0, slope = 0;
     for (let k = 0; k < 4 && ok; k++) {
-      let m = -1;
-      for (let q = 0; q < S.m[k] && S.f[k * STOREYS + q] <= y + 1e-3; q++) m = q;
+      let m = NEXT[k] - 1;
+      for (let q = m + 1; q < S.m[k] && S.f[k * STOREYS + q] <= y + 1e-3; q++) m = q;
       if (m < 0) { ok = false; break; }
-      at |= m << (k * 2);
+      at |= m << (k * 4);
       if (S.c[k * STOREYS + m] < hi) hi = S.c[k * STOREYS + m];
       if (!m && S.w[k] && S.f[k * STOREYS] > y - 1e-3) swim = 1;
     }
     if (!ok || hi - y < (fly || BODY)) continue;
-    if (!fly) for (const [a, b] of PAIRS) if (Math.abs(S.f[a * STOREYS + ((at >> (a * 2)) & 3)] - S.f[b * STOREYS + ((at >> (b * 2)) & 3)]) > STEP_UP + 1e-3) { ok = false; break; }
-    if (!ok) continue;
-    S.stand[S.n] = y; S.head[S.n] = hi; S.swim[S.n] = swim; S.at[S.n] = at;
+    if (!fly) for (const [a, b] of PAIRS) if (Math.abs(S.f[a * STOREYS + ((at >> (a * 4)) & 15)] - S.f[b * STOREYS + ((at >> (b * 4)) & 15)]) > STEP_UP + 1e-3) { slope = 1; break; }
+    if (slope && !steep) continue;
+    S.stand[S.n] = y; S.head[S.n] = hi; S.swim[S.n] = swim; S.steep[S.n] = slope; S.at[S.n] = at;
     S.n++;
   }
   return S.n;
@@ -125,7 +140,7 @@ export function stances(S, cells, x, z, fly = 0) {
 export function sameSpaces(a, b, dx, dz) {
   for (let k = 0; k < 4; k++) {
     const u = (k & 1) - dx, v = (k >> 1) - dz;
-    if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && ((a >> (k * 2)) & 3) !== ((b >> ((u + v * 2) * 2)) & 3)) return false;
+    if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && ((a >> (k * 4)) & 15) !== ((b >> ((u + v * 2) * 4)) & 15)) return false;
   }
   return true;
 }
@@ -138,7 +153,7 @@ export function climbTop(cells, x, z, at, y, d) {
   for (const k of FACING[d]) {
     const gx = x + (k & 1), gz = z + (k >> 1);
     let c = cells.cell(gx, gz);
-    if (!c || !((holdOf(c, cells.ci, (at >> (k * 2)) & 3) >> d) & 1)) return null;
+    if (!c || !((holdOf(c, cells.ci, (at >> (k * 4)) & 15) >> d) & 1)) return null;
     c = cells.cell(gx + SIDES[d][0], gz + SIDES[d][1]);
     const t = c ? wallTop(c, cells.ci, y) : null;
     if (t === null || (top !== null && Math.abs(t - top) > STEP_UP)) return null;

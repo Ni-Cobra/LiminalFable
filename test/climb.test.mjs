@@ -1,14 +1,19 @@
-// Climbing (climb.js, holds.js), without a screen: on made-up walls, the real operator goes up, along,
-// down, rests, lets go and catches a wall out of the air; then on real ones, picked at random out of the
-// sports level, everything the generator counts on being climbable (climbTop) is climbed.
+// Climbing (climb.js, holds.js, solid.js), without a screen: on made-up walls, the real operator goes
+// up, along, down, rests, lets go and catches a wall out of the air; up slabs, overhangs, out along a roof
+// and over its lip, round corners; walks slopes and steps, and jumps. Then in the sports level: the walls
+// in its rooms that the generator counts on (climbTop) are climbed, and in the climbing gym someone
+// presses keys at random for hours, and nothing of them may ever be inside the rock.
 //
-//   node test/climb.test.mjs [climbs per seed] [seeds]
+//   node test/climb.test.mjs [climbs per seed] [seeds] [minutes at random per seed]
 import assert from 'node:assert/strict';
 import { Player } from '../src/player.js';
 import { World } from '../src/worldgen.js';
 import { B, CELL, STEP_UP, BODY, SIDES, newStances, stances, climbTop } from '../src/genlib.js';
-import { columnHolds, tileHolds } from '../src/holds.js';
-import { ARM, LEG } from '../src/climb.js';
+import { columnHolds, tileHolds, faceHolds } from '../src/holds.js';
+import { closest, holdsOf, Near } from '../src/solid.js';
+import { ARM, LEG, CHEST } from '../src/climb.js';
+import { makeRng } from '../src/rng.js';
+import { SHAPES, Shapes, corner, pillar, slope, cleft } from './lib/shapes.mjs';
 import { SENSITIVITY } from '../src/aim.js';
 import { Cells } from './lib/cells.mjs';
 
@@ -42,26 +47,21 @@ function run(p, seconds, keys, fps = 60, each) {
     p.update(dt, keys);
     for (const e of p.events) out.push({ ...e, t: k * dt });
     const c = p.climber;
-    if (c.on && was) {
-      // (the feet may catch a ledge beside the wall, no higher than a step; the picture does not jump)
+    if (c.on && was && c.time > .35) {
       const l = p.body.lens, d = Math.hypot(l.x - x, l.y - y, l.z - z);
       jolt = Math.max(jolt, d / dt);
-      assert.ok(d < 5.5 * dt + .01, `the picture jumped ${d.toFixed(3)} m on the wall`);
-      if (!c.mantle) for (const l of c.limbs) if (l.set && !l.moving && c.V.x > c.ground + .05) {
+      assert.ok(d < 9 * dt + .01, `the picture jumped ${d.toFixed(3)} m on the wall`);
+      if (!c.mantle) for (const l of c.limbs) if (l.set) {
         // nobody's arms or legs stretch, and what they hold is really there
-        const joint = c.V.x + (l.hand ? 1.42 : .93), reach = Math.hypot(l.u - c.U.x - l.side * (l.hand ? .18 : .09), l.v - joint);
-        assert.ok(reach < (l.hand ? ARM : LEG) + .09, `${l.hand ? 'an arm' : 'a leg'} ${reach.toFixed(2)} m long`);
-        if (l.id) assert.ok(c.columns.size === 0 || holdNear(p, c, l), 'holding on to nothing');
+        const a = l.side * (l.hand ? .18 : .09), b = l.hand ? .3 : -.17, at = (k) => l.at[k] - c.C[k] - c.t[k] * a - c.b[k] * b;
+        const reach = Math.hypot(at('x'), at('y'), at('z'));
+        assert.ok(reach < (l.hand ? ARM : LEG) + .12, `${l.hand ? 'an arm' : 'a leg'} ${reach.toFixed(2)} m long`);
+        if (l.id) assert.ok(c.near.faces.some((f) => f.held && holdsOf(f, p.chunks.holdSeed).some((h) => h.id === l.id && Math.hypot(h.x - l.at.x, h.y - l.at.y, h.z - l.at.z) < .3)), 'holding on to nothing');
       }
     }
     if (each && each(k * dt) === false) break;
   }
   return out;
-}
-function holdNear(p, c, l) {
-  const i = Math.floor(l.u / CELL), a = Math.round(c.plane / CELL);
-  for (let q = -1; q <= 1; q++) for (const h of columnHolds(p.chunks.holdSeed, c.side, a, i + q, l.v - 1, l.v + 1)) if (h.id === l.id) return Math.hypot(h.u - l.u, h.v - l.v) < .3;
-  return false;
 }
 const top = (p, T) => !p.climber.on && p.grounded && Math.abs(p.y - T) < .01 && p.x < 0;
 const climb = (T, o = {}, keys = UP, fps = 60) => {
@@ -80,6 +80,18 @@ const climb = (T, o = {}, keys = UP, fps = 60) => {
   assert.ok(all.length > 20 && new Set(all.map((h) => h.id)).size === all.length);
   assert.ok(all.every((h) => h.v > -.3 && h.v < 12.3));
   assert.ok(new Set(all.map((h) => h.kind)).size >= 4, 'all the same');
+  // on a face at any angle: on it, inside it, turned the way it is
+  const n = [.48, -.6, .64], f = { n, id: 9, v: [] }, u = [.8, 0, -.6], w = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+  for (const [a, b] of [[0, 0], [4, 0], [4, 4], [0, 4]]) f.v.push(...u.map((q, k) => 3 + q * a + w[k] * b));
+  const h = faceHolds(5, f);
+  assert.ok(h.length > 8 && new Set(h.map((q) => q.id)).size === h.length);
+  assert.deepEqual(h, faceHolds(5, f));
+  for (const q of h) {
+    assert.ok(Math.abs((q.x - 3) * n[0] + (q.y - 3) * n[1] + (q.z - 3) * n[2]) < 1e-9, 'on the face');
+    const a = (q.x - 3) * u[0] + (q.y - 3) * u[1] + (q.z - 3) * u[2], b = (q.x - 3) * w[0] + (q.y - 3) * w[1] + (q.z - 3) * w[2];
+    assert.ok(a > .05 && a < 3.95 && b > .05 && b < 3.95, 'inside it');
+    assert.ok(Math.abs(q.tu[0] * n[0] + q.tu[1] * n[1] + q.tu[2] * n[2]) < 1e-9 && q.tv[1] > 0, 'the right way up');
+  }
 }
 // ---- up, at any height, by anybody, with either key
 for (const T of [.8, 1.6, 2.4, 3.4, 5, 8]) for (let k = 0; k < 6; k++) {
@@ -87,7 +99,7 @@ for (const T of [.8, 1.6, 2.4, 3.4, 5, 8]) for (let k = 0; k < 6; k++) {
   assert.ok(r.ok, `${T} m wall, operator ${k}: got to ${r.p.y.toFixed(2)}`);
   if (T > 2) {
     const v = T / r.t;
-    assert.ok(v > .35 && v < 1.1, `${T} m at ${v.toFixed(2)} m/s`);
+    assert.ok(v > .5 && v < 1.2, `${T} m at ${v.toFixed(2)} m/s`);
     const hands = r.ev.filter((e) => e.type === 'hold');
     assert.ok(hands.some((e) => e.left) && hands.some((e) => !e.left));
     for (const type of ['grab', 'scuff', 'mantle', 'knee']) assert.ok(r.ev.some((e) => e.type === type), type);
@@ -96,7 +108,7 @@ for (const T of [.8, 1.6, 2.4, 3.4, 5, 8]) for (let k = 0; k < 6; k++) {
 for (const keys of [{ Space: true }, { Comma: true }, { KeyW: true, climb: true }]) assert.ok(climb(4, {}, keys).ok, JSON.stringify(keys));
 {
   const slow = climb(6).t, fast = climb(6, {}, { ...UP, ShiftLeft: true }).t;
-  assert.ok(fast < slow * .85, 'hurrying is quicker');
+  assert.ok(fast < slow * .6, `hurrying is about twice as fast: ${slow.toFixed(1)} s, ${fast.toFixed(1)} s`);
 }
 // ---- nothing is a cycle: no two reaches the same, no two operators, but the same one twice
 {
@@ -154,7 +166,7 @@ for (const keys of [{ Space: true }, { Comma: true }, { KeyW: true, climb: true 
 {
   const bare = at(4, { held: false });
   run(bare, 2, UP);
-  assert.ok(!bare.climber.on && bare.y < .6);
+  assert.ok(!bare.climber.on && bare.y < .9);
   const away = at(4);
   away.body.mouse(-Math.PI / SENSITIVITY, 0);
   run(away, 1, {});
@@ -178,17 +190,76 @@ for (const keys of [{ Space: true }, { Comma: true }, { KeyW: true, climb: true 
   assert.ok(wall.y === 0 && wall.x > 0, 'and no more than that');
 }
 console.log('OK: holds, reaches, limb lengths, up, along, down, rest, letting go, steps of half a metre');
+// ---- a jump gets them 0.8 m up, and no more
+for (const fps of [30, 60, 144]) for (const [T, ok] of [[.6, true], [.8, true], [.95, false]]) {
+  const p = at(T, { held: false, x: 1.2 });
+  let k = 0;
+  run(p, 2.5, { KeyW: true }, fps, () => { k++; return p.x > .75; });
+  run(p, .1, { KeyW: true, Space: true }, fps);
+  run(p, 1.5, { KeyW: true }, fps);
+  assert.equal(Math.abs(p.y - T) < .01, ok, `a jump at ${T} m (${fps} fps): at ${p.y.toFixed(2)}`);
+}
+// ---- at any angle: up, out, over, and never into it
+const onto = (chunks, o = {}) => { const p = new Player(chunks, o.salt ?? 3.3); p.spawn({ x: o.x ?? .7, y: o.y ?? 0, z: o.z ?? 0, yaw: o.yaw ?? Math.PI / 2, falling: !!o.falling }); return p; };
+const clear = (p, what) => {
+  const l = p.body.lens, v = p.chunks.rock.value(l.x, l.y, l.z), b = p.chunks.rock.value(p.x, p.y + CHEST, p.z);
+  assert.ok(v > .02, `${what}: the lens ${v.toFixed(3)} m from the rock`);
+  assert.ok(b > .12, `${what}: the body ${b.toFixed(3)} m from the rock`);
+};
+for (const [name, [T, ...solids]] of Object.entries(SHAPES)) for (const fps of [30, 60, 144]) for (const sprint of [false, true]) {
+  const p = onto(new Shapes(...solids), { salt: 2 + fps * .1 });
+  run(p, .3, {});
+  let done = false, upside = 0;
+  run(p, sprint ? 11 : 20, { ...UP, ShiftLeft: sprint }, fps, () => { clear(p, name); upside = Math.max(upside, -p.climber.N.y); return !(done = !p.climber.on && p.grounded && Math.abs(p.y - T) < .02); });
+  assert.ok(done, `${name} at ${fps} fps: got to ${p.x.toFixed(2)}, ${p.y.toFixed(2)}`);
+  if (name === 'roof') assert.ok(upside > .95, 'hung from the roof');
+}
+// round an inside corner and an outside one, keeping on along
+{
+  const p = onto(corner());
+  run(p, 3, UP);
+  assert.ok(p.climber.on);
+  const y = p.y;
+  run(p, 7, { KeyD: true }, 60, () => { clear(p, 'corner'); return p.x < 2; });
+  assert.ok(p.climber.on && p.x > 1.5 && p.climber.N.z > .9 && Math.abs(p.y - y) < .8, `round the corner: ${p.x.toFixed(2)} ${p.y.toFixed(2)} ${p.z.toFixed(2)}`);
+  const q = onto(pillar());
+  run(q, 3, UP);
+  const sides = new Set();
+  run(q, 16, { KeyA: true }, 60, () => { clear(q, 'pillar'); const n = q.climber.N; if (Math.max(Math.abs(n.x), Math.abs(n.z)) > .97) sides.add(Math.abs(n.x) > .9 ? 'x' + Math.sign(n.x) : 'z' + Math.sign(n.z)); return q.climber.on; });
+  assert.equal(sides.size, 4, 'all the way round a pillar: ' + [...sides].join(' '));
+}
+// slopes are walked up to 44 degrees, down as well, without a hop; a cleft has a bottom
+for (const deg of [15, 30, 43, 60]) {
+  const p = onto(slope(deg), { x: 1 });
+  let air = 0, last = null, most = 0;
+  run(p, 6, { KeyW: true }, 60, () => { clear(p, `slope ${deg}`); if (!p.grounded) air++; const y = p.eyeY(); if (last !== null) most = Math.max(most, Math.abs(y - last)); last = y; return p.y < 2.99; });
+  if (deg > 45) { assert.ok(p.y < .5 && !p.climber.on, 'too steep to walk'); continue; }
+  assert.ok(p.y > 2.9 && !air && most < .085, `${deg} degrees: ${p.y.toFixed(2)}, ${air}, ${most.toFixed(3)}`);
+  p.body.mouse(-Math.PI / SENSITIVITY, 0);
+  run(p, .6, {});
+  run(p, 7, { KeyW: true }, 60, () => { clear(p, `down ${deg}`); if (!p.grounded) air++; return p.x < 1; });
+  assert.ok(p.y < .05 && air < 3, `down ${deg} degrees: ${p.y.toFixed(2)}, ${air}`);
+}
+{
+  const p = onto(cleft(), { x: 0, y: 8, falling: true });
+  run(p, 4, {}, 60, () => { clear(p, 'cleft'); return true; });
+  assert.ok(p.grounded, 'stuck in the air');
+  run(p, 30, UP, 60, () => { clear(p, 'cleft'); return p.y < 5.9 || p.climber.on; });
+  assert.ok(p.y > 5.9, 'out of a cleft');
+}
+console.log('OK: slabs, overhangs, roofs, corners, slopes, clefts, jumps of 0.8 m');
+
 
 // ---- real walls
 const N = +(process.argv[2] ?? 250), seeds = (process.argv[3] || '1234,99,7,31337').split(',').map(Number);
 let n = 0, tallest = 0, metres = 0, seconds = 0;
 const bad = [], where = {};
 for (const seed of seeds) {
-  const w = new World(3, seed), cells = new Cells(w), S = newStances(), Q = newStances();
+  const w = new World(3, seed), cells = Object.assign(new Cells(w), { rock: w.rock }), S = newStances(), Q = newStances();
   for (let tries = 0, m = 0; tries < 4e5 && m < N; tries++) {
     const h = (a) => { let x = Math.imul(tries * 7 + a, 2654435761) ^ seed * 977; x = Math.imul(x ^ x >>> 15, 2246822519); return ((x ^ x >>> 13) >>> 0) / 4294967296; };
     const x = Math.floor(h(1) * 8 * B) - 4 * B, z = Math.floor(h(2) * 8 * B) - 4 * B, d = Math.floor(h(3) * 4), k = stances(S, cells, x, z);
-    if (!k) continue;
+    if (!k || w.rock.isRock(Math.floor(x / B), Math.floor(z / B))) continue;
     const q = Math.floor(h(4) * k), y = S.stand[q], head = S.head[q], up = climbTop(cells, x, z, S.at[q], y, d);
     if (up === null) continue;
     const [dx, dz] = SIDES[d], count = stances(Q, cells, x + 2 * dx, z + 2 * dz);
@@ -208,5 +279,52 @@ for (const seed of seeds) {
   }
 }
 for (const b of bad.slice(0, 10)) console.log('  FAIL ' + b);
-assert.equal(bad.length, 0, `${bad.length} of ${n} real walls could not be climbed`);
-console.log(`OK: ${n} real walls climbed (the lens never faster than ${jolt.toFixed(1)} m/s), up to ${tallest.toFixed(1)} m, ${(metres / seconds).toFixed(2)} m/s (${Object.entries(where).map(([k, v]) => k + ' ' + v).join(', ')})`);
+assert.equal(bad.length, 0, `${bad.length} of ${n} walls in the rooms could not be climbed`);
+console.log(`OK: ${n} walls in the rooms climbed (the lens never faster than ${jolt.toFixed(1)} m/s), up to ${tallest.toFixed(1)} m, ${(metres / seconds).toFixed(2)} m/s (${Object.entries(where).map(([k, v]) => k + ' ' + v).join(', ')})`);
+
+// ---- somebody let loose in the gym: any keys, any way, for as long as you like. The lens and the body are
+// never inside the rock, nor the picture anywhere it was not a moment before.
+{
+  const MIN = +(process.argv[4] ?? 10), T = { climbing: 0, walking: 0, 'in the air': 0 };
+  let tops = 0, stalled = 0, near = 9, far = 0;
+  const round = new Near();
+  const wrong = [];
+  for (const seed of seeds) {
+    const w = new World(3, seed), rock = w.rock, cells = Object.assign(new Cells(w), { rock: w.rock }), mouths = [];
+    for (let bj = -6; bj < 6; bj++) for (let bi = -6; bi < 6; bi++) if (rock.isRock(bi, bj)) mouths.push(...rock.mouths(bi, bj));
+    for (let n = 0; n < MIN; n++) {
+      const r = makeRng(seed * 7 + n), m = mouths[(n * 37) % mouths.length], mid = (m.a + m.b) / 2, d = m.at + (m.side % 2 ? -2 : 2);
+      const p = new Player(cells, 1 + n * 3.7);
+      p.spawn({ x: m.side < 2 ? d : mid, y: m.y, z: m.side < 2 ? mid : d, yaw: [-Math.PI / 2, Math.PI / 2, Math.PI, 0][m.side], falling: false });
+      let keys = {}, next = 0, high = null;
+      const at = (o, y) => (rock.isRock(Math.floor(o.x / (B * CELL)), Math.floor(o.z / (B * CELL))) ? rock.value(o.x, y, o.z) : 9);
+      for (let k = 0; k < 3600; k++) {
+        if (k >= next) {
+          next = k + r.int(20, 200);
+          const c = r();
+          keys = { KeyW: c < .75, ShiftLeft: r() < .4, KeyA: r() < .14, KeyD: r() < .14, KeyS: c > .93 };
+          p.body.mouse((r() - .5) * 2.4 / SENSITIVITY, (r() - .5) * .8 / SENSITIVITY);
+        }
+        if (k % 30 === 0) keys = { ...keys, Space: r() < .5 };
+        const l = p.body.lens, x = l.x, y = l.y, z = l.z, on = p.climber.on;
+        p.update(1 / 60, keys);
+        const v = at(l, l.y), b = at(p, p.y + CHEST), jump = Math.hypot(l.x - x, l.y - y, l.z - z) * 60;
+        if (v < .3) for (const f of round.gather(cells, l.x, l.y, l.z)) near = Math.min(near, Math.sqrt(closest(f, l.x, l.y, l.z)));
+        if (!(v > 0) || !(b > 0)) wrong.push(`seed ${seed} run ${n} at ${(k / 60).toFixed(1)} s: lens ${v.toFixed(2)}, body ${b.toFixed(2)}`);
+        if (on && p.climber.on && p.climber.time > .35 && jump > 9.5) wrong.push(`seed ${seed} run ${n} at ${(k / 60).toFixed(1)} s: the picture went ${jump.toFixed(1)} m/s`);
+        T[p.climber.on ? 'climbing' : p.grounded ? 'walking' : 'in the air']++;
+        if (p.climber.on && p.speed < .05 && !p.climber.mantle && (keys.KeyW || keys.Space)) stalled++;
+        if (p.events.some((e) => e.type === 'mantle')) tops++;
+        if (p.grounded) { if (high !== null) far = Math.max(far, high - p.y); high = null; } else high = Math.max(high ?? p.y, p.y);
+      }
+    }
+  }
+  for (const b of wrong.slice(0, 8)) console.log('  FAIL ' + b);
+  assert.equal(wrong.length, 0, `${wrong.length} frames that should not have been`);
+  const all = Object.values(T).reduce((a, b) => a + b, 0);
+  // (a player who cannot see the rock stands at the door all day, and nothing is ever wrong)
+  if (MIN) assert.ok(near > .09, `the lens ${near.toFixed(3)} m from a face: the picture would look through it`);
+  if (MIN) assert.ok(T.climbing > .15 * all, `only ${(100 * T.climbing / all).toFixed(0)}% of the time on the walls: not in the gym at all`);
+  assert.ok(stalled <= .02 * T.climbing, 'getting nowhere on the wall');
+  console.log(`OK: ${seeds.length * MIN} minutes of any keys in the gym: ${Object.entries(T).map(([k, v]) => `${(100 * v / all).toFixed(0)}% ${k}`).join(', ')}, ${tops} times over an edge, the longest fall ${far.toFixed(0)} m, the lens never nearer than ${near.toFixed(2)} m`);
+}

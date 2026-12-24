@@ -92,13 +92,13 @@ export class Doorway {
         const alongX = Math.abs(nz) < 1e-6 && d ? true : Math.abs(nx) < 1e-6 && d ? false : Math.abs(dx) > Math.abs(dz);
         return { alongX, row: alongX ? gx : gz };
       }
-      if (!p.blocked(Math.floor(x/CELL), Math.floor(z/CELL), y)) y = p.fl;   // up or down a stair on the way
+      if (!p.blocked(Math.floor(x/CELL), Math.floor(z/CELL), y) && p.fl > -1e8) y = p.fl;   // up or down a stair on the way
     }
     return null;
   }
   // nothing to see over or through at eye level (a desk or a counter is not a wall)
   solid(p, gx, gz, y) {
-    const c = p.chunks.cell(gx, gz);
+    const c = p.chunks.cell(gx, gz, y + .9);
     if (!c) return false;
     const i = p.chunks.ci, e = y + EYE;
     return !openTo(c, i, e, e);

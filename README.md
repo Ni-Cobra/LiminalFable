@@ -27,15 +27,15 @@ There is no bundling step; `dist/` is just the files the browser needs, without 
 `WASD` / `ZQSD` (or arrows) move · mouse look · `Shift` run · `Space` jump on foot, climb
 (or `,`) in front of a wall with holds, or hold to swim up · click to enter, `Esc` to release the mouse.
 
-Allow a moment for the knees to bend. A jump rises 0.5 m and can carry you up to 3 m
-across a gap, or 4 m at a sprint. Falling into deep water takes you under even with
+Allow a moment for the knees to bend. A jump gets you onto anything up to 0.8 m high and can carry you
+up to 3 m across a gap, or 4.6 m at a sprint. Falling into deep water takes you under even with
 Space held. You can stay underwater as long as you like. Hold Space to come back up,
 swim into a low edge and keep moving to climb out. You can keep Space held until
 you're on dry ground. Release it and press again to jump.
 
-You walk up anything half a metre high. On a climbing wall, forward or Space goes up, back goes
-down, left and right go along, and you get over the top by yourself. Turn away from the wall and
-press forward or Space to let go. You can catch a wall out of a jump.
+You walk up anything half a metre high. On anything with climbing holds, forward or Space goes up, back goes
+down, left and right go along, and Shift climbs twice as fast. Keep holding the same keys and you carry on round corners,
+out along roofs and over the top. Turn away from the wall and press forward or Space to let go. You can catch a wall out of a jump.
 
 Walk at the wall right beside a doorway and you will find the doorway. The camcorder's light comes
 on by itself in the dark.
@@ -62,9 +62,9 @@ next tape starts on the same level.
   lap pools, ring corridors, changing cubicles, pools stepping down weir by weir, and water
   deep enough that you have to swim; the mall is nothing but long, empty hallways that never
   meet and an irregular grid of shops between them, each its own kind with its own fixtures and
-  light; the sports centre is built upwards, storeys apart from one zone to the next: climbing gyms of
-  blocks, pits, tunnels and lofts where the way on is usually up a wall, stadiums of grass, sand and
-  boards with lines painted all over them that mean nothing, rooms of weight machines, changing rooms,
+  light; the sports centre is a climbing gym without end, up and down as much as sideways: white walls
+  leaning at any angle, overhangs and roofs, with whole floors of rooms set into it 48 m apart that you climb between. The rooms are
+  stadiums up to 96 m across, of grass, sand and boards with lines painted all over them that mean nothing, rooms of weight machines, changing rooms,
   and corridors that cross over and under each other. (A fifth level, a housing estate at night, is
   still in the code but no longer part of the game: `?level=4`.)
 - `src/setpieces.js` lays out office furniture and the records department. Shops, flats and
@@ -94,8 +94,9 @@ next tape starts on the same level.
   Buoyancy and drag slow the plunge as you sink into the 16 m arrival pool.
   `src/jump.js` measures the gap during the last stride and sets the push at takeoff.
 - `src/holds.js` decides which holds are bolted to each climbing wall, in routes of one colour, and
-  their shapes. `src/climb.js` climbs them: one hand or foot at a time reaches for a hold that is
-  really there, the body hangs from whatever is holding it, and no two moves are the same.
+  their shapes. `src/climb.js` climbs them, at any angle: one hand or foot at a time reaches for a hold that is
+  really there, and no two moves are the same. `src/solid.js` gives it the exact faces round the body, so it turns
+  from one wall onto the next and never ends up inside one.
   The creature tests visibility from the lens, even while the camcorder rests on the tiles
   as you climb out.
 - `src/post.js` and `src/tape.js` simulate a PAL camcorder and a worn tape played back on a
@@ -128,7 +129,7 @@ next tape starts on the same level.
   a voice synthesised from random gestures, doubled lower and drowned in its own reverb.
 - `test/gen.test.mjs` — `npm test` generates thousands of zones and checks that every portal is
   reachable on foot (on every storey, up climbing walls where there are any) and that nothing you can fall into is impossible to walk out
-  of. It also checks the route finder, climbs a thousand real walls, and simulates hundreds of encounters with scripted
+  of. It also checks the route finder, climbs hundreds of real walls, lets a climber loose in the gym with random keys, and simulates hundreds of encounters with scripted
   players to make sure the creature is beatable by running and never unfair.
 
 Debug: `?seed=1234` fixes the world, `?level=0..3` picks the level (4: the unused estate), `?monster=0` keeps the

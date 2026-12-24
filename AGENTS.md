@@ -43,8 +43,8 @@ Read this before changing anything; most "obvious improvements" violate one of t
    Each level must also *generate* differently, not just look different: the baths are carved
    out of solid as corridors, rings and long halls, with no doors and most of the water over
    your head; the mall lays out its own hallways (which never meet) and packs everything else
-   with shops; the sports centre is built upwards: neighbouring zones stand storeys apart, a cell can
-   have four floors over one another, and most ways on are up a climbing wall.
+   with shops; the sports centre is built upwards: its rooms are floors set 48 m apart into an endless
+   climbing gym, a volume of flat faces at any angle, and the only way from floor to floor is to climb.
    A new level should bend the generator's rules, not re-skin the old ones.
 5. **Mundane materials, wrong proportions.** Liminal means familiar finishes (carpet, wallpaper,
    ceiling tiles, pool tile) in spaces that are too big, too empty, too regular or pointless
@@ -118,11 +118,11 @@ Two warnings that matter more than anything in the docs:
 - **Generator** (pure, no three.js or DOM; runs in a worker and in Node): `rng.js` hashes,
   `genlib.js` shared pieces and the swimming rule, `worldgen.js` levels, zones, portals, exits and
   the start, `arch-baths.js` / `arch-mall.js` / `arch-sports.js` each level's own archetypes and
-  plan (`arch-estate.js`: a fifth level, kept but not played), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `chunkgen.js`
+  plan (`arch-estate.js`: a fifth level, kept but not played), `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `chunkgen.js`
   light baking and meshing, `worker.js` the shell around them.
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,
   `instances.js` draws the props, `nav.js` finds routes on foot and through the air.
-- **The operator**: `player.js` the walker and swimmer, `jump.js` the takeoff, `climb.js` the climber, `legs.js` the biped, `aim.js` the gaze,
+- **The operator**: `player.js` the walker and swimmer, `jump.js` the takeoff, `solid.js` the exact faces round them, `climb.js` the climber, `legs.js` the biped, `aim.js` the gaze,
   `doorway.js` the feet finding a door, `handheld.js` the body holding the camera, `lamp.js` the
   light on it, `kinematics.js` their joints.
 - **The creature**: `monster.js` (all its numbers in `TUNE`), `voice.js`.
@@ -138,7 +138,7 @@ Two warnings that matter more than anything in the docs:
   encounters. See [docs/code-map.md](docs/code-map.md) for what each checks.
 
 The one idea to understand: the world is an infinite field of 0.5 m cells, each with a floor and
-a ceiling (and on levels with storeys up to three more such spaces above), everything derived from
+a ceiling (and on levels with storeys more such spaces above; the sports centre also has whole floors of zones over one another, and a gym between them that is not cells at all), everything derived from
 `(seed, coordinates)`. Cells make blocks (24 m), blocks make zones, a zone gets an archetype, and
 zone edges get portals; all of it a pure function, so neighbours agree without generating each
 other. Details in [docs/world-model.md](docs/world-model.md).

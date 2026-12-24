@@ -4,10 +4,12 @@
 //   2. meshing: floor, ceiling and the wall strips wherever a neighbour's open space does not
 //      cover a cell's own, with the light stored per vertex
 // A cell has one open interval [F, C] and, on some levels, more above it (`decks`, genlib.js).
-import { B, CELL, LAYER, DOOR_H, NOWATER, STOREYS } from './genlib.js';
+import { B, CELL, LAYER, DOOR_H, NOWATER } from './genlib.js';
 
 import { fitOut, panelInset } from './details.js';
 import { hash } from './rng.js';
+
+const ROOMS = 4;   // the most spaces over one another in a room (`layers` in LEVELS)
 
 const PAD = 36;   // context cells around the block
 const BM = 8;     // bounce margin (= diffusion iterations)
@@ -187,7 +189,7 @@ export function buildChunk(world, bi, bj) {
           const nk = k + OFF[d], rj = ri + (d < 2 ? OFF[d] : d === 2 ? -RW : RW);
           for (let lb = 0; lb < NL; lb++) {
             if (!open[lb][nk]) continue;
-            if (Math.min(ca, LC[lb][rj]) - Math.max(fa, LF[lb][rj]) >= 0.5) m |= 1 << (d * STOREYS + lb);
+            if (Math.min(ca, LC[lb][rj]) - Math.max(fa, LF[lb][rj]) >= 0.5) m |= 1 << (d * ROOMS + lb);
           }
         }
         conn[k * NL + la] = m;
@@ -202,7 +204,7 @@ export function buildChunk(world, bi, bj) {
           const m = conn[k * NL + la];
           if (m) for (let d = 0; d < 4; d++) {
             const nk = k + OFF[d];
-            for (let q = (m >> (d * STOREYS)) & 15, lb = 0; q; q >>= 1, lb++) if (q & 1) { s += a[lb][nk]; n++; }
+            for (let q = (m >> (d * ROOMS)) & 15, lb = 0; q; q >>= 1, lb++) if (q & 1) { s += a[lb][nk]; n++; }
           }
           b[la][k] = s / n;
         }

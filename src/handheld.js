@@ -5,6 +5,7 @@ import { Aim } from './aim.js';
 import { Legs } from './legs.js';
 import { Joint, bend, clamp, offset, point, unit, wrap } from './kinematics.js';
 import { frand, vnoise } from './rng.js';
+import { clearLens } from './solid.js';
 
 // The lens: a consumer camcorder at the wide end of its zoom, with the cheap
 // wide converter screwed on the front. Vertical field of view in degrees, and
@@ -248,14 +249,16 @@ export class Handheld {
     const radius = .112*(.65 + .35*Math.cos(pitch)) + clamp(along,-.034,.024);
     offset(this.lens, p, v, clamp(.018+sideways,-.048,.048), 0, radius);
     this.lens.y = Math.min(p.roof-.082, p.camFeet + 1.62 + clamp(height + .095*Math.sin(pitch),-.225,.076));
-    if (tuck > .001 && wall.nx !== undefined) {
-      // out from the wall as far as hanging back on straight arms takes the head (nearer, there is
-      // nothing in the picture but plywood), and swinging a little on its strap
-      const l = this.lens, k = tuck;
-      l.x += k*(p.x + wall.nx*.21 + .4*(l.x-p.x) + .6*sideways*cy - l.x);
-      l.z += k*(p.z + wall.nz*.21 + .4*(l.z-p.z) - .6*sideways*sy - l.z);
-      l.y -= k*.035;
+    if (tuck > .001) {
+      // where their eyes are, hanging there (climb.js), and swinging a little on its strap
+      const l = this.lens, k = tuck, o = wall.off;
+      l.x += k*(o.x - .6*(l.x-p.x) + .6*sideways*cy);
+      l.z += k*(o.z - .6*(l.z-p.z) - .6*sideways*sy);
+      l.y += k*(o.y - .4*(l.y-p.camFeet-1.62) - .035);
     }
+    // whatever the body does, the lens stays out of the rock
+    if (wall.on) clearLens(this.lens, wall.near.faces, wall.C.x, wall.C.y, wall.C.z);
+    else if (p.rocky || tuck > .02) clearLens(this.lens, p.near.gather(p.chunks, p.x, p.y + 1, p.z), p.x, p.y + 1.1, p.z);
 
     // Reach over the coping, then settle the case on its base. Resolve
     // yaw once per reach so a turn through pi can't flip the case.

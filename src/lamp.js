@@ -14,7 +14,7 @@ export const LAMP = {
 // how bright it is about (x, z) and a few metres along yaw, as far as the first wall (null: not loaded)
 export function brightness(chunks, x, y, z, yaw) {
   const at = (px, pz) => {
-    const c = chunks.cell(Math.floor(px/CELL), Math.floor(pz/CELL));
+    const c = chunks.cell(Math.floor(px/CELL), Math.floor(pz/CELL), y);
     if (!c || !c.lit) return null;
     const i = chunks.ci;
     if (c.F[i] > 5000) return null;

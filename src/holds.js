@@ -79,6 +79,61 @@ export function wallSpan(c, i, k, o, j) {
 }
 
 // ------------------------------------------------------------------------------------------
+// The holds of a face of the rock (rock.js): a flat polygon at any angle, { n, v, id }. They sit on
+// tiles in the plane of the face, sparser in some parts of the gym than in others; the routes go by where
+// they are in space, so they carry on from one face to the next.
+// Each: { x, y, z (on the face), n, tu, tv (unit tangents: along, and up the face), kind, colour,
+// w, h, d (size), roll (radians, in the plane), grip, id }
+// ------------------------------------------------------------------------------------------
+const TILE = .56, EDGE = .075;
+export function tangents(n) {
+  // up the face; on a level one (a roof, a floor) any fixed way will do
+  let x = -n[1] * n[0], y = 1 - n[1] * n[1], z = -n[1] * n[2], l = Math.hypot(x, y, z);
+  if (l < .12) { x = 1 - n[0] * n[0]; y = -n[0] * n[1]; z = -n[0] * n[2]; l = Math.hypot(x, y, z); }
+  const tv = [x / l, y / l, z / l];
+  return { tv, tu: [tv[1] * n[2] - tv[2] * n[1], tv[2] * n[0] - tv[0] * n[2], tv[0] * n[1] - tv[1] * n[0]] };
+}
+export function faceHolds(seed, face) {
+  const { n, v } = face, { tu, tv } = tangents(n), m = v.length / 3, P = [];
+  let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+  const X = v[0], Y = v[1], Z = v[2];
+  for (let i = 0; i < m; i++) {
+    const x = v[3 * i] - X, y = v[3 * i + 1] - Y, z = v[3 * i + 2] - Z, a = x * tu[0] + y * tu[1] + z * tu[2], b = x * tv[0] + y * tv[1] + z * tv[2];
+    P.push([a, b]);
+    u0 = Math.min(u0, a); u1 = Math.max(u1, a); v0 = Math.min(v0, b); v1 = Math.max(v1, b);
+  }
+  // clear of the edges (P is counter-clockwise, seen from in front)
+  const inside = (a, b) => {
+    for (let i = 0; i < m; i++) {
+      const [ax, ay] = P[i], [bx, by] = P[(i + 1) % m], ex = bx - ax, ey = by - ay, l = Math.hypot(ex, ey);
+      if (l > 1e-6 && ((b - ay) * ex - (a - ax) * ey) / l < EDGE) return false;
+    }
+    return true;
+  };
+  const out = [], s = hash(seed, face.id, 5051);
+  for (let j = 0; j * TILE < v1 - v0; j++) for (let i = 0; i * TILE < u1 - u0; i++) for (let k = 0; k < 2; k++) {
+    const h = hash(s, i, j * 2 + k), q = (c) => frand(h, c, 79);
+    const a = u0 + (i + .5 + (q(0) - .5) * .5 + (k ? .25 : -.25)) * TILE, b = v0 + (j + .5 + (q(1) - .5) * .5 + (k ? .22 : -.22)) * TILE;
+    if (!inside(a, b)) continue;
+    const x = X + a * tu[0] + b * tv[0], y = Y + a * tu[1] + b * tv[1], z = Z + a * tu[2] + b * tv[2];
+    const thick = vnoise(seed + 5052, (x + y * .6) / 3.1, (z - y * .7) / 3.1);
+    if (q(2) > (k ? .1 : .35) + .85 * thick) continue;
+    // the route: one colour to a stretch of wall about ROUTE wide that wanders on through the gym
+    const along = (x * .83 + z * .56 + (vnoise(seed + 5053, (x + z) * .3, y * .4) - .5) * 3) / (ROUTE * 1.3), band = Math.floor((x * .56 - z * .83) / 5 + (vnoise(seed + 5054, y * .2, x * .15) - .5) * 2);
+    const r = hash(seed, Math.floor(along), band, 5055), hard = ((r >>> 16) & 255) / 255, odd = q(3);
+    let kind = odd < .66 ? [JUG, JUG, CRIMP, SLOPER, PINCH, POCKET][(r >>> 8) % 6] : odd < .8 ? CHIP : Math.floor(q(4) * 5);
+    if (!k && q(5) < .05 && inside(a - .28, b) && inside(a + .28, b) && inside(a, b - .28) && inside(a, b + .28)) kind = VOLUME;
+    const [w, hh, d, grip] = SHAPE[kind], size = kind === VOLUME ? .8 + .7 * q(6) : .85 + .5 * q(6) - .16 * hard;
+    const spread = kind === PINCH ? 1.1 : kind === SLOPER || kind === VOLUME || kind === CHIP ? Math.PI : .5;
+    out.push({
+      x, y, z, n, tu, tv, kind, colour: kind === VOLUME && q(7) < .6 ? 0xb99b6b : COLOURS[r % COLOURS.length],
+      w: w * size, h: hh * size * (.88 + .24 * q(8)), d: d * size, roll: (q(9) - .5) * 2 * spread, grip: grip * (1 - .25 * hard), id: h >>> 0,
+    });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------------------------------
 // Their shapes: one closed-front surface each, RINGS rings of SEGS points round a point in the
 // middle of the front, the last ring on the wall. Unit box, +z out of the wall, +y up.
 // ------------------------------------------------------------------------------------------

@@ -89,8 +89,10 @@ export class DevTools {
     p.body.reset(p);
   }
   fits(x, y, z) {
-    const ch = this.g.chunks, c = ch.cell(Math.floor(x / 0.5), Math.floor(z / 0.5));
+    const ch = this.g.chunks, c = ch.cell(Math.floor(x / 0.5), Math.floor(z / 0.5), y + .9);
     if (!c) return false;
+    const b = ch.rock && ch.rock.box(Math.floor(x / 24), Math.floor(z / 24), ch.rock.floorAt(y + .9));
+    if (ch.rock && (!b || y + .9 < b[0] * 3 || y + .9 > b[1] * 3)) return ch.rock.value(x, y + .5, z) > .3 && ch.rock.value(x, y + 1.5, z) > .3;
     const i = ch.ci;
     return openTo(c, i, y + 0.05, y + 1.8);
   }

@@ -20,7 +20,7 @@ node test/gen.test.mjs find <level> <archetype> [seed]  # blocks where an archet
 node test/nav.test.mjs [radius]                         # nav.js finds a route between every pair of portals
 node test/footage.test.mjs                              # the operator's body, steering, the tape chain, the clock, footsteps
 node test/water.test.mjs                                # takeoff, landing, plunge, buoyancy, climb, wet lens, waves and spray
-node test/climb.test.mjs [n] [seeds]                    # climbing: made-up walls, then n real ones per seed
+node test/climb.test.mjs [n] [seeds] [minutes]          # climbing: made-up shapes, n real walls per seed, minutes of random keys in the gym per seed
 node test/assist.test.mjs                               # finding doors, the camcorder's lamp, the fast-forward mark
 node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels]   # simulated encounters
 VERBOSE=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 4 0  # ... one line per encounter

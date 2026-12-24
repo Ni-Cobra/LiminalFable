@@ -10,7 +10,7 @@ The world is an infinite field of **0.5 m cells**. Each cell has a floor `F` and
 and light wells (raised `C`) are all just F/C patterns. The mesher draws a wall strip wherever
 two neighbours' open space does not cover a cell's own, so any pattern renders consistently.
 
-On levels with `layers` a cell may have **more open intervals above the first**, up to `STOREYS` (4) in
+On levels with `layers` a cell may have **more open intervals above the first**, up to `layers` (at most 4) in
 all: `decks` is a list, from the bottom up, of `{ F, C, fm, wm, cm, emi, emc, hold }` like the
 first's own arrays, `SOLID` where a cell has no such space. A slab (`SLAB` 0.4 m) between two of them is a gallery, a bridge,
 the roof of a tunnel, the floor of a loft. Go through `floorOf` / `ceilOf` / `storeyAt` / `openTo` (genlib.js) rather than the arrays. To draw them:
@@ -21,10 +21,29 @@ chosen by the player's height, so keep storeys at least `BODY` (1.75 m) tall.
 The light baker treats the intervals as separate spaces that are lit and
 diffused together only where they overlap in height.
 
-**Vertical generation** (the sports centre) is made of two things. A level may say how high each zone stands (`base`), as far
-apart as it likes: up to `CLIMB_OVER` (1.61 m) the portal between two zones is a stair as everywhere else, and past that, on a
-level with `climbs`, a wall to climb (`climbPortal`). And inside a zone an archetype stacks spaces in its cells. Zones themselves never lie over one another:
-a column of cells belongs to one zone, which is what keeps every zone checkable by itself.
+**Vertical generation** (the sports centre). Inside a zone an archetype stacks spaces in its cells, and a level may say how high
+each zone stands (`base`): up to `CLIMB_OVER` (1.61 m) the portal between two zones is a stair as everywhere else, and past that, on a
+level with `climbs`, a wall to climb (`climbPortal`).
+
+**Floors.** On top of that, whole plans of zones lie over one another. `world.floor(L)` is a `World` of its own (own hash, so own
+zones, portals and exits) with every height lifted by `L * FLOOR` (48 m); floor 0 is the world itself, where you start. Floor L
+owns the heights from 48L − 18 (`FLOOR_LOW`) to 48L + 30, and no room may leave them (`sportsBounds`). So anything that asks for a cell must
+say at what height: `chunks.cell(gx, gz, y)`. Heights from 5000 up count as solid, which ends the floors about 100 up and 100 down.
+
+**The rock** (`rock.js`). The climbing gym is not made of cells. It is a value at every point of a lattice 3 m apart, positive in the air,
+negative in the solid; every cube of the lattice is cut into six tetrahedra and the value is linear in each, so the surface is flat faces at any angle that
+meet exactly. The mesher, the body, the hands and the feet all use those same faces (`rock.faces(i, j, k)`). There is one `Rock` for all floors; the rooms
+are boxes taken out of it (`rock.box(bi, bj, L)`), open only at their doorways (`rock.mouths(bi, bj, L)`), each with level ground in front of it.
+
+- Its values are piled up from halls, blocks, beams, tubes, shelves and landings (the header of rock.js says what each is for). **Tubes** (air from
+  every 24 m cube to the next, up and down too) and **beams** (solid that is always there) are what make air and rock one
+  connected piece each, whatever else is added. Anything new must go under them, not over.
+- **Shelves** lie across the air wherever there would be a long way to fall.
+- A face is level enough to walk on (`WALK_NY`) or it has holds. There is no third kind.
+- `rockmesh.js` lights and meshes it by cubes of 24 m, which `chunks.js` streams in all three directions: cubes within 88 m, the rooms of other floors
+  within 60 m, dropped 14 m further out.
+- `air.js` gives the open air of the gym and the rooms as cells with many spaces (up to `STOREYS`, 12), to the nearest half metre, for the creature and its
+  routes. For the faces themselves ask `rock.js`.
 
 Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blocks) → **archetype**.
 
@@ -38,13 +57,13 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
 - The **keep mask** reserves vestibules and mouths. Archetypes may write anywhere; keep cells are
   reset to flat base floor afterwards. Anything an archetype builds must be reachable from keep.
 - Cells `[18, 44)²` of a single-block zone are always keep-free — exits live there (not in the
-  sports centre, whose exit house stands in the middle of a 2×2 zone, nor on the estate, whose exits and start are in a
+  sports centre, whose exit house stands in the middle of a 4×4 zone, nor on the estate, whose exits and start are in a
   courtyard's middle blocks; its exit house plans itself from `groupSides`).
-- **Exits**: one per 4×4-block region (`exitBlock`, `RG`), except that regions whose exit would lie
+- **Exits**: one per 4×4-block region (`exitBlock`, `RG`; 8×8 in the sports centre, `rg`, on every floor), except that regions whose exit would lie
   within 5.6 blocks of the start have none (`START_CLEAR`; `exitBlock` / `exitInfo` return null
   there, so scan two regions around a point, as `nearestExit` does). The start is a block whose
   nearest remaining exit is 5.6–6.8 blocks (about 135–165 m) away (`_pickStart`). The exit block and the start block are
-  forced to be 1×1 zones (the sports centre's exit is 2×2: `exitSize`) with dedicated archetypes (`pitroom`/`descent`/`escalator`/`final`/`home` and
+  forced to be 1×1 zones (the sports centre's exit is 4×4: `exitSize`) with dedicated archetypes (`pitroom`/`descent`/`escalator`/`final`/`home` and
   `maze`/`startpool`/`hallway`/`lockers`/`wake`). `exitSpot` / `exitInfo` are pure, so the main thread
   knows exit positions without generating, and `World.exitProgress(exit, x, y, z)` says how far
   through the exit a body is (fade amount, white or black, done) so `main.js` has no per-level
@@ -109,7 +128,8 @@ A `piece` marked `open` (a goal) is solid only in the cells it raises: you can w
 
 `holds.js` decides, tile by tile (0.5 m), what is bolted to a climbing wall: routes of one colour that wander up it, mostly of one
 kind of hold out of seven, now and then a big plywood volume. `fitOut` draws them (`bolt`) where the walls' `hold` bits are set, as one instanced
-batch whose vertex shader picks the shape from a data texture (`holdDie`, `uShapes`), coarser past 25 m. Balls are another batch.
+batch whose vertex shader picks the shape from a data texture (`holdDie`, `uShapes`), coarser further off. Balls are another batch. In the gym `faceHolds` does the same for a flat face at any angle, about two holds to a square metre, and each hold has its full shape
+within 8 m (`CLOSE` in materials.js), then 44 triangles, then 12.
 Archetypes record painted lines as strokes in `marks` (`stroke`, `arc`, `scribble` in arch-sports.js); the mesher lays each just over the floor
 and leaves out any that would hang over an edge.
 

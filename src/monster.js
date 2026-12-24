@@ -22,6 +22,7 @@ import { CELL } from './worldgen.js';
 import { wade, openTo } from './genlib.js';
 import { Nav, RV } from './nav.js';
 import { FAR } from './materials.js';
+import { raycast } from './solid.js';
 
 export const TUNE = {
   first: [30, 10],        // seconds into a level before it can turn up: base, random extra
@@ -47,7 +48,7 @@ export const TUNE = {
   playerBoost: 1.2,
   climb: [0.55, 0.5],     // over an edge you would have had to walk round: this much speed, for so long (s)
   cramped: [3.2, 0.8, 0.75],   // under a ceiling lower than this (m), with a wall closer than this (m) either way (a doorway, a corridor of flats), its legs cannot reach out ahead: this much speed
-  wall: [5, 34, 0.8, 3],  // someone climbing: it feels its way after them, slower the nearer it is, from its full speed this far off (m, the second) down to this near (the first), where it makes so much (m/s); and on for so long (s) after they are off the wall
+  wall: [5, 34, 1.0, 3],  // someone climbing: it feels its way after them, slower the nearer it is, from its full speed this far off (m, the second) down to this near (the first), where it makes so much (m/s); and on for so long (s) after they are off the wall
   dry: 0.8,               // over water its body keeps this high above the surface (it never goes in; its feet stand on it)
   safe: 0.2,              // it cannot reach a head whose eyes are this far (m) under the surface ...
   campY: 0.9,             // ... so it camps: hovers this high over the water above the diver, as fast as it chases, never tiring ...
@@ -236,6 +237,8 @@ export class Monster {
     this._m = new THREE.Vector3(); this._f = new THREE.Vector3(); this._g = new THREE.Vector3(); this._h = new THREE.Vector3(); this._j = new THREE.Vector3();
   }
 
+  // all the open air there is round it, rooms and gym, as cells (chunks.js)
+  get air() { return this.chunks.air || this.chunks; }
   get active() { return this.state !== 'none' && this.state !== 'pending'; }
   get chasing() { return this.state === 'chase'; }
   get camping() { return this.state === 'chase' && this.camp; }   // (still a chase: no pausing, no letting up)
@@ -253,25 +256,40 @@ export class Monster {
   }
 
   // ------------------------------------------------------------------ the cell field
+  // On a level of rock (rock.js) the cells are only as good as half a metre lets them be. Where it matters (what
+  // can be seen, what a foot stands on) the rock's own faces decide, and the cells only inside the rooms.
+  // The heights of the room that cell (gx, gz) is part of, on the floor y is on: [from, to], or null
+  room3(gx, gz, y) {
+    const r = this.chunks.rock, bi = Math.floor(gx / 48), bj = Math.floor(gz / 48), L = r.floorAt(y), k = this._room;
+    if (!k || k[0] !== bi || k[1] !== bj || k[2] !== L || k[3] !== r) { const b = r.box(bi, bj, L); this._room = [bi, bj, L, r, b && [b[0] * 3, b[1] * 3]]; }
+    return this._room[4];
+  }
+  // is there a face of the rock between a and b? (not judged: the last hand's breadth, where a foot stands)
+  walled(ax, ay, az, bx, by, bz) {
+    const dx = bx - ax, dy = by - ay, dz = bz - az, d = Math.hypot(dx, dy, dz);
+    return d > 0.12 && !!raycast(this.chunks.rock, ax, ay, az, dx / d, dy / d, dz / d, d - 0.1);
+  }
   // is (x, y, z) in open space? wet: count water as solid (what its feet see: they stand on it)
   open(x, y, z, wet = false) {
-    const c = this.chunks.cell(Math.floor(x / CELL), Math.floor(z / CELL));
+    if (this.chunks.rock) { const b = this.room3(Math.floor(x / CELL), Math.floor(z / CELL), y); if (!b || y < b[0] || y > b[1]) return this.chunks.rock.value(x, y, z) > 0; }
+    const c = this.air.cell(Math.floor(x / CELL), Math.floor(z / CELL));
     if (!c) return false;
-    const i = this.chunks.ci;
+    const i = this.air.ci;
     if (y >= c.F[i] && y <= c.C[i]) return !wet || y >= c.wat[i];
     return openTo(c, i, y, y);
   }
   // is there water at (x, y, z)?
   wetAt(x, y, z) {
-    const c = this.chunks.cell(Math.floor(x / CELL), Math.floor(z / CELL));
+    const c = this.air.cell(Math.floor(x / CELL), Math.floor(z / CELL));
     if (!c) return false;
-    const i = this.chunks.ci;
+    const i = this.air.ci;
     return c.wat[i] > c.F[i] && y >= c.F[i] - 0.05 && y < c.wat[i] + 0.06;
   }
   // march from o along unit d until something solid (or water, if wet); fills this.hit with the
   // last open point and the face it stopped against
   ray(ox, oy, oz, dx, dy, dz, max, wet = false) {
-    const st = 0.12, h = this.hit;
+    const st = 0.12, h = this.hit, hit = this.chunks.rock && raycast(this.chunks.rock, ox, oy, oz, dx, dy, dz, max);
+    if (hit) max = Math.max(0, hit.t - 0.02);
     for (let t = st; t < max + st; t += st) {
       const tt = Math.min(t, max);
       if (this.open(ox + dx * tt, oy + dy * tt, oz + dz * tt, wet)) continue;
@@ -285,12 +303,14 @@ export class Monster {
       else h.nz = az > bz ? 1 : -1;
       return true;
     }
+    if (hit) { h.x = ox + dx * max; h.y = oy + dy * max; h.z = oz + dz * max; h.d = max; [h.nx, h.ny, h.nz] = hit.f.n; return true; }
     return false;
   }
   // Every cell the line crosses in plan, with the heights it has across that cell, must be open
   // (a march in steps would slip through the corner of a wall). The cells at either end are not
   // judged: a foot stands against a wall, an eye can be close to one.
   clear(ax, ay, az, bx, by, bz) {
+    if (this.chunks.rock && this.walled(ax, ay, az, bx, by, bz)) return false;
     const dx = bx - ax, dy = by - ay, dz = bz - az;
     let gx = Math.floor(ax / CELL), gz = Math.floor(az / CELL);
     const ex = Math.floor(bx / CELL), ez = Math.floor(bz / CELL);
@@ -302,10 +322,13 @@ export class Monster {
     for (let guard = 0; guard < 4096; guard++) {
       const last = gx === ex && gz === ez, t1 = last ? 1 : Math.min(tx, tz, 1);
       if (!first && !last) {
-        const c = this.chunks.cell(gx, gz);
-        if (!c) return false;
-        const i = this.chunks.ci, y0 = ay + dy * t0, y1 = ay + dy * t1, lo = Math.min(y0, y1), hi = Math.max(y0, y1);
-        if (!openTo(c, i, lo, hi)) return false;
+        const y0 = ay + dy * t0, y1 = ay + dy * t1;
+        let lo = Math.min(y0, y1), hi = Math.max(y0, y1), rock = false;
+        if (this.chunks.rock) { const b = this.room3(gx, gz, (lo + hi) / 2); rock = !b || hi <= b[0] || lo >= b[1]; if (!rock) { lo = Math.max(lo, b[0]); hi = Math.min(hi, b[1]); } }
+        if (!rock) {
+          const c = this.air.cell(gx, gz);
+          if (!c || !openTo(c, this.air.ci, lo, hi)) return false;
+        }
       }
       if (last || t1 >= 1) return true;
       first = false;
@@ -484,6 +507,8 @@ export class Monster {
       if (this.giveUp) this.hidden = !this.vis && !this.visible(cam, range, 1.12);
     }
     this.nav.keep(this.x, this.z);
+    // (in the gym up and down is as far as across)
+    const away = this.chunks.rock ? Math.hypot(dist, this.by - (p.y + 1.3)) : dist;
     let sp = 0;
 
     if (this.state === 'stalk') {
@@ -534,7 +559,7 @@ export class Monster {
         if (this.closing && (dist < TUNE.approach[0] || this.chaseT > TUNE.approach[2])) { this.closing = false; this.lostT = 0; }
         if (this.closing) sp = Math.max(sp, TUNE.approach[1]);
         if (this.chaseT < TUNE.rear) sp = 0;
-        const c = this.chunks.cell(Math.floor(this.x / CELL), Math.floor(this.z / CELL)), ci = this.chunks.ci;
+        const c = this.air.cell(Math.floor(this.x / CELL), Math.floor(this.z / CELL)), ci = this.air.ci;
         // it flies over water, but its feet wade (or swim) as yours do: water slows it as it slows
         // you (but not when there is someone under it: then it keeps up)
         if (c && c.wat[ci] > c.F[ci] && this.by < c.C[ci]) sp *= wade(c.wat[ci] - c.F[ci]);
@@ -550,7 +575,7 @@ export class Monster {
         const k = clamp((Math.hypot(dist, this.by - (p.y + 1.3)) - TUNE.wall[0]) / (TUNE.wall[1] - TUNE.wall[0]), 0, 1);
         sp = Math.min(sp, TUNE.wall[2] + (sp - TUNE.wall[2]) * k);
       }
-      this.giveUp = !this.camp && (this.stuckT > 4 || (!this.closing && (dist > this.loseAt || (this.lostT > TUNE.loseSight[0] && dist > TUNE.loseSight[1]) || (this.chaseT > TUNE.loseTime[0] && dist > TUNE.loseTime[1]))));
+      this.giveUp = !this.camp && (this.stuckT > 4 || (!this.closing && (away > this.loseAt || (this.lostT > TUNE.loseSight[0] && away > TUNE.loseSight[1]) || (this.chaseT > TUNE.loseTime[0] && away > TUNE.loseTime[1]))));
       // in reach: close across, near your chest in height, nothing between, and your head out of the water
       if (sub < TUNE.safe && dist < TUNE.catchDist && Math.abs(this.by - (p.y + 1.3)) < TUNE.catchHigh && this.clear(cam.position.x, cam.position.y, cam.position.z, this.x, this.by, this.z)) {
         this.state = 'catch'; this.events.push({ type: 'catch' });
@@ -665,13 +690,13 @@ export class Monster {
     this.vanish(TUNE.again);
   }
   // the height it would like to be at when it reaches you: halfway up the air you are standing in,
-  // or, under a ceiling too high for that (HIGH), at your face; just over the water if you swim,
+  // or, under a ceiling too high for that (HIGH) or hanging on a wall in it, at your face; just over the water if you swim,
   // and low over it if you are under it
   chestY(p) {
     if (this.camp) return p.waterLevel + TUNE.campY;
     const n = this.nav, y = p.y + 1.4;
     if (!n.bandAt(p.x, y, p.z)) return y;
-    const h = n.hi - n.lo > HIGH ? clamp(y, n.lo + 0.5, n.hi - 0.55) : hover(n.lo, n.hi);
+    const h = n.hi - n.lo > HIGH || p.y > n.lo + 1 ? clamp(y, n.lo + 0.5, n.hi - 0.55) : hover(n.lo, n.hi);
     return p.swimming ? Math.min(h, p.y + 2.3) : h;
   }
 
@@ -804,8 +829,8 @@ export class Monster {
   animate(dt, p) {
     const t = this.time, chase = this.state === 'chase' || this.state === 'catch';
     let ground = this.fy;
-    const c = this.chunks.cell(Math.floor(this.x / CELL), Math.floor(this.z / CELL));
-    if (c && c.wat[this.chunks.ci] > ground && c.wat[this.chunks.ci] < this.by) ground = c.wat[this.chunks.ci];
+    const c = this.air.cell(Math.floor(this.x / CELL), Math.floor(this.z / CELL));
+    if (c && c.wat[this.air.ci] > ground && c.wat[this.air.ci] < this.by) ground = c.wat[this.air.ci];
     // it does not bob like something walking; it drifts, and shudders when it hurries
     const bob = Math.sin(t * 1.3) * 0.08 + Math.sin(t * 3.1) * 0.03 + Math.sin(t * 9.5) * 0.03 * Math.min(1, this.speed / 5);
     const cy0 = this.by + bob;

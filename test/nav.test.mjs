@@ -2,7 +2,8 @@
 // guarantee. In every zone tested, each portal has to be reachable on foot (or swimming) from the
 // first one on the ground (an upstairs portal that is only a way out of the next zone, `from` the
 // other face of its line, has to lead to it instead), and the returned route may only take steps
-// a body could take.
+// a body could take. In the sports centre a climber also has to get from a doorway of one floor of rooms, through
+// the gym, to a doorway of the floor over it (test/gen.test.mjs checks that they all hang together; this finds a way).
 import { World, LEVELS, B, CELL } from '../src/worldgen.js';
 import { Nav } from '../src/nav.js';
 import { SWIM, CLIMB, STEP_UP } from '../src/genlib.js';
@@ -18,6 +19,7 @@ for (const seed of [1234, 99, 4242]) for (let level = 0; level < LEVELS.length; 
     const zd = world.zoneAt(bi, bj);
     if (seen.has(zd.key)) continue;
     seen.add(zd.key);
+    if (world.rock && zd.arch === 'climbing') continue;   // (gym: nobody crosses that on foot; see below)
     const d = world.getData(zd);
     // a point just inside each portal, on this zone's floor (upstairs, for one that is upstairs)
     const pts = d.ports.map((p) => {
@@ -44,6 +46,35 @@ for (const seed of [1234, 99, 4242]) for (let level = 0; level < LEVELS.length; 
     }
   }
   console.log(`seed ${seed} L${level}: ${seen.size} zones routed in ${(performance.now() - t0).toFixed(0)}ms`);
+}
+{
+  let ways = 0, tried = 0, up = 0, long = 0;
+  const seeds = [1234, 7, 31337];
+  for (const seed of seeds) {
+    const world = new World(3, seed), [a, b] = world.startBlock, cells = new Cells(world), nav = new Nav(cells, { climb: true }), doors = [[], []];
+    for (let j = b - 5; j <= b + 5; j++) for (let i = a - 5; i <= a + 5; i++) for (const L of [0, 1]) for (const m of world.rock.mouths(i, j, L)) {
+      const q = (m.a + m.b) / 2, u = m.at + (m.side & 1 ? -1.5 : 1.5);
+      doors[L].push(m.side < 2 ? [u, m.y, q] : [q, m.y, u]);
+    }
+    const pairs = [];
+    for (const p of doors[0]) for (const q of doors[1]) pairs.push([Math.hypot(p[0] - q[0], p[2] - q[2]), p, q]);
+    pairs.sort((p, q) => p[0] - q[0]);
+    let found = false;
+    for (const [, p, q] of pairs.slice(0, 16)) {
+      tried++;
+      for (const y of [(p[1] + q[1]) / 2, 24]) {   // (only so much of the heights is known at a time)
+        cells.follow(y);
+        nav.begin(...p, ...q);
+        while (nav.step(20000) === 'busy');
+        if (nav.state === 'done') break;
+      }
+      if (nav.state !== 'done') continue;
+      found = true; up += q[1] - p[1]; long += nav.path.length;
+      break;
+    }
+    if (found) ways++; else { bad++; total++; console.log(`seed ${seed} L3: no way found from a doorway of floor 0 to one of floor 1`); }
+  }
+  console.log(`L3 floors: a way up from floor 0 to floor 1 on ${ways}/${seeds.length} seeds (${tried} tried), ${(up / ways).toFixed(0)} m up in ${(long / ways).toFixed(0)} steps`);
 }
 console.log(bad ? `FAILED: ${bad}/${total} routes` : `OK: ${total} routes found, ${(steps / total).toFixed(0)} nodes on average, ${worst} at worst`);
 process.exit(bad ? 1 : 0);

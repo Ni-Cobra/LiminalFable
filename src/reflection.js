@@ -42,7 +42,7 @@ export class Reflection {
     let tx = sx ? ((sx > 0 ? x + 1 : x) * CELL - eye.x) / ray.x : Infinity;
     let tz = sz ? ((sz > 0 ? z + 1 : z) * CELL - eye.z) / ray.z : Infinity;
     for (let t = 0; t < 110;) {
-      const c = chunks.cell(x, z);
+      const c = chunks.cell(x, z, eye.y);
       if (!c) return;
       const i = chunks.ci, y = eye.y + t * ray.y;
       const s = storeyAt(c, i, y), f = floorOf(c, i, s), ceil = ceilOf(c, i, s);

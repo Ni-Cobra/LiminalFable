@@ -2,6 +2,7 @@
 // block boundary must leave a continuous floor but keep its full collision hull.
 import assert from 'node:assert/strict';
 import { World, LEVELS, B, CELL } from '../src/worldgen.js';
+import { RockMesher } from '../src/rockmesh.js';
 import { buildChunk } from '../src/chunkgen.js';
 import { INSTANCE_FLOATS } from '../src/details.js';
 import { loose, rotation, compose } from '../src/props.js';
@@ -101,7 +102,7 @@ const visited = new Set();
 const cm = v => Math.round(v * 100);
 const key = (x, y, z) => x + '/' + cm(y) + '/' + z;
 const batches = ['boxes', 'rods', 'glass', 'leaves', 'holds', 'balls'];
-let bolted = 0, balls = 0;
+let bolted = 0, balls = 0, cubes = 0, facets = 0;
 const painted = new Set();
 
 function check(world, bi, bj, repeat) {
@@ -184,6 +185,49 @@ function check(world, bi, bj, repeat) {
   blocks++;
 }
 
+// A cube of the gym (rockmesh.js): the surface is all there, painted and lit, faces the air, and its holds are
+// bolted to it and sorted the way chunks.js draws them.
+function checkCube(world, mesher, I, J, K, repeat) {
+  const c = mesher.build(I, J, K), id = [world.seed, 'gym', I, J, K].join('/'), verts = c.pos.length / 3, SIDE = B * CELL;
+  if (!verts) return;
+  for (const a of c.transfer) assert.ok(a instanceof ArrayBuffer);
+  for (const data of Object.values(c).filter(ArrayBuffer.isView)) assert.ok(data.every(Number.isFinite), id + ' non-finite');
+  assert.equal(c.light.length, verts * 4); assert.equal(c.info.length, verts * 4); assert.equal(c.direction.length, verts * 3);
+  assert.ok(c.index.every((i) => i < verts) && c.index.length % 3 === 0);
+  let lit = 0;
+  for (let i = 0; i < verts; i++) {
+    const code = c.info[4 * i];
+    assert.ok(code % 4 === 3 && painted.has(code >> 2), id + ' missing layer ' + (code >> 2));
+    for (let k = 0; k < 3; k++) assert.ok(Math.abs(c.pos[i * 3 + k] - ([I, J, K][k] + .5) * SIDE) < SIDE / 2 + .01, id + ' outside its cube');
+    if (c.light[4 * i] + c.light[4 * i + 1] + c.light[4 * i + 2] > .15) lit++;
+  }
+  assert.ok(lit > verts * .7, `${id}: only ${lit}/${verts} corners lit`);
+  for (let i = 0; i < c.index.length; i += 3 * 7) {
+    const [p, q, r] = [0, 1, 2].map((k) => new Vector3().fromArray(c.pos, c.index[i + k] * 3)), n = q.clone().sub(p).cross(r.clone().sub(p));
+    if (n.length() < 1e-3) continue;
+    n.normalize().multiplyScalar(.04); p.add(q).add(r).divideScalar(3);
+    const front = world.rock.value(p.x + n.x, p.y + n.y, p.z + n.z);   // (-3: that is already in the box round a room)
+    assert.ok(front === -3 || front > world.rock.value(p.x - n.x, p.y - n.y, p.z - n.z), id + ' face turned away');
+  }
+  const [all, mid, far, starts] = c.counts[4];
+  assert.equal(all * INSTANCE_FLOATS, c.holds.length); assert.ok(all >= mid && mid >= far && starts.length === 25);
+  assert.equal(starts[0], 0); assert.equal(starts[8], far); assert.equal(starts[16], mid); assert.equal(starts[24], all);
+  let stray = 0;
+  for (let k = 0; k < 24; k++) for (let i = starts[k]; i < starts[k + 1]; i++) {
+    const [x, y, z] = c.holds.subarray(i * INSTANCE_FLOATS, i * INSTANCE_FLOATS + 3);
+    assert.equal((x >= (I + .5) * SIDE ? 1 : 0) + (y >= (J + .5) * SIDE ? 2 : 0) + (z >= (K + .5) * SIDE ? 4 : 0), k % 8, id + ' hold in the wrong eighth');
+    // (where the gym meets the box round a room the value jumps: there has to be something solid within a foot, and air; but for a few in the
+    // cracks where two faces run together)
+    const near = [[0, 0, 0], [.35, 0, 0], [-.35, 0, 0], [0, .35, 0], [0, -.35, 0], [0, 0, .35], [0, 0, -.35]].map(([a, b, d]) => world.rock.value(x + a, y + b, z + d));
+    if (!(Math.min(...near) < .12 && Math.max(...near) > 0)) stray++;
+  }
+  assert.ok(stray <= 2 + all * .01, `${id}: ${stray}/${all} holds with no wall behind them, or no air in front`);
+  for (const [k, name] of batches.entries()) for (let i = 0, d = c[name]; i < d.length; i += INSTANCE_FLOATS)
+    assert.ok(Math.abs(Math.hypot(d[i + 6], d[i + 7], d[i + 8], d[i + 9]) - 1) < 1e-5 && d[i + 3] > 0 && d[i + 4] > 0 && d[i + 5] > 0, id + ' ' + name);
+  bolted += all; balls += c.balls.length / INSTANCE_FLOATS; cubes++; facets += c.index.length / 3;
+  if (repeat) { const again = new RockMesher(new World(3, 1234)).build(I, J, K); for (const k of ['pos', 'light', 'holds', 'spans']) assert.deepEqual(again[k], c[k], id + ' differs from itself'); }
+}
+
 for (const level of LEVELS.keys()) {
   // DataArrayTexture needs no WebGL context. Check the real recipes and
   // ensure that no mesh uses one of this level's unpainted array slots.
@@ -214,9 +258,14 @@ for (const level of LEVELS.keys()) {
     check(world, -5, -6);
   }
   if (level === 3) {
-    check(world, 5, -3); // a climbing gym
-    check(world, 0, 0); // a hall with goals in it
-    check(world, 4, -1); // weights
+    // a block or two of every kind there is, on three floors, and the gym from two storeys down to two up
+    for (const L of [0, 1, -1]) {
+      const floor = world.floor(L), kinds = {};
+      for (let k = 0; k < 169; k++) { const i = x + k % 13 - 6, j = z + (k / 13 | 0) - 6, a = floor.zoneAt(i, j).arch; if ((kinds[a] = (kinds[a] || 0) + 1) < 3) check(floor, i, j); }
+      assert.ok(Object.keys(kinds).length >= 5, 'floor ' + L + ' is all the same');
+    }
+    const mesher = new RockMesher(world);
+    for (let J = -2; J <= 2; J++) for (let k = 0; k < 9; k++) checkCube(world, mesher, x + k % 3 - 1, J, z + (k / 3 | 0) - 1, !k && !J);
     let e = null;
     for (let k = 0; k < 25 && !e; k++) e = world.exitInfo(k % 5 - 2, Math.floor(k / 5) - 2);
     check(world, Math.floor(e.x / CELL / B), Math.floor(e.z / CELL / B)); // the house on the grass
@@ -227,7 +276,7 @@ for (const level of LEVELS.keys()) {
   }
 }
 assert.ok(upper && seams && visited.size >= 10 && bolted > 3000 && balls > 20);
-console.log('OK: ' + blocks + ' render blocks, ' + instances + ' instances, ' + seams + ' prop fragments at seams, ' + upper + ' upper-storey prop cells, ' + bolted + ' holds, ' + balls + ' balls');
+console.log('OK: ' + blocks + ' render blocks, ' + instances + ' instances, ' + seams + ' prop fragments at seams, ' + upper + ' upper-storey prop cells, ' + cubes + ' cubes of gym, ' + facets + ' triangles, ' + bolted + ' holds, ' + balls + ' balls');
 
 // Exercise the actual mirror cameras and GPU inputs on a walk past a weir.
 // Several waterlines are visible together, even with a higher one behind us.

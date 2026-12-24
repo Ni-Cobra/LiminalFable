@@ -54,18 +54,18 @@ function blade() {
 }
 
 // Climbing holds come in KINDS shapes that share one mesh: the vertex shader looks up where each of its
-// points goes for the kind an instance is. The index holds the surface twice, all of it and then a
-// quarter of it for holds further away.
+// points goes for the kind an instance is. The index holds the surface three times: all of it, a
+// quarter of it for holds further away, and next to nothing for those that are a few pixels across.
 function holdDie() {
   const { pos, norm } = sculpt(), data = new Float32Array(POINTS * KINDS * 2 * 4);
   [pos, norm].forEach((set, half) => set.forEach((P, kind) => P.forEach((p, k) => data.set(p, (k + POINTS * (kind * 2 + half)) * 4))));
   const shapes = new THREE.DataTexture(data, POINTS, KINDS * 2, THREE.RGBAFormat, THREE.FloatType);
   shapes.needsUpdate = true;
-  const g = new THREE.BufferGeometry(), fine = triangles(1).flat(), coarse = triangles(2).flat();
+  const g = new THREE.BufferGeometry(), fine = triangles(1).flat(), coarse = triangles(2).flat(), least = triangles(4).flat();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos[0].flat(), 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(norm[0].flat(), 3));
-  g.setIndex([...fine, ...coarse]);
-  g.userData.ranges = [[0, fine.length], [fine.length, coarse.length]];
+  g.setIndex([...fine, ...coarse, ...least]);
+  g.userData.ranges = [[0, fine.length], [fine.length, coarse.length], [fine.length + coarse.length, least.length]];
   return { g, shapes };
 }
 
@@ -73,6 +73,10 @@ export function instanceFactory(uniforms) {
   const shape = die(), hold = holdDie();
   const dies = [shape, new THREE.CylinderGeometry(.5, .5, 1, 12), shape, blade(), hold.g, new THREE.SphereGeometry(.5, 20, 14)];
   const materials = dies.map((_, i) => makeDetailMaterial(uniforms, { curved: i === 1 || i === 3 || i === 5, glass: i === 2, leaf: i === 3, holds: i === 4 && hold.shapes, ball: i === 5 }));
+  // The holds of the gym, thousands in every cube: which of them are drawn full round is decided hold by hold, by
+  // how far each is. The cube's own mesh draws the simpler ones and leaves out those nearer than CLOSE; `close` meshes
+  // (one for each stretch of the eighths of the cube that are near, made when first needed) draw those and no others.
+  const beyond = makeDetailMaterial(uniforms, { holds: hold.shapes, split: 1 }), within = makeDetailMaterial(uniforms, { holds: hold.shapes, split: -1 });
   return (data, kind, bounds, counts) => {
     const base = dies[kind], g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', base.attributes.position);
@@ -80,19 +84,37 @@ export function instanceFactory(uniforms) {
     g.setIndex(base.index);
     const a = new THREE.InstancedInterleavedBuffer(data, INSTANCE_FLOATS);
     a.onUpload(function () { this.array = null; });
-    let offset = 0;
-    for (const [key, size] of [['aOrigin', 3], ['aSize', 3], ['aRotation', 4], ['aFinish', 4], ['aLight', 4], ['aIncident', 4]]) {
-      g.setAttribute(key, new THREE.InterleavedBufferAttribute(a, size, offset));
-      offset += size;
-    }
+    const put = (g, offset) => {
+      for (const [key, size] of [['aOrigin', 3], ['aSize', 3], ['aRotation', 4], ['aFinish', 4], ['aLight', 4], ['aIncident', 4]]) {
+        g.setAttribute(key, new THREE.InterleavedBufferAttribute(a, size, offset));
+        offset += size;
+      }
+    };
+    put(g, 0);
     g.instanceCount = counts[0];
     g.userData.counts = counts;
     g.userData.ranges = base.userData.ranges;
+    if (base.userData.ranges) { g.instanceCount = counts[2]; g.setDrawRange(...base.userData.ranges[2]); }   // (until chunks.js has looked how near it is)
     g.boundingSphere = bounds.clone();
     g.boundingSphere.radius += 3;
-    const mesh = new THREE.Mesh(g, materials[kind]);
+    const starts = counts[3], mesh = new THREE.Mesh(g, starts ? beyond : materials[kind]);
     mesh.matrixAutoUpdate = false;
     mesh.layers.enable(1);
+    if (starts) mesh.userData.close = (e) => {   // the meshes of eighth e
+      const out = [];
+      for (let k = e; k < 24; k += 8) if (starts[k + 1] > starts[k]) {
+        const q = new THREE.InstancedBufferGeometry();
+        q.setAttribute('position', base.attributes.position); q.setAttribute('normal', base.attributes.normal); q.setIndex(base.index);
+        put(q, starts[k] * INSTANCE_FLOATS);
+        q.instanceCount = starts[k + 1] - starts[k]; q.setDrawRange(...base.userData.ranges[0]);
+        const c = bounds.center, h = bounds.radius / Math.sqrt(3) / 2;
+        q.boundingSphere = new THREE.Sphere(new THREE.Vector3(c.x + (e & 1 ? h : -h), c.y + (e & 2 ? h : -h), c.z + (e & 4 ? h : -h)), bounds.radius / 2 + 1);
+        const m = new THREE.Mesh(q, within);
+        m.matrixAutoUpdate = false; m.layers.enable(1);
+        out.push(m);
+      }
+      return out;
+    };
     return mesh;
   };
 }

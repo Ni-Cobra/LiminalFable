@@ -20,18 +20,21 @@ export const panelInset = level => level === 0 || level === 2 ? .055 : 0;
 // Put the largest silhouettes first. At a distance the renderer can drop the
 // tail of a batch without another draw call or a second copy of the geometry.
 // (`big`, `fair`: the face area, m2, of what is still drawn far away and in the middle distance)
-function batch(parts, counts, big = .23, fair = .022) {
-  const n = parts.length / INSTANCE_FLOATS, tier = new Uint8Array(n), sizes = [0, 0, 0];
+// `eighth`: (x, y, z) -> 0..7, which part of its cube a thing is in: then each tier is in that order, and
+// counts also has where each of the 24 stretches starts (the holds of the gym: instances.js, `close`).
+export function batch(parts, counts, big = .23, fair = .022, eighth = null) {
+  const n = parts.length / INSTANCE_FLOATS, tier = new Uint8Array(n), E = eighth ? 8 : 1, sizes = new Array(3 * E).fill(0);
   for (let j = 0, i = 0; j < n; j++, i += INSTANCE_FLOATS) {
     const w = parts[i + 3], h = parts[i + 4], d = parts[i + 5];
     const area = w * h + h * d + d * w;
     // Keep thin legs, stanchions and suspension rods under the silhouettes.
-    const support = w >= .02 && h > 1.4 * w && (h > .3 || (w === d && h >= .12));
-    tier[j] = area > big || parts[i + 13] === 6 || support ? 0 : area > fair ? 1 : 2;
+    const support = !eighth && w >= .02 && h > 1.4 * w && (h > .3 || (w === d && h >= .12));
+    tier[j] = (area > big || parts[i + 13] === 6 || support ? 0 : area > fair ? 1 : 2) * E + (eighth ? eighth(parts[i], parts[i + 1], parts[i + 2]) : 0);
     sizes[tier[j]]++;
   }
-  const data = new Float32Array(parts.length), offsets = [0, sizes[0], sizes[0] + sizes[1]];
-  counts.push([n, offsets[2], offsets[1]]);
+  const data = new Float32Array(parts.length), offsets = [0];
+  for (const s of sizes) offsets.push(offsets.at(-1) + s);
+  counts.push(eighth ? [n, offsets[2 * E], offsets[E], offsets.slice()] : [n, offsets[2], offsets[1]]);
   for (let j = 0; j < n; j++) {
     const start = offsets[tier[j]]++ * INSTANCE_FLOATS;
     for (let k = 0; k < INSTANCE_FLOATS; k++) data[start + k] = parts[j * INSTANCE_FLOATS + k];
@@ -223,7 +226,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
       origin(0, 0, 0, Math.atan2(-dx, -dz), i, k);
       light[7] = S.F[i];
       const yq = rotation(yaw);
-      for (const h of columnHolds(seed, d, plane, along, span.lo, span.hi)) {
+      for (const h of columnHolds(world.ground.seed, d, plane, along, span.lo, span.hi)) {
         const q = compose(yq, [0, 0, Math.sin(h.turn / 2), Math.cos(h.turn / 2)]), c = h.colour;
         holds.push(d < 2 ? plane * CELL : h.u, h.v, d < 2 ? h.u : plane * CELL, h.w, h.h, h.d, ...q,
           linear[c >> 16], linear[c >> 8 & 255], linear[c & 255], 10 + h.kind, ...light);
