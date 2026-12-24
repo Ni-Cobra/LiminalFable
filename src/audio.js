@@ -345,8 +345,10 @@ export class GameAudio {
     const pull = Math.min(1, rig.rub + .48 * turn + .38 * brake);
     this.rub.gain.gain.setTargetAtTime(.052 * pull, now, .045);
     this.rub.filter.frequency.setTargetAtTime(92 + 72 * pull, now, .07);
-    this.sleeve.gain.gain.setTargetAtTime(.011 * pull + .002 * gait, now, .074);
-    this.sleeve.filter.frequency.setTargetAtTime(800 + 900 * pull, now, .1);
+    // (and falling, the air tears at the sleeves and the mic)
+    const fall = player.grounded || player.swimming ? 0 : Math.max(0, Math.min(1, (-player.vy - 4) / 18));
+    this.sleeve.gain.gain.setTargetAtTime(.011 * pull + .002 * gait + .05 * fall, now, .074);
+    this.sleeve.filter.frequency.setTargetAtTime(800 + 900 * pull + 500 * fall, now, .1);
 
     // Air past the mic after a run. Move with the operator's chest.
     // In the pool the player's own breath and dive events take over; in a chase, the panting.
@@ -388,6 +390,16 @@ export class GameAudio {
     const k = Math.min(1, v / 14);
     this.step(kind, true, false, 0, .7 + 1.25 * k);
     this.tone({ f: 70, f2: 34, a: .004, d: .35, peak: .38 * k, send: .6 });
+    // a real drop: the knees and then both hands go down, everything they carry with them, and the breath
+    // is knocked out of them
+    const h = Math.min(1, (v - 5.5) / 11);
+    if (h <= 0) return;
+    const soft = kind === 'carpet' || kind === 'mat' || kind === 'grass';
+    this.tone({ f: 52, f2: 27, a: .004, d: .3 + .35 * h, peak: .3 * h, send: .8, delay: .012 });
+    for (const pan of [-.2, .2]) this.burst({ type: 'bandpass', f: soft ? 420 : 1100 + 300 * Math.random(), f2: soft ? 200 : 520, q: .8, a: .003, d: .07, peak: (soft ? .1 : .13) * h, pan, send: .5, delay: .08 + .05 * Math.random() });
+    this.burst({ dest: this.master, type: 'bandpass', f: 620, f2: 1300, q: .8, a: .02, d: .16 + .14 * h, peak: .05 * h, delay: .03 });
+    this.exhale(.22 + .3 * h, .06 + .1 * h, 0, 0, .03);
+    if (h > .4) this.breath(true);
   }
   splash(v) {
     const k = Math.min(1, v / 9);
@@ -531,9 +543,15 @@ export class GameAudio {
     this.burst({ f: 420, f2: 160, a: .005, d: .13, peak: .09 * v, send: .4 });
     this.breath(true);
   }
-  letGo() {
-    this.burst({ type: 'bandpass', f: 1300, f2: 700, q: .9, a: .006, d: .09, peak: .03, send: .3 });
-    this.panel(.4, 0, .01);
+  // both hands coming off it, one just after the other: skin dragged off resin, the panel springing back with
+  // nobody's weight on it, and the sleeves as the arms fly up (v: how far off the ground, more or less)
+  letGo(v) {
+    const first = Math.random() < .5 ? -1 : 1;
+    for (const [side, delay] of [[first, 0], [-first, .025 + .04 * Math.random()]]) {
+      this.burst({ type: 'bandpass', f: 1250 + 400 * Math.random(), f2: 620, q: 1, a: .004, d: .07 + .04 * v, peak: .034 * (.5 + .5 * v), pan: .22 * side, send: .3, delay });
+    }
+    this.panel(.5 * v, 0, .02);
+    this.burst({ dest: this.master, type: 'bandpass', f: 520, f2: 1150, q: .8, a: .04, d: .2, peak: .03 * v, delay: .05 });
   }
   // coming up after going under: water off your face, a gasp (bigger, and let out again, after a
   // long time down)

@@ -94,7 +94,6 @@ window.addEventListener('keydown', (e) => {
   // Preserve a whole tap between two rendered frames.
   if (e.code === 'Space' && !e.repeat && state.mode === 'play' && !state.loading) keys.jumpPressed = true;
   keys[e.code] = true;
-  if (e.key === ',') { keys.Comma = true; keys.comma = e.code; }   // (wherever the layout has it)
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
   if (state.loose && e.code !== 'Escape') enter();
   if (e.code === 'Escape' && state.loose && state.mode === 'play' && !e.repeat) pause();   // (the mouse is already free: the key asks)
@@ -126,8 +125,8 @@ function fastForward() {
   }));
 }
 window.addEventListener('mousedown', () => { if (state.loose) enter(); });
-window.addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === keys.comma) keys.Comma = false; });
-window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; touch.release(); });
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; touch.release(); player.climber.wait(); });
 // a touch screen: the deck's arrows, drags and taps (touch.js)
 const touch = new Touch(canvas, {
   mode: () => state.mode,
@@ -187,7 +186,7 @@ function pause() {
   audio.button();
   state.mode = 'menu'; state.menuAt = wall(); audio.suspend(true);
   for (const k in keys) keys[k] = false;
-  touch.release();
+  touch.release(); player.climber.wait();
   handheld.aim.reset(player);
   skip.n = 0;
 }
@@ -490,7 +489,7 @@ function frame(now) {
       else if (ev.type === 'slip') audio.slip(ev.v, ev.left);
       else if (ev.type === 'mantle') audio.overEdge();
       else if (ev.type === 'knee') audio.knee(ev.v);
-      else if (ev.type === 'letGo') audio.letGo();
+      else if (ev.type === 'letGo') audio.letGo(ev.v);
       else if (ev.type === 'dive') audio.dive(ev.v);
       else if (ev.type === 'bubbles') audio.bubbles(ev.n, ev.deep);
     }

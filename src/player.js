@@ -30,6 +30,9 @@ const SET_DOWN = .34, ON_FOOT = 1.63;
 // force to sink to the floor of the white pool.
 const BUOYANCY = .72;
 export const RISE = 3.6, UNDER = 0.85;
+// Landing: the slowest that does more than bend the knees (m/s, a drop of 1 m) and how much faster one that
+// puts them on all fours (15 m); how low that takes the eyes (m), and how much of it is shaken off a second.
+const HARD = [4.4, 13], FOLD = .5, RECOVER = .75;
 
 export class Player {
   constructor(chunks, phase = 0) {
@@ -55,11 +58,12 @@ export class Player {
     this.boost = 1;   // fear: main.js raises it while something is after you
     this.events = [];
     this.climb = this.ledge = this.opening = null; this.plunging = false;
+    this.sink = 0;           // how much of a hard landing is still in the legs (0..1)
   }
   spawn(s) {
     this.x = s.x; this.y = s.y; this.z = s.z; this.yaw = s.yaw; this.pitch = s.falling ? -0.25 : 0;
     this.vx = this.vy = this.vz = 0;
-    this.grounded = !s.falling; this.camFeet = s.y; this.camRise = this.stride = this.bob = this.speed = 0;
+    this.grounded = !s.falling; this.camFeet = s.y; this.camRise = this.stride = this.bob = this.speed = this.sink = 0;
     this.events.length = 0;
     this.jump.reset(); this.climber.reset(); this.near.forget(); this.rocky = false; this.wedge = null;
     this.climb = this.opening = null; this.plunging = false; this.glass.reset();
@@ -228,6 +232,18 @@ export class Player {
       this.body.legs.replant(this);
     }
   }
+  // The knees take a fall, and give with it: the eyes go on down for a moment and come up again, the lower
+  // and the slower the further it was; the legs carry little until they have.
+  land(v) {
+    this.events.push({ type: 'land', v, x: this.x, z: this.z });
+    const s = unit((v - HARD[0])/HARD[1]);
+    if (s <= 0) return;
+    this.sink = Math.max(this.sink, s);
+    this.camRise = -FOLD*Math.pow(s, .7)*Math.E*this.spring;
+    this.vx *= 1 - .7*s; this.vz *= 1 - .7*s;
+  }
+  // (how quickly the weight follows the feet, rad/s)
+  get spring() { return 14 - 8*this.sink; }
   // The feet are on a step at once; the weight follows them up it. A step can be half a metre, so it
   // starts from rest and settles, and never snaps. w: how quickly (rad/s)
   follow(dt, w) {
@@ -265,7 +281,7 @@ export class Player {
       return;
     }
     if (this.climber.on) {
-      this.jump.down = up || !!keys.jumpPressed;
+      this.jump.down = up || !!keys.jumpPressed;   // (still down when they stand on something: not a jump)
       this.climber.advance(dt, this, keys);
       this.bob *= Math.exp(-dt*8);
       if (this.climber.on) { this.camFeet = this.y; this.camRise = 0; }
@@ -276,7 +292,7 @@ export class Player {
     // An arm pulls hard as it enters and recovers during the glide.
     // The body's inertia filters the pulse before the next stroke.
     const stroke = this.swimming ? 1 + .14*Math.sin(this.stride*2*Math.PI) : 1;
-    const sp = (run ? RUN : WALK) * this.boost * wade(this.waterDepth) * (this.under ? UNDER : 1) * stroke;
+    const sp = (run ? RUN : WALK) * this.boost * wade(this.waterDepth) * (this.under ? UNDER : 1) * stroke * (1 - .75*unit(1.4*this.sink));
     const moving = this.body.legs.drive(dt, this, keys, sp);
     if (this.climber.prepare(dt, this, keys, this.body.legs.wishX, this.body.legs.wishZ)) {
       this.jump.down = true;
@@ -357,7 +373,7 @@ export class Player {
           this.y = this.roof - HEIGHT; this.vy = Math.min(0, this.vy);
         }
         if (this.y <= ground) {
-          if (this.vy < -3 || this.jump.airborne) this.events.push({ type: 'land', v: -this.vy, x: this.x, z: this.z });
+          if (this.vy < -3 || this.jump.airborne) this.land(-this.vy);
           this.y = ground; this.vy = 0; this.grounded = true;
         } else if (this.rocky) {
           if (isRock(this.chunks, Math.floor(this.x / CELL), Math.floor(this.z / CELL), this.y + 1.1) && this.chunks.rock.value(this.x, this.y + 1.1, this.z) < 0) this.y = fromY;
@@ -373,6 +389,7 @@ export class Player {
     this.jump.push(this, moving);
     if (this.rocky && this.y > this.roof - 1.2) this.roof = 1e9;   // (never fold them up under a slope)
     this.gasp = Math.max(0, this.gasp - dt);
+    this.sink = Math.max(0, this.sink - RECOVER*dt);
     this.waterDepth = Math.max(0, this.waterLevel - this.y);
     // One entry event at the waterline, including a fast fall that crossed
     // it on the last air step. Never replay it at the bottom of the pool.
@@ -412,7 +429,7 @@ export class Player {
     } else this.bob *= Math.exp(-dt*8);
 
     if (this.grounded && !this.swimming) {
-      this.follow(dt, 14);
+      this.follow(dt, this.spring);
     } else { this.camFeet = this.y; this.camRise = 0; }
 
     this.body.update(dt, this, firstEvent, shake);

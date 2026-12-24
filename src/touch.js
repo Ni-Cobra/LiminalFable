@@ -3,8 +3,9 @@
 // left, where the deck's words go, pauses; a tap on the fast-forward mark at the top right goes on
 // to the next level (a drag from there still looks); a tap starts the tape or carries on. You run unless
 // you stop, you jump by yourself when the way ahead asks for it (jump.js autoJump), and in deep
-// water you swim up while you move (let go and you sink). A wall with holds on it you climb by
-// walking into it: up is up, down is down. All of it ends up as the same wishes
+// water you swim up while you move (let go and you sink). A wall with holds on it you take hold of by
+// walking into it: up is up, down is down, and you hold on for as long as the finger stays on the arrows
+// (in the middle of them you hang there); lift it and you let go. All of it ends up as the same wishes
 // the keyboard and mouse give: keys for the walker, `look` for the hands.
 import { PAD } from './osd.js';
 import { SENSITIVITY } from './aim.js';
@@ -110,7 +111,8 @@ export class Touch {
     k.KeyW = k.KeyW || pad.up; k.KeyS = k.KeyS || pad.down; k.KeyA = k.KeyA || pad.left; k.KeyD = k.KeyD || pad.right;
     k.ShiftLeft = true;
     const moving = k.KeyW || k.KeyS || k.KeyA || k.KeyD || k.ArrowUp || k.ArrowDown || k.ArrowLeft || k.ArrowRight;
-    k.climb = k.KeyW || k.ArrowUp;   // (a wall with holds on it: walk into it, and on is up)
+    // (holding on to a wall: a finger anywhere on the arrows, so that sliding it across them is not letting go)
+    k.climb = moving; for (const o of this.touches.values()) if (o.role === 'pad') k.climb = true;
     if (p.swimming || p.climb) k.Space = k.Space || moving;
     else if (!k.Space && moving && autoJump(p, true, noGap)) k.jumpPressed = true;
     return k;

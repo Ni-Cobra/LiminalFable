@@ -51,7 +51,7 @@ class Sim {
     this.nav = new Nav(this.cells, { climb: true });   // the scripted player's own sense of direction
     this.player.spawn(this.world.findStart());
     this.t = 0; this.route = null; this.ri = 0; this.stuck = 0; this.replan = 0; this.tag = '';
-    this.up = false;       // on their way up a wall
+    this.up = false;       // on a wall, or taking hold of it: Space is held (and only as long as it is)
     this.diving = false;   // let go of Space in deep water
     this.range = Math.min(45, 1.1 / LOOK[level].fogDen);
     for (let k = 0; k < 240; k++) this.step();   // land, on the level that starts with a fall
@@ -59,7 +59,7 @@ class Sim {
   step() {
     const p = this.player, m = this.monster;
     p.boost += ((m.chasing ? TUNE.playerBoost : 1) - p.boost) * Math.min(1, DT * 4);
-    this.keys.Space = (p.swimming && !this.diving) || this.up;   // on foot a press would jump, except at a wall to climb
+    this.keys.Space = (p.swimming && !this.diving) || this.up;   // on foot a press would jump, except at a wall to climb; on it, letting go is falling
     p.update(DT, this.keys, m.threat * m.threat * .011);
     this.cells.follow(p.y);
     p.body.view(this.cam);
@@ -158,7 +158,7 @@ class Sim {
     const p = this.player, R = this.route, o = this.astray;
     this.stop();
     // (stuck on a wall, under something with no way round it: let go, as anyone would)
-    if (this.cells.rock && p.climber.on && !this.scale) { this.keys.KeyS = true; this.up = (this.t * 4 | 0) % 2 === 0; return true; }
+    if (this.cells.rock && p.climber.on && !this.scale) return true;
     if (o) { this.face(p.x + o.x, p.z + o.z); this.keys.KeyW = true; if ((o.t -= DT) < 0) this.astray = null; return true; }
     if (!R || this.ri >= R.length - 1) return false;
     // up a face of the gym (any number of steps, at any angle): straight at it and up, until they stand again;
@@ -483,12 +483,14 @@ function wallChase(seed, hang) {
     const r = { rise: top.y - foot.y, far, up: false, outcome: 'still', t: 0 };
     let near = 1e9;
     for (; r.t < 40; r.t += DT) {
-      if (r.up) { if (!sim.route || !sim.follow(true)) sim.plan(m.x, m.z); }
-      else { if (!sim.follow(true) && !sim.scale && !sim.astray) sim.plan(m.x, m.z); if (hang && p.climber.on && p.y > foot.y + .8) { r.hung = true; sim.stop(); } }
+      if (r.hung) { sim.halt(); sim.up = true; }   // (and there they stay, Space held, whatever comes)
+      else if (r.up) { if (!sim.route || !sim.follow(true)) sim.plan(m.x, m.z); }
+      else { if (!sim.follow(true) && !sim.scale && !sim.astray) sim.plan(m.x, m.z); if (hang && p.climber.on && !p.climber.mantle && p.y > foot.y + .8) { r.hung = true; sim.halt(); sim.up = true; } }
       sim.step();
       if (!p.climber.on && p.grounded && p.y > Math.min(top.y, foot.y + 6) - .6) r.up = true;
       if (!r.up) near = Math.min(near, sim.dist());
       if (m.state !== 'chase') { r.outcome = m.state === 'catch' ? 'caught' : 'escaped'; break; }
+      if (hang && r.hung && !p.climber.on) { fail(`${tag}: came off the wall with Space held`); break; }
       if (r.up && r.t > 14) break;
     }
     if (hang && !r.hung) return null;   // (never got hold of it)

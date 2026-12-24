@@ -241,12 +241,23 @@ It all varies with `salt` and the number of tapes begun, not `Math.random`.
 
 ### Climbing (`climb.js`, `solid.js`, `holds.js`)
 
-In front of holds, Space (or the comma key) takes hold of them instead of jumping, also out of the air (not falling faster
-than 14 m/s). Forward or Space is up, back is down, left and right along. As long as the same keys are held the operator
-carries on the way they were going, round every corner: up a wall, out along the roof over it, up over its lip. On a
-roof a new press goes the way they look. Look away from the surface and press forward or Space, or press Space while
-going back, to let go. On a touch screen walking into the wall is enough. Up a wall goes at about 0.85 m/s, twice that
-with Shift (`PACE`, `HURRY`); a roof is about 30% slower.
+**You hold on for exactly as long as you hold Space.** In front of holds it takes hold of them instead of jumping, also out
+of the air. On the wall forward is up, back is down, left and right along; with none of them you hang there. As long as the same
+keys are held the operator carries on the way they were going, round every corner: up a wall, out along the roof over it,
+up over its lip. On a roof a new press goes the way they look. Up a wall goes at about 0.85 m/s, twice that with Shift (`PACE`,
+`HURRY`); a roof is about 30% slower.
+
+- **Letting go** (`leave`) is immediate and keeps the momentum. Nothing else ends a hold: only getting over the top and coming down
+  onto a floor (`stand`). Where the wall runs out they stop. Don't add a way for the game to let go for them.
+- **Over the edge** (`getOver`): Space up before the weight is on the edge (`OVER`, about half way) drops them back down the wall;
+  after that they are up whatever the key does.
+- **The press that got them to a floor is spent** (`spent`): held on, it neither jumps nor takes the next wall. So is one that kept them
+  afloat. One still down from a jump is not: it takes the wall they fly, fall or walk into.
+- **Out of the air** both hands go for it, and until the first is on it they go on falling (`hung`). Two arms stop a fall at
+  `ARREST` (35 m/s²), sliding down the wall meanwhile, and only one slower than `CATCH` (10 m/s, a drop of 5 m); a press in a faster one is a slap at the wall (`slip`).
+  Hands that have just let go need `AGAIN` (0.18 s) before they can take hold again.
+- **After a pause** (or when the window loses the keyboard) they hang on for `RESUME` (1.5 s), so the key can be found again (`wait`, called by main.js).
+- **On a touch screen** `keys.climb` stands for Space: a finger anywhere on the arrows, so sliding across their middle is not letting go. It takes a wall it walks them into for a quarter of a second, and nothing it only brushes past.
 
 **The surface is exact.** `solid.js` gathers the real faces round the body (`Near`): those of the climbing gym (`rock.js`),
 which the mesher draws too, and the sides of the cells in rooms. The chest keeps `OUT` (0.42 m) off whatever is nearest.
@@ -259,8 +270,9 @@ There is no climbing cycle. `Climber` hangs a body from four limbs, each on a ho
 
 - **Who moves.** The limb left furthest behind goes next, two at once in a hurry. Never both hands or both feet, and rarely a hand and the foot on the same side.
 - **Where to.** `reach` looks at the holds round the place that limb would like to be, a little ahead in the direction of travel, and weighs
-  distance, how good the hold is and what the other limbs are on. Nothing there: a palm or a shoe is pressed on the wall.
-- **The body** surges and leans with each move, and is pulled back when an arm or a leg is at full length. No limb ever stretches.
+  distance, how good the hold is and what the other limbs are on. A hand goes
+  a long way for a real hold (up to 0.7 m from where it would like to be), and stays on a good one until the arm is nearly out when there is only bare wall ahead. Where even that finds nothing, a palm or a shoe is pressed on the wall.
+- **The body** surges and leans with each move, is drawn in against the wall by a hand at the end of its reach (`stretch`), and is pulled back when an arm or a leg is at full length. No limb ever stretches.
 - **Uneven on purpose.** The length, height and time of each reach vary, a hand sometimes has to feel for the hold again, a foot sometimes
   cuts loose (a small drop, never a fall), forearms tire on bad holds (`pump`) and shake, and someone who stops hangs there and shakes out one hand, then the other.
 - **The top** (`getOver`). Where there is room to stand over an edge: a push that nearly runs out half way, a knee, and up.
@@ -268,6 +280,11 @@ There is no climbing cycle. `Climber` hangs a body from four limbs, each on a ho
 Meanwhile the camcorder hangs on its strap by the shoulder (`tuck` in handheld.js). It still looks where you look, but both hands
 are busy, so every reach, slip and pull goes straight into the picture. `climb.js` reports `grab`,
 `hold`, `scuff`, `slip`, `mantle`, `knee` and `letGo` for the sound.
+
+**Landing** (`Player.land`). Anything harder than a jump down of a metre (`HARD`) goes into the knees: the eyes go down with it (`FOLD`, up to about
+half a metre) and come up again, slower the further the fall was, the case is thrown down and round, and the legs carry little until it
+is shaken off (`sink`, 0 to 1 at a drop of 15 m, `RECOVER` a second). In the sound: the knees, both hands on the floor and the
+breath knocked out (`audio.land`), after the air tearing at the sleeves on the way down. It never hurts them.
 
 ### What makes the operator vary (`handheld.js`, `legs.js`, `climb.js`)
 
@@ -593,6 +610,8 @@ These use `Math.random`; they never touch the simulation.
 | Finding doors: reach, width, commitment | `doorway.js` | `REACH`, `ROOM`, `FACING`, `commit` |
 | The lamp: when it comes on, the beam | `lamp.js`, `materials.js` | `LAMP`, `lamp()` |
 | Step variety, stumbles | `legs.js` | `heavy`, `risk`, `force` in `plant` |
+| Holding on: catching a fall, taking hold again, the point of no return over an edge | `climb.js` | `CATCH`, `ARREST`, `AGAIN`, `OVER`, `RESUME` |
+| Landing from a drop | `player.js`, `handheld.js` | `HARD`, `FOLD`, `RECOVER`; the `land` event |
 | Climbing: speed, reach, slips, steering | `climb.js` | `PACE`, `HURRY`, `HAND`, `FOOT` (`lead`, `time`, `per`), `reach`, `land`, `getOver`, `steer` |
 | How quickly the picture goes up a step | `player.js` | `follow` |
 | Drift, holding the shot | `handheld.js` | `loose`, `driftYaw`, `driftPitch`, `hold` |

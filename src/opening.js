@@ -133,7 +133,7 @@ export class Opening {
       return keys;
     }
     if (!this.carried && this.hold > FREE) return {};
-    return { ...keys, Space: false, jumpPressed: false, Comma: false, climb: false };
+    return { ...keys, Space: false, jumpPressed: false, climb: false };
   }
   // By the hip it goes where they go (called by the body once it knows where it is)
   follow(p) {

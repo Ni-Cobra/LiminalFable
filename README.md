@@ -24,8 +24,8 @@ There is no bundling step; `dist/` is just the files the browser needs, without 
 
 ## Controls
 
-`WASD` / `ZQSD` (or arrows) move · mouse look · `Shift` run · `Space` jump on foot, climb
-(or `,`) in front of a wall with holds, or hold to swim up · click to enter, `Esc` to release the mouse.
+`WASD` / `ZQSD` (or arrows) move · mouse look · `Shift` run · `Space` jump on foot · hold `Space`
+to climb a wall with holds, or to swim up · click to enter, `Esc` to release the mouse.
 
 Allow a moment for the knees to bend. A jump gets you onto anything up to 0.8 m high and can carry you
 up to 3 m across a gap, or 4.6 m at a sprint. Falling into deep water takes you under even with
@@ -33,16 +33,19 @@ Space held. You can stay underwater as long as you like. Hold Space to come back
 swim into a low edge and keep moving to climb out. You can keep Space held until
 you're on dry ground. Release it and press again to jump.
 
-You walk up anything half a metre high. On anything with climbing holds, forward or Space goes up, back goes
+You walk up anything half a metre high. In front of climbing holds, hold Space to take hold of them: you hang on for as
+long as you hold it, and let go when you let go. Meanwhile forward goes up, back goes
 down, left and right go along, and Shift climbs twice as fast. Keep holding the same keys and you carry on round corners,
-out along roofs and over the top. Turn away from the wall and press forward or Space to let go. You can catch a wall out of a jump.
+out along roofs and over the top. You can catch a wall out of
+a jump, or again on the way down if you have not fallen far. Once you stand on something, press Space anew for the next wall.
 
 Walk at the wall right beside a doorway and you will find the doorway. The camcorder's light comes
 on by itself in the dark.
 
 On a touch screen: hold the arrows at the bottom left of the picture to move, drag anywhere
 else to look, tap the top left to pause, tap the fast-forward mark at the top right to go to the
-next level. You run unless you stop, jumps happen by themselves, walking into a climbing wall climbs it,
+next level. You run unless you stop, jumps happen by themselves, walking into a climbing wall climbs it
+and lifting your finger off the arrows lets go of it,
 and in deep water you swim up while you move (let go and you sink).
 
 Each level hides a rare way out. Listen for it. Pausing works, mostly. If you are caught, the

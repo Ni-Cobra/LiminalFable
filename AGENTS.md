@@ -21,7 +21,8 @@ Read this before changing anything; most "obvious improvements" violate one of t
    running, down into black; in the middle of a dark stadium stands a house with every light on, and the tune is coming from it).
 2. **Nothing video-gamey.** Exits are places, not objects: a hole in the carpet, a pool with
    light at the bottom. No glowing collectibles, inventory or health. On foot Space loads a small
-   jump, and in front of a wall with climbing holds it takes hold of it: a body with two hands and two
+   jump, and in front of a wall with climbing holds it takes hold of it, for exactly as long as it is held (let go of
+   it and you drop): a body with two hands and two
    feet on holds that are really there, no stamina bar, no falling by bad luck (`climb.js`). In deep water a fall carries you under and you sink. Hold Space to swim up and stay at
    the surface. To climb out, the operator sets the camcorder down on the edge and picks it up
    again. You can keep holding Space as you walk away. There is no time limit underwater.
@@ -29,7 +30,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    an opening, the feet take them through it (`doorway.js`; the view is never touched). The
    camcorder has a light on it that comes on by itself in the dark (`lamp.js`): no key, no battery.
    On a touch screen (`touch.js`) the same body runs by default, jumps gaps by itself,
-   climbs a wall you walk into, and swims up while you move.
+   climbs a wall you walk into and hangs on while your finger is on the arrows, and swims up while you move.
    Falls and climbs between levels fade through black or white on the tape. There is exactly one creature (see
    [docs/creature.md](docs/creature.md)); it is never explained, never shown on a HUD, and being caught simply ends the
    footage (the next tape starts on the level it stopped on). The camera is held by someone: mouse and keys are wishes passed to a simulated body,

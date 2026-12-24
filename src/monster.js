@@ -48,7 +48,7 @@ export const TUNE = {
   playerBoost: 1.2,
   climb: [0.55, 0.5],     // over an edge you would have had to walk round: this much speed, for so long (s)
   cramped: [3.2, 0.8, 0.75],   // under a ceiling lower than this (m), with a wall closer than this (m) either way (a doorway, a corridor of flats), its legs cannot reach out ahead: this much speed
-  wall: [5, 34, 1.0, 3],  // someone climbing: it feels its way after them, slower the nearer it is, from its full speed this far off (m, the second) down to this near (the first), where it makes so much (m/s); and on for so long (s) after they are off the wall
+  wall: [5, 34, 1.0, 3],  // someone climbing: it feels its way after them, slower the nearer it is, from its full speed this far off (m, the second) down to this near (the first), where it makes so much (m/s); and on for at most so long (s) after they are off the wall
   dry: 0.8,               // over water its body keeps this high above the surface (it never goes in; its feet stand on it)
   safe: 0.2,              // it cannot reach a head whose eyes are this far (m) under the surface ...
   campY: 0.9,             // ... so it camps: hovers this high over the water above the diver, as fast as it chases, never tiring ...
@@ -570,7 +570,8 @@ export class Monster {
       // someone on a wall goes up slower than anyone walks, and in this place there is a wall on every
       // way out: it must not eat up on each of them what they gained on the flat. A head start is still
       // a head start up there (and hanging still is no way out)
-      this.wallT = p.climber.on ? TUNE.wall[3] : Math.max(0, this.wallT - dt);
+      // (it is as long about it afterwards as they were up there, three times over: touching a wall is not climbing it)
+      this.wallT = p.climber.on ? Math.min(TUNE.wall[3], Math.max(.1, this.wallT) + 3 * dt) : Math.max(0, this.wallT - dt);
       if (this.wallT > 0 && !this.camp) {
         const k = clamp((Math.hypot(dist, this.by - (p.y + 1.3)) - TUNE.wall[0]) / (TUNE.wall[1] - TUNE.wall[0]), 0, 1);
         sp = Math.min(sp, TUNE.wall[2] + (sp - TUNE.wall[2]) * k);

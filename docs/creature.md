@@ -40,7 +40,7 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   doorway, a corridor of flats) it has to fold itself through and goes at 75% (`cramped`). That is
   what keeps runners able to escape, in the open and in narrow places. **Someone on a climbing wall** goes up slower than
   anyone walks, and in the sports centre nearly every way out is up a wall, so it must not eat up on each what they gained on the flat: while you
-  hang there, and for 3 s after, it feels its way (`wall`), from its full speed 34 m off down to 1 m/s within 5 m. You climb at about 0.85 m/s,
+  hang there, and after it for three times as long as that was (3 s at most: tapping at a wall buys nothing), it feels its way (`wall`), from its full speed 34 m off down to 1 m/s within 5 m. You climb at about 0.85 m/s,
   1.75 hurrying, so a head start stays one; hanging still does not save you, anywhere. In the climbing gym it goes through the open air as air.js has it, and distances there count
   up and down too, so it gives you up on another floor. It does not turn up while you are on a wall. It never goes into water: over it its
   body keeps at least 0.8 m above the surface (`dry`) and its feet stand on the surface (foot rays

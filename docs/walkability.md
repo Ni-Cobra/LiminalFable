@@ -16,7 +16,7 @@ once and the weight follows from rest (`Player.follow`), so the picture never sn
 on which its wall has holds (`hold`, bit per side in the order of `SIDES`: W, E, N, S). In the model a body on a footprint
 may go up a side if both cells of the footprint on that side have holds there, the wall ends (`wallTop`) at the
 same height for both to within a step, there is room for it over its head all the way, and there is a place to stand on the footprint two cells on. It
-may always drop off again. So:
+may always drop off again (by letting go of Space). So:
 
 - Give a wall that must be climbed holds over **at least two cells**, square on to a footprint you can stand on,
   and at least two cells of floor to stand on beyond its edge (`service` works on a 1 m grid for this).
@@ -44,7 +44,8 @@ momentum. The normal step allowance is disabled during flight and the plunge, so
 miss cannot turn into a stair step. The lowest ceiling over the body limits the arc.
 On a touch screen there is no Space: `autoJump` presses it for you, at a drop with a bank at about the
 same height within the push's reach (never by a way out; anything a jump could land you on is only a step);
-otherwise you walk, which routes never need more than. Walking into a wall with holds on it climbs it.
+otherwise you walk, which routes never need more than. Walking into a wall with holds on it takes hold of it,
+and the finger on the arrows is what holds on: lifted, they drop.
 There, deep water is swum up while you move and sunk in when you let go.
 
 **Doors.** Routes do not depend on the help the operator's feet give in finding a doorway

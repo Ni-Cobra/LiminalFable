@@ -153,7 +153,23 @@ export class Handheld {
         this.mount.y.v -= .44;
         this.rotation.x.v += .74;
       }
-      if (e.type === 'land') legs.rise.v -= .36*e.v;
+      if (e.type === 'land') {
+        legs.rise.v -= .36*e.v;
+        // a real drop: the trunk folds over the knees, the case is thrown down and round, and the breath
+        // that was knocked out has to be got back
+        const s = p.sink, way = frand(422, legs.count, this.salt) - .5;
+        this.rotation.x.v -= 15*s;
+        this.rotation.z.v += (way < 0 ? -6 : 6)*s;
+        this.spine.x.v -= 2.5*s;
+        this.spine.z.v += 1.6*way*s;
+        this.effort += .7*s;
+      }
+      if (e.type === 'letGo') {
+        // the arms lose their load at once: the case comes off the shoulder and floats up as they drop
+        this.mount.y.v += 1.4*e.v;
+        this.rotation.x.v += 2.6*e.v;
+        this.rotation.z.v += (frand(423, legs.count, this.salt) - .5)*5*e.v;
+      }
       if (!impulse) continue;
       this.impact = Math.max(this.impact, impulse);
       // No two steps land the same: the trunk takes each one a little
