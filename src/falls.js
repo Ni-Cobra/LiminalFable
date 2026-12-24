@@ -3,7 +3,7 @@
 // under it. The generator says where (`falls`, sections.js), the mesher which stretches of that there are and how
 // they are lit (chunkgen.js), and this draws them. They stop nobody: you go through them.
 import * as THREE from 'three';
-import { COMMON, DARK, FARFOG, LAMPLIGHT, NFEET } from './materials.js';
+import { COMMON, DARK, FARFOG, LAMPLIGHT, NFEET, CIRCUIT } from './materials.js';
 
 // one sheet, as the mesher sends it: x, z (m, the end of its sill), ax (1: it runs along x), width, the way out
 // (nx, nz), the heights it begins and ends at, spout (1: out of a slot), light (r, g, b)
@@ -46,7 +46,7 @@ export function fallMaterial(water) {   // (the uniforms of the water: fog, lamp
   const { uFogCol, uFogDen, uTime, uWaterTint, uDark, uDarkR, uFeet, uFarCol, uFar, uLamp, uLampDir } = water;
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
-    uniforms: { uFogCol, uFogDen, uTime, uWaterTint, uDark, uDarkR, uFeet, uFarCol, uFar, uLamp, uLampDir },
+    uniforms: { uFogCol, uFogDen, uTime, uWaterTint, uDark, uDarkR, uFeet, uFarCol, uFar, uLamp, uLampDir, ...CIRCUIT },
     vertexShader: /* glsl */ `
       attribute vec4 aFlow; attribute vec3 aLight;
       varying vec4 vF; varying vec3 vLight, vW, vV;
@@ -65,7 +65,7 @@ export function fallMaterial(water) {   // (the uniforms of the water: fog, lamp
       ${LAMPLIGHT}
       void main(){
         float dist = length(vV);
-        vec3 lit = vLight + .5 * lamp(vW, vV / max(dist, .001));
+        vec3 lit = vLight * power(vW) + .5 * lamp(vW, vV / max(dist, .001));
         if (uDark.w > 0.) lit *= dark(vW, true);
         vec3 col; float alpha;
         float seed = dot(floor(vW.xz * .25), vec2(3.7, 9.1));

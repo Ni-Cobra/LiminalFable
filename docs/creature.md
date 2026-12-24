@@ -14,6 +14,9 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   somewhere you cannot see from where you stand (a room by your way, round a corner). It checks
   it can fly to you, and puts its legs down out of your sight; if any part of it would be on
   screen it tries elsewhere.
+- **Not while something else is happening**: it does not turn up while one of the building's own happenings is due (for a minute at most), going on or just over
+  (`noSpawn`, from `Happenings.hold`; [levels.md](levels.md)), and none of those begins while it is there. So a light going out or a sound from a room is one or the other,
+  never both.
 - **Where walls stop at the chest** (`pen`: from five ways out of twelve there is, within 5 m, something in the way that
   you could look over; level 0's `halfwalls`, and corners like it anywhere) it lies down: its body half a metre off the floor, below the tops of the walls,
   and most of its legs up over them to the ceiling (`TUNE.crouch`). Out of sight is then judged for the body alone where it lies, but

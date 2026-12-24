@@ -186,6 +186,8 @@ block its own stretch; the block a slide begins in sends the line along (`slides
 
 `toys` is a list of loose things (x, y, z, kind, colour): balls that got out, balloons against the ceiling or on the floor. `toys.js` keeps and moves them on the main thread.
 
+`places` is a list of what could make a sound (kind, x, y, z, yaw; places.js), found among the pieces of furniture, the shut doors and the parts the block is drawn from.
+
 ## Climbing holds and painted lines
 
 `holds.js` decides, tile by tile (0.5 m), what is bolted to a climbing wall: routes of one colour that wander up it, mostly of one
@@ -241,6 +243,10 @@ more with its floor 0.2 m down and the level 5 cm under the edge, right up to it
   (`lit`, for each space). Brightness
   is tuned by `GAIN`/`AMBIENT`/`BOUNCE` in chunkgen and `exposure` in `LOOK`. Level 0 is meant to
   be dingy, not bright.
+- **A circuit going for a moment** (`uOutBox`, `uOutRun`, `uOutAir`: `CIRCUIT` in materials.js, one set shared by every material). `power(p)` in the shaders
+  takes the baked light, the flickering part too, down to a few percent in one soft box, between two places along a line; moving one of them from lamp to lamp
+  puts a hall out a row at a time. One box at a time, and nothing is baked again. `Happenings.power` is the same sum on the CPU, for the camcorder's lamp and the hum;
+  the exposure follows by itself, as it goes by the picture. Anything new that is lit by the bake must multiply by `power` too.
 - A ceiling panel throws a soft central pool inside a broad spill. Within 3 m of a panel the upper
   wall gets extra direct light (`spill` in chunkgen), fading over the top 2 m. The mesher splits a
   wall 2 m below the ceiling only where a panel reaches it. On levels 0 and 2 the bake does not see

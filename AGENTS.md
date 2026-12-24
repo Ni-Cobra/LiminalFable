@@ -63,7 +63,8 @@ Read this before changing anything; most "obvious improvements" violate one of t
    lights, reverb follows ceiling height, footsteps follow the surface), and it is what a cheap
    camcorder put on a worn tape: mono, so a sound is found by turning the camera to it (the mic
    hears best where the lens points; see [docs/camcorder.md](docs/camcorder.md)). Keep it quiet, sparse
-   and slightly uneasy. No music beyond the faint far-away tune on level 0, the mall's slow muzak
+   and slightly uneasy. Every few minutes something in the building does something by itself, a row of lights, a telephone, a shower (`happenings.js`): from a real place, never explained,
+   never a jump scare, never a hint about the way out, and never while the creature is about (see [docs/levels.md](docs/levels.md)). No music beyond the faint far-away tune on level 0, the mall's slow muzak
    coming down from its ceiling speakers (clear only out in the hallways, through the walls in the
    shops, gone during a chase), and the level 0 tune heard clearly, coming from the exit house,
    in the last stadium. The creature's voice is the one loud thing in the game, and only during a
@@ -140,11 +141,12 @@ Two warnings that matter more than anything in the docs:
 - **Balls**: `heap.js` where every one lies and the ones that move, `balls.js` how they are drawn, `ballpit.js` the pit you
   are in, `toys.js` the loose ones and the balloons.
 - **The creature**: `monster.js` (all its numbers in `TUNE`), `voice.js`.
+- **What happens by itself**, now and then: `happenings.js`; `places.js` what in the world could make a sound.
 - **The picture**: `materials.js` shaders and per-level look, `textures.js` the painted layers,
   `water.js` waves and spray, `falls.js` water going over an edge, `lens-water.js` drops and condensation, `reflection.js`,
   `post.js` and `tape.js` the camcorder and the tape, `osd.js` the words on it.
 - **Sound**: `audio.js` ambience, music, microphone and body; `footsteps.js` one buffer per step;
-  `recording.js` the camcorder's auto level, the tape and the deck it all plays back through.
+  `roomtone.js` the rooms and happenings that are heard from somewhere; `recording.js` the camcorder's auto level, the tape and the deck it all plays back through.
 - **Glue**: `main.js` boot, input, pause, levels, exits, fades, chase effects, death; `touch.js`
   touch screens (the deck's arrows and fast-forward, drags and taps, turned into the same wishes);
   `devtools.js` debug tools only.

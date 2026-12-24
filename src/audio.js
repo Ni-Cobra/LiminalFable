@@ -6,10 +6,11 @@
 // panting right at the mic while it is after you.
 // The dive and bubbles reach you directly through the body bus, bypassing the muffling.
 // All of it is heard as the tape kept it: the camcorder's auto level, then the tape and the deck
-// (recording.js).
+// (recording.js). What has a place of its own, a room or something happening in one, is in roomtone.js.
 
 import { footfall, SHOE_RATE } from './footsteps.js';
 import { Tape, Mic, alcStep } from './recording.js';
+import { RoomTone } from './roomtone.js';
 
 // The mall's PA, somewhere far above: a slow, soft progression on an electric piano over a pad
 // (F major, with the minor iv where it should resolve), now and then a few notes of a tune. MIDI
@@ -31,6 +32,7 @@ export class GameAudio {
     this.flickWas = 1; this.ended = false; this.dead = false;
     this.panT = 0; this.fear = 0; this.hiss = null;
     this.alc = { g: 1, hold: 0 }; this.paused = false;
+    this.rooms = new RoomTone(this); this.hushed = 0;   // (what is somewhere, and not all round)
   }
   start() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
@@ -139,6 +141,13 @@ export class GameAudio {
     src.start(ctx.currentTime, Math.random() * 2);
     return { src, filter: fl, gain: g };
   }
+  // a buffer that goes round for ever (roomtone.js `wheel`)
+  wheelLoop(data, rate, gain, dest) {
+    const ctx = this.ctx, src = ctx.createBufferSource(); src.buffer = ctx.createBuffer(1, data.length, rate); src.buffer.getChannelData(0).set(data); src.loop = true;
+    const g = ctx.createGain(); g.gain.value = gain;
+    src.connect(g); g.connect(dest); src.start(ctx.currentTime, Math.random() * data.length / rate);
+    return { src, gain: g };
+  }
   osc(type, f, gain, dest) {
     const o = this.ctx.createOscillator(); o.type = type; o.frequency.value = f;
     const g = this.ctx.createGain(); g.gain.value = gain;
@@ -153,20 +162,24 @@ export class GameAudio {
     if (this.amb) {
       const old = this.amb;
       old.out.gain.setTargetAtTime(0, now, 0.4);
-      setTimeout(() => { for (const s of old.srcs) { try { s.stop(); } catch (e) { /* already stopped */ } } old.out.disconnect(); }, 2500);
+      setTimeout(() => { for (const s of old.srcs) { try { s.stop(); } catch (e) { /* already stopped */ } } old.out.disconnect(); if (old.deep) this.send.disconnect(old.deep); }, 2500);
     }
     this.level = level;
     this.conv.buffer = this.ir[level];
-    const out = ctx.createGain(); out.gain.value = 0; out.gain.setTargetAtTime(1, now + 0.3, 1.2);
-    out.connect(this.dry);
-    const rs = ctx.createGain(); rs.gain.value = 1; rs.connect(this.send);
-    const A = (this.amb = { out, srcs: [], rs });
+    const top = ctx.createGain(); top.gain.value = 0; top.gain.setTargetAtTime(1, now + 0.3, 1.2);
+    top.connect(this.dry);
+    // everything the building does by itself goes through one gain, and what it sends to the reverb through
+    // another: they stop when it does (happenings.js `still`). The way out does not
+    const out = ctx.createGain(); out.connect(top);
+    const rs = ctx.createGain(); rs.connect(this.send);
+    const A = (this.amb = { out: top, srcs: [], bed: out, bedSend: rs });
+    this.rooms.clear(); this.hushed = 0;
     const keep = (h) => { A.srcs.push(h.src); return h; };
     // exit cue bus, heard through the mic from wherever the exit is (update() aims it)
     A.cue = ctx.createGain(); A.cue.gain.value = 0;
     A.cueMic = new Mic(ctx);
-    A.cue.connect(A.cueMic.input); A.cueMic.output.connect(out);
-    const cueSend = ctx.createGain(); cueSend.gain.value = [0.5, 1.1, 0.9, 0.7, 0.7, 0.9][level]; A.cueMic.output.connect(cueSend); cueSend.connect(rs);
+    A.cue.connect(A.cueMic.input); A.cueMic.output.connect(top);
+    const cueSend = ctx.createGain(); cueSend.gain.value = [0.5, 1.1, 0.9, 0.7, 0.7, 0.9][level]; A.cueMic.output.connect(cueSend); cueSend.connect(this.send);
     // failing tube buzz
     A.buzz = ctx.createGain(); A.buzz.gain.value = 0;
     const bz = ctx.createBiquadFilter(); bz.type = 'bandpass'; bz.frequency.value = 2100; bz.Q.value = 2.5;
@@ -185,6 +198,9 @@ export class GameAudio {
       void amo;
       keep(this.loop(this.brown, 'lowpass', 150, 0.4, 0.5, out));
       keep(this.loop(this.white, 'bandpass', 2200, 0.3, 0.0035, out));
+      // the stairs between the sections: a longer echo than any of the rooms has (update() lets it in)
+      A.deep = ctx.createGain(); A.deep.gain.value = 0; this.send.connect(A.deep);
+      const well = ctx.createConvolver(); well.buffer = this.makeIR(2.9, 1.9, 0.5); A.deep.connect(well); well.connect(top);
       // the pit: a very low chord and air moving somewhere below, coming up in slow throbs
       // (update() swells and lets go of A.pulse)
       A.pulse = ctx.createGain(); A.pulse.gain.value = 0.04; A.pulse.connect(A.cue);
@@ -250,6 +266,8 @@ export class GameAudio {
       const near = ctx.createGain(); near.gain.value = 0.25; M.out.connect(near); near.connect(out);
       const hall = ctx.createConvolver(); hall.buffer = this.makeIR(5.5, 1.5, 0.45);
       const far = ctx.createGain(); far.gain.value = 1.1; M.out.connect(hall); hall.connect(far); far.connect(out);
+      // (and an atrium has it for everything else: your steps come back from the galleries)
+      A.deep = ctx.createGain(); A.deep.gain.value = 0; this.send.connect(A.deep); A.deep.connect(hall);
       // a tape played too often: the pitch wanders, slowly and not quite evenly
       M.wow = ctx.createGain(); M.wow.gain.value = 1;
       keep(this.osc('sine', 0.29, 7, M.wow)); keep(this.osc('sine', 0.067, 13, M.wow));
@@ -347,6 +365,13 @@ export class GameAudio {
     g.gain.exponentialRampToValueAtTime(0.0001, t + o.a + o.d);
     src.connect(f); f.connect(g); g.connect(o.dest || this.out(o));
     src.start(t, Math.random() * 2); src.stop(t + o.a + o.d + 0.05);
+  }
+  // noise that stays as loud as it is for `d` seconds
+  held(o) {
+    const ctx = this.ctx, t = ctx.currentTime + (o.delay || 0), src = ctx.createBufferSource(); src.buffer = this.white; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = o.type; f.frequency.value = o.f; f.Q.value = o.q || .7;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(o.peak, t + .02); g.gain.setValueAtTime(o.peak, t + o.d); g.gain.linearRampToValueAtTime(0, t + o.d + .01);
+    src.connect(f).connect(g).connect(o.dest); src.start(t); src.stop(t + o.d + .05);
   }
   tone(o) {
     if (!this.ctx) return;
@@ -722,19 +747,13 @@ export class GameAudio {
         this.tone({ type: 'sawtooth', f: 120, f2: 96, a: 0.05, d: 1.8, peak: 0.012, pan: far(), dry: 0.4, send: 1, lp: 700 });
       }
     } else if (this.level === 2) {
-      if (r < 0.16) {         // the public address chimes; nobody speaks
-        const p = far();
-        [659.25, 523.25].forEach((f, i) => {
-          this.tone({ f, a: 0.01, d: 1.7, peak: 0.018, pan: p, dry: 0.12, send: 1.8, delay: i * 0.6 });
-          this.tone({ type: 'triangle', f: f * 2, a: 0.01, d: 0.9, peak: 0.004, pan: p, dry: 0.1, send: 1.8, delay: i * 0.6, lp: 2400 });
-        });
-      } else if (r < 0.42) {  // a shutter moving in its guides
+      if (r < 0.31) {         // a shutter moving in its guides
         const n = 5 + Math.floor(Math.random() * 6), p = far();
         for (let i = 0; i < n; i++) this.burst({ type: 'bandpass', f: 1200 + Math.random() * 1500, q: 2, a: 0.002, d: 0.05, peak: 0.018, pan: p, dry: 0.1, send: 1.5, delay: i * (0.05 + Math.random() * 0.05) });
-      } else if (r < 0.66) {  // a fire door, floors away
+      } else if (r < 0.59) {  // a fire door, floors away
         this.tone({ f: 62 + Math.random() * 14, f2: 36, a: 0.01, d: 1.0, peak: 0.13, pan: far(), dry: 0.2, send: 1.5 });
         this.burst({ brown: true, f: 300, a: 0.01, d: 0.4, peak: 0.2, pan: far(), dry: 0.15, send: 1.3 });
-      } else if (r < 0.84) {  // one wheel of something
+      } else if (r < 0.8) {   // one wheel of something
         const f = 880 + Math.random() * 300;
         this.tone({ type: 'triangle', f, f2: f * 1.2, a: 0.12, d: 0.5, peak: 0.005, pan: far(), dry: 0.1, send: 1.6, lp: 2400 });
       } else {                // the air handling shifting down
@@ -857,6 +876,15 @@ export class GameAudio {
     const cg = cv * cv * [1.7, 0.55, 0.6, 0.75, 0.75, 1.0][lv];   // (the pit's is loud, but only in its throbs)
     const near = Math.min(1, s.exitDist / 4);
     set(A.cue.gain, cg, 0.4);
+    // the rooms that have a sound of their own, and what is happening in them
+    this.rooms.update(dt, s.rooms, s.what);
+    if (A.deep) set(A.deep.gain, lv === 0 ? 0.3 * (s.rooms?.shaft?.v || 0) : 0.42 * (s.rooms?.atrium?.v || 0), 0.6);
+    const hush = s.hush || 0;
+    if (hush !== this.hushed) {
+      this.hushed = hush;
+      set(A.bed.gain, 1 - hush, hush ? 0.05 : 0.7); set(A.bedSend.gain, 1 - hush, hush ? 0.05 : 0.7);
+      if (!hush && this.fear < 0.05) this.burst({ brown: true, f: 190, f2: 90, a: 0.01, d: 0.5, peak: 0.16, dry: 0.4, send: 1.1 });   // something large, starting
+    }
     A.cueMic.aim(s.exitFront, near, now, 0.12);
     if (A.hum) set(A.hum.gain, 0.15 + 0.85 * s.lightAmt, 0.5);
     if (A.water) set(A.water.gain, 0.05 + 0.4 * s.waterNear + (s.swim ? 0.2 : 0), 0.6);   // in it, it laps round you
@@ -893,7 +921,7 @@ export class GameAudio {
       : lv === 5 ? Math.min(0.95, 0.2 + 0.075 * Math.max(0, s.roomH - 2))
       : s.roomH < 5 ? 0.34 : 0.2;   // the estate: rooms ring a little, the street hardly at all
     set(this.wet.gain, wet, 1.0);
-    this.nextEvent -= dt;
+    if (!s.held) this.nextEvent -= dt;   // (nothing far off while something is happening)
     if (this.nextEvent <= 0) { this.event(); this.nextEvent = [9, 7, 10, 8, 9, 8][lv] + Math.random() * [24, 16, 22, 18, 20, 20][lv]; }
     if (lv === 1) { this.nextDrip -= dt; if (this.nextDrip <= 0) { this.drip(); this.nextDrip = 0.6 + Math.random() * 4.5; } }
     if (lv === 0) { this.nextTune -= dt; if (this.nextTune <= 0) { this.tune(); this.nextTune = 75 + Math.random() * 90; } }
@@ -920,8 +948,8 @@ export class GameAudio {
     if (A.box) { this.nextBox -= dt; if (this.nextBox <= 0) this.nextBox = this.musicBox(A.box) + .5; }
     if (lv === 3 || lv === 4) { this.nextHome -= dt; if (this.nextHome <= 0) this.nextHome = this.tune(A.cue) + 1.5 + Math.random() * 3; }
     if (A.music) {   // clear only out in the hallways; in a shop it comes through the wall; it stops for a chase
-      const m = s.music || 0, calm = Math.max(0, 1 - this.fear * 1.6);
-      set(A.music.out.gain, (0.035 + 0.2 * Math.pow(m, 1.3)) * calm, 0.9);
+      const m = s.music || 0, calm = Math.max(0, 1 - this.fear * 1.6) * (s.pa ? 0.12 : 1);
+      set(A.music.out.gain, (0.035 + 0.2 * Math.pow(m, 1.3)) * calm, s.pa ? 0.15 : 0.9);
       set(A.music.lp.frequency, 420 + 2700 * Math.pow(m, 1.5), 0.7);
       this.muzak(A.music, now);
     }

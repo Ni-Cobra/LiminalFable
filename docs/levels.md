@@ -26,3 +26,27 @@ level that lays out its own plan: `forced` (the archetype of blocks it places it
 zones), `portal` (decides every block edge, instead of the portal table), `exitAt` (the exit block
 of a region) and `startable` (where the start may be).
 
+## Rooms with a sound of their own
+
+Besides what is all round you on a level (audio.js), some places are heard from where they are, through a wall too, only dull and small
+(`listen` in places.js finds them, roomtone.js plays them): in the mall the cinema (a projector running at the back of the auditorium, opposite the
+screen), the food hall (two compressors behind the nearest counter, which go off and come on again by themselves), the loading bay (wind under a shutter, its slats) and the
+atrium (the muzak from above, a cord tapping on a pole up there, and a second, longer reverb for everything, `A.deep`); in the offices any staircase
+between two sections (a low draught, and a longer echo too); in the sports centre the climbing gym, from the rooms beside it. The baths have the sheets of water (`pour`).
+
+## Happenings
+
+Now and then something in the building does something by itself (`happenings.js`; the list per level is `KINDS`): the lamps of a hall go out a row at a time, away
+from you or towards you, and strike again after a while (`row`); the tube you walk under fails and gives up (`tube`); everything that hums stops for three seconds (`still`);
+a telephone rings two rooms off (`phone`); a lift comes behind a door that does not open (`lift`); the chime, an open microphone and nobody (`chime`); a shower runs
+until you come to look (`shower`); it drips into the pool in front of you (`drip`); a treadmill is still going (`treadmill`); a spring rider rocks itself still behind a wall (`rocker`); balloons
+are still moving as you come in (`balloon`); a ball rolls out of a doorway (`ball`). The rules, for these and any new one:
+
+- **Rare.** One at a time, the first 60–160 s into a level, then 150–340 s apart, and not at all if there is no place for one. A kind that has
+  happened does not come back for 20 minutes of real time (`REST`), kept in `localStorage`, so the next tape does not repeat this one.
+- **A real place.** Each is somewhere (a telephone that stands there, a shower, a lamp), heard through the mic from there or seen; those that are only heard begin out of sight, and stop
+  before you could see that nothing is moving. Kind, moment and place come out of the seed and of where the player is.
+- **Never a hint.** None begins within 45 m of a way out. The exits' own cues do not go through what `still` silences, and the building sends nothing else (`event` in audio.js) while one is on.
+- **Never the creature.** One waits until the creature is not there, and it does not turn up while one is due (60 s at most), going on, or for 9 s after
+  (`hold`, `noSpawn` in main.js). A chase stops whatever is happening at once and puts the next one off.
+- **Nothing loud, nothing sudden near you**, and nothing comes of it.

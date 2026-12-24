@@ -218,6 +218,7 @@ export class Chunks {
       this.scene.add(c.sheets);
     }
     c.falls = m.falls;   // water going over an edge (falls.js)
+    c.places = m.places;   // what in it could make a sound (places.js)
     if (m.bindex.length) {
       const b = new THREE.BufferGeometry();
       b.setAttribute('position', attr(m.bpos, 3));

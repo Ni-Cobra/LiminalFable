@@ -31,7 +31,7 @@ ${DARK}
 ${FARFOG}
 ${LAMPLIGHT}
 vec3 lit(vec4 l, vec3 p){
-  vec3 light = l.rgb + uFlickCol * l.a * uFlick;
+  vec3 light = (l.rgb + uFlickCol * l.a * uFlick) * power(p);
   if (uPanic.x > 0.) light *= mix(1., mix(.22, 1., smoothstep(uPanic.w-.06, uPanic.w+.06, vn(p.xz*.05+uPanic.yz))), uPanic.x);
   if (uDark.w > 0.) light *= dark(p, true);
   return light;

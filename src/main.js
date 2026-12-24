@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { World, LEVELS, nextLevel, prevLevel, B, CELL } from './worldgen.js';
 import { Ahead } from './ahead.js';
-import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR, NGLOW } from './materials.js';
+import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR, NGLOW, CIRCUIT } from './materials.js';
 import { Post } from './post.js';
 import { Water } from './water.js';
 import { FALL_FLOATS, landing } from './falls.js';
@@ -19,6 +19,8 @@ import { Osd } from './osd.js';
 import { Touch } from './touch.js';
 import { Lamp, LAMP, brightness } from './lamp.js';
 import { GRAVITY } from './jump.js';
+import { Happenings } from './happenings.js';
+import { listen } from './places.js';
 
 const params = new URLSearchParams(location.search);
 const newSeed = () => (Math.random() * 0x7fffffff) | 0;
@@ -58,6 +60,9 @@ const monster = new Monster(scene, chunks, worldMat.uniforms);
 monster.enabled = params.get('monster') !== '0';
 const voice = new MonsterVoice(audio);
 const lamp = new Lamp();   // the light on the camcorder
+// what happens now and then (happenings.js), and when each kind last did, on whichever tape
+const lately = (() => { try { return JSON.parse(localStorage.getItem('liminal-fable-lately')) || {}; } catch (e) { return {}; } })();
+const happenings = new Happenings(lately);
 
 // Modes are boot, menu (paused), play, caught (last scream), dead and ending.
 const state = {
@@ -224,7 +229,7 @@ async function loadLevel(level, view = null, tape = null, way = null) {
   chunks.holdSeed = logic.seed;   // (the holds on a wall are where the mesher put them: holds.js)
   exitCache.clear();
   audio.setLevel(level);
-  voice.hush(); monster.reset(level); player.boost = 1; lamp.reset();
+  voice.hush(); monster.reset(level); player.boost = 1; lamp.reset(); happenings.reset(SEED, level);
   player.spawn(start);
   // (a start inside somewhere faces its way out; and whoever comes on foot, or out of a slide, comes out of the dark facing the room, not the wall)
   if (view) { if (!start.face && (start.falling || !way)) player.yaw = view.yaw; player.pitch = view.pitch; }
@@ -306,7 +311,7 @@ function updateWhite(dt, e) {
 // (as in the world shader), and the white of the baths' way out is not.
 function updateLamp(dt, playing) {
   if (playing) {
-    let level = brightness(chunks, player.x, player.y, player.z, player.yaw);
+    let level = brightness(chunks, player.x, player.y, player.z, player.yaw, (x, y, z) => happenings.power(x, y, z));
     if (level !== null && player.under) level *= Math.exp(-.2*Math.max(0, player.waterLevel - player.eyeY() - 2.5));
     if (level !== null) level *= 1 - ballpit.dark;   // (it is dark under balls)
     if (white.milk > .05) level = 1;
@@ -336,6 +341,21 @@ function updateFlicker(dt) {
   } else if (flick.next <= 0) { flick.burst = 0.12 + Math.random() * 0.9; flick.next = flick.burst + 0.3 + Math.random() * 3.2; if (flick.v < 0.5) flick.v = 1; }
 }
 
+// what happens now and then: the light it takes away goes to the shaders, what is heard of it to audio.js
+const clear = (x, y, z) => monster.clear(camera.position.x, camera.position.y, camera.position.z, x, y, z);
+function updateHappenings(dt, exitDist, quiet) {
+  const h = happenings, was = h.name, p = player;
+  h.update(dt, {
+    chunks, p, eye: camera.position, yaw: p.yaw, clear, toys: state.level === 5 ? toys : null, water, exitDist, music: sense.music, hum: sense.lightAmt,
+    chase: monster.chasing || monster.state === 'spot' || monster.panic > .05, free: monster.state === 'none',
+    calm: !quiet && p.grounded && !p.swimming && !p.climber.on && !p.pit.under && !p.slide.on && !p.opening,
+  });
+  if (h.name !== was && h.on) { try { localStorage.setItem('liminal-fable-lately', JSON.stringify(h.memory)); } catch (e) { /* private window */ } }
+  for (const ev of h.events) { const r = rel(ev.x, ev.z); audio.rooms.event(ev, Math.hypot(r.d, ev.y - camera.position.y), r.front, clear(ev.x, ev.y, ev.z)); }
+}
+// a sound with a place, as audio.js wants it: how far, how far off the lens, and whether there is a wall between
+const placed = (q, open = q.open) => { const r = rel(q.x, q.z); return { ...q, d: Math.hypot(r.d, q.y - camera.position.y), front: r.front, open }; };
+
 // what the player's surroundings sound like (cheap, a few times per second)
 function updateSense() {
   let amt = 0, fn = 0;
@@ -346,7 +366,7 @@ function updateSense() {
     for (let k = 0; k < L.length; k += 4) {
       const d = Math.hypot(L[k] - player.x, L[k + 2] - player.z, (L[k + 1] - player.y - 1.6) * 0.5);
       if (L[k + 3]) fn = Math.max(fn, Math.max(0, 1 - d / 14));
-      else { const a = Math.max(0, 1 - d / 9); amt += a * a; }
+      else { const a = Math.max(0, 1 - d / 9); amt += a * a * happenings.power(L[k], L[k + 1], L[k + 2]); }
     }
   }
   // water falling into water: the loudest there is about, how loud, and where
@@ -378,6 +398,9 @@ function updateSense() {
   sense.waterNear = tot ? Math.min(1, (wet / tot) * 2.2) : 0;
   sense.music = tot ? Math.min(1, (mus / tot) * 1.6) : 0;
   sense.roomH = Math.min(12, player.roomH);
+  // (an atrium's floor is not one it plays over, but it is all speakers up there)
+  sense.rooms = listen(chunks, player, state.level, (...a) => monster.clear(...a));
+  if (sense.rooms.atrium) sense.music = Math.max(sense.music, .72*sense.rooms.atrium.v);
 }
 
 // what each level's floor layers sound like underfoot (anything not listed is hard)
@@ -613,11 +636,14 @@ function frame(now) {
   camera.updateMatrixWorld();
   updateLamp(dt, playing);
 
+  if (playing && logic && !(dev && dev.noclip)) updateHappenings(dt, ex.d, state.switching || state.arriving || state.fade > .3 || extraFade > 0 || player.frozen);
+  CIRCUIT.uOutBox.value.set(...happenings.out.box); CIRCUIT.uOutRun.value.set(...happenings.out.run); CIRCUIT.uOutAir.value.set(...happenings.out.air);
+
   // the thing: it is not there while a level is changing, and does not turn up beside the way out
   if (playing && logic && !(dev && dev.noclip)) {   // (it waits while a debugger flies about)
     const quiet = state.switching || state.arriving || state.fade > 0.3 || extraFade > 0 || player.frozen;
     // (it can only be seen as far as you can see: not far, under water)
-    monster.update(dt, { player, camera, quiet, noSpawn: ex.d < 30, fogDen: Math.max(LOOK[state.level].fogDen, worldMat.uniforms.uFogDen.value) });
+    monster.update(dt, { player, camera, quiet, noSpawn: ex.d < 30 || happenings.hold, fogDen: Math.max(LOOK[state.level].fogDen, worldMat.uniforms.uFogDen.value) });
     monsterEvents();
     if (!monster.chasing && state.loose && state.mode === 'play') {
       // the chase is over, and the mouse is still free: the pause that was refused happens now
@@ -694,6 +720,9 @@ function frame(now) {
       exitDist: Math.max(0, ex.d - depth * 0.5),
       exitFront: source.front,
       lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear, pour: sense.pour ? { v: sense.pour.v, h: sense.pour.h, d: sense.pour.d, front: rel(sense.pour.x, sense.pour.z).front } : null, music: sense.music,
+      rooms: sense.rooms && Object.fromEntries(Object.entries(sense.rooms).map(([k, q]) => [k, placed(q)])),
+      what: happenings.sound && placed(happenings.sound, clear(happenings.sound.x, happenings.sound.y, happenings.sound.z)),
+      hush: happenings.hush, pa: happenings.pa, held: !!happenings.on,
       under, swim: player.swimming, buried: ballpit.dark, slide: player.slide.on ? player.slide.v : 0, tube: player.slide.tube, brake: player.slide.braking, wade: player.pit.depth > .1 ? player.pit.depth * player.speed : 0, fall: player.grounded || player.slide.on ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
     });
   }
@@ -767,7 +796,7 @@ function tp(x, z, yaw, pitch = 0, y = player.y) {
 }
 if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, post, state, nextLevel, prevLevel, loadLevel, tp, seed: () => SEED });
 window.__game = {
-  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, canvas, osd, lamp, ahead,
+  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, canvas, osd, lamp, ahead, happenings,
   get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,
   // put the thing `dist` metres ahead of (or behind) the player; it still has to be looked at
   summon: (dist, behind) => monster.summon({ player, camera }, dist, behind),

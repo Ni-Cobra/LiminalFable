@@ -63,7 +63,19 @@ float dark(vec3 p, bool feet){
   if (feet) for (int i = 0; i < ${NFEET}; i++) k = max(k, (1.0 - smoothstep(0.2, 1.7, length(p - uFeet[i]))) * 0.85);
   return 1.0 - uDark.w * k;
 }
+// what is left of the baked light where a circuit has gone for a moment (happenings.js; the same sum as power() there):
+// in the box (x0, z0, x1, z1), soft at its edges, and between two places along a line, which is how a row goes at a time
+uniform vec4 uOutBox, uOutRun, uOutAir;
+float power(vec3 p){
+  if (uOutAir.w <= 0.0 || p.y < uOutAir.x || p.y > uOutAir.y) return 1.0;
+  vec2 d = max(uOutBox.xy - p.xz, p.xz - uOutBox.zw);
+  float t = dot(p.xz, uOutRun.xy);
+  return 1.0 - uOutAir.w * (1.0 - smoothstep(0.0, uOutAir.z, max(d.x, d.y)))
+    * smoothstep(uOutRun.z - 1.6, uOutRun.z + 1.6, t) * (1.0 - smoothstep(uOutRun.w - 1.6, uOutRun.w + 1.6, t));
+}
 `;
+// (one set of them, for every material there is. uOutAir: from and to what height, how soft the edges, how dark)
+export const CIRCUIT = { uOutBox: { value: new THREE.Vector4() }, uOutRun: { value: new THREE.Vector4(1, 0, -1e5, 1e5) }, uOutAir: { value: new THREE.Vector4() } };
 
 // The way out of the baths: the bottom of its pool is pure light. Up to two pools at a time (xz of
 // the centre, the floor, the half width; w = 0: none) and how deep they are; the shaft walls go
@@ -182,7 +194,7 @@ export function makeWorldMaterial() {
       // the thing: the light dies around its body (xyz, w: how much) and under each of its feet
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
       uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
-      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(), ...waveUniforms(), ...lampUniforms(),
+      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(), ...waveUniforms(), ...lampUniforms(), ...CIRCUIT,
     },
     vertexShader: /* glsl */ `
       attribute vec4 aLight; attribute vec4 aInfo;
@@ -297,7 +309,7 @@ export function makeWorldMaterial() {
         }
         float wallish = face ? 0. : step(0.5, axis);
         if (wallish > 0.5 && uBase > 0.5 && li != 8 && vInfo.y < 0.1) alb = uBaseCol * (0.8 + 0.4 * g);
-        vec3 light = vLight.rgb + uFlickCol * vLight.a * uFlick;
+        vec3 light = (vLight.rgb + uFlickCol * vLight.a * uFlick) * power(vW);
         if (uPanic.x > 0.0) {   // something is after you: whole stretches of the lighting drop out and come back
           float cut = smoothstep(uPanic.w - 0.06, uPanic.w + 0.06, vn(vW.xz * 0.05 + uPanic.yz));
           light *= mix(1.0, mix(0.22, 1.0, cut), uPanic.x);
@@ -377,7 +389,7 @@ export function makeWaterMaterial() {
       uWaterTint: { value: new THREE.Vector3() },
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
       uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
-      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(), ...waveUniforms(), ...lampUniforms(),
+      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(), ...waveUniforms(), ...lampUniforms(), ...CIRCUIT,
     },
     vertexShader: /* glsl */ `
       attribute vec3 aLight;
@@ -419,7 +431,7 @@ export function makeWaterMaterial() {
         vec3 n = normalize(vec3(-slope.x,1.,-slope.y));
         float ndv = min(1., abs(dot(n, V)));
         float fres = 0.04 + 0.96 * pow(1.0 - ndv, 4.0);
-        vec3 lit = vLight;
+        vec3 lit = vLight * power(vW);
         lit += .6 * lamp(vW, n);
         if (uDark.w > 0.0) lit *= dark(vW, false);
         float lum = dot(lit, vec3(0.3, 0.5, 0.2));
@@ -548,7 +560,7 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
         float dist = length(V);
         V /= max(.001, dist);
         vec3 N = normalize(vN) * (gl_FrontFacing ? 1. : -1.);
-        vec3 light = vLight.rgb + uFlickCol * vLight.a * uFlick;
+        vec3 light = (vLight.rgb + uFlickCol * vLight.a * uFlick) * power(vW);
         if (uPanic.x > 0.) light *= mix(1.,mix(.22,1.,smoothstep(uPanic.w-.06,uPanic.w+.06,vn(vW.xz*.05+uPanic.yz))),uPanic.x);
         if(uDark.w > 0.) light *= dark(vW, true);
         float mat = floor(vFinish.w + .5);

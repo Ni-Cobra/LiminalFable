@@ -34,4 +34,6 @@ Checklists for a new archetype, level or surface. Part of the agent docs; start 
 - **Hold**: a kind in `holds.js` (`SHAPE`, a case in `shapePoint`, `KINDS`).
 - **Surface**: paint a free layer in `textures.js` (up to `NL` = 24), set its scale in
   `UV_SCALE`, and map it to a footstep kind in `SURFACE` if it should not sound `hard`.
-
+- **Room with a sound of its own**: a voice in `VOICES` (roomtone.js) with its `LEVEL` and `SEND`, and where it is in `listen` (places.js); a piece of furniture that marks the spot goes in `PIECES` and `KIND`.
+- **Happening**: a method of `Happenings` of that name and the name in `KINDS`. It gets `env`, returns null if there is no place for it here, or else a function called every frame
+  that returns true when it is over. It may use the light (`this.out`), one sound that goes on (`this.sound`, a voice with a `REACH`) and `this.say` (a case in `RoomTone.event`). Read its rules in [levels.md](levels.md) first.

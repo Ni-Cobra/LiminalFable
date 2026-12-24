@@ -7,6 +7,8 @@ import { buildChunk } from '../src/chunkgen.js';
 import { Lamp, LAMP, brightness } from '../src/lamp.js';
 import { SENSITIVITY } from '../src/aim.js';
 import { NOWATER } from '../src/genlib.js';
+import { Happenings, HAPPEN, KINDS } from '../src/happenings.js';
+import { KIND, PLACE_FLOATS } from '../src/places.js';
 import './lib/three-loader.mjs';
 
 const at = (f, c = 3) => ({ F: [f], C: [c], wat: [NOWATER], fm: [0] });
@@ -146,3 +148,31 @@ console.log('OK: the camcorder\'s lamp, and the light it goes by');
   assert.ok(!swipe(780, 58).has('next'), 'nothing after the last level');
 }
 console.log('OK: the fast-forward mark');
+
+// What happens now and then: never with the creature about, near a way out or in a chase; it is kept away meanwhile; the
+// light is given back; and no kind comes twice. A hall 60 m long with a lamp every 4 m, a telephone behind its wall.
+{
+  const lights = Float32Array.from(Array.from({ length: 15 }, (_, k) => [2, 2.8, -4*k, 0]).flat());
+  const places = Float32Array.from([KIND.phone, 14, .8, -6, 0]), chunk = { lights, places, zone: { arch: 'maze' } };
+  const chunks = { ci: 0, get: (i, j) => (i === 0 && j === 0 ? chunk : null), cell: () => floor };
+  const env = { chunks, p: { x: 2, y: 0, z: 0, speed: 1 }, eye: { x: 2, y: 1.6, z: 0 }, yaw: 0, clear: (x) => x < 10, exitDist: 100, music: 0, hum: 1, calm: true, free: true, chase: false };
+  const h = new Happenings({}, () => 0), run = (secs, o, each = () => {}) => { for (let t = 0; t < secs; t += .05) { h.update(.05, { ...env, ...o }); each(); } };
+  for (const o of [{ free: false }, { exitDist: 30 }, { calm: false }]) { h.reset(3, 0); run(600, o, () => assert.ok(!h.on, 'nothing happens: ' + Object.keys(o))); }
+  h.reset(3, 0); h.next = 0;
+  let held = 0; run(200, { calm: false }, () => { held += h.hold ? .05 : 0; });
+  assert.ok(held < 2.2*HAPPEN.wait, `the creature is not kept away for ever (${held.toFixed(0)} s of 200)`);
+  h.reset(3, 0); h.force('row');
+  let least = 1; run(3, {}, () => { least = Math.min(least, h.power(2, 1, -30)); if (h.on) assert.ok(h.hold); });
+  assert.equal(h.name, 'row');
+  run(12, {}, () => { least = Math.min(least, h.power(2, 1, -30)); });
+  assert.ok(least < .05, 'the hall goes dark'); assert.equal(h.power(20, 1, -30), 1, 'and only that hall');
+  run(1, { chase: true }); assert.ok(!h.on && !h.hold && h.power(2, 1, -30) === 1, 'a chase ends it at once');
+  const seen = [], g = new Happenings({}, () => 0); g.reset(5, 0);
+  let was = null; for (let t = 0; t < 3600; t += .05) { g.update(.05, env); if (g.on && !was) seen.push(g.name); if (g.on) assert.ok(g.hold); was = g.on; }
+  assert.ok(seen.length >= 3 && new Set(seen).size === seen.length, `no kind twice (${seen})`);
+  // and there is something of each sort to make a sound
+  const count = {}; for (const [level, blocks] of [[0, 5], [1, 5], [2, 4]]) { const w = new World(level, 7); for (let j = 0; j < blocks; j++) for (let i = 0; i < blocks; i++) { const a = buildChunk(w, i, j).places; for (let k = 0; k < a.length; k += PLACE_FLOATS) count[a[k]] = (count[a[k]] || 0) + 1; } }
+  for (const k of ['phone', 'shower', 'door']) assert.ok(count[KIND[k]], 'there is a ' + k);
+  for (const k of KINDS.flat()) assert.equal(typeof h[k], 'function', k);
+}
+console.log('OK: what happens now and then');

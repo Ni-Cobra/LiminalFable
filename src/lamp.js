@@ -12,14 +12,15 @@ export const LAMP = {
 };
 
 // how bright it is about (x, z) and a few metres along yaw, as far as the first wall (null: not loaded)
-export function brightness(chunks, x, y, z, yaw) {
+// power(x, y, z): what is left of that light where a circuit has gone for a moment (happenings.js)
+export function brightness(chunks, x, y, z, yaw, power = null) {
   const at = (px, pz) => {
     const c = chunks.cell(Math.floor(px/CELL), Math.floor(pz/CELL), y);
     if (!c || !c.lit) return null;
     const i = chunks.ci;
     if (c.F[i] > 5000) return null;
     const k = storeyAt(c, i, y, .4);
-    return (k ? c.decks[k - 1] : c).lit[i]/255;
+    return (k ? c.decks[k - 1] : c).lit[i]/255*(power ? power(px, y + 1, pz) : 1);
   };
   let here = 0, n = 0;
   for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {

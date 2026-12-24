@@ -78,6 +78,19 @@ export class Toys {
     }
     if (this.spilt.length > SPILT) this.spilt.splice(0, this.spilt.length - SPILT);
   }
+  // one ball on the floor at (x, y, z), rolling (happenings.js)
+  release(x, y, z, vx, vz) {
+    const c = this.chunks.cell(Math.floor(x/CELL), Math.floor(z/CELL), y);
+    this.spilt.push({ x, y: y + RB, z, vx, vy: 0, vz, kind: 0, colour: Math.floor(Math.random()*8), dx: 0, dz: 0, awake: true, seed: Math.random(), mix: c?.zone.mix || 0, light: null, spilt: true });
+  }
+  // balloons that somebody has just brushed past, or so you would think: k says how much they still move
+  sway(list, dt, way, t, k) {
+    for (const b of list) {
+      const a = 1.5*k*Math.sin(1.7*t + 5*b.seed)*dt;
+      b.vx += a*Math.sin(way); b.vz += a*Math.cos(way); b.vy -= .5*k*dt*Math.max(0, Math.sin(1.1*t + 9*b.seed));
+      b.awake = true;
+    }
+  }
   update(dt, p) {
     this.events.length = 0;
     if (this.run !== this.chunks.run) { this.run = this.chunks.run; this.clear(); }

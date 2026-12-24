@@ -277,6 +277,14 @@ export class Water {
     this.spray.geometry.instanceCount = n;
     if (n) aDrop.needsUpdate = aMotion.needsUpdate = true;
   }
+  // a drop falling into still water in front of `p`, who is not in it (happenings.js)
+  drop(x, z, level, p) {
+    const w = this.waves;
+    w.centre(p.x, p.z, level);
+    w.disturb(x, z, .34, .08, .25);
+    this.scatter({ vx: 0, vz: 0 }, x, level, z, .12, false, 5);
+    this.remaining = 5;
+  }
   // The hand catches water out in front, sweeps wide under load, then
   // sheds a fan of spray as it leaves the water beside the hip.
   stroke(p) {

@@ -362,7 +362,7 @@ The camcorder has a small light on top. It switches itself: on after 0.7 s somew
 `LAMP.on`, off after 1.6 s of more than `LAMP.off`, with a click of its relay (`audio.lamp`). It goes
 by the baked light of the cells within a metre of the operator and up to 5 m ahead (`brightness`),
 not by the picture, which the lamp itself lights. Deep water counts as dark, the white of the
-baths' way out as light. About a third of each level is dark enough (see the power cuts in
+baths' way out as light, and where a happening has put the lights out (`Happenings.power`) it is as dark as it looks. About a third of each level is dark enough (see the power cuts in
 [world-model.md](world-model.md)).
 
 The beam sits 7 cm over the lens and points where it does, so its shadows would hide behind what

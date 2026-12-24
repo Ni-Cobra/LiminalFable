@@ -6,7 +6,8 @@
 // A cell has one open interval [F, C] and, on some levels, more above it (`decks`, genlib.js).
 import { B, CELL, LAYER, DOOR_H, NOWATER } from './genlib.js';
 
-import { fitOut, panelInset } from './details.js';
+import { fitOut, panelInset, INSTANCE_FLOATS } from './details.js';
+import { placesOf } from './places.js';
 import { meshSlides } from './slidemesh.js';
 import { hash } from './rng.js';
 
@@ -540,12 +541,12 @@ export function buildChunk(world, bi, bj) {
     wpos: wpos.done(), wlight: wlig.done(), windex: widx.done(),
     ...spaces[0], wat: crop(wat), decks: top ? spaces.slice(1) : null, lights: lg,
     bal: bal ? crop(bal) : null, bpos: bpos.done(), blight: blig.done(), bindex: bidx.done(), bcell,
-    falls: Float32Array.from(falls), toys: Float32Array.from(toys), slides: home.slides.filter((s) => inBlock(s.pts[0], s.pts[2])),
+    falls: Float32Array.from(falls), places: placesOf(reg, bi, bj, boxes, INSTANCE_FLOATS), toys: Float32Array.from(toys), slides: home.slides.filter((s) => inBlock(s.pts[0], s.pts[2])),
     yMin: Math.max(yMin, -200), yMax,
     zone: { arch: zd.arch, H: world.getData(zd).H, base: zd.base, big: zd.bw * zd.bh, flood: zd.flood, mix: zd.mix || 0 },
   };
   out.transfer = [holds.buffer, balls.buffer, leaves.buffer, glass.buffer, out.direction.buffer, boxes.buffer, rods.buffer, out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, out.wat.buffer, lg.buffer];
-  out.transfer.push(out.bpos.buffer, out.blight.buffer, out.bindex.buffer, out.toys.buffer, out.falls.buffer);
+  out.transfer.push(out.bpos.buffer, out.blight.buffer, out.bindex.buffer, out.toys.buffer, out.falls.buffer, out.places.buffer);
   if (bal) out.transfer.push(out.bal.buffer, bcell.buffer);
   for (const d of spaces) for (const a of Object.values(d)) if (a) out.transfer.push(a.buffer);
   return out;

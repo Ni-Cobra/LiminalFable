@@ -1,0 +1,212 @@
+// The sound of particular places, and of what now and then happens in them. audio.js has what is all round you on a
+// level; this has what is somewhere: the projector at the back of a cinema, the compressors behind the menus, the
+// draught in a stairwell, the gym on the other side of a wall (which of them are near: places.js), and the telephone, the
+// shower, the lights of a hall going out (happenings.js). All of it goes through a Mic of its own, so it is found by
+// turning the camera; behind a wall it is dull and small.
+import { Mic } from './recording.js';
+
+const R = (a, b) => a + (b - a) * Math.random();
+const TAU = 2 * Math.PI;
+
+// A second or two of something that goes round and round, written out sample by sample: `hits` [at (s), gain, [[Hz, decay (s), level] ...]].
+// What still rings at the end goes on at the beginning, so it never clicks.
+export function wheel(rate, seconds, hits) {
+  const n = Math.round(rate * seconds), out = new Float32Array(n);
+  for (const [at, gain, modes] of hits) for (const [hz, decay, level] of modes) {
+    const from = Math.floor(at * rate), len = Math.floor(6 * decay * rate), w = TAU * hz / rate, k = Math.exp(-1 / (decay * rate)), rise = .0006 * rate;
+    for (let i = 0, a = gain * level; i < len; i++, a *= k) out[(from + i) % n] += a * Math.sin(w * i) * Math.min(1, i / rise);
+  }
+  return out;
+}
+
+// a: the GameAudio; to: where it all goes; keep(h): keeps what has to be stopped. Each returns { tick(dt, s) } or nothing
+export const VOICES = {
+  // ---- rooms
+  // film that is not there going through a gate twenty-four times a second, a fan, and the lamp house humming
+  projector(a, to, keep) {
+    const hits = [];
+    for (let k = 0; k < 48; k++) { const g = (k % 4 ? .7 : 1) * R(.75, 1.1); hits.push([k / 24, g, [[1730, .0035, 1], [2950, .002, .7], [640, .006, .8]]], [k / 24 + .017, g * .5, [[1240, .003, 1], [410, .007, .7]]]); }
+    keep(a.wheelLoop(wheel(24000, 2, hits), 24000, .1, to));
+    keep(a.loop(a.brown, 'lowpass', 620, .5, .5, to));
+    keep(a.loop(a.white, 'bandpass', 2600, .6, .012, to));
+    keep(a.osc('triangle', 119, .05, to)); keep(a.osc('sine', 238.4, .014, to));
+  },
+  // the cold cupboards behind the counters: two compressors, and a tray on top of one of them. Each goes off by itself, with a shudder, and comes on again
+  cooler(a, to, keep) {
+    const ctx = a.ctx, both = [[49.3, 1], [58.1, .7]].map(([f, k]) => {
+      const g = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 330; g.gain.value = k; lp.connect(g); g.connect(to);
+      keep(a.osc('sawtooth', f, .2, lp)); keep(a.osc('sawtooth', f * 2.007, .13, lp)); keep(a.osc('triangle', f * 5.02, .06, lp));
+      return { g, k, on: true, t: R(12, 45) };
+    });
+    const tray = []; for (let k = 0; k < 37; k++) tray.push([k / 24.65, R(.1, 1) ** 2, [[2210 + 300 * (k % 3), .009, 1], [3480, .005, .5]]]);
+    keep(a.wheelLoop(wheel(24000, 37 / 24.65, tray), 24000, .022, both[0].g));
+    keep(a.loop(a.brown, 'bandpass', 420, .5, .35, to));
+    return { tick(dt, s) { for (const c of both) if ((c.t -= dt) <= 0) {
+      c.on = !c.on; c.t = c.on ? R(25, 60) : R(8, 22);
+      c.g.gain.setTargetAtTime(c.on ? c.k : 0, ctx.currentTime, c.on ? .25 : .09);
+      a.tone({ dest: s.out, f: c.on ? 60 : 74, f2: 34, a: .008, d: .4, peak: .3 }); a.burst({ dest: s.out, type: 'bandpass', f: 900, q: 1.4, a: .003, d: .09, peak: .08, delay: .03 });
+    } } };
+  },
+  // wind under a steel shutter that has never been up, and the slats of it moving
+  dock(a, to, keep) {
+    const w = keep(a.loop(a.white, 'bandpass', 230, 7, .5, to)); keep(a.osc('sine', .071, 70, w.filter.frequency)); keep(a.osc('sine', .193, .22, w.gain.gain));
+    const v = keep(a.loop(a.white, 'bandpass', 470, 12, .2, to)); keep(a.osc('sine', .113, 60, v.filter.frequency)); keep(a.osc('sine', .137, .14, v.gain.gain));
+    keep(a.loop(a.brown, 'lowpass', 130, .5, .8, to));
+    let t = R(2, 7);
+    return { tick(dt, s) { if ((t -= dt) <= 0) { t = R(4, 15); for (let k = 0, n = 3 + Math.floor(R(0, 6)), at = 0; k < n; k++, at += R(.05, .13)) a.burst({ dest: s.out, type: 'bandpass', f: R(700, 1500), q: 3, a: .002, d: .07, peak: R(.03, .12) * (1 - k / (n + 1)), delay: at }); } } };
+  },
+  // twenty metres of air with galleries round it, and up there a cord tapping on the pole of a banner
+  atrium(a, to, keep) {
+    keep(a.loop(a.brown, 'bandpass', 170, .5, .55, to));
+    const w = keep(a.loop(a.white, 'bandpass', 780, .8, .016, to)); keep(a.osc('sine', .057, 260, w.filter.frequency));
+    let t = R(3, 9);
+    return { tick(dt, s) { if ((t -= dt) <= 0) { t = R(6, 22); for (let k = 0, n = 2 + Math.floor(R(0, 4)), at = 0; k < n; k++, at += R(.34, .7)) for (const [f, l] of [[1390, 1], [3630, .4]]) a.tone({ dest: s.out, f: f * R(.99, 1.01), a: .002, d: .5, peak: .028 * l * R(.5, 1), delay: at }); } } };
+  },
+  // a stairwell between two pieces of the building that are not at the same height: the air goes up it
+  shaft(a, to, keep) {
+    const h = keep(a.loop(a.white, 'bandpass', 148, 9, .75, to)); keep(a.osc('sine', .067, 26, h.filter.frequency)); keep(a.osc('sine', .109, .32, h.gain.gain));
+    const q = keep(a.loop(a.white, 'bandpass', 372, 11, .4, to)); keep(a.osc('sine', .083, 40, q.filter.frequency)); keep(a.osc('sine', .149, .26, q.gain.gain));
+    keep(a.loop(a.brown, 'lowpass', 85, .5, .3, to));
+  },
+  // the climbing gym: more air than a building should have in it, and a great many panels on a frame
+  gym(a, to, keep) {
+    keep(a.loop(a.brown, 'lowpass', 190, .4, .8, to));
+    const w = keep(a.loop(a.white, 'bandpass', 430, .7, .1, to)); keep(a.osc('sine', .049, 150, w.filter.frequency));
+    keep(a.osc('triangle', 36.4, .1, to));
+    let t = R(2, 8);
+    return { tick(dt, s) { if ((t -= dt) <= 0) {
+      t = R(5, 19);
+      const f = R(88, 150), dest = s.out;
+      if (Math.random() < .6) { a.tone({ dest, f, f2: f * .75, a: .004, d: .3, peak: .3 }); a.burst({ dest, brown: true, type: 'bandpass', f: 310, q: 1.2, a: .004, d: .16, peak: .4 }); }
+      else { a.tone({ dest, type: 'triangle', f: R(210, 330), f2: R(240, 380), a: .3, d: .7, peak: .035, lp: 900 }); a.burst({ dest, type: 'bandpass', f: 520, f2: 760, q: 5, a: .25, d: .6, peak: .1 }); }
+    } } };
+  },
+  // ---- what happens
+  // two gongs and a clapper, on a desk
+  bell(a, to, keep) {
+    const hits = [], gong = (f) => [[f, .16, 1], [f * 2.41, .09, .5], [f * 3.86, .04, .3], [f * .52, .05, .25]];
+    for (let k = 0; k < 20; k++) hits.push([k / 20, R(.8, 1), gong(k & 1 ? 1236 : 1058)]);
+    keep(a.wheelLoop(wheel(24000, 1, hits), 24000, .1, to));
+    keep(a.loop(a.brown, 'bandpass', 300, 1, .06, to));
+  },
+  shower(a, to, keep) {
+    const g = keep(a.loop(a.white, 'bandpass', 2400, .35, .3, to)); keep(a.osc('sine', .37, .03, g.gain.gain));
+    keep(a.loop(a.white, 'bandpass', 640, .8, .11, to)); keep(a.loop(a.brown, 'bandpass', 170, .8, .4, to));
+    keep(a.osc('sine', 412, .006, to));   // (the pipe sings)
+  },
+  treadmill(a, to, keep) {
+    const lp = a.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520; lp.connect(to);
+    const all = [keep(a.osc('sawtooth', 93, .13, lp)), keep(a.osc('sawtooth', 187.4, .06, lp)), keep(a.osc('triangle', 611, .025, lp))], f = [93, 187.4, 611];
+    const belt = keep(a.wheelLoop(wheel(24000, 1.31, [[.1, 1, [[128, .03, 1], [340, .014, .8], [980, .005, .5]]], [.74, .3, [[210, .02, 1], [1300, .004, .5]]]]), 24000, .34, to));
+    const rub = keep(a.loop(a.white, 'bandpass', 860, .7, .05, to));
+    return { tick(dt, s) { const now = a.ctx.currentTime, v = .12 + .88 * (s.speed ?? 1); all.forEach((o, i) => o.src.frequency.setTargetAtTime(f[i] * v, now, .1)); belt.src.playbackRate.setTargetAtTime(v, now, .1); rub.filter.frequency.setTargetAtTime(300 + 560 * v, now, .1); } };
+  },
+  ballast(a, to, keep) {
+    const bz = a.ctx.createBiquadFilter(); bz.type = 'bandpass'; bz.frequency.value = 1900; bz.Q.value = 2; bz.connect(to);
+    keep(a.osc('square', 120, .5, bz)); keep(a.osc('sawtooth', 120.3, .06, to));
+  },
+};
+// how loud each is with the camera on it: right beside it, for a room; happenings fall off with distance (`reach`, m)
+export const LEVEL = { projector: .4, cooler: .42, dock: .75, atrium: .42, shaft: 1.7, gym: .6, bell: .62, shower: .34, treadmill: 1.3, ballast: .14 };
+const REACH = { bell: 12, shower: 8, treadmill: 9, ballast: 3 };
+const SEND = { projector: .3, cooler: .3, dock: .6, atrium: .9, shaft: .8, gym: 1, bell: .55, shower: .8, treadmill: .6, ballast: .2 };
+
+const LOUD = { cut: 2.4, strike: 4, tick: 6, lift: 1.3, valve: 1.5, spring: 2.4, tock: 2.4, plip: 1 };
+
+export class RoomTone {
+  constructor(audio) { this.a = audio; this.on = {}; this.hushed = false; }
+  // (audio.js has stopped everything that was kept: a level has ended)
+  clear() { this.on = {}; }
+  voice(kind) {
+    const { a } = this, ctx = a.ctx, A = a.amb, s = { srcs: [], quiet: 0 };
+    s.out = ctx.createGain(); s.gain = ctx.createGain(); s.gain.gain.value = 0;
+    s.wall = ctx.createBiquadFilter(); s.wall.type = 'lowpass'; s.wall.frequency.value = 900; s.wall.Q.value = .4;
+    s.mic = new Mic(ctx);
+    s.out.connect(s.gain).connect(s.wall).connect(s.mic.input);
+    s.mic.output.connect(A.bed);
+    s.far = ctx.createGain(); s.far.gain.value = SEND[kind]; s.mic.output.connect(s.far); s.far.connect(A.bedSend);
+    s.does = VOICES[kind](a, s.out, (h) => { s.srcs.push(h.src); A.srcs.push(h.src); return h; });
+    return (this.on[kind] = s);
+  }
+  drop(kind) {
+    const s = this.on[kind], { srcs } = this.a.amb;
+    for (const q of s.srcs) { try { q.stop(); } catch (e) { /* already stopped */ } const i = srcs.indexOf(q); if (i >= 0) srcs.splice(i, 1); }
+    s.mic.output.disconnect(); s.far.disconnect();
+    delete this.on[kind];
+  }
+  // rooms: { kind: { v, d, front, open } }; what: the one thing happening that goes on ({ kind, v, d, front, open, speed }), or null
+  update(dt, rooms, what) {
+    const now = this.a.ctx.currentTime;
+    // (`dull`: where the top goes behind a wall. A telephone gets through one better than a room does)
+    const play = (kind, q, v, tc, dull) => {
+      const s = this.on[kind] || (v > .001 ? this.voice(kind) : null);
+      if (!s) return;
+      s.gain.gain.setTargetAtTime(v * LEVEL[kind] * (q.open ? 1 : .5), now, tc);
+      s.wall.frequency.setTargetAtTime(q.open ? 9000 : dull + 900 * Math.max(0, 1 - q.d / 12), now, .3);
+      s.mic.aim(q.front, Math.min(1, q.d / 4), now, .12);
+      s.speed = q.speed; s.wanted = true;
+      s.does?.tick(dt, s);
+    };
+    if (rooms) for (const k in rooms) play(k, rooms[k], rooms[k].v, .4, 850);
+    if (what) play(what.kind, what, what.v / (1 + (what.d / REACH[what.kind]) ** 1.5), what.kind === 'bell' ? (what.v ? .006 : .05) : what.kind === 'ballast' ? .008 : .12, 1700);
+    for (const kind in this.on) {
+      const s = this.on[kind];
+      if (!s.wanted) { s.gain.gain.setTargetAtTime(0, now, .25); if ((s.quiet += dt) > 3) this.drop(kind); } else s.quiet = 0;
+      s.wanted = false;
+    }
+  }
+  // Something that happens once, `d` metres off at `front`
+  event(ev, d, front, open = 1) {
+    const { a } = this;
+    if (!a.ctx || !a.amb || a.dead || a.ended) return;
+    const k = 1 / (1 + d / 7), g = LOUD[ev.type] || 1, o = { dest: a.out({ front, off: Math.min(1, d / 4), dry: (open ? 1 : .4) * k * g, send: .75 * Math.sqrt(k) * g }) };
+    if (ev.type === 'cut') {          // a contactor letting go of a row of tubes, and the tubes
+      a.burst({ ...o, brown: true, f: 700, f2: 160, a: .002, d: .11, peak: .55 });
+      a.tone({ ...o, f: 118, f2: 58, a: .003, d: .2, peak: .16 });
+      a.burst({ ...o, type: 'bandpass', f: 2500, q: 2, a: .001, d: .025, peak: .09, delay: .006 });
+    } else if (ev.type === 'strike') { // and a row of them finding out whether they still can
+      for (const at of [0, .16, .27]) {
+        a.burst({ ...o, type: 'bandpass', f: R(3000, 4300), q: 2.5, a: .001, d: .02, peak: R(.05, .11), delay: at + R(0, .02) });
+        a.tone({ ...o, type: 'triangle', f: R(1900, 2700), a: .001, d: .09, peak: .015, delay: at + .004 });
+      }
+      a.tone({ ...o, type: 'sawtooth', f: 120, a: .02, d: .35, peak: .035, lp: 700, delay: .27 });
+    } else if (ev.type === 'tick') {
+      a.burst({ ...o, type: 'bandpass', f: R(3300, 5500), q: 2, a: .001, d: .025, peak: .12 });
+      a.tone({ ...o, f: R(2200, 2600), a: .001, d: .03, peak: .02 });
+    } else if (ev.type === 'lift') {
+      for (const [f, l, dd] of [[932, 1, 1.5], [1866, .3, .8], [2571, .16, .35]]) a.tone({ ...o, f, a: .002, d: dd, peak: .13 * l });
+      for (const at of [1.1, 5.6]) {   // open; and shut
+        a.burst({ ...o, brown: true, type: 'bandpass', f: 210, f2: 330, q: .8, a: .5, d: 1.1, peak: .5, delay: at });
+        a.burst({ ...o, type: 'bandpass', f: 1500, f2: 1100, q: 2.4, a: .45, d: 1, peak: .028, delay: at });
+        a.tone({ ...o, f: 78, f2: 43, a: .004, d: .3, peak: .3, delay: at + 1.45 });
+      }
+    } else if (ev.type === 'chime') { // out of a ceiling speaker
+      const spk = a.ctx.createBiquadFilter(), hp = a.ctx.createBiquadFilter(); spk.type = 'peaking'; spk.frequency.value = 1500; spk.gain.value = 7; hp.type = 'highpass'; hp.frequency.value = 380;
+      spk.connect(hp).connect(a.out({ front, off: .5, dry: .8, send: 1.1 }));
+      const q = { dest: spk };
+      [783.99, 659.25, 523.25].forEach((f, i) => { a.tone({ ...q, f, a: .008, d: 1.8, peak: .085, delay: .3 + i * .62 }); a.tone({ ...q, f: f * 2.01, a: .006, d: .8, peak: .018, delay: .3 + i * .62 }); });
+      a.burst({ ...q, brown: true, f: 900, a: .002, d: .06, peak: .35, delay: 3.6 });
+      a.held({ ...q, type: 'bandpass', f: 1300, q: .4, peak: .011, delay: 3.62, d: 5.2 });   // a room, somewhere, with the microphone open
+      a.tone({ ...q, f: 100, a: .05, d: 6, peak: .02, delay: 3.62 });
+      a.burst({ ...q, type: 'bandpass', f: 420, f2: 300, q: 3, a: .1, d: .35, peak: .03, delay: 5.9 });   // (a chair)
+      a.burst({ ...q, brown: true, f: 700, a: .002, d: .07, peak: .4, delay: 8.82 });
+    } else if (ev.type === 'valve') {
+      a.tone({ ...o, type: 'triangle', f: 640, f2: 910, a: .05, d: .2, peak: .03, lp: 2400 });
+      a.tone({ ...o, f: 82, f2: 57, a: .004, d: .4, peak: .24, delay: .16 });
+      a.burst({ ...o, type: 'bandpass', f: 480, q: 2, a: .003, d: .09, peak: .12, delay: .17 });
+      for (let i = 0, t = .8; i < (ev.drips || 0); i++, t += .35 + .22 * i) { const f = R(1500, 2300); a.tone({ ...o, f, f2: f * .55, ft: .07, a: .002, d: .1, peak: .05, delay: t }); }
+    } else if (ev.type === 'spring') {
+      const f = ev.odd ? 610 : 545;
+      a.tone({ ...o, type: 'triangle', f, f2: f * 1.12, a: .07, d: .2, peak: .06 * ev.v, lp: 1900 });
+      a.burst({ ...o, type: 'bandpass', f: 1700, f2: 2100, q: 7, a: .06, d: .16, peak: .07 * ev.v });
+      a.tone({ ...o, f: 96, f2: 70, a: .01, d: .16, peak: .12 * ev.v });
+    } else if (ev.type === 'plip') {
+      const f = R(1350, 1700);
+      a.tone({ ...o, f, f2: f * 1.5, ft: .05, a: .002, d: .09, peak: .08 }); a.tone({ ...o, f: f * .6, f2: f * .9, ft: .06, a: .002, d: .07, peak: .04, delay: .035 });
+      a.burst({ ...o, type: 'highpass', f: 3000, a: .001, d: .02, peak: .03 });
+    } else if (ev.type === 'tock') for (const [at, v] of [[0, 1], [.21, .5], [.33, .3]]) {
+      a.tone({ ...o, type: 'triangle', f: R(640, 760), f2: 560, a: .001, d: .06, peak: .09 * v, lp: 2600, delay: at });
+      a.burst({ ...o, type: 'bandpass', f: 2100, q: 1.6, a: .001, d: .014, peak: .1 * v, delay: at });
+    }
+  }
+}

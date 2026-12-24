@@ -22,7 +22,7 @@ node test/nav.test.mjs [radius]                         # nav.js finds a route b
 node test/footage.test.mjs                              # the operator's body, steering, the tape chain, the clock, footsteps
 node test/water.test.mjs                                # takeoff, landing, plunge, buoyancy, climb, wet lens, waves and spray
 node test/climb.test.mjs [n] [seeds] [minutes]          # climbing: made-up shapes, n real walls per seed, minutes of random keys in the gym per seed
-node test/assist.test.mjs                               # finding doors, the camcorder's lamp, the fast-forward mark
+node test/assist.test.mjs                               # finding doors, the camcorder's lamp, the happenings, the fast-forward mark
 node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels] [players]   # simulated encounters (players: only these, e.g. flee; 60 3 flee is a sample to trust, 5 minutes)
 VERBOSE=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 4 0  # ... one line per encounter
 node --import ./test/lib/three-loader.mjs test/bench.mjs [levels] [seeds]      # how long the world takes to come (not a test)
@@ -56,6 +56,8 @@ canvas, osd, lamp, ahead, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), fin
 pause(), restart()`. `summon` puts the creature in front of (or behind) the player; it still has
 to be looked at before it chases.
 
+`happenings.force('row')` (any of `KINDS` in happenings.js) makes that happening take place as soon as there is somewhere for it near the player.
+
 Headless visual checks work with Playwright's Chromium and software GL
 (`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`). It is very slow (a few
 fps), so allow long waits. To look at a far place: set `player.x/z`, wait for chunks to load,
@@ -66,7 +68,9 @@ solid matter between those steps for long — collision will slide it away.
 mouse (even on a blank page) and has taken a WSL machine down. `?debug=1` never requests it;
 keep it that way, and run a memory watchdog around long headless sessions.
 
-Audio cannot be verified headlessly beyond "no errors"; say so rather than claiming it sounds right.
+Audio cannot be verified headlessly beyond "no errors"; say so rather than claiming it sounds right. What can be measured can be: give
+`GameAudio` an `OfflineAudioContext` (put it in the place of `window.AudioContext`), call `update` and `record` from `ctx.suspend(t)` every 50 ms, and look at
+the level at the mic (`audio.heard`), the peak and the octave bands of the result against the same level with nothing in it.
 
 To look at a single model (a piece of furniture in `src/models.js`) or to sketch a new one, use
 Sculta rather than the browser: `.agents/skills/sculta/preview desk 2 1 0.8 out.png` renders it from
