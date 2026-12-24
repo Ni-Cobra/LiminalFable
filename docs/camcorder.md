@@ -20,6 +20,8 @@ The player is someone holding a camcorder, and the picture is what that camcorde
 The sections after this one explain it in depth (the numbers, the order of the passes, where to
 tune what).
 
+- **The body is seen, never shown.** Hands, shoes and a figure in a mirror are drawn where the simulation has put them (`body.js`), and only what the lens
+  happens to look at. Never move the lens, the gaze or a joint of the operator for their sake; if something would look wrong, leave it out.
 - **Input is a wish, never a pose.** Mouse travel moves a gaze target (`aim.js`); movement keys
   ask the legs for a pace and name a way to go (`legs.js`): a second key added or let go while
   moving bends the path round a curve (`curve`, a limited sideways force, more for a sharp turn),
@@ -292,6 +294,35 @@ are busy, so every reach, slip and pull goes straight into the picture. `climb.j
 half a metre) and come up again, slower the further the fall was, the case is thrown down and round, and the legs carry little until it
 is shaken off (`sink`, 0 to 1 at a drop of 15 m, `RECOVER` a second). In the sound: the knees, both hands on the floor and the
 breath knocked out (`audio.land`), after the air tearing at the sleeves on the way down. It never hurts them.
+
+### The body in the picture (`body.js`, `figure.js`)
+
+Now and then the tape shows who is holding it. `Body.update` runs once a frame after the lens is placed, reads the joints and draws on them; nothing in the
+simulation knows about it.
+
+| Where | What the lens sees |
+| --- | --- |
+| Looking down, on foot | Shoes, trousers and the hem of the jacket. The feet are the ones that make the footsteps (`legs.feet`): planted ones do not slide, the toe hangs and the heel lands |
+| On a wall | Hands on the very holds of `climb.js`: hooked over the top by the finger pads, flat on bare wall and on the edge at the top, closed round a rung, open on the way there, hanging when one is shaken out. Below them the toes on theirs |
+| On a slide | Legs stretched out ahead along the trough, heels down, apart when they brake |
+| Hauling out of a pool | The hand that lets go last, put down on the tile beside the camcorder while that lies there (`astray`) |
+| The beginning of a tape | The first hand, coming into the edge of the picture for the case. In a hand by the hip, their shoes |
+| Wading, swimming, in balls | Whatever is above the balls or shows through the water. Nothing with the eyes under balls |
+
+In reflections (layer 1) there is all of them, with the camcorder where the face should be, its red light on, and its lamp when that is lit. The creature has no reflection.
+
+- **Whoever it is this time.** Skin, hair and clothes go by the world's seed (`wardrobe`): plain, and another person on every tape.
+- **The light** is that of the cells they stand in, with the side it comes from guessed from the cells round them; `power`, the blackouts of a chase, the
+  creature's darkness and the lamp act on them as on everything else. In a mirror their own lamp comes back at them (`mirrored`). Clothes stay dark where they were wet for a minute.
+- **Nothing against the glass.** What comes within 20 cm of the lens thins out and is gone at 10 (`uLens`); knees and elbows are held out of its way (`fend`); on a wall an arm always
+  comes in from the edge of the picture, and hanging under an overhang they look past their own body when they look down to where they would land (`uThin`). With both hands on the camcorder the arms are only in reflections.
+- **Continuity.** When what drives a limb changes (floor to wall, off a slide), it takes what it is out by along and loses it over a moment (`Drawn`). A leg or an arm that is
+  too short moves the hip or the shoulder, never the hand or the foot.
+- **The shapes** are worked out once at boot, in four pieces between frames (0.3 to 0.5 s in all). A hand is one skin over fifteen joints; a pose is seven angles (`POSES`), and any two can be mixed.
+
+**Mirrors** (`Reflection.look`): on the end of a clothes rack in the mall, over the low basins of the playground, a wall of them in some weight rooms and single ones in the changing rooms and
+passages of the sports centre. Only one plane is alive at a time, the one that fills most of the picture within 11 m, in sight and in front of you; it costs one more drawing of the
+room at 0.6 of the picture's size, and nothing when there is none. The others are dull glass.
 
 ### What makes the operator vary (`handheld.js`, `legs.js`, `climb.js`)
 
@@ -624,6 +655,8 @@ These use `Math.random`; they never touch the simulation.
 | Drift, holding the shot | `handheld.js` | `loose`, `driftYaw`, `driftPitch`, `hold` |
 | Weight shifts | `handheld.js` | `shiftT`, `weightGoal` |
 | Stride swing | `handheld.js` | `pump`, `swingYaw`, `swingRoll` |
+| What is seen of the body, hand poses, clothes | `body.js`, `figure.js` | `Body.update`, `astray`; `POSES`, `wardrobe` |
+| Mirrors: how many, how far | `details.js`, `reflection.js` | `looking`, `GLASS` |
 | Flinch | `handheld.js` | `flinch` |
 | Autofocus speed and hunting | `tape.js` | `w`, `zeta`, `hunt`, the lock threshold in `METER` |
 | Water on the glass | `lens-water.js`, `post.js` | `emerge`, `step`, `paint`, `wetLens` |

@@ -137,7 +137,7 @@ Two warnings that matter more than anything in the docs:
   `opening.js` how a tape begins,
   `pit.js` the body in balls, `slide.js` the body on a slide,
   `doorway.js` the feet finding a door, `handheld.js` the body holding the camera, `lamp.js` the
-  light on it, `kinematics.js` their joints.
+  light on it, `kinematics.js` their joints; `body.js` what the picture shows of them, `figure.js` / `sculpt.js` the shapes of that.
 - **Balls**: `heap.js` where every one lies and the ones that move, `balls.js` how they are drawn, `ballpit.js` the pit you
   are in, `toys.js` the loose ones and the balloons.
 - **The creature**: `monster.js` (all its numbers in `TUNE`), `voice.js`.

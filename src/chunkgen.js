@@ -200,7 +200,7 @@ export function buildChunk(world, bi, bj) {
     const l = fin[k];
     return [l[0][q], l[1][q], l[2][q], l[3][q], m[u] / weight, m[u + 1] / weight, m[u + 2] / weight, floor];
   };
-  const { boxes, rods, glass, leaves, holds, balls, counts } = fitOut(world, reg, bi, bj, lighting);
+  const { boxes, rods, glass, leaves, holds, balls, panes, counts } = fitOut(world, reg, bi, bj, lighting);
 
   // ---------------- light at a grid vertex, seen from height y: the average of the spaces around
   // the vertex that contain y (so a floor is not lit by the room above or below it). Which of them
@@ -546,7 +546,7 @@ export function buildChunk(world, bi, bj) {
   mine.forEach((l, k) => { lg[k * 4] = l.x * CELL; lg[k * 4 + 1] = l.y; lg[k * 4 + 2] = l.z * CELL; lg[k * 4 + 3] = l.flick ? 1 : 0; });
   const zd = world.zoneAt(bi, bj);
   const out = {
-    bi, bj, boxes, rods, glass, leaves, holds, balls, counts, direction: direction.done(),
+    bi, bj, boxes, rods, glass, leaves, holds, balls, panes, counts, direction: direction.done(),
     pos: pos.done(), light: lig.done(), info: inf.done(),
     // Even with the extra wall strips, most blocks fit in short indices.
     index: nv < 65536 ? new Uint16Array(idx.a.subarray(0, idx.n)) : idx.done(),
@@ -558,7 +558,7 @@ export function buildChunk(world, bi, bj) {
     zone: { arch: zd.arch, H: world.getData(zd).H, base: zd.base, big: zd.bw * zd.bh, flood: zd.flood, mix: zd.mix || 0 },
   };
   out.transfer = [holds.buffer, balls.buffer, leaves.buffer, glass.buffer, out.direction.buffer, boxes.buffer, rods.buffer, out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, out.wat.buffer, lg.buffer];
-  out.transfer.push(out.bpos.buffer, out.blight.buffer, out.bindex.buffer, out.toys.buffer, out.falls.buffer, out.places.buffer);
+  out.transfer.push(out.bpos.buffer, out.blight.buffer, out.bindex.buffer, out.toys.buffer, out.falls.buffer, out.places.buffer, panes.buffer);
   if (bal) out.transfer.push(out.bal.buffer, bcell.buffer);
   for (const d of spaces) for (const a of Object.values(d)) if (a) out.transfer.push(a.buffer);
   return out;

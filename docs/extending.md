@@ -32,6 +32,8 @@ Checklists for a new archetype, level or surface. Part of the agent docs; start 
 - **Escalator**: cells for the steps, with their sides a metre higher; then a piece `cell` on each side cell (draws it as a bare step), `escalator` for every five steps (its deck, pane and handrail; `h` 0.75, `y` 0.75 under the third step, front so that +x is up) and `newel` where it begins. `dim` on a prop scales its light.
 - **Something loose** (a ball, a balloon): `toy` in arch-play.js, a kind in toys.js.
 - **Hold**: a kind in `holds.js` (`SHAPE`, a case in `shapePoint`, `KINDS`).
+- **Mirror**: emit a part with material `GLASS` (12) in front of a frame, in a model (models.js) or in `looking` (details.js); its front is +z. Keep them few: one plane at a time costs
+  another drawing of the room (panes in the same plane share it).
 - **Surface**: paint a free layer in `textures.js` (up to `NL` = 24), set its scale in
   `UV_SCALE`, and map it to a footstep kind in `SURFACE` if it should not sound `hard`.
 - **Room with a sound of its own**: a voice in `VOICES` (roomtone.js) with its `LEVEL` and `SEND`, and where it is in `listen` (places.js); a piece of furniture that marks the spot goes in `PIECES` and `KIND`.

@@ -13,6 +13,7 @@ import { Monster, TUNE } from './monster.js';
 import { MonsterVoice } from './voice.js';
 import { DevTools } from './devtools.js';
 import { LENS } from './handheld.js';
+import { Body } from './body.js';
 import { BallPit } from './ballpit.js';
 import { Toys } from './toys.js';
 import { Osd } from './osd.js';
@@ -55,6 +56,9 @@ post.display.uniforms.tOsd.value = osd.deck.texture;
 const player = new Player(chunks, Math.random()*100);
 post.glass = player.glass;
 const handheld = player.body;
+const body = new Body(scene, chunks, worldMat.uniforms);   // what the picture shows of them
+post.reflection.before = () => { body.shared.uEye.value = 0; body.mirrored(post.reflection.glass, worldMat.uniforms.uLamp.value, worldMat.uniforms.uLampDir.value); };
+post.reflection.after = () => { body.shared.uEye.value = 1; };
 const audio = new GameAudio();
 const monster = new Monster(scene, chunks, worldMat.uniforms);
 monster.enabled = params.get('monster') !== '0';
@@ -230,7 +234,7 @@ async function loadLevel(level, view = null, tape = null, way = null) {
   exitCache.clear();
   audio.setLevel(level);
   voice.hush(); monster.reset(level); player.boost = 1; lamp.reset(); happenings.reset(SEED, level);
-  player.spawn(start);
+  player.spawn(start); body.dress(SEED); body.hide();
   // (a start inside somewhere faces its way out; and whoever comes on foot, or out of a slide, comes out of the dark facing the room, not the wall)
   if (view) { if (!start.face && (start.falling || !way)) player.yaw = view.yaw; player.pitch = view.pitch; }
   if (DEBUG && params.has('pitch')) player.pitch = +params.get('pitch');
@@ -635,6 +639,7 @@ function frame(now) {
   // Sight tests and reflections use the pose we are about to draw.
   camera.updateMatrixWorld();
   updateLamp(dt, playing);
+  if (playing) body.update(dt, player, camera, lamp.glow, !dev?.noclip);
 
   if (playing && logic && !(dev && dev.noclip)) updateHappenings(dt, ex.d, state.switching || state.arriving || state.fade > .3 || extraFade > 0 || player.frozen);
   CIRCUIT.uOutBox.value.set(...happenings.out.box); CIRCUIT.uOutRun.value.set(...happenings.out.run); CIRCUIT.uOutAir.value.set(...happenings.out.air);
@@ -765,7 +770,7 @@ function frame(now) {
 // Every shader there is, compiled now and not when the first ball, leaf or leg comes into view.
 {
   const all = new THREE.Scene(), one = new THREE.PlaneGeometry();
-  for (const m of [worldMat, waterMat, ...chunks.instances.materials, chunks.ballMat(0), chunks.fallMat]) all.add(new THREE.Mesh(one, m));
+  for (const m of [worldMat, waterMat, ...chunks.instances.materials, chunks.ballMat(0), chunks.fallMat, chunks.glassMat]) all.add(new THREE.Mesh(one, m));
   renderer.setRenderTarget(ahead.target);
   renderer.compile(all, camera); renderer.compile(scene, camera);
   renderer.setRenderTarget(null);
@@ -796,7 +801,7 @@ function tp(x, z, yaw, pitch = 0, y = player.y) {
 }
 if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, post, state, nextLevel, prevLevel, loadLevel, tp, seed: () => SEED });
 window.__game = {
-  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, canvas, osd, lamp, ahead, happenings,
+  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, body, camera, renderer, scene, post, water, ballpit, toys, canvas, osd, lamp, ahead, happenings,
   get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,
   // put the thing `dist` metres ahead of (or behind) the player; it still has to be looked at
   summon: (dist, behind) => monster.summon({ player, camera }, dist, behind),

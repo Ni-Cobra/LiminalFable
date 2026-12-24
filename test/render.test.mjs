@@ -307,7 +307,7 @@ console.log('OK: ' + blocks + ' render blocks, ' + instances + ' instances, ' + 
 // Several waterlines are visible together, even with a higher one behind us.
 const { Cells } = await import('./lib/cells.mjs');
 const { Reflection } = await import('../src/reflection.js');
-const { makeWorldMaterial, makeWaterMaterial } = await import('../src/materials.js');
+const { makeWorldMaterial, makeWaterMaterial, makeGlassMaterial } = await import('../src/materials.js');
 const { LENS } = await import('../src/handheld.js');
 const camera = new PerspectiveCamera(LENS.fov, LENS.aspect, .06, 260);
 function mirrors(level) {
@@ -315,6 +315,7 @@ function mirrors(level) {
   cells.level = level;
   cells.worldMat = makeWorldMaterial();
   cells.waterMat = makeWaterMaterial();
+  cells.glassMat = makeGlassMaterial(cells.worldMat.uniforms); cells.map = new Map();
   const reflection = new Reflection(cells);
   const u = cells.worldMat.uniforms, water = cells.waterMat.uniforms;
   const renderer = {
@@ -342,6 +343,26 @@ function mirrors(level) {
     assert.deepEqual(planes, renderer.passes.map(p => p[0]));
     return planes;
   };
+}
+
+// A mirror on a wall: the one in front of the lens has the room in it, the right way round, and one just behind has not.
+{
+  const worldMat = makeWorldMaterial(), panes = (...P) => new Map([['a', { panes: Float32Array.from(P.flatMap((p) => [...p, .5, .5, .5, 0])) }]]);
+  const cells = { level: 2, worldMat, waterMat: makeWaterMaterial(), glassMat: makeGlassMaterial(worldMat.uniforms), map: panes([.2, 1.4, -2, 1, 1.8, 0, 1], [.2, 1.4, .3, 1, 1.8, 0, -1]) };
+  const reflection = new Reflection(cells);
+  reflection.surfaces = () => []; reflection.clear = () => true;
+  let seen = 0;
+  const renderer = { setRenderTarget() {}, render(scene, m) {
+    seen++;
+    const at = new Vector3(.5, 1.2, -2), a = at.clone().project(camera), b = at.project(m);
+    assert.ok(Math.abs(a.x + b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6 && Math.abs(m.position.z + 4) < 1e-6, 'the room in the mirror is crooked');
+  } };
+  camera.position.set(0, 1.6, 0); camera.rotation.set(-.1, .15, .03, 'YXZ'); camera.updateMatrixWorld();
+  reflection.render(renderer, null, camera, 720, 540);
+  assert.ok(seen === 1 && cells.glassMat.uniforms.uMirror.value && cells.glassMat.uniforms.uPlane.value.z === -2);
+  camera.rotation.set(0, Math.PI / 2, 0, 'YXZ'); camera.updateMatrixWorld();
+  reflection.render(renderer, null, camera, 720, 540);
+  assert.ok(seen === 1 && !cells.glassMat.uniforms.uMirror.value, 'a mirror nobody looks into');
 }
 
 const baths = mirrors(1);

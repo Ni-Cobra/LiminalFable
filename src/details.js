@@ -15,6 +15,8 @@ const linear = Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
 const normals = [PI / 2, -PI / 2, 0, PI];
 // Position, size, orientation (xyzw), finish, baked light and incident light.
 export const INSTANCE_FLOATS = 22;
+// A mirror (a part of material GLASS: only its front is drawn): the middle of it, width, height, the way it faces (x, z), the light on it.
+export const PANE_FLOATS = 11, GLASS = 12;
 // The diffuser sits inside the frame. The mesher lifts the luminous face by
 // the same amount, leaving the collision ceiling and the light source alone.
 export const panelInset = level => level === 0 || level === 2 ? .055 : 0;
@@ -51,7 +53,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
   const spaceAt = (i, y) => { for (let k = 1; k < spaces.length; k++) if (Math.abs(spaces[k].F[i] - y) < .01) return k; return 0; };
   const { level, seed } = world, bx = bi * B, bz = bj * B;
   const inset = panelInset(level);
-  const boxes = [], rods = [], glass = [], leaves = [], holds = [], balls = [];
+  const boxes = [], rods = [], glass = [], leaves = [], holds = [], balls = [], panes = [];
   let px, py, pz, yaw, co, si, light;
   const origin = (x, y, z, angle, i, k) => {
     px = x; py = y; pz = z; yaw = angle; co = Math.cos(yaw); si = Math.sin(yaw);
@@ -79,6 +81,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
     return [A.map((l, n) => (n < 4 ? (l * da + Z[n] * dz) / 2 : (l + Z[n]) / 2)), p + r > 1e-5 ? Math.max(-.95, Math.min(.95, (r - p) / (p + r))) * .45 : 0];
   };
   const emit = (x, y, z, w, h, d, color, mat = 0, turn = 0, pitch = 0, round = false, local) => {
+    if (mat === GLASS) { const a = yaw + turn; panes.push(px + co * x + si * z, py + y, pz + co * z - si * x, w, h, Math.sin(a), Math.cos(a), light[0], light[1], light[2], light[3]); return; }
     // (paint on the floor and netting are drawn with the glass: you see what is behind them)
     const target = mat === 5 || mat === 8 || mat === 9 ? glass : mat === 6 ? leaves : round === 2 ? balls : round ? rods : boxes;
     const q = local ? compose(rotation(yaw), local) : rotation(yaw + turn, pitch);
@@ -355,6 +358,23 @@ export function fitOut(world, reg, bi, bj, lighting) {
     const more = goes(up > 0 ? n : -1) ? 0 : .06;
     emit((n - 1) * CELL / 2 + up * more * .46, .055 + up * (n - 1) * .1 + more * .19, z, n * Math.hypot(CELL, .2) + more, .31 * .93, d, color, mat, 0, 0, false, [0, 0, Math.sin(up * RAKE / 2), Math.cos(RAKE / 2)]);
   };
+  // Mirrors of the sports centre: a stretch of wall in one of three of the weight rooms' walls is all mirror, a metre to a sheet, from
+  // the knee up; in the changing rooms there is one here and there to comb your hair in.
+  const looking = (x, z, s, i, k, h, j, along) => {
+    const u = s < 2 ? z : x, wall = s < 2 ? x : z, bare = arch === 'weights' && h > 2.5, tidy = arch === 'lockers' || arch === 'passages';
+    if (bare && frand(seed, wall, u >> 4, 1261 + s + 4 * k) < .3) {
+      emit(0, 1.38, .012, .5, 1.86, .02, 0x3a3f41, metal);
+      emit(0, 1.38, .024, .5, 1.8, .01, 0, GLASS);
+      if (!(u & 1)) emit(s === 0 || s === 3 ? .25 : -.25, 1.38, .024, .008, 1.86, .012, 0x8e9496, metal);
+      return true;
+    }
+    if (tidy && frand(seed, x, z, 1271 + s + 4 * k) < .022) {
+      emit(0, 1.5, .014, .46, .98, .026, 0x9ca1a2, metal); emit(0, 1.5, .029, .42, .94, .01, 0, GLASS);
+      emit(0, .98, .07, .46, .014, .13, 0xb9c3c4, metal);
+      return true;
+    }
+    return false;
+  };
 
   for (let z = bz; z < bz + B; z++) for (let x = bx; x < bx + B; x++) {
     const i = x - x0 + (z - z0) * stride, X = (x + .5) * CELL, Z = (z + .5) * CELL;
@@ -504,7 +524,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
         if (sports && solid && !dd[i] && !(S.hold && S.hold[i]) && h > 2.3) {
           const clear = pair.every(t => [-1, 0, 1].every(u => !spaces.some(q => q.F[j + (t + u) * along] < c - .01 && q.C[j + (t + u) * along] > f + .01)) && S.F[i + t * along] === f && S.C[i + t * along] === c && !(S.hold && S.hold[i + t * along]) && !occupied.has(i + t * along));
           wallOrigin();
-          stuck(x, z, s, i, k, h, clear && !occupied.has(i));
+          if (!(clear && !occupied.has(i) && looking(x, z, s, i, k, h, j, along))) stuck(x, z, s, i, k, h, clear && !occupied.has(i));
         }
         if (level === 1) {
           // Run a continuous supply pipe above the waterline. Turn it back
@@ -576,5 +596,5 @@ export function fitOut(world, reg, bi, bj, lighting) {
   }
   const counts = [];
   return { boxes: batch(boxes, counts), rods: batch(rods, counts), glass: batch(glass, counts), leaves: batch(leaves, counts),
-    holds: batch(holds, counts, .05, .012), balls: batch(balls, counts, .1, .01), counts };
+    holds: batch(holds, counts, .05, .012), balls: batch(balls, counts, .1, .01), panes: Float32Array.from(panes), counts };
 }

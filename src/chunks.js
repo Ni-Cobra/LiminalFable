@@ -9,7 +9,8 @@
 // takes over all that it has.
 import * as THREE from 'three';
 import { instanceFactory } from './instances.js';
-import { CLOSE } from './materials.js';
+import { CLOSE, makeGlassMaterial } from './materials.js';
+import { PANE_FLOATS } from './details.js';
 import { ballMaterials } from './balls.js';
 import { fallGeometry, fallMaterial } from './falls.js';
 import { B, CELL, World } from './worldgen.js';
@@ -30,6 +31,20 @@ const WORKERS = Math.max(1, Math.min(4, (globalThis.navigator?.hardwareConcurren
 const AHEAD = 2;    // things asked of each worker at a time
 let runs = 0;       // how many loadings of a level there have been
 
+// the mirrors of a block: two triangles each
+function paneGeometry(P) {
+  const pos = [], face = [], light = [], pane = [], index = [];
+  for (let k = 0; k < P.length; k += PANE_FLOATS) {
+    const [x, y, z, w, h, nx, nz] = P.subarray(k, k + 7), o = pos.length / 3;
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { pos.push(x + nz * a * w / 2, y + b * h / 2, z - nx * a * w / 2); face.push(nx, 0, nz); light.push(...P.subarray(k + 7, k + 11)); pane.push(a * w / 2, b * h / 2, w, h); }
+    index.push(o, o + 1, o + 2, o, o + 2, o + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  for (const [name, a, n] of [['position', pos, 3], ['aFace', face, 3], ['aLight', light, 4], ['aPane', pane, 4]]) g.setAttribute(name, new THREE.Float32BufferAttribute(a, n));
+  g.setIndex(index);
+  return g;
+}
+
 export class Chunks {
   constructor(scene, worldMat, waterMat, kin = null) {
     this.scene = scene; this.worldMat = worldMat; this.waterMat = waterMat;
@@ -37,6 +52,7 @@ export class Chunks {
     this.instances = kin ? kin.instances : instanceFactory(worldMat.uniforms);
     this.ballMat = kin ? kin.ballMat : ballMaterials(worldMat.uniforms);
     this.fallMat = kin ? kin.fallMat : fallMaterial(waterMat.uniforms);
+    this.glassMat = kin ? kin.glassMat : makeGlassMaterial(worldMat.uniforms);
     this.radius = RADIUS; this.deep = DEEP; this.others = OTHERS; this.crew = 0;   // (how far things are asked for, and of how many workers: 0, as many as the level is worth)
     this.near = null;       // where somebody wants to know what is drawn (instances.js)
     this.level = -1; this.seed = 0; this.run = 0;   // (run: which loading of a level this is. An answer to what an earlier one asked is no use)
@@ -161,6 +177,7 @@ export class Chunks {
     if (c.water) { this.scene.remove(c.water); c.water.geometry.dispose(); }
     if (c.pit) { this.scene.remove(c.pit); c.pit.geometry.dispose(); }
     if (c.sheets) { this.scene.remove(c.sheets); c.sheets.geometry.dispose(); }
+    if (c.mirrors) { this.scene.remove(c.mirrors); c.mirrors.geometry.dispose(); }
   }
   onMsg(m) {
     if (m.run !== this.run) return;
@@ -216,6 +233,12 @@ export class Chunks {
       c.sheets = new THREE.Mesh(f, this.fallMat);
       c.sheets.matrixAutoUpdate = false; c.sheets.renderOrder = 2.2; c.sheets.layers.enable(1);
       this.scene.add(c.sheets);
+    }
+    if (m.panes.length) {   // mirrors (details.js)
+      c.panes = m.panes; c.mirrors = new THREE.Mesh(paneGeometry(m.panes), this.glassMat);
+      c.mirrors.geometry.boundingSphere = g.boundingSphere;
+      c.mirrors.matrixAutoUpdate = false; c.mirrors.layers.enable(1);
+      this.scene.add(c.mirrors);
     }
     c.falls = m.falls;   // water going over an edge (falls.js)
     c.places = m.places;   // what in it could make a sound (places.js)
@@ -287,6 +310,7 @@ export class Chunks {
     if (c.water) c.water.visible = c.mesh.visible;
     if (c.pit) c.pit.visible = c.mesh.visible;
     if (c.sheets) c.sheets.visible = c.mesh.visible;
+    if (c.mirrors) c.mirrors.visible = c.mesh.visible;
     const tier = far < 40 ? 0 : far < 66 ? 1 : 2;
     for (const mesh of c.details) {
       const g = mesh.geometry;

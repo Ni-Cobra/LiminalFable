@@ -51,7 +51,7 @@ URL params: `?seed=N` fixes the world (and every "next footage" after a death; w
 tape is a new world), `?level=0..5` picks the level by its number (5 is the playground, played between 2 and 3; 4 is the estate, which the game itself no longer leads to), `?monster=0` keeps the creature away,
 `?debug=1` plays without pointer lock and is meant for automation: the operator is on their feet at once, unless
 `&opening=first` (or `next`, `upright`, `side`, `dropped`, `carried`) asks for a beginning of a tape (`src/opening.js`). `window.__game` exposes
-`state, player, handheld, chunks, audio, keys, touch, logic, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys,
+`state, player, handheld, chunks, audio, keys, touch, logic, monster, voice, TUNE, body, camera, renderer, scene, post, water, ballpit, toys,
 canvas, osd, lamp, ahead, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), finish(), summon(dist, behind),
 pause(), restart()`. `summon` puts the creature in front of (or behind) the player; it still has
 to be looked at before it chases.
