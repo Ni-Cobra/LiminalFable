@@ -187,6 +187,7 @@ function check(world, bi, bj, repeat) {
 
 // A cube of the gym (rockmesh.js): the surface is all there, painted and lit, faces the air, and its holds are
 // bolted to it and sorted the way chunks.js draws them.
+const shares = [];   // of the corners of each cube, how many are lit
 function checkCube(world, mesher, I, J, K, repeat) {
   const c = mesher.build(I, J, K), id = [world.seed, 'gym', I, J, K].join('/'), verts = c.pos.length / 3, SIDE = B * CELL;
   if (!verts) return;
@@ -201,7 +202,7 @@ function checkCube(world, mesher, I, J, K, repeat) {
     for (let k = 0; k < 3; k++) assert.ok(Math.abs(c.pos[i * 3 + k] - ([I, J, K][k] + .5) * SIDE) < SIDE / 2 + .01, id + ' outside its cube');
     if (c.light[4 * i] + c.light[4 * i + 1] + c.light[4 * i + 2] > .15) lit++;
   }
-  assert.ok(lit > verts * .7, `${id}: only ${lit}/${verts} corners lit`);
+  shares.push(lit / verts);
   for (let i = 0; i < c.index.length; i += 3 * 7) {
     const [p, q, r] = [0, 1, 2].map((k) => new Vector3().fromArray(c.pos, c.index[i + k] * 3)), n = q.clone().sub(p).cross(r.clone().sub(p));
     if (n.length() < 1e-3) continue;
@@ -266,6 +267,9 @@ for (const level of LEVELS.keys()) {
     }
     const mesher = new RockMesher(world);
     for (let J = -2; J <= 2; J++) for (let k = 0; k < 9; k++) checkCube(world, mesher, x + k % 3 - 1, J, z + (k / 3 | 0) - 1, !k && !J);
+    // (well lit in places, dark in others, and never dark all through)
+    const mean = shares.reduce((a, b) => a + b, 0) / shares.length;
+    assert.ok(mean > .6 && Math.max(...shares) > .9 && Math.min(...shares) < .7, `the gym's light: ${shares.map((s) => s.toFixed(2)).join(' ')}`);
     let e = null;
     for (let k = 0; k < 25 && !e; k++) e = world.exitInfo(k % 5 - 2, Math.floor(k / 5) - 2);
     check(world, Math.floor(e.x / CELL / B), Math.floor(e.z / CELL / B)); // the house on the grass

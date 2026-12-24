@@ -5,8 +5,10 @@
 //
 // A wall is the plane between two rows of cells: `side` (0 W, 1 E, 2 N, 3 S: which side of the
 // open cells it is on) and `plane` (its x, or its z, in cells). Along it, tiles of one cell (0.5 m)
-// wide and as high carry one to three holds each. A route is a run of one colour that wanders up
-// the wall, mostly of one kind of hold.
+// wide and as high carry up to three holds each. A route is a run of one colour that wanders up
+// the wall, mostly of one kind of hold. Some stretches of wall have been set and some have not (`thick`): there are
+// clusters, routes that thin out half way, and bare panel with nothing on it but the odd chip for a foot; but
+// never two tiles by two without a hold, so that there is always one within a reach.
 import { CELL, floorOf, ceilOf } from './genlib.js';
 import { hash, frand, vnoise } from './rng.js';
 
@@ -29,22 +31,29 @@ function route(seed, side, plane, u, v) {
   return { colour: COLOURS[h % COLOURS.length], kind: [JUG, JUG, CRIMP, SLOPER, PINCH, POCKET][(h >>> 8) % 6], hard: ((h >>> 16) & 255) / 255 };
 }
 
+// how much of what could be there is, from a noise 0..1: nothing over about a third of it, all of it in the middle of a cluster
+const set = (v) => { const t = Math.max(0, Math.min(1, (v - .36) / .3)); return t * t * (3 - 2 * t); };
+
 // The holds of one tile: i along the wall (cells), j up it (0.5 m each, from height 0).
 // Each: { u, v (the middle of it, metres along the wall and height), w, h, d (size), kind, turn
 // (radians, in the plane of the wall), colour, grip, id }
 export function tileHolds(seed, side, plane, i, j) {
   const s = hash(hash(seed, plane, side, 5011), i, j), out = [];
   const q = (n) => frand(s, n, 77);
-  const n = q(0) < .16 ? 1 : q(0) < .8 ? 2 : 3;
+  const t = set(vnoise(hash(seed, plane, side, 5023), (i + .3 * j) / 4.3, j / 3.7));
+  let n = q(0) < .06 * t ? 3 : q(0) < .4 * t ? 2 : q(0) < t ? 1 : 0;
+  // (one tile of every four has to have one)
+  const stray = !n && (hash(hash(seed, plane, side, 5029), i >> 1, j >> 1) & 3) === (i & 1) + 2 * (j & 1);
+  if (stray) n = 1;
   const flip = q(1) < .5 ? 1 : -1;
   for (let k = 0; k < n; k++) {
     // two of them share the tile across a diagonal; the odd one goes where it fits
     const cx = k === 2 ? .5 : .5 + flip * (k ? .23 : -.23), cy = k === 2 ? .5 : .5 + (k ? .24 : -.24);
     const u = (i + cx + (q(2 + k) - .5) * .32) * CELL, v = (j + cy + (q(5 + k) - .5) * .34) * CELL;
-    const r = route(seed, side, plane, u, v), odd = q(8 + k);
+    const r = route(seed, side, plane, u, v), odd = q(8 + k) * (stray ? .5 : 1) + (stray ? .5 : 0);
     let kind = odd < .62 ? r.kind : odd < .78 ? CHIP : Math.floor(q(11 + k) * 5);
     if (k === 2) kind = CHIP;
-    if (!k && n < 3 && q(14) < .045) kind = VOLUME;
+    if (!k && !stray && n < 3 && q(14) < .045) kind = VOLUME;
     const [w, h, d, grip] = SHAPE[kind], size = kind === VOLUME ? .72 + .5 * q(17) : .8 + .5 * q(17 + k) - .16 * r.hard;
     // most are set to be pulled down on; pinches and slopers are turned any way that looks good
     const spread = kind === PINCH ? 1.1 : kind === SLOPER || kind === VOLUME || kind === CHIP ? Math.PI : .45;
@@ -80,12 +89,16 @@ export function wallSpan(c, i, k, o, j) {
 
 // ------------------------------------------------------------------------------------------
 // The holds of a face of the rock (rock.js): a flat polygon at any angle, { n, v, id }. They sit on
-// tiles in the plane of the face, sparser in some parts of the gym than in others; the routes go by where
-// they are in space, so they carry on from one face to the next.
+// tiles in the plane of the face, and none of any one of them hangs over its edge (onto a floor, say). Where they are thick
+// and where there are none goes by where they are in space, and so do the routes, so both carry on from
+// one face to the next: clusters, bands of one colour that thin out, and bare panel, where all there is is a chip or
+// a crimp to every two tiles, or to every four, so that there is one within a reach of anywhere. The more a face leans back the fewer
+// there are, and what you could nearly stand on (up to 52 degrees) has none: from above it looks like floor,
+// and it goes on palms and shoes (climb.js `press`).
 // Each: { x, y, z (on the face), n, tu, tv (unit tangents: along, and up the face), kind, colour,
 // w, h, d (size), roll (radians, in the plane), grip, id }
 // ------------------------------------------------------------------------------------------
-const TILE = .56, EDGE = .075;
+const TILE = .56, EDGE = .075, BARE = .28;
 export function tangents(n) {
   // up the face; on a level one (a roof, a floor) any fixed way will do
   let x = -n[1] * n[0], y = 1 - n[1] * n[1], z = -n[1] * n[2], l = Math.hypot(x, y, z);
@@ -94,7 +107,8 @@ export function tangents(n) {
   return { tv, tu: [tv[1] * n[2] - tv[2] * n[1], tv[2] * n[0] - tv[0] * n[2], tv[0] * n[1] - tv[1] * n[0]] };
 }
 export function faceHolds(seed, face) {
-  const { n, v } = face, { tu, tv } = tangents(n), m = v.length / 3, P = [], E = [];
+  const { n, v } = face, { tu, tv } = tangents(n), m = v.length / 3, P = [], E = [], steep = Math.min(1, (.62 - n[1]) / .35);
+  if (steep <= 0) return [];
   let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
   const X = v[0], Y = v[1], Z = v[2];
   for (let i = 0; i < m; i++) {
@@ -107,24 +121,37 @@ export function faceHolds(seed, face) {
     const [ax, ay] = P[i], [bx, by] = P[(i + 1) % m], ex = bx - ax, ey = by - ay, l = Math.hypot(ex, ey);
     if (l > 1e-6) E.push(ax, ay, ex, ey, l);
   }
+  // (how far (a, b) is from the nearest edge; negative: outside)
   const inside = (a, b) => {
-    for (let i = 0; i < E.length; i += 5) if (((b - E[i + 1]) * E[i + 2] - (a - E[i]) * E[i + 3]) / E[i + 4] < EDGE) return false;
-    return true;
+    let d = 9;
+    for (let i = 0; i < E.length; i += 5) d = Math.min(d, ((b - E[i + 1]) * E[i + 2] - (a - E[i]) * E[i + 3]) / E[i + 4]);
+    return d;
   };
   const out = [], s = hash(seed, face.id, 5051);
   for (let j = 0; j * TILE < v1 - v0; j++) for (let i = 0; i * TILE < u1 - u0; i++) for (let k = 0; k < 2; k++) {
     const h = hash(s, i, j * 2 + k), q = (c) => frand(h, c, 79);
-    const a = u0 + (i + .5 + (q(0) - .5) * .5 + (k ? .25 : -.25)) * TILE, b = v0 + (j + .5 + (q(1) - .5) * .5 + (k ? .22 : -.22)) * TILE;
-    if (!inside(a, b)) continue;
+    let a = u0 + (i + .5 + (q(0) - .5) * .5 + (k ? .25 : -.25)) * TILE, b = v0 + (j + .5 + (q(1) - .5) * .5 + (k ? .22 : -.22)) * TILE, room = inside(a, b);
+    // (one of every four tiles tries again where the face ends in the middle of it)
+    const pick = hash(s, i >> 1, j >> 1, 3) & 3, me = (i & 1) + 2 * (j & 1), first = !k && pick === me;
+    for (let n = 0; first && room < EDGE && n < 5; n++) { a = u0 + (i + q(10 + n)) * TILE; b = v0 + (j + q(15 + n)) * TILE; room = inside(a, b); }
+    if (room < EDGE) continue;
     const x = X + a * tu[0] + b * tv[0], y = Y + a * tu[1] + b * tv[1], z = Z + a * tu[2] + b * tv[2];
-    const thick = vnoise(seed + 5052, (x + y * .6) / 3.1, (z - y * .7) / 3.1);
-    if (q(2) > (k ? .1 : .35) + .85 * thick) continue;
+    // some parts of the gym have been set, most a little, and in all of them it comes in clusters a metre or two across
+    const part = vnoise(seed + 5056, (x - y * .5) / 7, (z + y * .8) / 7), here = set(.6 * vnoise(seed + 5052, (x + y * .6) / 2.3, (z - y * .7) / 2.3) + .4 * part);
+    // (something in every other tile along the way up, and only in one of four where nobody has got round to it)
+    const stray = first || (!k && part > BARE && pick === 3 - me);
     // the route: one colour to a stretch of wall about ROUTE wide that wanders on through the gym
     const along = (x * .83 + z * .56 + (vnoise(seed + 5053, (x + z) * .3, y * .4) - .5) * 3) / (ROUTE * 1.3), band = Math.floor((x * .56 - z * .83) / 5 + (vnoise(seed + 5054, y * .2, x * .15) - .5) * 2);
-    const r = hash(seed, Math.floor(along), band, 5055), hard = ((r >>> 16) & 255) / 255, odd = q(3);
-    let kind = odd < .66 ? [JUG, JUG, CRIMP, SLOPER, PINCH, POCKET][(r >>> 8) % 6] : odd < .8 ? CHIP : Math.floor(q(4) * 5);
-    if (!k && q(5) < .05 && inside(a - .28, b) && inside(a + .28, b) && inside(a, b - .28) && inside(a, b + .28)) kind = VOLUME;
-    const [w, hh, d, grip] = SHAPE[kind], size = kind === VOLUME ? .8 + .7 * q(6) : .85 + .5 * q(6) - .16 * hard;
+    const r = hash(seed, Math.floor(along), band, 5055), hard = ((r >>> 16) & 255) / 255;
+    // (and three routes in ten were never finished, or have been stripped)
+    const thick = here * steep * (((r >>> 24) & 255) < 80 ? .25 : 1);
+    if (q(2) > (k ? .55 : .95) * thick && !stray) continue;
+    const lone = stray && q(2) > thick, odd = q(3);
+    let kind = lone ? (q(3) < .7 ? CHIP : CRIMP) : odd < .66 ? [JUG, JUG, CRIMP, SLOPER, PINCH, POCKET][(r >>> 8) % 6] : odd < .8 ? CHIP : Math.floor(q(4) * 5);
+    if (!lone && q(5) < .06 && room > .4) kind = VOLUME;
+    const [w, hh, d, grip] = SHAPE[kind];
+    let size = kind === VOLUME ? .8 + .7 * q(6) : .85 + .5 * q(6) - .16 * hard;
+    size = Math.min(size, 2 * room / Math.hypot(w, hh));
     const spread = kind === PINCH ? 1.1 : kind === SLOPER || kind === VOLUME || kind === CHIP ? Math.PI : .5;
     out.push({
       x, y, z, n, tu, tv, kind, colour: kind === VOLUME && q(7) < .6 ? 0xb99b6b : COLOURS[r % COLOURS.length],

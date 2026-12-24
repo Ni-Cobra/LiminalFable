@@ -208,10 +208,8 @@ function floors(seed, level) {
       for (let n = 0; n < 40; n++) { const x = i * 24 + n * 0.61, y = L * FLOOR + n * 0.9, z = j * 24 + 7; if (w.rock.value(x, y, z) !== v.rock.value(x, y, z)) { errs.push(`the rock at ${x}, ${y}, ${z} depends on what was asked for before it`); break; } }
     }
   }
-  // (round the doorway into the gym nearest the start)
-  let c = [a, b], near = 1e9;
-  for (let j = b - 8; j <= b + 8; j++) for (let i = a - 8; i <= a + 8; i++) { const d = Math.hypot(i - a, j - b); if (d < near && w.rock.mouths(i, j).length) { near = d; c = [i, j]; } }
-  const r = checkRock(w, c[0] - 3, c[1] - 3, c[0] + 4, c[1] + 4, -1, 4);
+  // (the region of the start: there is gym in every region, on every floor)
+  const n = w.rg, i0 = Math.floor(a / n) * n, j0 = Math.floor(b / n) * n, r = checkRock(w, i0, j0, i0 + n, j0 + n, -1, 4);
   errs.push(...r.errs);
   if (r.lost || r.open) errs.push(`${r.lost} doorways cut off, ${r.open} open edges`);
   if (r.floors.length < 2) errs.push('there are doorways on one floor only');

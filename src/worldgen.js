@@ -95,10 +95,10 @@ export const LEVELS = [
   },
   { // 3 — a sports centre, built upwards. Neighbouring zones are often metres apart in height, and
     // where they are the way between them is a climbing wall (`climbs`); inside a zone floors, tunnels
-    // and ledges are stacked up to four deep. Mostly climbing gyms, then stadiums (under a ceiling),
-    // weight rooms, changing rooms and service corridors on three levels
+    // and ledges are stacked up to four deep. Mostly changing rooms, weight rooms, corridors, squash courts
+    // and service corridors on three levels, then stadiums (under a ceiling), and here and there the gym
     water: false, base: sportsBase, cuts: 0.36, layers: 4, climbs: true, tall: true, salt: 4,
-    arch: [['weights', 14], ['lockers', 11], ['service', 14]],
+    arch: [['weights', 24], ['lockers', 22], ['passages', 26], ['service', 18], ['courts', 12]],
     // the climbing gym is not made of cells at all: it is what there is between, over and under the
     // rooms, a rock without end in any direction (rock.js), and `plan` says which blocks are rooms
     rock: true, plan: sportsPlan, bounds: sportsBounds, finish: rockFinish, rg: 8,
@@ -111,7 +111,7 @@ export const LEVELS = [
     ],
     lightCols: [[0.95, 1.0, 1.04], [1.0, 0.92, 0.76], [0.8, 1.02, 0.9], [1, 1, 1], [1.0, 0.7, 0.4], [1.0, 0.76, 0.46]],   // (the last: the lamps in the house)
     lightColW: [[0, 66], [1, 22], [2, 12]],
-    fakeDoors: { lockers: 0.05, service: 0.05, weights: 0.02 },
+    fakeDoors: { lockers: 0.05, service: 0.05, weights: 0.02, passages: 0.07 },
     portals: [['door', 22, 2, 2], ['opening', 34, 4, 6], ['wide', 30, 8, 14], ['grand', 14, 16, 24]],
     patterns: [30, 20, 25, 25],
   },

@@ -30,7 +30,8 @@ const MOVES = [[1, 0, 1, 1], [-1, 0, 1, 0], [0, 1, 1, 3], [0, -1, 1, 2], [2, 0, 
 export class Nav {
   constructor(cells, opts = {}) {
     this.src = cells; this.J = 0;
-    this.fly = !!opts.fly; this.climbs = !!opts.climb; this.spot = [0, 0, 0, null];
+    this.fly = !!opts.fly; this.climbs = !!opts.climb; this.limit = opts.limit || 90000;   // (places looked at before it gives up)
+    this.spot = [0, 0, 0, null];
     this.lo = 0; this.hi = 0; this.wet = false;   // the band bandAt() found (wet: it starts at a water surface)
     this.ox = 0; this.oz = 0;
     this.stamp = 1;
@@ -171,7 +172,7 @@ export class Nav {
     if (this.state !== 'busy') return this.state;
     const st = this.stamp;
     while (budget-- > 0) {
-      if (!this.hn || this.spent++ > 90000) { this.state = 'fail'; return this.state; }
+      if (!this.hn || this.spent++ > this.limit) { this.state = 'fail'; return this.state; }
       const a = this.pop();
       if (this.closed[a]) continue;
       this.closed[a] = 1;

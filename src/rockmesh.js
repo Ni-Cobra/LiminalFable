@@ -14,7 +14,7 @@ import { loose, compose, rotation } from './props.js';
 import { BALLS } from './models.js';
 import { hash, frand, makeRng, vnoise } from './rng.js';
 
-const AMBIENT = [.12, .124, .128], REACH = 27;       // how far a lamp is worth following (m)
+const AMBIENT = [.029, .03, .032], REACH = 27;       // how far a lamp is worth following (m)
 const GAIN = .5, BOUNCE = 1.2;
 const linear = (c) => [((c >> 16) / 255) ** 2.2, ((c >> 8 & 255) / 255) ** 2.2, ((c & 255) / 255) ** 2.2];
 
@@ -74,8 +74,10 @@ export class RockMesher {
     if (out) return out;
     out = [];
     const { rock, world } = this, r = makeRng(hash(rock.seed + 11, I, J, K)), cols = world.cfg.lightCols;
-    // most places are evenly lit, some are failing, in some the lamps are all one colour
-    const mood = frand(rock.seed + 12, I >> 1, J >> 1, K >> 1), all = r() < .7 ? 0 : r.pick([1, 2]);
+    // some parts are lit as they were meant to be, in others half the floodlights were never replaced, and in the
+    // rest there is one or two left in a whole hall (it changes slowly, over height as well: you see from the one into the other).
+    // In some the lamps are all one colour
+    const mood = this.mood(I, J, K), all = r() < .7 ? 0 : r.pick([1, 2]);
     const find = [];
     for (const f of rock.facesOf(I, J, K)) {
       if (f.n[1] > .25) continue;
@@ -95,13 +97,13 @@ export class RockMesher {
       find.push({ x, y, z, f, R, s: -f.n[1] * 2.2 + open * .35 + 2.6 * frand(rock.seed + 13, f.id, 0, 0) });
     }
     find.sort((a, b) => b.s - a.s);
-    const many = mood < .06 ? 2 : mood < .14 ? 5 : 9;
+    const many = [2, 5, 9][mood], broken = [.3, .22, .06][mood], failing = [.1, .06, .012][mood];
     for (const c of find) {
       if (out.length >= many) break;
       if (out.some((o) => Math.hypot(o.x - c.x, o.y - c.y, o.z - c.z) < 7.5)) continue;
       const { f, x, y, z } = c, { tu, tv } = tangents(f.n), s = Math.min(1.1, c.R * 1.25);
-      const v = this.power(x, y, z), dead = v < 0 || r() < (mood < .14 ? .3 : .04);
-      out.push({ x: x + f.n[0] * .09, y: y + f.n[1] * .09, z: z + f.n[2] * .09, n: f.n, tu, tv, w: s, h: s * .56, pow: r.range(24, 38) * (mood < .06 ? 1.5 : 1), col: cols[all], dead, flick: !dead && (v === 0 || r() < (mood < .14 ? .12 : .012)) });
+      const v = this.power(x, y, z), dead = v < 0 || r() < broken;
+      out.push({ x: x + f.n[0] * .09, y: y + f.n[1] * .09, z: z + f.n[2] * .09, n: f.n, tu, tv, w: s, h: s * .56, pow: r.range(24, 38) * (mood ? 1 : 1.25), col: cols[all], dead, flick: !dead && (v === 0 || r() < failing) });
     }
     // over every doorway into the rooms there is one that always works
     for (let L = rock.floorAt(J * SIDE - 6); L <= rock.floorAt(J * SIDE + SIDE); L++) for (const m of rock.mouths(I, K, L)) {
@@ -112,10 +114,15 @@ export class RockMesher {
     }
     return this.lampsOf.put(key, out);
   }
+  // how well lit cube (I, J, K) is: 0 hardly, 1 badly, 2 as it should be
+  mood(I, J, K) {
+    const s = this.rock.seed + 12, v = (vnoise(s, I / 1.7 + J * .61, K / 1.7) + vnoise(s + 1, J / 1.4 - K * .37, I / 2.1)) / 2;
+    return v < .43 ? 0 : v < .53 ? 1 : 2;
+  }
   // power cuts, as in the rooms: -1 out, 0 failing, 1 on
   power(x, y, z) {
     const s = this.rock.seed + 14, a = vnoise(s, x / 31, (y * .8 + z) / 31), b = vnoise(s + 1, (y * 1.1 - z) / 31, x / 47), v = (a + b) / 2;
-    return v < .2 ? -1 : v < .22 ? 0 : 1;
+    return v < .27 ? -1 : v < .295 ? 0 : 1;
   }
   // every working lamp of the cubes round (I, J, K) that gives some point of it as much as `least`
   near(I, J, K, least) {

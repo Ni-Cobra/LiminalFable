@@ -35,11 +35,14 @@ negative in the solid; every cube of the lattice is cut into six tetrahedra and 
 meet exactly. The mesher, the body, the hands and the feet all use those same faces (`rock.faces(i, j, k)`). There is one `Rock` for all floors; the rooms
 are boxes taken out of it (`rock.box(bi, bj, L)`), open only at their doorways (`rock.mouths(bi, bj, L)`), each with level ground in front of it.
 
-- Its values are piled up from halls, blocks, beams, tubes, shelves and landings (the header of rock.js says what each is for). **Tubes** (air from
+- Its values are piled up from halls, blocks, beams, tubes, shelves, landings and vents (the header of rock.js says what each is for). **Tubes** (air from
   every 24 m cube to the next, up and down too) and **beams** (solid that is always there) are what make air and rock one
   connected piece each, whatever else is added. Anything new must go under them, not over.
 - **Shelves** lie across the air wherever there would be a long way to fall.
-- A face is level enough to walk on (`WALK_NY`) or it has holds. There is no third kind.
+- **Vents** (`vents`): shelves and landings go in after the tubes, and in a piece of gym only two blocks across, rooms on all sides, they can stop up
+  the whole of it between one floor and the next, or cut off a doorway. So each 2×2 group on each floor is gone through once (cubes 2L − 1 to 2L + 1), and
+  the one in twelve or so where that fails gets a narrow bent way cut through it last of all. A gym one block wide would be nothing but landings: the plan never makes one.
+- A face is level enough to walk on (`WALK_NY`) or it can be climbed (`held`). There is no third kind.
 - `rockmesh.js` lights and meshes it by cubes of 24 m, which `chunks.js` streams in all three directions: cubes within 88 m, the rooms of other floors
   within 60 m, dropped 14 m further out.
 - Every cube asks for the light, the lamps and the values two or three cubes round it, so nearly all the time goes into what neighbours share. The
@@ -129,8 +132,11 @@ A `piece` marked `open` (a goal) is solid only in the cells it raises: you can w
 ## Climbing holds and painted lines
 
 `holds.js` decides, tile by tile (0.5 m), what is bolted to a climbing wall: routes of one colour that wander up it, mostly of one
-kind of hold out of seven, now and then a big plywood volume. `fitOut` draws them (`bolt`) where the walls' `hold` bits are set, as one instanced
-batch whose vertex shader picks the shape from a data texture (`holdDie`, `uShapes`), coarser further off. Balls are another batch. In the gym `faceHolds` does the same for a flat face at any angle, about two holds to a square metre, and each hold has its full shape
+kind of hold out of seven, now and then a big plywood volume. How thick they are goes by a noise (`set`): clusters, routes that thin out, bare panel, about 3 to a square metre on the walls in
+the rooms and 2.4 in the gym on average, from half a one to six. One tile of every four always has one (in the gym two, but in the barest parts; chips and crimps), so there is one within a reach of anywhere:
+going straight up, about two reaches in three end on a real hold. Thinner than that and the hands are mostly palms on bare wall, which looks wrong.
+None is ever on a floor, landing or slope you can stand on, none hangs over the edge of its face, and slabs up to 52°, which look like floor from above, have none either: palms and shoes do for them. `fitOut` draws them (`bolt`) where the walls' `hold` bits are set, as one instanced
+batch whose vertex shader picks the shape from a data texture (`holdDie`, `uShapes`), coarser further off. Balls are another batch. In the gym `faceHolds` does the same for a flat face at any angle, and each hold has its full shape
 within 8 m (`CLOSE` in materials.js), then 44 triangles, then 12.
 Archetypes record painted lines as strokes in `marks` (`stroke`, `arc`, `scribble` in arch-sports.js); the mesher lays each just over the floor
 and leaves out any that would hang over an edge.

@@ -51,7 +51,7 @@ for (const seed of [1234, 99, 4242]) for (let level = 0; level < LEVELS.length; 
   let ways = 0, tried = 0, up = 0, long = 0;
   const seeds = [1234, 7, 31337];
   for (const seed of seeds) {
-    const world = new World(3, seed), [a, b] = world.startBlock, cells = new Cells(world), nav = new Nav(cells, { climb: true }), doors = [[], []];
+    const world = new World(3, seed), [a, b] = world.startBlock, cells = new Cells(world), nav = new Nav(cells, { climb: true, limit: 600000 }), doors = [[], []];
     for (let j = b - 5; j <= b + 5; j++) for (let i = a - 5; i <= a + 5; i++) for (const L of [0, 1]) for (const m of world.rock.mouths(i, j, L)) {
       const q = (m.a + m.b) / 2, u = m.at + (m.side & 1 ? -1.5 : 1.5);
       doors[L].push(m.side < 2 ? [u, m.y, q] : [q, m.y, u]);

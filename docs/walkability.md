@@ -21,7 +21,7 @@ may always drop off again (by letting go of Space). So:
 - Give a wall that must be climbed holds over **at least two cells**, square on to a footprint you can stand on,
   and at least two cells of floor to stand on beyond its edge (`service` works on a 1 m grid for this).
 - Nothing may hang over the way up: not a deck, not the roof of a tunnel next door.
-- The holds themselves need no thought. They are a pure function of (seed, wall, place), every tile has one,
+- The holds themselves need no thought. They are a pure function of (seed, wall, place), every four tiles have one,
   and the mesher and the hands use the same list (`columnHolds`).
 
 **The climbing gym** (`rock.js`) is not made of cells, and the model above does not apply inside it. It has one

@@ -18,6 +18,7 @@
 //             that there is a way from anywhere to anywhere
 //   shelves   leaning slabs across the air wherever there would be a long way to fall (`shelf`)
 //   landings  level ground, and room over it, in front of every doorway into the rooms
+//   vents     a narrow way up past a floor of rooms, where all of that would have stopped up the gym between them
 //
 // The level's rooms (arch-sports.js) are set in this: the cubes round each are taken (`taken`), and
 // where air comes up against one the face of the box closes it off, but for the doorway.
@@ -34,7 +35,7 @@ export const S = 3;               // metres between the points of the lattice
 export const N = 8;               // lattice cubes to a side of a block (and of a chunk)
 export const SIDE = B * CELL;     // 24 m
 const storey = (j) => Math.floor((j * S - FLOOR_LOW) / FLOOR);   // the floor lattice cube j is on
-const TUBE = 4.7, BEAM = 3.3;     // radius
+const TUBE = 4.7, BEAM = 3.3, VENT = 3.3;     // radius
 const PLATE = 24, PITCH = 17, SHELF = 1.65, OVER = 3, DROP = 16;   // the shelves: see `shelf` (DROP: how much air there has to be for one)
 const NEAR = 0.08;                // no value is closer to nothing than this (or a face could be a sliver)
 const mod = (a, n) => ((a % n) + n) % n;
@@ -127,7 +128,7 @@ const NONE = Object.freeze([]);
 export class Rock {
   constructor(world) {
     this.world = world; this.seed = hash(world.seed, 401);
-    this.blocks = new Cache(2500); this.raw = new Cache(4000); this.talls = new Cache(4000); this.parts = new Cache(12000);   // of cubes of 24 m
+    this.blocks = new Cache(2500); this.raw = new Cache(4000); this.talls = new Cache(4000); this.shut = new Cache(2500); this.vented = new Cache(2000); this.parts = new Cache(12000);   // of cubes of 24 m
     this.boxes = new Cache(20000); this.doors = new Cache(20000);   // of blocks of the floors
     this.plates = new Cache(20000); this.cubes = new Cache(60000);
     this.lk = NaN; this.lb = null;
@@ -273,7 +274,7 @@ export class Rock {
   block(I, J, K) {
     const key = keyOf(I, J, K);
     if (key === this.lk) return this.lb;
-    const v = this.blocks.get(key) || this.blocks.put(key, this._shelved(I, J, K));
+    const v = this.blocks.get(key) || this.blocks.put(key, this._vented(I, J, K));
     this.lk = key; this.lb = v;
     return v;
   }
@@ -371,6 +372,82 @@ export class Rock {
     }
     this.level(V, I, J, K, this.landings(I, J, K));
     for (let q = 0; q < V.length; q++) if (Math.abs(V[q]) < NEAR) V[q] = V[q] < 0 ? -NEAR : NEAR;
+    return V;
+  }
+  // the values with everything in them but the vents
+  shelved(I, J, K) {
+    const key = keyOf(I, J, K);
+    return this.shut.get(key) || this.shut.put(key, this._shelved(I, J, K));
+  }
+  _vented(I, J, K) {
+    let V = this.shelved(I, J, K), own = false;
+    for (let L = Math.floor(J / 2); L <= Math.floor((J + 1) / 2); L++) {   // (a floor's vents are in cubes 2L - 1 to 2L + 1)
+      const segs = this.isRock(I, K, L) ? this.vents(I >> 1, K >> 1, L).get(I + ',' + K) : null;
+      if (segs) { if (!own) { V = V.slice(); own = true; } this.bore(V, I, J, K, L, segs); }
+    }
+    return V;
+  }
+  // Gym comes up between the rooms in groups of 2x2 blocks, some with rooms all round them, and there the ground before
+  // the doors and a shelf or two can stop up the whole of it. So for each group and floor somebody goes through the air of it, from
+  // under the rooms to over them and to every doorway. Most have nothing wrong with them; the rest get a
+  // vent, cut last of all: a narrow bent way up through one of the blocks, whichever leaves the least to fall down,
+  // and one to every doorway that is still cut off. Block -> its pieces.
+  vents(gi, gk, L) {
+    const key = keyOf(gi, L, gk);
+    let out = this.vented.get(key);
+    if (out) return out;
+    out = new Map();
+    const blocks = [0, 1, 2, 3].map((q) => [2 * gi + (q & 1), 2 * gk + (q >> 1)]).filter(([i, k]) => this.isRock(i, k, L)), M = 2 * N, H = 3 * N, UP = 2 * N + 2, J = 2 * L - 1;
+    const doors = blocks.flatMap(([i, k]) => this.mouths(i, k, L).map((m) => ({ i, k, m })));
+    const cubes = (i, k) => [0, 1, 2].map((j) => this.shelved(i, J + j, k)), rest = new Map(blocks.map(([i, k]) => [i + ',' + k, cubes(i, k)]));
+    // from the middle of the cubes under the rooms: { top: is there a way over them, lost: the doorways it does not come to }
+    const go = (cut) => {
+      const A = new Uint8Array(M * M * H), Q = [];
+      for (const [i, k] of blocks) (cut.get(i + ',' + k) || rest.get(i + ',' + k)).forEach((V, j) => { for (let q = 0; q < V.length; q++) if (V[q] > 0) A[(i & 1) * N + q % N + ((k & 1) * N + ((q / N / N) | 0)) * M + (j * N + ((q / N) | 0) % N) * M * M] = 1; });
+      let top = false;
+      const see = (x, y, z) => { if (x < 0 || y < 2 || z < 0 || x >= M || y > UP || z >= M) return; const q = x + z * M + y * M * M; if (A[q] === 1) { A[q] = 2; Q.push(q); if (y === UP) top = true; } };
+      for (let z = 0; z < M; z++) for (let x = 0; x < M; x++) see(x, 2, z);
+      while (Q.length) { const q = Q.pop(), x = q % M, z = ((q / M) | 0) % M, y = (q / M / M) | 0; for (const [a, b, c] of SIX) see(x + a, y + b, z + c); }
+      const lost = doors.filter(({ m }) => {
+        const t = Math.round((m.a + m.b) / 2 / S), u = Math.round(m.at / S) + (m.side & 1 ? -1 : 1), y = Math.ceil(m.y / S) - J * N, [x, z] = m.side < 2 ? [u, t] : [t, u];
+        return A[mod(x, M) + mod(z, M) * M + y * M * M] !== 2;
+      });
+      return { top, lost };
+    };
+    const add = (o, i, k, segs) => { const q = i + ',' + k; o.set(q, [...(o.get(q) || []), ...segs]); return o; };
+    const cut = (o) => new Map([...o].map(([q, segs]) => { const [i, k] = q.split(',').map(Number); return [q, rest.get(q).map((V, j) => this.bore(V.slice(), i, J + j, k, L, segs))]; }));
+    const toDoors = (o, lost) => { for (const { i, k, m } of lost) { const t = (m.a + m.b) / 2, u = m.at + (m.side & 1 ? -5 : 5), y = m.y + 2.8; add(o, i, k, [[m.side < 2 ? u : t, y, m.side < 2 ? t : u, ...this.hub(i, Math.floor(y / SIDE), k)]]); } return o; };
+    const now = go(new Map());
+    if (!now.top) {
+      let least = 1e9;
+      // (past the plane between the first two cubes, the next, or both)
+      for (const [i, k] of blocks) for (let h = 0; h < 24; h++) {
+        const x = (i + 0.5) * SIDE, z = (k + 0.5) * SIDE, w = (h & 1 ? 1 : -1) * (h < 12 ? 4 : 7), segs = [];
+        for (const p of [0, 1]) if ((h >> 2) % 3 !== p) {
+          const y = (J + 1 + p) * SIDE, P = [this.hub(i, J + p, k), ...(h & 2 ? [[x + w, y - 6.5, z], [x - w, y + 6.5, z]] : [[x, y - 6.5, z + w], [x, y + 6.5, z - w]]), this.hub(i, J + p + 1, k)];
+          for (let q = 0; q < 3; q++) segs.push([...P[q], ...P[q + 1]]);
+        }
+        const o = add(new Map(), i, k, segs), got = go(cut(o));
+        toDoors(o, got.lost);
+        const pile = [this.shelved(i, J - 1, k), ...cut(o).get(i + ',' + k), this.shelved(i, J + 3, k)];
+        let far = got.top ? 0 : 100;   // the longest way down in it, in steps of the lattice
+        for (let q = 0; q < N * N; q++) for (let j = 0, n = 0; j < 5 * N; j++) { n = pile[j >> 3][q % N + (j & 7) * N + ((q / N) | 0) * N * N] > 0 ? n + 1 : 0; far = Math.max(far, n); }
+        if (far < least) { least = far; out = o; }
+      }
+    } else if (now.lost.length) toDoors(out, now.lost);
+    return this.vented.put(key, out);
+  }
+  // cut `segs` through the values V of a cube, all but the ground before the doors and the canopies over it
+  bore(V, I, J, K, L, segs) {
+    const doors = this.mouths(I, K, L);
+    for (let q = 0; q < V.length; q++) {
+      const x = I * SIDE + q % N * S, y = J * SIDE + ((q / N) | 0) % N * S, z = K * SIDE + ((q / N / N) | 0) * S;
+      let v = V[q];
+      for (const s of segs) v = Math.max(v, VENT - toSegment(s, x, y, z));
+      if (v <= V[q] || v <= 0) continue;
+      if (doors.some((m) => { const [e, t] = m.side < 2 ? [x, z] : [z, x], up = y - m.y; return Math.abs(e - m.at) < 2.5 * S && Math.abs(t - (Math.floor(t / SIDE) * SIDE + 12)) < 9.1 && ((up < 0 && up >= -S) || (up >= 9 && up < 12)); })) continue;
+      V[q] = Math.max(v, NEAR);
+    }
     return V;
   }
   // the values of a cube that somebody else has worked out (the worker, for the main thread)

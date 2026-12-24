@@ -1,10 +1,13 @@
 // Level 3 — the sports centre. It is built upwards: floor over floor of rooms (rock.js, `FLOOR`), each with a
 // plan of its own, set in a climbing gym with no end to it, which is the only way from one floor to another
-// and often from one room to the next. The rooms are here:
+// and here and there comes up between the rooms. The rooms are here:
 //   climbing  the gym, as the rooms see it: nothing but their doorways (the rest is rock.js)
 //   stadium   a playing field under a ceiling, and lines painted all over it that mean nothing
-//   weights   ranks of machines, all facing the same way, and a mezzanine
-//   lockers   changing rooms and showers
+//   weights   ranks of machines, all facing the same way, and a mezzanine; or one machine over and over;
+//             or a machine to an alcove, dozens of them
+//   lockers   changing rooms and showers; or one room with nothing but banks of lockers; or rows of stalls
+//   passages  wide corridors that cross, and what is behind their walls: studios, stores, changing rooms
+//   courts    squash courts, one like the other, either side of a low passage
 //   service   corridors on three levels that cross over and under each other, joined by shafts
 //   final     the biggest stadium there is, dark, and in the middle of the grass a house (arch-estate.js)
 //             with every light on: the way out
@@ -26,49 +29,66 @@ const q2 = (v) => Math.round(v / STEP) * STEP;
 
 // ------------------------------------------------------------------------------------------
 // The lie of the land. In squares of 4x4 blocks: some are one stadium, some hold a stadium of 3x3 and
-// what is left round it; the rest, 2x2 blocks at a time, is either rooms or gym, by a slow noise, so
-// that the gym comes in stretches a hundred metres across and more. Gym blocks are zones of their
-// own, with nothing in them but the doorways of their neighbours: what is there is rock (rock.js).
+// what is left round it; the rest, 2x2 blocks at a time, is nearly all rooms. Gym comes up between them
+// where a slow noise is at its highest (a chasm a hundred metres across, now and then) and in one group
+// of 2x2 in every region of 8x8, so that the way to the other floors is never far. Gym blocks are zones of their own, with nothing in them but the doorways
+// of their neighbours: what is there is rock (rock.js).
 // ------------------------------------------------------------------------------------------
+const ROOMS = [['weights', 24], ['lockers', 22], ['passages', 26], ['service', 18], ['courts', 12]];
 export function sportsPlan(world, bi, bj) {
   const X = Math.floor(bi / 4), Z = Math.floor(bj / 4), key = X + ',' + Z, all = (world.plans = world.plans || new Map());
   let P = all.get(key);
   if (!P) all.set(key, (P = lay(world, X * 4, Z * 4)));
   return P[bi - X * 4 + (bj - Z * 4) * 4];
 }
+// the group of 2x2 blocks that is gym whatever else happens, one to a region (never in the square of the exit)
+function chasm(world, x0, z0) {
+  const n = world.rg, rx = Math.floor(x0 / n), rz = Math.floor(z0 / n), h = hash(world.seed, rx, rz, 617), e = sportsExit(world, rx, rz);
+  const k = (((e[0] - rx * n) >> 2) + ((e[1] - rz * n) >> 1) + 1 + h % 3) % 4;   // (which square of the four)
+  return x0 === rx * n + 4 * (k & 1) && z0 === rz * n + 4 * (k >> 1) ? [2 * ((h >>> 8) & 1), 2 * ((h >>> 9) & 1)] : null;
+}
 function lay(world, x0, z0) {
   const r = makeRng(hash(world.seed, x0, z0, 611)), out = new Array(16).fill(null);
   const put = (x, z, w, d, arch) => { const p = { bx: x0 + x, bz: z0 + z, bw: w, bh: d, arch }; for (let b = z; b < z + d; b++) for (let a = x; a < x + w; a++) out[a + b * 4] = p; };
   if (world.isExit(x0, z0)) { put(0, 0, 4, 4, 'final'); return out; }
   const [sx, sz] = world.startBlock, home = !world.L && sx >= x0 && sz >= z0 && sx < x0 + 4 && sz < z0 + 4, k = r();
-  if (!home && k < 0.08) { put(0, 0, 4, 4, 'stadium'); return out; }
-  if (!home && k < 0.26) put(r.int(0, 1), r.int(0, 1), 3, 3, 'stadium');
-  if (home) put(sx - x0, sz - z0, 1, 1, null);
+  let deep = chasm(world, x0, z0);
+  if (!home && !deep && k < 0.1) { put(0, 0, 4, 4, 'stadium'); return out; }
+  if (!home && !deep && k < 0.32) put(r.int(0, 1), r.int(0, 1), 3, 3, 'stadium');
+  if (home) {
+    put(sx - x0, sz - z0, 1, 1, 'lockers');
+    if (deep) deep = [2 - ((sx - x0) & 2), 2 - ((sz - z0) & 2)];   // (at the far corner from where they wake)
+  }
   for (let b = 0; b < 4; b += 2) for (let a = 0; a < 4; a += 2) {
-    const gym = vnoise(world.seed + 613, (x0 + a) / 5.3, (z0 + b) / 5.3) > (home ? 0.3 : 0.38) || r() < 0.12;
+    // (gym only ever as whole groups: a shaft one block wide would be stopped up by the ground before its doors)
+    const whole = [0, 1, 4, 5].every((q) => !out[a + b * 4 + q]), gym = whole && ((deep && deep[0] === a && deep[1] === b) || vnoise(world.seed + 613, (x0 + a) / 5.3, (z0 + b) / 5.3) > 0.62);
     const shape = r();
+    if (whole && !gym && shape > 0.92) { put(a, b, 2, 2, r.weighted([['weights', 30], ['lockers', 26], ['passages', 44]])); continue; }
     for (let v = 0; v < 2; v++) for (let u = 0; u < 2; u++) {
       const x = a + u, z = b + v;
       if (out[x + z * 4]) continue;
-      const w = !gym && u === 0 && shape < 0.3 && !out[x + 1 + z * 4] ? 2 : 1, d = !gym && v === 0 && shape > 0.7 && !out[x + (z + 1) * 4] ? 2 : 1;
-      put(x, z, w, d, gym ? 'climbing' : r.weighted([['weights', 34], ['lockers', 30], ['service', 36]]));
+      const w = !gym && u === 0 && shape < 0.3 && !out[x + 1 + z * 4] ? 2 : 1, d = !gym && v === 0 && shape > 0.62 && !out[x + (z + 1) * 4] ? 2 : 1;
+      // (seldom the same again next door)
+      const by = new Set([out[x - 1 + z * 4], out[x + 1 + z * 4], out[x + (z - 1) * 4], out[x + (z + 1) * 4]].map((q) => q && q.arch));
+      put(x, z, w, d, gym ? 'climbing' : r.weighted(ROOMS.map(([n, p]) => [n, by.has(n) ? p * 0.2 : p])));
     }
   }
   return out;
 }
-// Rooms stand at heights of their own, a few storeys either way. (Never within a hand of a multiple of
+// Rooms stand at heights of their own. Most are a flight of stairs from the next, and every so often the
+// ground goes up a storey at once, and the way on is a wall to climb. (Never within a hand of a multiple of
 // the rock's lattice: the level ground in front of their doors would come out as slivers. And with all that is
 // over and under them they stay within the height of their floor: genlib.js FLOOR)
 export function sportsBase(world, bx, bz, bw, bh) {
-  const n = vnoise(world.seed + 11, (bx + bw / 2) / 1.7, (bz + bh / 2) / 1.7), j = frand(world.seed, bx, bz, 61);
-  let y = q2(Math.round((n - 0.5) * 7) * 1.8 + (j < 0.5 ? 0 : j < 0.7 ? 0.4 : j < 0.88 ? -0.4 : 0.8));
+  const n = vnoise(world.seed + 11, (bx + bw / 2) / 4, (bz + bh / 2) / 4), j = frand(world.seed, bx, bz, 61);
+  let y = q2(Math.round((n - 0.5) * 5) * 1.8 + (j < 0.5 ? 0 : j < 0.7 ? 0.4 : j < 0.88 ? -0.4 : 0.8));
   y = Math.max(-5.4, Math.min(5.4, y));
   const m = ((y % 3) + 3) % 3;
   if (m < 0.5) y = q2(y + 0.6); else if (m > 2.5) y = q2(y - 0.6);
   return y + world.lift;
 }
 // how far down and up a zone's rooms can go: the rock keeps out of there
-const UNDER = { stadium: 5.2, final: 7.2, service: 8.4, lockers: 0.4, weights: 0.4 }, OVER = { service: 11.4 };
+const UNDER = { stadium: 5.2, final: 7.2, service: 8.4, lockers: 0.4, weights: 0.4, passages: 0.4, courts: 0.4 }, OVER = { service: 11.4 };
 export function sportsBounds(world, zd) {
   let hi = zd.base + Math.max(zd.H, OVER[zd.arch] || 0);
   for (const p of world.zonePortals(zd)) if (p.climb) hi = Math.max(hi, p.nb.base + 3.6);
@@ -115,7 +135,8 @@ const KIT = {
   cart: [3, 2, 1.0], vault: [3, 2, 1.15], mats: [4, 3, 0.6], scoreboard: [6, 1, 2.0], beam: [8, 1, 0.95],
 };
 // Stand a piece on level ground at height y, its front towards side `s`, if two clear cells are left
-// all round it (its back may be against a wall: `wall`). (x, z): its corner. Returns whether it did.
+// all round it (its back may be against a wall: `wall`), none of them in a doorway (which is 2.2 high).
+// (x, z): its corner. Returns whether it did.
 function stand(c, r, name, x, z, s, y, wall = false, scale = 0) {
   const [across, deep, h] = KIT[name], n = scale || across;
   const w = s < 2 ? deep : n, d = s < 2 ? n : deep, back = s ^ 1;
@@ -123,7 +144,7 @@ function stand(c, r, name, x, z, s, y, wall = false, scale = 0) {
     if (u < 1 || v < 1 || u >= c.W || v >= c.D) return -1;
     const i = c.i(u, v);
     if (c.keep[i]) return -1;
-    for (const q of [c, ...c.decks]) if (Math.abs(q.F[i] - y) < 0.01) return q.C[i] - y >= roof && !q.emi[i] && !(q.hold && q.hold[i]) ? 1 : -1;
+    for (const q of [c, ...c.decks]) if (Math.abs(q.F[i] - y) < 0.01) return q.C[i] - y >= Math.max(roof, 2.3) && !q.emi[i] && !(q.hold && q.hold[i]) ? 1 : -1;
     return 0;
   };
   for (let v = z - 2; v < z + d + 2; v++) for (let u = x - 2; u < x + w + 2; u++) {
@@ -287,7 +308,7 @@ function goal(c, r, y) {
 // The weight room: ranks of the same machine, all facing the same end
 // ------------------------------------------------------------------------------------------
 SPORTS.weights = {
-  H: (r) => r.pick([3.4, 3.8, 6.2, 6.6]),
+  H: (r) => r.pick([2.8, 3.4, 3.8, 6.2, 6.6]),
   gen(c, r) {
     const { W, D, base, H } = c;
     c.fm.fill(RUBBER); c.wm.fill(r.pick([WHITE, BLOCK, c.pal.wall]));
@@ -312,16 +333,37 @@ SPORTS.weights = {
       }
       strew(c, r, ['treadmill', 'bike', 'bike', 'bench', 'box'], 5 * c.zd.bw * c.zd.bh, f);
     }
-    const big = ['press', 'squat', 'cable', 'legpress', 'pulldown', 'treadmill', 'treadmill', 'bike'], s = r.int(0, 3), along = s < 2 ? D : W, across = s < 2 ? W : D;
-    for (let v = r.int(4, 6); v < across - 6;) {
-      const name = r.pick(big), [n, deep] = KIT[name], gap = Math.max(2, r.int(2, 3));
-      for (let t = r.int(3, 6); t + n < along - 3; t += n + gap) if (r() < 0.86) stand(c, r, name, s < 2 ? v : t, s < 2 ? t : v, s, base);
-      v += deep + r.int(3, 5);
+    const low = (n) => KIT[n][2] + 0.4 < H, big = ['press', 'squat', 'cable', 'legpress', 'pulldown', 'treadmill', 'treadmill', 'bike'].filter(low), s = r.int(0, 3), along = s < 2 ? D : W, across = s < 2 ? W : D;
+    const kind = r.weighted([['mixed', 40], ['one', 24], ['alcoves', H > 5.5 ? 0 : 36]]);
+    if (kind === 'alcoves') alcoves(c, r, big, s < 2);
+    else {
+      // (`one`: somebody ordered three hundred of the same, and they all face the wall)
+      const same = kind === 'one' ? r.pick(['treadmill', 'treadmill', 'bike', 'bike', 'press', 'legpress']) : null, t0 = r.int(3, 6), step = r.int(3, 5), side = r.int(2, 3);
+      for (let v = r.int(4, 6); v < across - 6;) {
+        const name = same || r.pick(big), [n, deep] = KIT[name], gap = same ? side : r.int(2, 3);
+        for (let t = same ? t0 : r.int(3, 6); t + n < along - 3; t += n + gap) if (same || r() < 0.86) stand(c, r, name, s < 2 ? v : t, s < 2 ? t : v, s, base);
+        v += deep + (same ? step : r.int(3, 5));
+      }
     }
-    strew(c, r, ['dumbbells', 'dumbbells', 'bench', 'box', 'mats'], 6 * c.zd.bw * c.zd.bh, base);
+    if (kind === 'mixed') strew(c, r, ['dumbbells', 'dumbbells', 'bench', 'box', 'mats'], 6 * c.zd.bw * c.zd.bh, base);
     c.lightGrid(r, r.pick([7, 8, 9]), r.pick([7, 8, 9]), c.zd.lightP);
   },
 };
+
+// Walls with a bay either side of them every few metres, and in every bay the one machine, its back to the
+// wall. (x, z swapped if `turn`)
+function alcoves(c, r, names, turn) {
+  const along = turn ? c.D : c.W, across = turn ? c.W : c.D, at = (u, v) => (turn ? [v, u] : [u, v]);
+  const fit = names.filter((n) => KIT[n][0] < 4), same = r() < 0.4 ? r.pick(fit) : null, room = r.int(6, 8), depth = 5, bay = 8;
+  for (let v = 4 + depth; v < across - depth - 3; v += 2 * depth + room) for (let u0 = r.int(4, 6), n; (n = Math.min(r.int(2, 5), Math.floor((along - 4 - u0) / bay))) > 0; u0 += n * bay + 4) {   // (then a way through)
+    for (let u = 0; u <= n * bay; u++) for (let k = -depth; k <= depth; k++) if (k === 0 || u % bay === 0) c.setSolid(...at(u0 + u, v + k));
+    for (let k = 0; k < n; k++) for (const sg of [-1, 1]) {
+      if (r() < 0.08) continue;   // (somebody took theirs)
+      const name = same || r.pick(fit), [w, deep] = KIT[name];
+      stand(c, r, name, ...at(u0 + k * bay + (w > 2 ? 3 : 4), sg < 0 ? v - deep : v + 1), (turn ? 0 : 2) + (sg < 0 ? 0 : 1), c.base, true);
+    }
+  }
+}
 
 // ------------------------------------------------------------------------------------------
 // Changing rooms: a plan cut up into rooms, each with its lockers, benches or showers
@@ -329,8 +371,9 @@ SPORTS.weights = {
 SPORTS.lockers = {
   H: (r) => r.pick([2.6, 2.8, 3.0]),
   gen(c, r) {
-    const { W, D, base } = c, rooms = [];
+    const { W, D, base } = c, rooms = [], kind = c.zd.isStart ? 'plan' : r.weighted([['plan', 56], ['banks', 24], ['stalls', 20]]);
     c.fm.fill(r.pick([VINYL, TILE, TILE])); c.wm.fill(c.pal.wall);
+    if (kind !== 'plan') { (kind === 'banks' ? banks : stalls)(c, r); return; }
     // (walls on odd cells and openings two or three wide: clear of anything that stands against them)
     const cut = (x0, z0, x1, z1, depth) => {
       const w = x1 - x0, d = z1 - z0, vert = w > d * 1.15 || (w > d * 0.85 && r() < 0.5), len = vert ? w : d;
@@ -350,28 +393,158 @@ SPORTS.lockers = {
       if (vert) { cut(x0, z0, at, z1, depth + 1); cut(at + 1, z0, x1, z1, depth + 1); } else { cut(x0, z0, x1, at, depth + 1); cut(x0, at + 1, x1, z1, depth + 1); }
     };
     cut(1, 1, W, D, 0);
-    for (const [x0, z0, x1, z1] of rooms) {
-      const w = x1 - x0, d = z1 - z0, kind = r.weighted([['lockers', 58], ['showers', 22], ['bare', 12], ['store', 8]]);
-      const ok = (x, z) => !c.keep[c.i(x, z)] && c.F[c.i(x, z)] < 5000;
-      if (kind === 'showers' && w > 6 && d > 6) {   // a tray, one low step down, tiled up the walls
-        for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) if (ok(x, z)) {
-          const i = c.i(x, z); c.wm[i] = TILE; c.fm[i] = TILE;
-          if (x > x0 + 1 && z > z0 + 1 && x < x1 - 2 && z < z1 - 2) c.F[i] = base - STEP;
+    for (const q of rooms) fit(c, r, q, r.weighted([['lockers', 58], ['showers', 22], ['bare', 12], ['store', 8]]));
+  },
+};
+// what is in a room [x0, z0, x1, z1) of a plan, and its lamps
+function fit(c, r, [x0, z0, x1, z1], kind) {
+  const w = x1 - x0, d = z1 - z0, base = c.base, ok = (x, z) => !c.keep[c.i(x, z)] && c.F[c.i(x, z)] < 5000;
+  const floor = (m) => { for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) if (ok(x, z)) c.fm[c.i(x, z)] = m; };
+  if (kind === 'showers' && w > 6 && d > 6) {   // a tray, one low step down, tiled up the walls
+    for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) if (ok(x, z)) {
+      const i = c.i(x, z); c.wm[i] = TILE; c.fm[i] = TILE;
+      if (x > x0 + 1 && z > z0 + 1 && x < x1 - 2 && z < z1 - 2) c.F[i] = base - STEP;
+    }
+  } else if (kind === 'lockers') {
+    // banks back to back down the room, with benches in the aisles, and more against the walls
+    const s = w >= d ? r.pick([0, 1]) : r.pick([2, 3]), long = s < 2 ? d : w, across = s < 2 ? w : d;
+    for (let v = 3; v < across - 4; v += 7) {
+      const n = 2 * Math.floor((long - 5) / 2) - 1;
+      if (n < 3) break;
+      const m = Math.min(n, 12), t = 2 + r.int(0, Math.max(0, long - 4 - m)), at = (o) => (s < 2 ? [x0 + v + o, z0 + t] : [x0 + t, z0 + v + o]);
+      if (r() < 0.8) stand(c, r, 'lockers', ...at(0), s, base, false, m);
+      if (r() < 0.6 && v + 4 < across - 2) { const [bx, bz] = at(3); stand(c, r, 'bench', bx, bz, s, base, false, Math.min(m, 5)); }
+    }
+    for (let k = 0; k < 6; k++) stand(c, r, 'lockers', r.int(x0, x1 - 1), r.int(z0, z1 - 1), r.int(0, 3), base, true, r.int(3, 6));
+  } else if (kind === 'store') strew(c, r, ['mats', 'cart', 'vault', 'box', 'hurdle', 'beam'], 3, base, x0 + 2, z0 + 2, x1 - 2, z1 - 2);
+  else if (kind === 'studio') {   // boards, and nothing on them but a beam or two
+    floor(BOARDS);
+    if (r() < 0.6) strew(c, r, ['beam', 'bench'], 2, base, x0 + 2, z0 + 2, x1 - 2, z1 - 2);
+  } else if (kind === 'gym') {   // a few machines that did not fit in with the others
+    floor(RUBBER);
+    strew(c, r, ['bike', 'bike', 'treadmill', 'press', 'pulldown', 'dumbbells'].filter((n) => KIT[n][2] + 0.4 < c.H), Math.round(w * d / 40), base, x0 + 2, z0 + 2, x1 - 2, z1 - 2);
+  } else if (kind === 'mats') { floor(MAT); strew(c, r, ['mats', 'mats', 'vault', 'box'], Math.round(w * d / 70), base, x0 + 2, z0 + 2, x1 - 2, z1 - 2); }
+  const nx = Math.max(1, Math.round(w / 9)), nz = Math.max(1, Math.round(d / 9));
+  for (let b = 0; b < nz; b++) for (let a = 0; a < nx; a++) if (r() < c.zd.lightP + 0.1) c.panel(x0 + Math.round((a + 0.5) * w / nx), z0 + Math.round((b + 0.5) * d / nz));
+}
+// Nothing but lockers: bank after bank from one end of the block to the other, every aisle the same
+function banks(c, r) {
+  const s = r.int(0, 3), along = s < 2 ? c.D : c.W, across = s < 2 ? c.W : c.D, pitch = r.int(5, 7), gap = r.int(3, 4), t0 = r.int(3, 5);
+  const k = Math.round((along - 2 * t0) / r.int(11, 16)), n = Math.floor((along - 2 * t0 + gap) / k) - gap;
+  const at = (t, v) => (s < 2 ? [v, t] : [t, v]), seats = pitch > 6 && r() < 0.7;
+  for (let v = 3; v < across - 3; v += pitch) for (let t = t0; t + n < along - 2; t += n + gap) {   // (they fill it)
+    if (r() < 0.96) stand(c, r, 'lockers', ...at(t, v), s, c.base, false, n);
+    else if (r() < 0.5) stand(c, r, 'bench', ...at(t + 2, v), s, c.base, false, 4);
+    if (seats && t % 2) stand(c, r, 'bench', ...at(t + 2, v + 3), s, c.base, false, 4);
+  }
+  // (the lamps over the aisles)
+  for (let v = 3 + (pitch >> 1) + 1; v < across - 2; v += pitch * (pitch < 6 ? 2 : 1)) for (let t = t0 + 2; t < along - 3; t += r.int(8, 10)) if (r() < c.zd.lightP) c.panel(...at(t, v), { E: 0.8 });
+}
+// Rows of stalls, tiled, back to back: one shower to each, if anybody has left it there
+function stalls(c, r) {
+  const turn = r() < 0.5, along = turn ? c.D : c.W, across = turn ? c.W : c.D, at = (u, v) => (turn ? [v, u] : [u, v]);
+  const deep = r.int(3, 4), aisle = r.int(4, 6), H = r() < 0.5 ? c.H : 2, heads = r() < 0.75, wet = r.pick([TILE, TILE, VINYL]);
+  c.fm.fill(wet); c.wm.fill(TILE);
+  const wall = (u, v) => { const [x, z] = at(u, v), i = c.i(x, z); if (H < c.H) { c.F[i] = c.base + H; c.fm[i] = WHITE; } else c.setSolid(x, z); };
+  for (let v = 4 + deep; v < across - deep - 3; v += 2 * deep + aisle + 1) for (let u0 = 4, n; (n = Math.min(r.int(4, 9), Math.floor((along - 4 - u0) / 3))) > 1; u0 += n * 3 + r.int(4, 5)) {
+    for (let u = 0; u <= n * 3; u++) for (let k = -deep; k <= deep; k++) if (k === 0 || u % 3 === 0) wall(u0 + u, v + k);
+    if (heads) for (let k = 0; k < n; k++) for (const sg of [-1, 1]) if (r() < 0.86) {
+      const a = at(u0 + 3 * k + 1, v + sg), b = at(u0 + 3 * k + 2, v + 2 * sg);
+      if (!c.anyKeep(Math.min(a[0], b[0]) - 1, Math.min(a[1], b[1]) - 1, Math.max(a[0], b[0]) + 2, Math.max(a[1], b[1]) + 2)) piece(c, 'shower', a, b, turn ? [sg, 0] : [0, sg], c.base, 2.3);
+    }
+  }
+  const t = r.int(6, 9);
+  for (let v = 2; v < across - 2; v += 2 * deep + aisle + 1) for (let u = r.int(4, 6); u < along - 3; u += t) if (r() < c.zd.lightP) c.panel(...at(u, v), { E: 0.9 });
+}
+
+// ------------------------------------------------------------------------------------------
+// Passages: corridors two or three metres wide that run from one end of the block to the other and cross,
+// and between them rooms, all but a few behind walls. Coloured lines on the floor lead along them, round
+// corners and into walls.
+// ------------------------------------------------------------------------------------------
+SPORTS.passages = {
+  H: (r) => r.pick([2.6, 2.6, 2.8, 3.2]),
+  gen(c, r) {
+    const { W, D, base } = c, wide = r.pick([4, 5, 5, 6]), floor = r.pick([VINYL, VINYL, CONCRETE, TILE, RUBBER]), same = r() < 0.3;
+    c.fm.fill(floor); c.wm.fill(r.pick([c.pal.wall, WHITE, BLOCK]));
+    // where the passages run: at least one each way, 12 to 24 cells apart (`same`: as far apart every time)
+    const plan = (len) => {
+      const out = [], step = r.int(13, 20);
+      for (let p = r.int(5, 16); p + wide < len - 4; p += wide + (same ? step : r.int(12, 24))) out.push([p, p + wide]);
+      return out;
+    };
+    const xs = plan(W), zs = plan(D), cells = (l, len) => { const e = [1]; for (const [a, b] of l) e.push(a, b); e.push(len); const out = []; for (let k = 0; k < e.length; k += 2) out.push([e[k], e[k + 1], k > 0, k + 2 < e.length]); return out; };
+    const kind = same ? r.pick(['lockers', 'studio', 'bare', 'gym']) : null, rooms = [];
+    for (const [z0, z1, n, s] of cells(zs, D)) for (const [x0, x1, w, e] of cells(xs, W)) {
+      const small = x1 - x0 < 8 || z1 - z0 < 8, what = r();
+      if (small) { if (what < 0.8 && !c.anyKeep(x0, z0, x1, z1)) c.fillSolid(x0, z0, x1, z1); continue; }   // (nothing there at all, or a bay)
+      if (what < 0.14) { rooms.push([[x0, z0, x1, z1], r.pick(['bare', 'mats', 'gym'])]); continue; }   // the passage opens out into it
+      // its walls, but where there is one already, and a door or two in them
+      const inner = [w ? x0 + 1 : x0, n ? z0 + 1 : z0, e ? x1 - 1 : x1, s ? z1 - 1 : z1];
+      for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) if (x < inner[0] || z < inner[1] || x >= inner[2] || z >= inner[3]) c.setSolid(x, z);
+      const walls = r.shuffle([[w, 1, x0, z0, z1], [e, 1, x1 - 1, z0, z1], [n, 0, z0, x0, x1], [s, 0, z1 - 1, x0, x1]].filter((q) => q[0] && q[4] - q[3] > 5));
+      for (const [, up, at, a, b] of walls.slice(0, r() < 0.45 ? 2 : 1)) {
+        const g = r() < 0.75 || b - a < 8 ? 2 : r.int(3, 4);
+        const t0 = same ? (a + b - g) >> 1 : r.int(a + 1, b - g - 1);
+        for (let t = t0; t < t0 + g; t++) c.single(up ? at : t, up ? t : at, base, base + 2.2);
+      }
+      rooms.push([inner, kind || r.weighted([['lockers', 24], ['studio', 20], ['store', 16], ['gym', 14], ['mats', 10], ['showers', 8], ['bare', 14]])]);
+    }
+    for (const [q, k] of rooms) fit(c, r, q, k);   // (once all the doors are where they are)
+    // along the passages: lamps in a row, a line or two on the floor, now and then lockers against the wall
+    const run = (up, [a, b], len) => {
+      const at = (t, v) => (up ? [v, t] : [t, v]), mid = (a + b) >> 1, gap = r.int(7, 10);
+      for (let t = r.int(4, 8); t < len - 2; t += gap) if (r() < c.zd.lightP + 0.1) c.panel(...at(t, mid), { E: 0.8 });
+      for (let k = 0; k < 7; k++) stand(c, r, r.pick(['lockers', 'lockers', 'lockers', 'bench', 'cart']), ...at(r.int(3, len - 6), r.pick([a, b - 1])), r.int(0, 3), base, true, 0);
+      return at;
+    };
+    for (const q of xs) run(true, q, D);
+    for (const q of zs) run(false, q, W);
+    for (let k = r.int(0, 3); k > 0; k--) {   // a line that goes along one passage and then along another
+      const [xa] = r.pick(xs), [za] = r.pick(zs), o = 0.7 + 0.35 * k, col = r.pick(PAINT), x = xa + o, z = za + o, [p, q] = [r.range(3, W - 3), r.range(3, D - 3)];
+      stroke(c, p, z, x, z, 0.09, col, k); stroke(c, x, z, x, q, 0.09, col, k);
+    }
+  },
+};
+
+// ------------------------------------------------------------------------------------------
+// Squash courts: white boxes two storeys high, all the same, each with one low door onto the passage
+// between the rows. Some are lit and some are not.
+// ------------------------------------------------------------------------------------------
+SPORTS.courts = {
+  H: (r) => r.pick([5.4, 5.8, 6.2]),
+  gen(c, r) {
+    const { W, D, base } = c, turn = W === D ? r() < 0.5 : D > W, along = turn ? D : W, across = turn ? W : D, at = (u, v) => (turn ? [v, u] : [u, v]);
+    c.fm.fill(BOARDS); c.wm.fill(WHITE); c.cm.fill(r.pick([ROOF, DECK, WHITE]));
+    const low = r.pick([2.6, 2.8, 3.2]), floor = r.pick([VINYL, RUBBER, CONCRETE]), RED = 0xa8322a, LONG = 19, WIDE = 15;
+    // to a block: a row of three, a passage 3.5 m wide, a row of three
+    for (let v = 1; v < across; v += B) {
+      const p0 = v + LONG, p1 = p0 + 8;   // the passage is between these two walls
+      for (let u = 1; u < along; u++) for (let q = p0; q <= p1; q++) {
+        const [x, z] = at(u, q), i = c.i(x, z);
+        if ((q === p0 || q === p1) && !c.keep[i]) c.setSolid(x, z); else { c.C[i] = base + low; c.fm[i] = floor; c.cm[i] = c.pal.ceil; c.wm[i] = c.pal.wall; }
+      }
+      for (let u = r.int(4, 8); u < along - 3; u += 9) if (r() < c.zd.lightP + 0.1) c.panel(...at(u, p0 + 5), { E: 0.8 });
+      if (v > 1) {   // (the wall behind the row before, and a door through it)
+        for (let u = 1; u < along; u++) c.setSolid(...at(u, v - 1));
+        const u = 1 + 16 * r.int(0, along / 16 - 1) + r.int(2, 11);
+        for (let t = u; t < u + 2; t++) c.single(...at(t, v - 1), base, base + 2.2);
+      }
+      for (const [q0, door] of [[v, p0], [p1 + 1, p1]]) {
+        const lit = r() < 0.75;
+        for (let u = 1; u < along; u += WIDE + 1) {
+          const e = u + WIDE, q1 = q0 + LONG, back = door > q0 ? q1 : q0, sg = door > q0 ? -1 : 1, m = u + 6;
+          if (e < along) for (let q = q0; q < q1; q++) c.setSolid(...at(e, q));
+          for (let t = m; t < m + 2; t++) c.single(...at(t, door), base, base + 2.2);
+          // (lines that are painted right, for once)
+          const y = back + sg * 8, L = (a, b, d, f) => stroke(c, ...at(a, b), ...at(d, f), 0.05, RED);
+          L(u, y, e, y); L((u + e) / 2, y, (u + e) / 2, back);
+          for (const [a, b] of [[u, u + 3.2], [e, e - 3.2]]) { L(b, y, b, y - sg * 3.2); L(a, y - sg * 3.2, b, y - sg * 3.2); }
+          const on = r() < (lit ? 0.85 : 0.2);
+          for (const t of [4, 11]) for (const h of [5, 14]) c.panel(...at(u + t, q0 + h), { size: turn ? [2, 4] : [4, 2], E: 0.6, dead: on ? undefined : true });
+          if (r() < 0.12) stand(c, r, r.pick(['bench', 'cart', 'mats', 'vault', 'treadmill']), ...at(m, q0 + 9), r.int(0, 3), base);
         }
-      } else if (kind === 'lockers') {
-        // banks back to back down the room, with benches in the aisles, and more against the walls
-        const s = w >= d ? r.pick([0, 1]) : r.pick([2, 3]), long = s < 2 ? d : w, across = s < 2 ? w : d;
-        for (let v = 3; v < across - 4; v += 7) {
-          const n = 2 * Math.floor((long - 5) / 2) - 1;
-          if (n < 3) break;
-          const m = Math.min(n, 12), t = 2 + r.int(0, Math.max(0, long - 4 - m)), at = (o) => (s < 2 ? [x0 + v + o, z0 + t] : [x0 + t, z0 + v + o]);
-          if (r() < 0.8) stand(c, r, 'lockers', ...at(0), s, base, false, m);
-          if (r() < 0.6 && v + 4 < across - 2) { const [bx, bz] = at(3); stand(c, r, 'bench', bx, bz, s, base, false, Math.min(m, 5)); }
-        }
-        for (let k = 0; k < 6; k++) stand(c, r, 'lockers', r.int(x0, x1 - 1), r.int(z0, z1 - 1), r.int(0, 3), base, true, r.int(3, 6));
-      } else if (kind === 'store') strew(c, r, ['mats', 'cart', 'vault', 'box', 'hurdle', 'beam'], 3, base, x0 + 2, z0 + 2, x1 - 2, z1 - 2);
-      const nx = Math.max(1, Math.round(w / 9)), nz = Math.max(1, Math.round(d / 9));
-      for (let b = 0; b < nz; b++) for (let a = 0; a < nx; a++) if (r() < c.zd.lightP + 0.1) c.panel(x0 + Math.round((a + 0.5) * w / nx), z0 + Math.round((b + 0.5) * d / nz));
+      }
     }
   },
 };

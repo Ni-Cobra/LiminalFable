@@ -67,8 +67,8 @@ next tape starts on the same level.
   meet and an irregular grid of shops between them, each its own kind with its own fixtures and
   light; the sports centre is a climbing gym without end, up and down as much as sideways: white walls
   leaning at any angle, overhangs and roofs, with whole floors of rooms set into it 48 m apart that you climb between. The rooms are
-  stadiums up to 96 m across, of grass, sand and boards with lines painted all over them that mean nothing, rooms of weight machines, changing rooms,
-  and corridors that cross over and under each other. (A fifth level, a housing estate at night, is
+  stadiums up to 96 m across, of grass, sand and boards with lines painted all over them that mean nothing, rooms of weight machines, changing rooms, squash courts, corridors lined with
+  doors and corridors that cross over and under each other; most of a floor is that, and the gym comes up between them here and there. (A fifth level, a housing estate at night, is
   still in the code but no longer part of the game: `?level=4`.)
 - `src/setpieces.js` lays out office furniture and the records department. Shops, flats and
   changing rooms fit their own fixtures to the room plans. The same seed recreates the layout,

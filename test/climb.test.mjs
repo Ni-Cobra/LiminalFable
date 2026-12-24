@@ -85,7 +85,9 @@ const clear = (p, what) => {
   const a = tileHolds(5, 0, 12, 3, 4), b = tileHolds(5, 0, 12, 3, 4);
   assert.deepEqual(a, b);
   const all = columnHolds(5, 0, 12, 3, 0, 12);
-  assert.ok(all.length > 20 && new Set(all.map((h) => h.id)).size === all.length);
+  assert.ok(all.length > 8 && new Set(all.map((h) => h.id)).size === all.length);
+  // (sparse and uneven, but never a square metre of a wall without any)
+  for (let i = 0; i < 60; i += 2) for (let j = 0; j < 60; j += 2) assert.ok([0, 1, 2, 3].some((k) => tileHolds(5, 0, 12, i + (k & 1), j + (k >> 1)).length), 'a bare square metre');
   assert.ok(all.every((h) => h.v > -.3 && h.v < 12.3));
   assert.ok(new Set(all.map((h) => h.kind)).size >= 4, 'all the same');
   // on a face at any angle: on it, inside it, turned the way it is
