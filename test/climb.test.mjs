@@ -12,6 +12,7 @@ import { World } from '../src/worldgen.js';
 import { B, CELL, STEP_UP, BODY, SIDES, newStances, stances, climbTop } from '../src/genlib.js';
 import { columnHolds, tileHolds, faceHolds } from '../src/holds.js';
 import { closest, holdsOf, Near } from '../src/solid.js';
+import { junction } from '../src/sections.js';
 import { ARM, LEG, CHEST } from '../src/climb.js';
 import { makeRng } from '../src/rng.js';
 import { SHAPES, Shapes, corner, pillar, slope, cleft } from './lib/shapes.mjs';
@@ -392,4 +393,61 @@ console.log(`OK: ${n} walls in the rooms climbed (the lens never faster than ${j
   if (MIN) assert.ok(T.climbing > .15 * all, `only ${(100 * T.climbing / all).toFixed(0)}% of the time on the walls: not in the gym at all`);
   assert.ok(stalled <= .02 * T.climbing, 'getting nowhere on the wall');
   console.log(`OK: ${seeds.length * MIN} minutes of any keys in the gym: ${Object.entries(T).map(([k, v]) => `${(100 * v / all).toFixed(0)}% ${k}`).join(', ')}, ${tops} times over an edge, let go ${dropped} times, the longest fall ${far.toFixed(0)} m, the lens never nearer than ${near.toFixed(2)} m`);
+}
+// ---- the ladders between the sections of the baths (sections.js): real ones, out of the water with Space down as it is to
+// stay afloat, or off a floor; up, onto the floor there with Space still down, back over the edge and down again; and
+// over the edge beside them, walking and running, into water that stops them before the bottom.
+{
+  let up = 0, wet = 0, most = 0, falls = 0, deepest = 0;
+  const wrong = [], t0 = Date.now();
+  for (const seed of [5]) {
+    const w = new World(1, seed), cells = new Cells(w);
+    for (let j = -4; j < 4; j++) for (let i = -4; i < 4; i++) for (const s of [0, 1]) {
+      const J = junction(w, i, j, s);
+      if (!J || J.kind !== 'drop') continue;
+      const o = J.up ? -1 : 1, nx = s ? 0 : o, nz = s ? o : 0, h = J.y0 - J.b, name = `seed ${seed} edge ${i},${j},${s} (${h.toFixed(1)} m)`;
+      // (d metres out from the wall, over there from cell t of the edge)
+      const at = (t, d) => { const u = (J.up ? 0 : 1) * CELL + o * d; return s ? { x: (i * B + t) * CELL, z: j * B * CELL + u } : { x: i * B * CELL + u, z: (j * B + t) * CELL }; };
+      const put = (t, d, y, yaw) => { const p = new Player(cells, up + falls); p.spawn({ ...at(t, d), y, yaw, falling: false }); return p; };
+      const wall = Math.atan2(nx, nz), away = Math.atan2(-nx, -nz);
+      if (J.ladder >= 0) {
+        let p = put(J.ladder + 1, J.wet ? 2.2 : 1.1, J.wet ? J.b - 1.35 : J.b, wall);
+        const reach = 5 + 2.4 * h, there = () => !p.climber.on && !p.swimming && p.grounded && p.y > J.y0 - .3;
+        for (let t = 0; t < reach && !there(); t += 1 / 60) run(p, 1 / 60, { KeyW: true, Space: J.wet || p.climber.on || p.climber.push > .03 });
+        if (!there()) { wrong.push(`${name}: not up the ladder`); continue; }
+        if (run(p, .7, { Space: true }).some((e) => e.type === 'jump' || e.type === 'grab')) wrong.push(`${name}: jumped or took hold again with the same press`);
+        // down: a press on the way to the edge, or a finger on the arrows
+        const touch = up % 3 === 2;
+        p = put(J.ladder + 1, -.9, J.y0, away);
+        run(p, .15, { KeyW: true });
+        let on = false;
+        for (let t = 0; t < reach; t += 1 / 60) {
+          const c = p.climber.on, hold = touch ? { climb: true, Space: p.swimming } : { Space: true };
+          run(p, 1 / 60, c ? { KeyS: true, ...hold } : { KeyW: !on, ...hold });
+          on ||= p.climber.on;
+          if (on && !p.climber.on) break;
+        }
+        if (!on || p.climber.on || !p.grounded || p.swimming !== J.wet) wrong.push(`${name}: not down it again${touch ? ' (touch)' : ''}`);
+        up++; if (J.wet) wet++; most = Math.max(most, h);
+      }
+      if (J.wet) for (const fast of [false, true]) {
+        const t = J.ladder < 0 ? J.a + J.w / 2 : J.ladder + 1 > J.a + J.w / 2 ? J.a + 1.5 : J.a + J.w - 1.5, p = put(t, -2, J.y0, away);
+        let low = 1e9, hit = false;
+        for (let q = 0; q < 3; q += 1 / 60) {
+          const ev = run(p, 1 / 60, { KeyW: !p.swimming, ShiftLeft: fast, Space: p.swimming });
+          if (ev.some((e) => e.type === 'land')) hit = true;
+          if (!p.swimming) continue;
+          low = Math.min(low, p.y);
+          const c = cells.cell(Math.floor(p.x / CELL), Math.floor(p.z / CELL), p.y);
+          if (p.y < c.F[cells.ci] + .05) hit = true;
+        }
+        falls++; deepest = Math.max(deepest, J.b - low);
+        if (hit || low > J.b) wrong.push(`${name}: ${fast ? 'running' : 'walking'} over the edge ended on tile`);
+      }
+    }
+  }
+  if (wrong.length) console.log(wrong.slice(0, 12).join('\n'));
+  assert.equal(wrong.length, 0);
+  assert.ok(up > 8 && wet > 4 && falls > 16);
+  console.log(`OK: ${up} ladders of the baths up and down (${wet} out of the water, up to ${most.toFixed(1)} m), ${falls} falls into water, ${deepest.toFixed(1)} m under at most (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
 }

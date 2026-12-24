@@ -20,7 +20,12 @@
 // until a knee is on it letting go still drops them, after that they are up. Nothing else ends it but a floor
 // under their feet. A touch screen has no Space: there `keys.climb` is a finger on the arrows (touch.js),
 // which holds on just the same, and takes a wall it walks them into.
-import { CELL, WALK_NY, STEP_UP, BODY } from './genlib.js';
+//
+// A ladder (the baths: `rail`) is the same thing with rungs for holds, and nowhere to go but up and down. It is also
+// taken out of the water, by swimming into it with Space down as it is anyway to stay afloat, and let go of
+// into it, once the body is as deep as it floats; and from the floor at its top a press of Space on the way
+// to the edge turns them round and puts them on it (`lower`), instead of a jump.
+import { CELL, WALK_NY, STEP_UP, BODY, SWIM } from './genlib.js';
 import { VOLUME, JUG } from './holds.js';
 import { Near, closest, rayFaces, holdsOf, isRock } from './solid.js';
 import { frand, vnoise } from './rng.js';
@@ -67,7 +72,7 @@ export class Climber {
     this.reset();
   }
   reset() {
-    this.on = false; this.mantle = null; this.down = this.spent = false; this.hung = true; this.cool = this.push = this.grace = this.catch = this.stretch = 0;
+    this.on = false; this.mantle = this.lower = this.rail = null; this.down = this.spent = false; this.hung = true; this.cool = this.push = this.grace = this.catch = this.stretch = 0;
     this.tilt = this.nod = this.pump = 0; this.n = 0; this.yaw = 0; this.still = 0; this.time = 0; this.tried = 0;
     this.surge = 0; this.stuck = 0; this.drift = 0; this.keys = -1; this.ground = -1e9;
     set(this.off, 0, 0, 0); this.near.forget();
@@ -83,7 +88,14 @@ export class Climber {
     this.spent = space && (this.spent || p.swimming);
     // (how long they have been walking into something and getting nowhere)
     this.push = p.grounded && p.speed < 1 && wish > .3 ? this.push + dt : 0;
-    if (!(space || keys.climb) || this.cool > 0 || p.swimming || p.climb || p.plunging || p.jump.loading) return false;
+    if (!(space || keys.climb) || this.cool > 0 || p.climb || p.plunging || p.jump.loading) return false;
+    if (p.swimming) {   // a ladder, if they swim into it
+      const f = !p.under && wish > .3 && this.find(p, REACH);
+      if (!f || !f.ladder || wx * f.n[0] + wz * f.n[2] > -.4 * wish) return false;
+      this.take(p, f);
+      return true;
+    }
+    if (p.grounded && this.above(p, keys, fresh, wx, wz, wish)) return true;
     // (still down from a jump, it takes a wall they walk or fall into; a finger has to walk them into it)
     if (p.grounded && !fresh && !(space && !this.spent && this.push > .02) && !(keys.climb && this.push > .25)) return false;
     const fast = !p.grounded && p.vy < -CATCH;
@@ -121,7 +133,12 @@ export class Climber {
     return face;
   }
   take(p, f) {
-    const { C, V, N, b, t } = this, air = !p.grounded;
+    const { C, V, N, b, t } = this, wet = p.swimming, air = !p.grounded;
+    this.rail = f.ladder || null; this.lower = null;
+    if (wet) {   // out of it, and it runs off them
+      p.swimming = p.under = p.wasUnder = p.wasInWater = false; p.held = 0;
+      p.events.push({ type: 'haul', x: p.x, z: p.z, level: p.waterLevel });
+    }
     set(C, p.x, p.y + CHEST, p.z);
     set(V, p.vx * .6, air ? p.vy : 0, p.vz * .6);
     set(N, ...f.n);
@@ -129,13 +146,13 @@ export class Climber {
     norm(flat(b, N));
     add(V, N, Math.max(0, -dot(V, N)));                                // (whatever took them into the wall, the wall has taken)
     this.on = true; this.mantle = null; this.still = this.time = this.tried = this.stuck = this.drift = this.surge = this.grace = this.stretch = 0; this.stagger = 0; this.keys = -1; this.n++;
-    this.ground = air ? -1e9 : p.y;
+    this.ground = air || wet ? -1e9 : p.y;
     this.hung = !air;                                                  // (out of the air they go on falling until a hand is on it)
     this.catch = air ? Math.min(1.9, .8 + .12 * Math.max(0, -p.vy)) : .6;
     this.frame();
     for (const l of this.limbs) {
       l.moving = false; l.again = l.away = l.wait = 0; l.age = 9; l.grip = 1; l.id = 0;
-      l.set = !l.hand && !air;                                         // the feet start on the floor
+      l.set = !l.hand && !air && !wet;                                         // the feet start on the floor
       set(l.at, C.x, l.hand ? C.y - .1 : p.y, C.z); add(l.at, t, l.side * (l.hand ? .2 : .11));
       l.ru = l.side * (l.hand ? HAND.u : FOOT.u); l.rv = l.hand ? HAND.v : l.set ? -CHEST : FOOT.v;
     }
@@ -147,15 +164,62 @@ export class Climber {
     }
     this.pose(p);
   }
+  // The top of a ladder, a step away, and they mean to go down it: on their way to the edge, or looking over it
+  above(p, keys, fresh, wx, wz, wish) {
+    if (!(fresh || (keys.climb && wish > .3)) || p.speed > 3.4) return false;
+    for (const f of this.near.gather(p.chunks, p.x, p.y + CHEST, p.z)) {
+      if (!f.ladder || Math.abs(f.box[4] - p.y) > .25) continue;
+      const n = f.n, x = p.x - f.ladder.x, z = p.z - f.ladder.z, out = x * n[0] + z * n[2], side = Math.abs(x * n[2] - z * n[0]);
+      if (out > .4 || out < -.85 || side > .5) continue;
+      const way = wish > .3 ? (wx * n[0] + wz * n[2]) / wish : -Math.sin(p.yaw) * n[0] - Math.cos(p.yaw) * n[2];
+      if (way < (wish > .3 ? .5 : .3)) continue;
+      this.on = true; this.mantle = null; this.rail = f.ladder; this.time = this.still = this.grace = this.surge = this.stuck = this.drift = this.stretch = 0; this.keys = -1; this.ground = -1e9; this.hung = true; this.catch = 0; this.n++;
+      set(this.N, ...n); set(this.b, 0, 1, 0); set(this.go, 0, -1, 0); set(this.V, 0, 0, 0);
+      this.frame();
+      this.lower = { t: 0, time: 1.05 + .2 * this.rand(25), x: p.x, y: p.y + CHEST, z: p.z, tx: f.ladder.x + n[0] * OUT, ty: f.box[4] + .16, tz: f.ladder.z + n[2] * OUT, beat: 0 };
+      for (const l of this.limbs) { l.set = l.moving = false; l.away = l.wait = l.again = 0; l.age = 9; l.id = 0; l.grip = 1; l.ru = l.side * (l.hand ? HAND.u : FOOT.u); l.rv = l.hand ? HAND.v : FOOT.v; }
+      p.vx = p.vy = p.vz = 0;
+      this.goDown(0, p);
+      return true;
+    }
+    return false;
+  }
+  // Backwards over the edge: out past it with both hands on the rails, and down until a foot has a rung
+  goDown(dt, p) {
+    const m = this.lower, q = unit((m.t += dt) / m.time), out = smooth(q / .62), down = smooth((q - .3) / .7), { C, eye, off } = this, y = C.y;
+    if (m.beat < 1 && q > .12) { m.beat = 1; p.events.push({ type: 'hold', x: C.x, z: C.z, left: true, v: 1.1, grip: 1, steel: true }); }
+    if (m.beat < 2 && q > .3) { m.beat = 2; p.events.push({ type: 'hold', x: C.x, z: C.z, left: false, v: 1, grip: 1, steel: true }); }
+    if (m.beat < 3 && q > .72) { m.beat = 3; p.events.push({ type: 'scuff', x: C.x, z: C.z, left: this.rand(26) < .5, v: 1.2, grip: 1, steel: true }); }
+    set(C, m.x + (m.tx - m.x) * out, m.y + (m.ty - m.y) * down, m.z + (m.tz - m.z) * out);
+    this.V.y = dt ? (C.y - y) / dt : 0;
+    for (const l of this.limbs) add(add(set(l.at, C.x, C.y, C.z), this.b, l.rv), this.t, l.ru);
+    this.pose(p);
+    p.vy = p.speed = 0;
+    // (their eyes, from where they stood to where they hang)
+    const k = smooth(q);
+    set(off, off.x * k, off.y * k - .1 * Math.sin(Math.PI * q), off.z * k); set(eye, p.x + off.x, p.y + 1.62 + off.y, p.z + off.z);
+    if (q < 1) return;
+    this.lower = null;
+    for (const l of this.limbs) this.reach(p, l, add(add(add(set(goal, C.x, C.y, C.z), this.N, -OUT + .05), this.t, l.ru), this.b, l.rv), null, 2.2, this.near.gather(p.chunks, C.x, C.y, C.z));
+  }
+  // Down into water that carries them: they are swimming again
+  afloat(p) {
+    this.on = false; this.cool = .5; this.push = 0;
+    p.vx = this.N.x * .5; p.vz = this.N.z * .5; p.vy = 0;
+    p.swimming = p.grounded = p.wasInWater = true; p.plunging = false; p.dryT = 0;
+    p.events.push({ type: 'swimIn', v: 1, x: p.x, z: p.z, level: p.waterLevel });
+    this.settle(p);
+  }
   // Both hands off it. They keep what way they had on: a body swinging along or up goes on doing so.
   leave(p) {
     const { V, C } = this, floor = this.ground > -1e8 && C.y - CHEST - this.ground < .12;
+    this.lower = null;
     if (this.mantle) { this.mantle = null; set(V, this.N.x * .5, clamp(V.y, -1, 1), this.N.z * .5); }   // (slid back off the edge)
     this.on = false; this.cool = floor ? 0 : AGAIN; this.push = 0;
     p.vx = V.x; p.vy = floor ? 0 : V.y; p.vz = V.z; p.haul = 0;
     p.grounded = floor;
     this.settle(p);
-    if (!this.catch) p.events.push({ type: 'letGo', x: p.x, z: p.z, v: floor ? .35 : 1 });   // (never a hand on it: nothing to hear)
+    if (!this.catch) p.events.push({ type: 'letGo', x: p.x, z: p.z, v: floor ? .35 : 1, steel: !!this.rail });   // (never a hand on it: nothing to hear)
   }
   // off the wall and on their feet at height y
   stand(p, y) {
@@ -276,8 +340,8 @@ export class Climber {
     l.moving = false; l.set = true; l.age = 0; l.grip = l.tgrip; l.id = l.tid;
     set(l.at, l.to.x, l.to.y, l.to.z);
     const x = l.at.x + l.n.x * .1, z = l.at.z + l.n.z * .1, force = .6 + .7 * this.rand(9);
-    if (l.hand && this.catch) { p.events.push({ type: 'grab', x, z, left: l.side < 0, v: this.catch }); this.catch = 0; }
-    else p.events.push({ type: l.hand ? 'hold' : 'scuff', x, z, y: l.at.y, left: l.side < 0, v: force, grip: l.grip });
+    if (l.hand && this.catch) { p.events.push({ type: 'grab', x, z, left: l.side < 0, v: this.catch, steel: !!this.rail }); this.catch = 0; }
+    else p.events.push({ type: l.hand ? 'hold' : 'scuff', x, z, y: l.at.y, left: l.side < 0, v: force, grip: l.grip, steel: !!this.rail });
     this.surge = Math.min(1.5, this.surge + (l.hand ? .55 : .7) * force);
     // the odd hand goes on badly and has to be moved a little; the odd foot comes straight off again
     if (l.hand && l.again === 0 && this.rand(10) < .12 + .1 * (1 - l.grip)) l.again = .09 + .14 * this.rand(11);
@@ -290,7 +354,8 @@ export class Climber {
   // Held keys carry on: `go` is turned with the surface under it (advance), not worked out again.
   steer(dt, p, f, s) {
     const { N, b, t, go } = this, code = (f + 1) * 3 + s + 1;
-    if (!f && !s) { this.keys = -1; return false; }
+    if (!f && (!s || this.rail)) { this.keys = -1; return false; }
+    if (this.rail) { set(go, b.x * f, b.y * f, b.z * f); return true; }   // (whichever way they look)
     const roof = N.y < -.78, hx = -Math.sin(p.yaw), hz = -Math.cos(p.yaw);
     if (code !== this.keys || Math.abs(Math.atan2(Math.sin(p.yaw - this.seen), Math.cos(p.yaw - this.seen))) > .6) {
       this.keys = code; this.seen = p.yaw;
@@ -321,7 +386,7 @@ export class Climber {
   // ---------------------------------------------------------------- one step on the wall
   advance(dt, p, keys) {
     const { C, V, N, b, t, go, limbs } = this;
-    this.time += dt; this.stagger -= dt;
+    this.time += dt; this.stagger -= dt; p.dryT += dt;
     // They hold on while the key is down, and not a moment longer (but for one paused away under them).
     const wants = !!(keys.Space || keys.climb);
     this.down = !!keys.Space;
@@ -331,6 +396,7 @@ export class Climber {
       if (!on && this.mantle.t < OVER * this.mantle.time) this.leave(p); else this.getOver(dt, p);
       return;
     }
+    if (this.lower) { this.goDown(dt, p); return; }   // (a second of it, and no letting go before there is something to let go of)
     if (!on) { this.leave(p); return; }
     const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
     const s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
@@ -365,7 +431,7 @@ export class Climber {
           l.lift = .03; l.tgrip = l.grip; l.tid = l.id; l.time = .11 + .06 * this.rand(16); l.t = 0; l.moving = true; l.set = false; l.again = -1;
         } else {
           l.set = false; l.again = 0; add(V, b, -.35 - .3 * this.rand(17)); this.n++;
-          p.events.push({ type: 'slip', x: l.at.x, z: l.at.z, left: l.side < 0, v: .7 + .6 * this.rand(18) });
+          p.events.push({ type: 'slip', x: l.at.x, z: l.at.z, left: l.side < 0, v: .7 + .6 * this.rand(18), steel: !!this.rail });
         }
       }
       if (l.set) held++;
@@ -425,6 +491,10 @@ export class Climber {
     }
     const ox = C.x, oy = C.y, oz = C.z;
     add(C, V, dt);
+    if (this.rail) {
+      add(C, t, ((this.rail.x - C.x) * t.x + (this.rail.z - C.z) * t.z) * (1 - Math.exp(-dt * 6)));   // (square on to it)
+      if (going && go.y < 0 && C.y - CHEST < p.waterLevel - SWIM + .04 && this.deep(p)) { this.pose(p); this.afloat(p); return; }
+    }
 
     // ---- what is it hanging off? Everything about as near as the nearest counts, so the way out of the
     // surface swings round from one face to the next.
@@ -521,6 +591,11 @@ export class Climber {
     this.lean = (this.lean || 0) + ((handUp ? -handUp * .05 : 0) + (footUp ? -footUp * .025 : 0) - (this.lean || 0)) * (1 - Math.exp(-dt * 6));
     this.pose(p);
   }
+  // is the water they hang over too deep to stand in?
+  deep(p) {
+    const c = p.chunks.cell(Math.floor(p.x / CELL), Math.floor(p.z / CELL), p.y + .9), i = p.chunks.ci;
+    return !!c && c.wat[i] - c.F[i] > SWIM;
+  }
   // which side (-1, 1; 0 neither) is there more room over their head on?
   open(faces) {
     const { C, b, t } = this, up = (k) => {
@@ -571,7 +646,7 @@ export class Climber {
       };
       const [l, r] = this.limbs;
       for (const a of [l, r]) { set(a.at, C.x + ix * .42, y, C.z + iz * .42); add(a.at, this.t, a.side * .22); a.set = true; a.moving = false; a.away = 0; }
-      p.events.push({ type: 'mantle', x: p.x, z: p.z, v: 1 });
+      p.events.push({ type: 'mantle', x: p.x, z: p.z, v: 1, steel: !!this.rail });
       this.getOver(0, p);
       return true;
     }

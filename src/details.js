@@ -4,7 +4,7 @@ import { B, CELL, LAYER, SIDES } from './genlib.js';
 import { frand, hash, makeRng } from './rng.js';
 import { model } from './models.js';
 import { rotation, compose, loose } from './props.js';
-import { columnHolds, wallSpan } from './holds.js';
+import { columnHolds, wallSpan, rungs, ladderLow, LADDER } from './holds.js';
 import { BALLS } from './models.js';
 
 const PI = Math.PI, pair = [-1, 1];
@@ -208,6 +208,27 @@ export function fitOut(world, reg, bi, bj, lighting) {
     for (let j = 0; j < 5; j++) emit(0, -.18 - .302 * j, .146, .619, .039, .1, nickel, metal);
   };
 
+  // The ones there is a way up by (holds.js): the same rails over the edge at the top, and a rung for every hold. Its
+  // first cell is (x, z), and it stands between that and the next.
+  const tall = (x, z, i, d) => {
+    const [dx, dz] = SIDES[d], j = i + dx + dz * stride, top = F[j], lo = ladderLow(F[i], wat[i]);
+    const m = [(d === 0 ? x : d === 1 ? x + 1 : x + 1) * CELL, (d === 2 ? z : d === 3 ? z + 1 : z + 1) * CELL];
+    origin(m[0], top, m[1], Math.atan2(-dx, -dz), i, 0);
+    const foot = lo - top - .1;
+    for (const s of pair) {
+      const u = s * LADDER.half;
+      tube(u, (foot + .58) / 2, LADDER.off, .024, .58 - foot);
+      tube(u, .294, -.202, .024, .588);
+      tube(u, .004, -.202, .062, .02);
+      for (let n = 0; n < 9; n++) { const a = (n + .5) * PI / 9; tube(u, .58 + Math.sin(a) * .176, -.026 - Math.cos(a) * .176, .024, .082, a); }
+      // held off the wall every couple of metres
+      for (let y = -.55; y > foot + .1; y -= 1.8) { tube(u, y, LADDER.off / 2, .013, LADDER.off, PI / 2); tube(u, y, .006, .036, .014, PI / 2); }
+    }
+    for (const v of rungs(lo, top - .07)) {
+      tube(0, v - top, LADDER.off, .017, 2 * LADDER.half, PI / 2, PI / 2, 0xbfc2be);
+    }
+  };
+
   // ---------------------------------------------------------------- the sports centre
   const sports = level === 3;
   // Lines painted on the floor, wherever the floor under both ends and the middle of a stroke is level.
@@ -229,6 +250,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
   // The holds on the walls of space k of cell i: the same ones the climber's hands will find (holds.js).
   const bolt = (x, z, i, k) => {
     const S = spaces[k], bits = S.hold[i];
+    if (world.cfg.joints) { for (let d = 0; d < 4; d++) if ((bits >> d) & 1 && !((d < 2 ? z : x) & 1)) tall(x, z, i, d); return; }
     for (let d = 0; d < 4; d++) if ((bits >> d) & 1) {
       const [dx, dz] = SIDES[d], span = wallSpan(reg, i, k, reg, i + dx + dz * stride);
       const plane = d < 2 ? x + (d === 1 ? 1 : 0) : z + (d === 3 ? 1 : 0), along = d < 2 ? z : x;

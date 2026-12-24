@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { instanceFactory } from './instances.js';
 import { CLOSE } from './materials.js';
 import { ballMaterials } from './balls.js';
+import { fallGeometry, fallMaterial } from './falls.js';
 import { B, CELL, World } from './worldgen.js';
 import { FLOOR, FLOOR_LOW } from './genlib.js';
 import { S, SIDE } from './rock.js';
@@ -35,6 +36,7 @@ export class Chunks {
     this.map = new Map();
     this.instances = kin ? kin.instances : instanceFactory(worldMat.uniforms);
     this.ballMat = kin ? kin.ballMat : ballMaterials(worldMat.uniforms);
+    this.fallMat = kin ? kin.fallMat : fallMaterial(waterMat.uniforms);
     this.radius = RADIUS; this.deep = DEEP; this.others = OTHERS; this.crew = 0;   // (how far things are asked for, and of how many workers: 0, as many as the level is worth)
     this.near = null;       // where somebody wants to know what is drawn (instances.js)
     this.level = -1; this.seed = 0; this.run = 0;   // (run: which loading of a level this is. An answer to what an earlier one asked is no use)
@@ -158,6 +160,7 @@ export class Chunks {
     if (c.mesh) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); }
     if (c.water) { this.scene.remove(c.water); c.water.geometry.dispose(); }
     if (c.pit) { this.scene.remove(c.pit); c.pit.geometry.dispose(); }
+    if (c.sheets) { this.scene.remove(c.sheets); c.sheets.geometry.dispose(); }
   }
   onMsg(m) {
     if (m.run !== this.run) return;
@@ -207,6 +210,14 @@ export class Chunks {
       c.water.matrixAutoUpdate = false; c.water.renderOrder = 2;
       this.scene.add(c.water);
     }
+    if (m.falls.length) {
+      const f = fallGeometry(m.falls);
+      f.boundingSphere = g.boundingSphere;
+      c.sheets = new THREE.Mesh(f, this.fallMat);
+      c.sheets.matrixAutoUpdate = false; c.sheets.renderOrder = 2.2; c.sheets.layers.enable(1);
+      this.scene.add(c.sheets);
+    }
+    c.falls = m.falls;   // water going over an edge (falls.js)
     if (m.bindex.length) {
       const b = new THREE.BufferGeometry();
       b.setAttribute('position', attr(m.bpos, 3));
@@ -274,6 +285,7 @@ export class Chunks {
     c.mesh.visible = near <= viewLimit + 2;
     if (c.water) c.water.visible = c.mesh.visible;
     if (c.pit) c.pit.visible = c.mesh.visible;
+    if (c.sheets) c.sheets.visible = c.mesh.visible;
     const tier = far < 40 ? 0 : far < 66 ? 1 : 2;
     for (const mesh of c.details) {
       const g = mesh.geometry;

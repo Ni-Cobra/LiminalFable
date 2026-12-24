@@ -18,8 +18,9 @@ const ACROSS = 4.5;   // blocks from the middle of one section to the next, abou
 // Heights in risers, and how common each is. The furthest two can be apart is two storeys, 6.4 m (32 risers: `fallback` counts on it)
 const HEIGHTS = [[0, 32], [16, 15], [-16, 15], [6, 8], [-6, 8], [10, 6], [-10, 6], [3, 6], [-3, 6]];
 
-export function sectionBase(world, bx, bz, bw, bh) {
-  const s = world.seed, wx = (bx + bw / 2) / ACROSS, wz = (bz + bh / 2) / ACROSS;
+// The height of the section that (bx, bz) (blocks) is in. (The baths have sections too, with a table and a size of their own: sections.js)
+export function sectionHeight(s, bx, bz, across, heights) {
+  const wx = bx / across, wz = bz / across;
   const x = wx + (vnoise(s + 21, wx * 2, wz * 2) - 0.5) * 0.7, z = wz + (vnoise(s + 22, wx * 2, wz * 2) - 0.5) * 0.7;
   let best = 1e9, at = null;
   for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
@@ -27,8 +28,9 @@ export function sectionBase(world, bx, bz, bw, bh) {
     const d = Math.hypot(gx + 0.1 + 0.8 * frand(s, gx, gz, 1501) - x, gz + 0.1 + 0.8 * frand(s, gx, gz, 1502) - z);
     if (d < best) { best = d; at = [gx, gz]; }
   }
-  return makeRng(hash(s, ...at, 1503)).weighted(HEIGHTS) * STEP;
+  return makeRng(hash(s, ...at, 1503)).weighted(heights) * STEP;
 }
+export const sectionBase = (world, bx, bz, bw, bh) => sectionHeight(world.seed, bx + bw / 2, bz + bh / 2, ACROSS, HEIGHTS);
 
 // ---- edges. One is a side of one block of a zone: { side, blk, nb, key }, the key the same from both sides of it
 

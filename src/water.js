@@ -342,7 +342,7 @@ export class Water {
         const dive = e.type === 'dive', reach = dive ? .58 : .38;
         this.scatter(p,x-reach*Math.sin(p.yaw),dive ? level : p.eyeY(),
           z-reach*Math.cos(p.yaw),dive ? 1 : .22,true);
-      } else if (e.type === 'surface' || e.type === 'climb' || e.type === 'kick') {
+      } else if (e.type === 'surface' || e.type === 'climb' || e.type === 'haul' || e.type === 'kick') {
         const up = e.type === 'surface';
         w.disturb(x,z,up ? .97 : .85,up ? -.079 : .073,1.5);
         this.scatter(p,x,level,z,up ? .69 : .61);

@@ -27,6 +27,7 @@
 
 import { hash, frand, makeRng, vnoise } from './rng.js';
 import { CELL, B, STEP, RG, SOLID, NOWATER, FLOOR, PIT_DEPTH, DOOR_H, SLAB, LAYER, CLIMB_OVER, Ctx, distField, lines, addWater } from './genlib.js';
+import * as sections from './sections.js';
 import { BATHS, EXIT_DEPTH, EXIT_HALF } from './arch-baths.js';
 import { MALL, HALL_FLOORS, mallForced, mallPortal, mallExit, mallStartable, mallPost, escalatorHead, hallStart } from './arch-mall.js';
 import { SPORTS, sportsBase, sportsExit, sportsPlan, sportsBounds, rockFinish, FINAL_HOUSE } from './arch-sports.js';
@@ -71,8 +72,9 @@ export const LEVELS = [
   },
   { // 1 — tile, water, daylight wells: corridors carved out of solid, lap pools, ring corridors,
     // cubicles, cascades, diving wells; rarer big rooms (round pools, canals, cisterns); no doors
-    // anywhere, and most of the water is over your head (some of it a very long way over it)
-    water: true, levelAmp: 1.4, cuts: 0.36,
+    // anywhere, and most of the water is over your head (some of it a very long way over it). It lies in
+    // sections, each flat and at a height of its own (sections.js: `base`, and `joints`, what joins them)
+    water: true, base: sections.sectionBase, joints: sections, cuts: 0.36, deep: 14, high: 14,
     arch: [['corridors', 24], ['lanes', 13], ['rings', 11], ['cubicles', 11], ['cascade', 9], ['meander', 9], ['canals', 8], ['well', 7], ['baths', 6], ['cistern', 4]],
     startArch: 'startpool', exitArch: 'descent', start: 'pool',
     palettes: [
@@ -913,9 +915,10 @@ export class World {
       const rise = p.rock ? 0 : p.nb.base - zd.base;
       p.climb = !!this.cfg.climbs && Math.abs(rise) > CLIMB_OVER;   // (too far apart for a flight of stairs)
       p.n = !p.climb && (p.side === 0 || p.side === 2) ? stairsCount(rise) : 0;
+      if (this.cfg.joints) this.cfg.joints.join(this, zd, p);
     }
     if (this.cfg.stairs) this.cfg.stairs.ports(this, zd, out);   // (it has staircases of its own between two heights)
-    if (this.rock) zd.ports = out;
+    if (this.rock || this.cfg.joints) zd.ports = out;
     return out;
   }
 
@@ -942,7 +945,8 @@ export class World {
       for (let z = 0; z < D; z++) for (let x = 0; x < W; x++)
         if (x < k[0] || W - 1 - x < k[1] || z < k[2] || D - 1 - z < k[3]) c.keep[x + z * W] = 1;
     } else if (!gym) for (const p of ports) {
-      if (p.side === 0) c.markKeep(1, p.a - 2, p.n + 4, p.a + p.w + 2);
+      if (p.j) cfg.joints.reserve(c, p);
+      else if (p.side === 0) c.markKeep(1, p.a - 2, p.n + 4, p.a + p.w + 2);
       else if (p.side === 1) c.markKeep(W - (p.rock ? 4 : 3), p.a - 2, W, p.a + p.w + 2);
       else if (p.side === 2) c.markKeep(p.a - 2, 1, p.a + p.w + 2, p.n + 4);
       else c.markKeep(p.a - 2, D - (p.rock ? 4 : 3), p.a + p.w + 2, D);
@@ -951,8 +955,11 @@ export class World {
     const shut = () => { if (this.rock && !gym) for (const p of ports) if (p.rock && p.side & 1) for (let t = p.blk * B; t < p.blk * B + B; t++) c.setSolid(p.side < 2 ? W - 1 : t, p.side < 2 ? t : D - 1); };
     shut();
     if (cfg.stairs) cfg.stairs.reserve(c);
+    const shield = () => { if (c.bar) for (let i = 0; i < W * D; i++) if (c.bar[i]) c.setSolid(i % W, (i / W) | 0); };
+    shield();
     ARCH[zd.arch].gen(c, r);
-    shut();
+    shut(); shield();
+    if (c.bar) c.pending = c.pending.filter((l) => !c.barred(l.x, l.z, l.x + l.w, l.z + l.d));
     // vestibules stay clear and level
     if (!gym) for (let i = 0; i < W * D; i++) if (c.keep[i]) {
       c.F[i] = base; c.C[i] = base + c.H; c.dd[i] = 0; c.fm[i] = c.pal.floor; c.wm[i] = c.pal.wall; c.cm[i] = c.pal.ceil; c.wat[i] = NOWATER; if (c.bal) c.bal[i] = NOWATER;
@@ -967,6 +974,7 @@ export class World {
       for (let x = 0; x < W; x++) c.setSolid(x, 0);
       // carve own (W / N) portals, with stairs when the neighbour sits at another level
       for (const p of ports) {
+        if (p.j) { cfg.joints.carve(c, p); continue; }
         if (p.climb) climbPortal(c, p);
         if (p.rock) {
           const e = p.side & 1, V = p.side < 2 ? W : D;
@@ -1062,13 +1070,13 @@ export class World {
     return {
       upto, zd, W, D, gx0: c.gx0, gz0: c.gz0, F: c.F, C: c.C, fm: c.fm, wm: c.wm, cm: c.cm, wat: c.wat, emi: c.emi, emc: c.emc, dd: c.dd,
       hold: c.hold, decks: c.decks,
-      keep: c.keep, lights, props: c.props, marks: c.marks, bal: c.bal, slides: c.slides, toys: c.toys, ports, H: c.H, spawn: c.spawn || null,
+      keep: c.keep, lights, props: c.props, marks: c.marks, falls: c.falls, bal: c.bal, slides: c.slides, toys: c.toys, ports, H: c.H, spawn: c.spawn || null,
     };
   }
 
   // copy a rectangle of cells (global cell coords) out of the zone cache
   fillRegion(x0, z0, w, h) {
-    const n = w * h, climbs = !!this.cfg.climbs;
+    const n = w * h, climbs = !!(this.cfg.climbs || this.cfg.joints);
     const space = () => ({
       F: new Float32Array(n), C: new Float32Array(n), emi: new Float32Array(n), fm: new Uint8Array(n), wm: new Uint8Array(n), cm: new Uint8Array(n),
       emc: new Uint8Array(n), hold: climbs ? new Uint8Array(n) : null,

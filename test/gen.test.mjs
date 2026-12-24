@@ -10,6 +10,7 @@
 // swimmer's head, or a body swimming back up could be held under.
 import { World, LEVELS, B, STEP, PIT_DEPTH, NOWATER } from '../src/worldgen.js';
 import { SWIM, CLIMB, STOREYS, STEP_UP, JUMP_UP, BODY as EYE, SIDES, FLOOR, FLOOR_LOW, newStances, stances, sameSpaces, climbTop, holdOf } from '../src/genlib.js';
+import { junction } from '../src/sections.js';
 import { Player } from '../src/player.js';
 import { Cells } from './lib/cells.mjs';
 import { checkRock } from './lib/rock.mjs';
@@ -50,7 +51,8 @@ function analyze(world, zd) {
       allow[x + M + (z + M) * W] = 1;
     }
     // (at the foot, or the top, of a climb: clear of the wall)
-    const q = p.climb ? 1 : 0, near = M - 1 - q, far = M - 1 + 2 * q;
+    // (between two sections of the baths, sections.js: on the upper side of the wall, whichever that is)
+    const q = p.climb ? 1 : 0, near = p.j ? M - 1 + (p.lower ? -1 : 2) : M - 1 - q, far = p.j ? M - 1 + (p.lower ? 2 : -1) : M - 1 + 2 * q;
     let a;
     if (p.side === 0) a = [near, p.a + M]; else if (p.side === 1) a = [d.W + far, p.a + M];
     else if (p.side === 2) a = [p.a + M, near]; else a = [p.a + M, d.D + far];
@@ -117,7 +119,7 @@ function analyze(world, zd) {
   // (a portal on the ground is at the floor of the zone that owns it, stairs and all, unless it is
   // over a climb or says itself how high it is; one upstairs, on the highest space there is)
   const A = anchors.map(({ a: [x, z], p }) => {
-    const i = (x + z * W) * STOREYS, y = p.level ?? (!p.rock && (p.climb || p.side === 0 || p.side === 2) ? p.nb.base : zd.base);
+    const i = (x + z * W) * STOREYS, y = p.level ?? p.j?.yo ?? (!p.rock && (p.climb || p.side === 0 || p.side === 2) ? p.nb.base : zd.base);
     for (let k = 0; k < STOREYS; k++) if (valid[i + k] && Math.abs(stand[i + k] - y) < .5) return i + k;
     return -1;
   });
@@ -145,8 +147,10 @@ function analyze(world, zd) {
     return { ends, mouths };
   };
   if (errs.length) return { errs, reg, W, D, M };
-  const R = bfs([A[0]], moves, false, false), Bk = bfs([A[0]], moves, false, true), rides = ridden(), G = bfs(A.concat(AU, rides.ends), gmoves, true, false), Out = bfs([A[0]], moves, true, true);
-  A.forEach((a, k) => { if (!R[a] || !Bk[a]) errs.push(`portal ${k} (side ${anchors[k].p.side}, ${anchors[k].p.kind}) not connected fwd=${R[a]} back=${Bk[a]}`); });
+  // (a fall that has no ladder: a way in from above and no way out)
+  const inOnly = (k) => anchors[k].p.j?.one && anchors[k].p.lower, root = A[anchors.findIndex((_, k) => !inOnly(k))];
+  const R = bfs([root], moves, false, false), Bk = bfs([root], moves, false, true), rides = ridden(), G = bfs(A.concat(AU, rides.ends), gmoves, true, false), Out = bfs([root], moves, true, true);
+  A.forEach((a, k) => { if ((!R[a] && !inOnly(k)) || !Bk[a]) errs.push(`portal ${k} (side ${anchors[k].p.side}, ${anchors[k].p.kind}) not connected fwd=${R[a]} back=${Bk[a]}`); });
   AU.forEach((a, k) => {
     const p = upper[k].p, face = p.side === 0 || p.side === 2 ? 1 : 0;   // which face of the line this zone is on
     if (!Bk[a]) errs.push(`upper portal ${k} (side ${p.side}, ${p.kind}) has no way down`);
@@ -232,6 +236,28 @@ function floors(seed, level, short) {
   return errs.length;
 }
 
+// Where the sections of the baths meet (sections.js): what there is of each kind; and of the falls with no ladder, that
+// there is a way round every one of them, through three rooms next door
+function borders(w, R) {
+  const kinds = {}, one = new Set();
+  let edges = 0, bad = 0;
+  for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) for (const side of [0, 1]) {
+    if (w.zoneAt(i, j) === (side ? w.zoneAt(i, j - 1) : w.zoneAt(i - 1, j))) continue;
+    const J = junction(w, i, j, side);
+    edges++;
+    if (!J) continue;
+    const k = J.one ? 'fall' : J.kind === 'drop' ? (J.wet ? 'ladder out of water' : 'ladder') : J.kind;
+    (kinds[k] ||= []).push(J.y0 - J.b);
+    if (J.one) one.add(i + ',' + j + ',' + side);
+  }
+  for (let q = -R; q < R; q++) for (let p = -R; p < R; p++) {
+    const n = [[p + 1, q, 0], [p + 1, q + 1, 0], [p, q + 1, 1], [p + 1, q + 1, 1]].filter((e) => one.has(e.join())).length;
+    if (!((p + q) & 1) && n > 1) { bad++; console.log(`no way round the falls at ${p},${q}`); }
+  }
+  console.log(`  ${edges} edges between zones: ${Object.entries(kinds).map(([k, v]) => `${v.length} ${k} (${Math.min(...v).toFixed(1)}-${Math.max(...v).toFixed(1)} m)`).join(', ')}`);
+  return bad;
+}
+
 // up: which storey above the first to draw (0: the ground)
 export function dump(world, zd, up = 0, res = null) {
   const d = world.getData(zd), u = up && d.decks && d.decks[up - 1];
@@ -304,6 +330,7 @@ if (args[0] === 'dump') {
     for (let rz = -3; rz <= 3; rz++) for (let rx = -3; rx <= 3; rx++) { const x = w.exitInfo(rx, rz); if (x) e.push(Math.hypot(x.x - s.x, x.z - s.z)); }
     let dive = '';
     if (level === 1) {
+      bad += borders(w, R);
       let worst = 0, n = 0;
       for (let rz = -2; rz <= 2; rz++) for (let rx = -2; rx <= 2; rx++) {
         const x = w.exitInfo(rx, rz);

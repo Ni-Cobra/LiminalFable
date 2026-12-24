@@ -7,7 +7,7 @@
 // from the open, held: has holds, id, finish }, and what `ready` adds: its box, plane and edges.
 import { B, CELL, SIDES, WALK_NY, floorOf, ceilOf, holdOf, finishOf } from './genlib.js';
 import { S as SPACING } from './rock.js';
-import { faceHolds, columnHolds, tangents } from './holds.js';
+import { faceHolds, columnHolds, ladderHolds, ladderLow, tangents } from './holds.js';
 import { hash } from './rng.js';
 
 // the room, if any, that the block of cell (gx, gz) is taken up by on the floor height y is on
@@ -139,6 +139,11 @@ export class Near {
             : d === 2 ? [x0, s, z0, x1, s, z0, x1, t, z0, x0, t, z0] : [x1, s, z1, x0, s, z1, x0, t, z1, x1, t, z1];
           const f = quad([-SIDES[d][0], 0, -SIDES[d][1]], v, !!((holds >> d) & 1), id ^ (2 + d), 0, true);
           f.wall = { side: d, plane: d === 0 ? gx : d === 1 ? gx + 1 : d === 2 ? gz : gz + 1, along: d < 2 ? gz : gx, lo: a + .22, hi: t - .07 };
+          // (the baths have no holds but ladders: the middle of it, at the wall)
+          if (f.held && chunks.world?.cfg.joints) {
+            const m = ((d < 2 ? gz : gx) | 1) * CELL, p = f.wall.plane * CELL;
+            f.ladder = d < 2 ? { x: p, z: m } : { x: m, z: p }; f.wall.lo = ladderLow(a, k ? -1e9 : c.wat[i]);
+          }
           out.push(f);
         };
         for (let q = 0; q < n && s < b - 1e-3; q++) {
@@ -158,7 +163,7 @@ export function holdsOf(f, seed) {
   if (!f.held) return (f.holds = []);
   if (!f.wall) return (f.holds = faceHolds(seed, f));
   const { side, plane, along, lo, hi } = f.wall, t = tangents(f.n), p = plane * CELL;
-  return (f.holds = columnHolds(seed, side, plane, along, lo, hi).map((h) => ({ ...h, x: side < 2 ? p : h.u, y: h.v, z: side < 2 ? h.u : p, n: f.n, tu: t.tu, tv: t.tv, roll: h.turn })));
+  return (f.holds = (f.ladder ? ladderHolds(plane, along, lo, hi) : columnHolds(seed, side, plane, along, lo, hi)).map((h) => ({ ...h, x: side < 2 ? p : h.u, y: h.v, z: side < 2 ? h.u : p, n: f.n, tu: t.tu, tv: t.tv, roll: h.turn })));
 }
 
 // ------------------------------------------------------------------------------------------

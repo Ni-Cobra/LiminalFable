@@ -26,19 +26,19 @@ const WHITE = 2;                        // big white tile
 
 // where a portal's vestibule ends inside the zone (local cells), and the block it belongs to
 function mouth(c, p) {
-  const m = p.a + (p.w >> 1);
-  if (p.side === 0) return { x: p.n + 3, z: m, bi: 0, bj: Math.floor(p.a / B) };
-  if (p.side === 1) return { x: c.W - 3, z: m, bi: c.zd.bw - 1, bj: Math.floor(p.a / B) };
-  if (p.side === 2) return { x: m, z: p.n + 3, bi: Math.floor(p.a / B), bj: 0 };
-  return { x: m, z: c.D - 3, bi: Math.floor(p.a / B), bj: c.zd.bh - 1 };
+  const { m, end } = p;
+  if (p.side === 0) return { x: end, z: m, bi: 0, bj: Math.floor(p.a / B) };
+  if (p.side === 1) return { x: c.W - end, z: m, bi: c.zd.bw - 1, bj: Math.floor(p.a / B) };
+  if (p.side === 2) return { x: m, z: end, bi: Math.floor(p.a / B), bj: 0 };
+  return { x: m, z: c.D - end, bi: Math.floor(p.a / B), bj: c.zd.bh - 1 };
 }
 // the 2x2 footprint (its top-left cell) standing in a portal's vestibule
 function seedOf(c, p) {
-  const m = p.a + (p.w >> 1) - 1;
-  if (p.side === 0) return p.n + 2 + m * c.W;
-  if (p.side === 1) return c.W - 3 + m * c.W;
-  if (p.side === 2) return m + (p.n + 2) * c.W;
-  return m + (c.D - 3) * c.W;
+  const m = p.m - 1;
+  if (p.side === 0) return p.end - 1 + m * c.W;
+  if (p.side === 1) return c.W - p.end + m * c.W;
+  if (p.side === 2) return m + (p.end - 1) * c.W;
+  return m + (c.D - p.end) * c.W;
 }
 // one meeting point per block, in an order where consecutive ones are neighbours
 function hubs(c, r, spread) {
@@ -57,7 +57,7 @@ const pool = (c, i, L) => { c.F[i] = c.base - L * STEP; c.wat[i] = c.base - WL; 
 // ------------------------------------------------------------------------------------------
 class Plan {
   constructor(c) { this.c = c; this.W = c.W; this.D = c.D; this.m = new Uint8Array(c.W * c.D); }
-  set(x, z, v) { if (x >= 2 && z >= 2 && x < this.W - 2 && z < this.D - 2) this.m[x + z * this.W] = v; }
+  set(x, z, v) { if (x >= 2 && z >= 2 && x < this.W - 2 && z < this.D - 2 && !this.c.bar[x + z * this.W]) this.m[x + z * this.W] = v; }
   get(x, z) { return x >= 0 && z >= 0 && x < this.W && z < this.D ? this.m[x + z * this.W] : 0; }
   rect(x0, z0, x1, z1, v = 1) { for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) this.set(x, z, v); }
   // every cell whose centre is within rad of (cx, cz) (continuous cell units)
@@ -150,34 +150,54 @@ function interior(c, alongX, gap) {
   const Lu = alongX ? c.W : c.D, Lv = alongX ? c.D : c.W;
   let ua = 2 + gap, ub = Lu - 2 - gap, va = 2 + gap, vb = Lv - 2 - gap;
   for (const p of c.ports) {
-    const dep = (p.side === 0 || p.side === 2 ? p.n + 4 : 3) + gap, low = p.side % 2 === 0;
+    const dep = (p.side === 0 || p.side === 2 ? p.end + 1 : p.end) + gap, low = p.side % 2 === 0;
     if (alongX ? p.side < 2 : p.side >= 2) { if (low) ua = Math.max(ua, dep); else ub = Math.min(ub, Lu - dep); }
     else if (low) va = Math.max(va, dep); else vb = Math.min(vb, Lv - dep);
   }
   return { Lu, Lv, ua, ub, va, vb };
 }
+// the shortest way from m to cell `to`, keeping a cell clear of what is not ours (c.bar), or null
+function detour(c, m, to) {
+  const { W, D } = c, from = new Int32Array(W * D).fill(-1), start = m.x + m.z * W, q = [start];
+  const shut = (x, z) => x < 3 || z < 3 || x > W - 4 || z > D - 4 || (!c.keep[x + z * W] && c.barred(x - 1, z - 1, x + 2, z + 2));
+  from[start] = start;
+  for (let h = 0; h < q.length; h++) {
+    const i = q[h], x = i % W, z = (i / W) | 0;
+    if (x === to[0] && z === to[1]) { const out = []; for (let j = i; j !== start; j = from[j]) out.push([j % W, (j / W) | 0]); out.push([m.x, m.z]); return out; }
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const j = i + dx + dz * W; if (from[j] < 0 && !(shut(x + dx, z + dz) && !(x + dx === to[0] && z + dz === to[1]))) { from[j] = i; q.push(j); } }
+  }
+  return null;
+}
+// (wet: which values are deep water. A passage that has to be cut late runs over it on a causeway, and water too
+// narrow to climb out of is filled in)
 // prune, and tie any portal that was left out to the rest with a passage of its own
-function ensure(c, P, wd = 3) {
+function ensure(c, P, wd = 3, wet = null) {
   for (let tries = 0; tries < 3; tries++) {
     const { ok, got } = prune(c, P);
-    if (got.every(Boolean)) return;
+    if (got.every(Boolean)) break;
     c.ports.forEach((p, k) => {
       if (got[k]) return;
       const m = mouth(c, p);
       let best = null, bd = 1e9;
       for (let z = 2; z < c.D - 2; z++) for (let x = 2; x < c.W - 2; x++) {
         const i = x + z * c.W;
-        if (!ok[i] || !P.m[i]) continue;
-        const d = Math.abs(x - m.x) + Math.abs(z - m.z);
+        if (!ok[i] || !(P.m[i] || (wet && c.keep[i]))) continue;
+        const d = Math.abs(x - m.x) + Math.abs(z - m.z) + (wet && wet(P.m[i]) ? 200 : 0);
         if (d < bd) { bd = d; best = [x, z]; }
       }
       if (!best) return;
-      const T = new Plan(c);
-      T.stroke(bend(m.x + 0.5, m.z + 0.5, best[0] + 0.5, best[1] + 0.5, 3, p.side < 2), wd / 2 + 0.01, 1);
-      for (let i = 0; i < T.m.length; i++) if (T.m[i] && !P.m[i]) P.m[i] = 1;   // (through solid only)
+      const T = new Plan(c), way = tries ? detour(c, m, best) : null;
+      if (way) for (const [x, z] of way) T.disc(x + 0.5, z + 0.5, wd / 2 + 0.01, 1);
+      else T.stroke(bend(m.x + 0.5, m.z + 0.5, best[0] + 0.5, best[1] + 0.5, 3, p.side < 2), wd / 2 + 0.01, 1);
+      for (let i = 0; i < T.m.length; i++) if (T.m[i] && (!P.m[i] || (wet && wet(P.m[i])))) P.m[i] = 1;
     });
   }
   prune(c, P);
+  if (!wet) return;
+  const { W } = c, m = P.m, w = (i) => wet(m[i]), wide = (i) => w(i) && w(i + 1) && w(i + W) && w(i + W + 1);
+  const thin = [];
+  for (let i = W + 1; i < m.length - W - 1; i++) if (w(i) && !wide(i) && !wide(i - 1) && !wide(i - W) && !wide(i - W - 1)) thin.push(i);
+  for (const i of thin) m[i] = 1;
 }
 // turn the plan into cells: solid where it is 0 (vestibules aside), the rest by `cell(i, v, x, z)`
 function build(c, P, cell) {
@@ -187,13 +207,24 @@ function build(c, P, cell) {
     const v = P.m[i];
     if (!v) c.setSolid(x, z); else cell(i, v, x, z);
   }
-  seal(c);
+  if (seal(c)) return;
+  // Some doorway cannot be got to (one zone in ten thousand: junctions on three sides, and a hall cut in two by them).
+  // Then there is none of all that here, only passages from each to the first
+  P.m.fill(0); SEALED.plain++;
+  const to = mouth(c, c.ports[0]);
+  for (const p of c.ports) for (const [x, z] of detour(c, mouth(c, p), [to.x, to.z]) || []) P.rect(x - 1, z - 1, x + 2, z + 2, 1);
+  for (let z = 1; z < c.D; z++) for (let x = 1; x < c.W; x++) {
+    const i = x + z * c.W;
+    if (c.keep[i]) continue;
+    if (!P.m[i]) c.setSolid(x, z); else { c.F[i] = c.base; c.C[i] = c.base + c.H; c.wat[i] = NOWATER; c.fm[i] = c.pal.floor; }
+  }
 }
 // What test/gen.test.mjs checks, on this zone alone: anything a 2x2 footprint could get into
 // (generous moves, diagonals too) must be able to walk or swim back to a vestibule (strict moves).
 // Cells only such pockets stand on are filled back in, a few rounds over. Round plans and corners
 // leave a few; anything bigger is a mistake (SEALED counts them, for tests).
-export const SEALED = { zones: 0, cells: 0 };
+// It returns whether every doorway can be reached from the first, and the first from it.
+export const SEALED = { zones: 0, cells: 0, plain: 0 };
 function seal(c) {
   const { W, D, F, C, wat, keep, base } = c, n = W * D, EYE = 1.75, UP = 0.3 + 1e-4;
   for (let i = 0; i < n; i++) if (keep[i]) { F[i] = base; C[i] = base + c.H; wat[i] = NOWATER; }
@@ -221,9 +252,10 @@ function seal(c) {
       if (gen) return out || stand[b] <= stand[a] + UP;
       return out || (stand[b] < stand[a] && head[b] >= stand[a] + EYE);
     };
-    const bfs = (mv, gen, rev) => {
+    const bfs = (mv, gen, rev, from = null) => {
       const seen = new Uint8Array(n), q = [];
-      for (let i = 0; i < n; i++) if (valid[i] && keep[i] && keep[i + 1] && keep[i + W] && keep[i + W + 1]) { seen[i] = 1; q.push(i); }
+      if (from !== null) { seen[from] = 1; q.push(from); }
+      else for (let i = 0; i < n; i++) if (valid[i] && keep[i] && keep[i + 1] && keep[i + W] && keep[i + W + 1]) { seen[i] = 1; q.push(i); }
       while (q.length) {
         const a = q.pop(), ax = a % W, az = (a / W) | 0;
         for (const [dx, dz, dist] of mv) {
@@ -243,10 +275,14 @@ function seal(c) {
       if (!G[i] || Bk[i]) continue;
       for (const j of [i, i + 1, i + W, i + W + 1]) if (!good[j] && !keep[j] && F[j] < 5000) { c.setSolid(j % W, (j / W) | 0); filled++; }
     }
-    if (!filled) return;
+    if (!filled) {
+      const doors = c.ports.map((p) => seedOf(c, p)), there = bfs(MV, false, false, doors[0]), back = bfs(MV, false, true, doors[0]);
+      return doors.every((i) => valid[i] && there[i] && back[i]);
+    }
     if (!round) SEALED.zones++;
     SEALED.cells += filled;
   }
+  return true;
 }
 // a ceiling lamp near (x, z) where it fits (2x2 if it can, else a single tile)
 function lamp(c, x, z, o = {}) {
@@ -277,7 +313,16 @@ BATHS.corridors = {
     const snap = (v) => (cw & 1 ? Math.floor(v) + 0.5 : Math.round(v));
     const nodes = c.ports.map((p) => { const m = mouth(c, p); return { x: snap(m.x + 0.5), z: snap(m.z + 0.5), room: 0, side: p.side }; });
     for (let bj = 0; bj < c.zd.bh; bj++) for (let bi = 0; bi < c.zd.bw; bi++)
-      for (let k = r.int(1, 3); k > 0; k--) nodes.push({ x: snap(bi * B + r.int(10, 38)), z: snap(bj * B + r.int(10, 38)), room: r() < 0.65 ? r.int(4, 8) : 0 });
+      for (let k = r.int(1, 3); k > 0; k--) {
+        const room = r() < 0.65 ? r.int(4, 8) : 0, R = room + 2;
+        // (clear of the junctions between sections)
+        for (let tries = 0; tries < 12; tries++) {
+          const x = snap(bi * B + r.int(10, 38)), z = snap(bj * B + r.int(10, 38));
+          if (c.barred(Math.floor(x) - R, Math.floor(z) - R, Math.ceil(x) + R, Math.ceil(z) + R)) continue;
+          nodes.push({ x, z, room });
+          break;
+        }
+      }
     // a spanning tree, nearest first (more or less), and a loop or two
     const E = [], inT = new Set([0]);
     while (inT.size < nodes.length) {
@@ -352,7 +397,7 @@ BATHS.corridors = {
       }
     }
     approach(c, P, Math.min(cw, 4));
-    ensure(c, P, 3);
+    ensure(c, P, 3, (v) => v === 2 || v === 3 || v === 5);
     const dN = deepN(r), dry = new Uint8Array(n);
     for (let i = 0; i < n; i++) dry[i] = c.keep[i] || P.m[i] === 1 || P.m[i] === 4 || P.m[i] === 6 ? 1 : 0;
     const dd = distField(W, D, dry, false);
@@ -435,7 +480,7 @@ BATHS.lanes = {
         leg(mu, mv, mu, gv); leg(mu, gv, bu, gv); leg(bu, gv, bu, low ? d[0] + 1 : d[1] - 2);
       }
     }
-    ensure(c, P);
+    ensure(c, P, 3, (v) => v >= 10);
     build(c, P, (i, val) => {
       c.F[i] = base; c.C[i] = base + c.H; c.fm[i] = c.pal.floor2;
       if (val >= 10) pool(c, i, halls[val - 10].dN);
@@ -478,7 +523,7 @@ BATHS.rings = {
     let core = r.int(4, 7), nr = r.int(2, 3);
     while (nr > 1 && core + nr * (cw + wt) + wt > 20) nr--;
     while (core + nr * (cw + wt) + wt > 20) core--;
-    const kind = r.pick(['pool', 'pool', 'dome', 'solid', 'sump']), moat = nr > 1 && r() < 0.7 ? r.int(0, nr - 2) : -1;   // never the outer ring: the ways in meet it at any angle
+    const kind = r.pick(['pool', 'pool', 'dome', 'solid', 'sump']), moat = nr > 1 && r() < 0.7 && !c.ports.some((p) => p.j) ? r.int(0, nr - 2) : -1;   // never the outer ring: the ways in meet it at any angle (nor where a junction may have cut that away)
     const dS = r.int(60, 110);   // a sump: the plunge pool in the core goes on down, 12 to 22 m
     const ringIn = (k) => core + wt + k * (cw + wt), outer = ringIn(nr - 1) + cw / 2;
     const dN = deepN(r), dome = new Float32Array(n);
@@ -529,7 +574,7 @@ BATHS.rings = {
       const a = sys[k - 1], b = sys[k], mx = (a.cx + b.cx) / 2, mz = (a.cz + b.cz) / 2;
       lane(mx, mz, a.cx, a.cz); lane(mx, mz, b.cx, b.cz);
     }
-    ensure(c, P);
+    ensure(c, P, 3, (v) => v !== 1 && v !== 4 && v > 0);
     build(c, P, (i, v) => {
       c.F[i] = base; c.C[i] = base + c.H + dome[i]; c.fm[i] = v === 4 ? c.pal.floor2 : c.pal.floor;
       if (v === 2 || v === 5) pool(c, i, dN);
@@ -651,7 +696,7 @@ BATHS.cascade = {
       // no room for it: a plain hall round a deep pool
       put(ua - 1, va - 1, ub + 1, vb + 1);
       if (ub - ua > 6 && vb - va > 6) put(ua + 2, va + 2, ub - 2, vb - 2, 2);
-      approach(c, P); ensure(c, P);
+      approach(c, P); ensure(c, P, 3, (v) => v === 2 || v >= 10);
       const dN = deepN(r);
       build(c, P, (i, val) => { c.F[i] = base; c.C[i] = base + c.H; c.fm[i] = c.pal.floor; if (val === 2) pool(c, i, dN); });
       c.lightGrid(r, 10, 10, c.zd.lightP * 0.7);
@@ -683,7 +728,7 @@ BATHS.cascade = {
       put(ua, v0 + ww, ub, v0 + ww + ch, 10 + k);
       if (k < nh - 1) for (let u = ua + r.int(1, 6); u < ub - 4; u += r.int(8, 16)) put(u, v1, u + 3, v1 + 2);
     }
-    approach(c, P); ensure(c, P);
+    approach(c, P); ensure(c, P, 3, (v) => v === 2 || v >= 10);
     build(c, P, (i, val, x, z) => {
       const u = alongX ? x : z, v = alongX ? z : x;
       c.F[i] = base; c.C[i] = base + c.H; c.fm[i] = c.pal.floor;
@@ -693,11 +738,20 @@ BATHS.cascade = {
         return;
       }
       const h = halls[val - 10], s = segOf(u), L = lev(s);
-      if (s > 0 && u === bnd[s]) { c.F[i] = base + Math.max(L, lev(s - 1)) * STEP; c.fm[i] = c.pal.floor2; return; }   // the weir
+      if (s > 0 && u === bnd[s]) {   // the weir: the upper pool runs over it
+        const top = base + Math.max(L, lev(s - 1)) * STEP;
+        c.F[i] = top - STEP; c.wat[i] = top - WL; c.fm[i] = c.pal.floor2;
+        return;
+      }
       const dv = v - h.v0 - h.ww, edge = Math.min(dv, h.ch - 1 - dv);
       c.F[i] = base + (L - (h.deep[s] ? h.dN : Math.min(3, 1 + edge))) * STEP;
       c.wat[i] = base + L * STEP - WL; c.fm[i] = c.pal.basin;
     });
+    for (const h of halls) for (let s = 1; s < ns; s++) {
+      const down = lev(s) < lev(s - 1), u = bnd[s] + (down ? 1 : 0), v = h.v0 + h.ww, n = down ? 1 : -1;
+      const y = base - WL, a = Math.max(lev(s), lev(s - 1)) * STEP, b = Math.min(lev(s), lev(s - 1)) * STEP;
+      c.falls.push({ x: c.gx0 + (alongX ? u : v), z: c.gz0 + (alongX ? v : u), ax: alongX ? 0 : 1, w: h.ch, nx: alongX ? n : 0, nz: alongX ? 0 : n, y: y + a, to: y + b, spout: false });
+    }
     // light wells over the pools, lamps under the deep ones, a lamp on a walk now and then
     for (const h of halls) for (let s = 0; s < ns; s++) {
       const u = (bnd[s] + bnd[s + 1]) >> 1, vm = h.v0 + h.ww + (h.ch >> 1);
@@ -734,11 +788,10 @@ BATHS.well = {
     for (const h of sys) {
       let x0 = h.bi * B + 4, x1 = h.bi * B + B - 4, z0 = h.bj * B + 4, z1 = h.bj * B + B - 4;
       for (const p of c.ports) {
-        const dep = p.n + 7;
-        if (p.side === 0 && h.bi === 0 && p.blk === h.bj) x0 = Math.max(x0, dep);
-        else if (p.side === 1 && h.bi === zd.bw - 1 && p.blk === h.bj) x1 = Math.min(x1, W - 6);
-        else if (p.side === 2 && h.bj === 0 && p.blk === h.bi) z0 = Math.max(z0, dep);
-        else if (p.side === 3 && h.bj === zd.bh - 1 && p.blk === h.bi) z1 = Math.min(z1, D - 6);
+        if (p.side === 0 && h.bi === 0 && p.blk === h.bj) x0 = Math.max(x0, p.end + 4);
+        else if (p.side === 1 && h.bi === zd.bw - 1 && p.blk === h.bj) x1 = Math.min(x1, W - p.end - 3);
+        else if (p.side === 2 && h.bj === 0 && p.blk === h.bi) z0 = Math.max(z0, p.end + 4);
+        else if (p.side === 3 && h.bj === zd.bh - 1 && p.blk === h.bi) z1 = Math.min(z1, D - p.end - 3);
       }
       const S = Math.min(r.int(9, 12), (x1 - x0) >> 1, (z1 - z0) >> 1), dk = r.int(3, 4), w = S - dk;
       h.cx = Math.max(x0 + S, Math.min(x1 - S, h.x)); h.cz = Math.max(z0 + S, Math.min(z1 - S, h.z));
@@ -753,7 +806,7 @@ BATHS.well = {
       P.rect(h.cx - w, h.cz - w, h.cx + w, h.cz + w, 3);
     }
     approach(c, P, cw);
-    ensure(c, P, 3);
+    ensure(c, P, 3, (v) => v === 3);
     // how deep the well is at (x, z): which ledge, or the shaft
     const depth = (h, x, z) => {
       const e = Math.min(x - (h.cx - h.w), h.cx + h.w - 1 - x, z - (h.cz - h.w), h.cz + h.w - 1 - z);
@@ -796,7 +849,7 @@ BATHS.baths = {
   H: (r) => r.pick([4.4, 5.0, 5.6, 6.4]),
   gen(c, r) {
     const { W, D, base } = c;
-    const occ = new Uint8Array(c.keep);
+    const occ = c.keep.map((k, i) => k | c.bar[i]);
     const wl = base - WL;
     const want = r.int(1, 3) * c.zd.bw * c.zd.bh;
     const maxUp = Math.floor((c.H - 2.6) / STEP + 1e-6);
@@ -836,6 +889,7 @@ BATHS.baths = {
         c.fillSolid(x, z, x + 2, z + 2);
       }
     }
+    seal(c);   // (the corner between two junctions, sections.js)
     const P = r.pick([8, 10, 12]);
     c.lightGrid(r, P, P, c.zd.lightP * 0.7);
   },
@@ -859,7 +913,7 @@ BATHS.canals = {
     const causeway = (a, b, k) => ((c.zd.seed ^ Math.imul(a + 7, 73856093) ^ Math.imul(b + 11, 19349663) ^ k) >>> 0) % 1000 < cross * 1000;
     for (let z = 2; z < D - 1; z++) for (let x = 2; x < W - 1; x++) {
       const i = c.i(x, z);
-      if (dk[i] >= 0 && dk[i] < 3) continue;
+      if ((dk[i] >= 0 && dk[i] < 3) || c.bar[i]) continue;
       const lx = md(x - ox), lz = md(z - oz);
       const inX = mode !== 'z' && lx < cw, inZ = mode !== 'x' && lz < cw;
       if (!inX && !inZ) continue;
@@ -871,6 +925,7 @@ BATHS.canals = {
       pool(c, i, dN);
     }
     fillTraps(c, c.pal.floor);
+    seal(c);   // (the corner between two junctions, sections.js)
     // long light wells over the water, lamps under it in the crossings
     const h = cw >> 1;
     for (let z = 3; z < D - 3; z++) for (let x = 3; x < W - 3; x++) {
@@ -898,7 +953,7 @@ BATHS.meander = {
     for (let z = 2; z < D - 2; z++) for (let x = 2; x < W - 2; x++) {
       const gx = c.gx0 + x, gz = c.gz0 + z;
       const v = vnoise(sd, gx * fq, gz * fq) * 0.65 + vnoise(sd + 1, gx * fq * 2.2, gz * fq * 2.2) * 0.35;
-      if (v < th) P.m[x + z * W] = 1;
+      if (v < th) P.set(x, z, 1);
     }
     const path = (x0, z0, x1, z1, rad) => {
       const len = Math.hypot(x1 - x0, z1 - z0) || 1, bend = r.range(-0.35, 0.35) * len;
@@ -968,6 +1023,7 @@ BATHS.cistern = {
     for (let z = 1; z < D; z++) for (let x = 1; x < W; x++) {
       const i = x + z * W;
       if (walk[i]) { c.fm[i] = c.pal.floor2; continue; }
+      if (c.bar[i]) continue;
       const L = dk[i] <= 2 ? dk[i] : dN;
       c.F[i] = base - L * STEP; c.fm[i] = c.pal.basin;
       if (c.F[i] < wl - 0.04) c.wat[i] = wl;
@@ -981,6 +1037,7 @@ BATHS.cistern = {
       if (!clear) continue;
       for (let b = 0; b < s; b++) for (let a = 0; a < s; a++) if (!fat || !((a === 0 || a === 3) && (b === 0 || b === 3))) c.setSolid(x + a, z + b);
     }
+    seal(c);
     for (const h of hs) if (r() < 0.75) c.light(h.x - 2, h.z - 2, 4, 4, { well: 1.6, E: 1.5, stay: true, flick: false });
     const big = c.zd.bw * c.zd.bh;
     for (let k = r.int(2, 4) * big; k > 0; k--) {

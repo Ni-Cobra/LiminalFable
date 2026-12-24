@@ -22,6 +22,7 @@ Checklists for a new archetype, level or surface. Part of the agent docs; start 
   and never renumber the others.
 - **Climbable wall**: set the `hold` bit of the side in the open cells in front of it (see [walkability.md](walkability.md) for what makes it one
   the model counts on), on a level with `climbs`, and give the cells the climbing panel (white) as their wall finish.
+- **Ladder** (the baths): `c.hold[i] |= 1 << side` in two cells in front of the wall, side by side, the first even; they need a landing two cells deep over them. **Water over an edge**: push a sill onto `c.falls`.
 - **Something new in the climbing gym**: change the values in `rock.js`, under the tubes and beams (see [world-model.md](world-model.md)); faces, holds, light and
   collisions follow by themselves. Then run the generator test (falls, doorways, floors) and the climbing test on several seeds.
 - **Balls**: `c.pour(x0, z0, x1, z1, y)`, or set `c.bal` beside `F`, on a level with `balls`; nothing else (the sheet, the light, the wading and the creature follow). A

@@ -24,7 +24,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    light at the bottom. No glowing collectibles, inventory or health. On foot Space loads a small
    jump, and in front of a wall with climbing holds it takes hold of it, for exactly as long as it is held (let go of
    it and you drop): a body with two hands and two
-   feet on holds that are really there, no stamina bar, no falling by bad luck (`climb.js`). In deep water a fall carries you under and you sink. Hold Space to swim up and stay at
+   feet on holds that are really there, no stamina bar, no falling by bad luck (`climb.js`). A steel ladder (the baths) is climbed the same way, straight out of the water too. In deep water a fall carries you under and you sink. Hold Space to swim up and stay at
    the surface. To climb out, the operator sets the camcorder down on the edge and picks it up
    again. You can keep holding Space as you walk away. There is no time limit underwater.
    Balls hold you too, waist deep; a fall takes you under them, where they lock, and you heave yourself up again with Space or by walking
@@ -47,7 +47,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    Each level must also *generate* differently, not just look different: the offices stand on
    sections whose floors do not line up; the baths are carved
    out of solid as corridors, rings and long halls, with no doors and most of the water over
-   your head; the mall lays out its own hallways (which never meet) and packs everything else
+   your head, in flat sections at different heights joined by stairs, ladders and falls into water; the mall lays out its own hallways (which never meet) and packs everything else
    with shops, with an atrium, a cinema or a loading bay somewhere behind them; in the playground down is easy and up is work: padded cells up to four floors high, and floors that just end over
    deep balls, and slides, none of which lead back; the sports centre is built upwards: its rooms are floors set 48 m apart into an endless
    climbing gym, a volume of flat faces at any angle, and the only way from floor to floor is to climb.
@@ -127,7 +127,7 @@ Two warnings that matter more than anything in the docs:
 - **Generator** (pure, no three.js or DOM; runs in a worker and in Node): `rng.js` hashes,
   `genlib.js` shared pieces and the swimming rule, `worldgen.js` levels, zones, portals, exits and
   the start, `arch-carpet.js` / `arch-baths.js` / `arch-mall.js` (`mall-rooms.js`: its big rooms) / `arch-play.js` / `arch-sports.js` each level's own archetypes and
-  plan (`arch-estate.js`: a sixth level, kept but not played), `stairs.js` the sections level 0 stands on and the staircases between them, `slidemesh.js` the slides, `threshold.js` the finish inside doorways, `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `chunkgen.js`
+  plan (`sections.js` the heights of the baths and what joins them, `arch-estate.js`: a sixth level, kept but not played), `stairs.js` the sections level 0 stands on and the staircases between them, `slidemesh.js` the slides, `threshold.js` the finish inside doorways, `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `chunkgen.js`
   light baking and meshing, `worker.js` the shell around them.
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,
   `ahead.js` has the next level ready before you get there, `paints.js` puts its surfaces on the GPU, `instances.js` draws the props, `nav.js` finds routes on foot and through the air,
@@ -141,7 +141,7 @@ Two warnings that matter more than anything in the docs:
   are in, `toys.js` the loose ones and the balloons.
 - **The creature**: `monster.js` (all its numbers in `TUNE`), `voice.js`.
 - **The picture**: `materials.js` shaders and per-level look, `textures.js` the painted layers,
-  `water.js` waves and spray, `lens-water.js` drops and condensation, `reflection.js`,
+  `water.js` waves and spray, `falls.js` water going over an edge, `lens-water.js` drops and condensation, `reflection.js`,
   `post.js` and `tape.js` the camcorder and the tape, `osd.js` the words on it.
 - **Sound**: `audio.js` ambience, music, microphone and body; `footsteps.js` one buffer per step;
   `recording.js` the camcorder's auto level, the tape and the deck it all plays back through.

@@ -72,7 +72,7 @@ export function openTo(c, i, lo, hi) {
 }
 
 // Climbing walls. `hold` (one per space, like F) has a bit for every side of a cell on which the
-// wall is covered in holds: 1 W, 2 E, 4 N, 8 S (the order of SIDES). Where the wall of cell j ends,
+// wall is covered in holds (or, on the baths, has a ladder: two cells side by side, the first an even one): 1 W, 2 E, 4 N, 8 S (the order of SIDES). Where the wall of cell j ends,
 // for someone at its foot at height h in the cell beside it: the lowest floor of j above them,
 // with nothing open in between; null if there is none (it goes up to the ceiling) or if it is no
 // higher than a step.
@@ -197,7 +197,9 @@ export class Ctx {
     this.pending = [];
     this.props = [];
     this.marks = [];   // lines painted on the floor: { x0, z0, x1, z1 (global cells), w (metres), colour, lift }
-    this.hold = this.cfg.climbs ? new Uint8Array(n) : null;
+    this.hold = this.cfg.climbs || this.cfg.joints ? new Uint8Array(n) : null;
+    this.falls = [];   // water going over an edge: { x, z (cell corner it begins at), ax, w, nx, nz, y, to, spout } (sections.js, falls.js)
+    this.bar = this.cfg.joints ? new Uint8Array(n) : null;   // what the archetype may not touch (sections.js)
     // the spaces above the first (only on levels with `layers`: how many a cell may have in all)
     this.decks = null;
     this.F2 = this.C2 = this.fm2 = this.wm2 = this.cm2 = this.emi2 = this.emc2 = null;
@@ -264,6 +266,11 @@ export class Ctx {
   anyKeep(x0, z0, x1, z1) {
     x0 = Math.max(0, x0); z0 = Math.max(0, z0); x1 = Math.min(this.W, x1); z1 = Math.min(this.D, z1);
     for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) if (this.keep[x + z * this.W]) return true;
+    return false;
+  }
+  // is any of a rectangle not the archetype's own?
+  barred(x0, z0, x1, z1) {
+    if (this.bar) for (let z = Math.max(0, z0); z < Math.min(this.D, z1); z++) for (let x = Math.max(0, x0); x < Math.min(this.W, x1); x++) if (this.bar[x + z * this.W]) return true;
     return false;
   }
   ring(wd) {

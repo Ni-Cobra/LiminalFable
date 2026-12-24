@@ -38,6 +38,7 @@ long as you hold it, and let go when you let go. Meanwhile forward goes up, back
 down, left and right go along, and Shift climbs twice as fast. Keep holding the same keys and you carry on round corners,
 out along roofs and over the top. You can catch a wall out of
 a jump, or again on the way down if you have not fallen far. Once you stand on something, press Space anew for the next wall.
+A ladder is climbed the same way: swim into it with Space held, or press Space at its top on your way over the edge to go down it.
 
 Walk at the wall right beside a doorway and you will find the doorway. The camcorder's light comes
 on by itself in the dark.
@@ -63,7 +64,8 @@ next tape starts on the same level.
 - Each level generates differently, not just looks different (`src/arch-*.js`): the offices are a
   lattice of rooms; the baths are carved out of solid, with no doors: bending tiled corridors,
   lap pools, ring corridors, changing cubicles, pools stepping down weir by weir, and water
-  deep enough that you have to swim; the mall is long, empty hallways that never
+  deep enough that you have to swim, all of it in large flat sections at different heights (`src/sections.js`) that meet at
+  stairs, ladders and falls into deep water; the mall is long, empty hallways that never
   meet and an irregular grid of shops between them, each its own kind with its own fixtures and
   light, and here and there behind them an atrium, a cinema, a food hall or a loading bay; the sports centre is a climbing gym without end, up and down as much as sideways: white walls
   leaning at any angle, overhangs and roofs, with whole floors of rooms set into it 48 m apart that you climb between. The rooms are

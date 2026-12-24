@@ -261,6 +261,11 @@ up over its lip. On a roof a new press goes the way they look. Up a wall goes at
 - **After a pause** (or when the window loses the keyboard) they hang on for `RESUME` (1.5 s), so the key can be found again (`wait`, called by main.js).
 - **On a touch screen** `keys.climb` stands for Space: a finger anywhere on the arrows, so sliding across their middle is not letting go. It takes a wall it walks them into for a quarter of a second, and nothing it only brushes past.
 
+- **Ladders** (the baths) are the same thing with rungs for holds, and only go up and down: the body squares itself to them, whichever way they look, and left and right do nothing.
+  Swimming into one takes hold of it, with the Space that kept them afloat (`haul`: the water runs off them); climbing down into deep water they are swimming again as soon as
+  they are as deep as they float. At the top a press of Space on the way to the edge, or looking over it, turns them round and puts them on it (`above`, `goDown`, about 1.1 s) instead of
+  jumping; on a touch screen walking to the edge there does. Events carry `steel`, for the sound.
+
 **The surface is exact.** `solid.js` gathers the real faces round the body (`Near`): those of the climbing gym (`rock.js`),
 which the mesher draws too, and the sides of the cells in rooms. The chest keeps `OUT` (0.42 m) off whatever is nearest.
 The way off the surface (`N`) is a blend of the faces near the chest, head and hips, so where two walls meet the body

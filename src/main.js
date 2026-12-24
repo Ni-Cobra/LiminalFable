@@ -4,6 +4,7 @@ import { Ahead } from './ahead.js';
 import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR, NGLOW } from './materials.js';
 import { Post } from './post.js';
 import { Water } from './water.js';
+import { FALL_FLOATS, landing } from './falls.js';
 import { Reflection } from './reflection.js';
 import { Chunks } from './chunks.js';
 import { Player } from './player.js';
@@ -348,6 +349,19 @@ function updateSense() {
       else { const a = Math.max(0, 1 - d / 9); amt += a * a; }
     }
   }
+  // water falling into water: the loudest there is about, how loud, and where
+  let loud = 0;
+  sense.pour = null;
+  for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+    const f = chunks.get(chunks.pbi + di, chunks.pbj + dj)?.falls;
+    if (f) for (let k = 0; k < f.length; k += FALL_FLOATS) {
+      const out = landing(f, k), mid = f[k + 3] / 2, x = f[k] + (f[k + 2] ? mid : 0) + f[k + 4] * out, z = f[k + 1] + (f[k + 2] ? 0 : mid) + f[k + 5] * out;
+      const h = f[k + 6] - f[k + 7], d = Math.hypot(x - player.x, z - player.z, 1.4 * (f[k + 7] - player.y - 1.6));
+      if (d > 26) continue;
+      const v = Math.min(1.2, Math.sqrt(f[k + 3] * h) / 3) * (1 - d / 26) ** 2 / (1 + d * .09);
+      if (v > loud) { loud = v; sense.pour = { x, z, y: f[k + 7], v, h, d }; }
+    }
+  }
   sense.lightAmt = Math.min(1, amt * 0.8);
   sense.flickNear = fn;
   // how much water, and how much of the floor the level's music plays over (the mall's hallways), is around
@@ -528,14 +542,14 @@ function frame(now) {
       else if (ev.type === 'tread') audio.tread();
       else if (ev.type === 'breath') audio.breath(ev.hard);
       else if (ev.type === 'surface') audio.surface(ev.held);
-      else if (ev.type === 'climb') audio.climbOut();
-      else if (ev.type === 'grab') audio.grab(ev.v);
-      else if (ev.type === 'hold') audio.hold(ev.v, ev.left, ev.grip);
-      else if (ev.type === 'scuff') audio.scuff(ev.v, ev.left, ev.grip);
-      else if (ev.type === 'slip') audio.slip(ev.v, ev.left);
+      else if (ev.type === 'climb' || ev.type === 'haul') audio.climbOut();
+      else if (ev.type === 'grab') ev.steel ? audio.rung(1.5 * ev.v, ev.left) : audio.grab(ev.v);
+      else if (ev.type === 'hold') ev.steel ? audio.rung(ev.v, ev.left) : audio.hold(ev.v, ev.left, ev.grip);
+      else if (ev.type === 'scuff') ev.steel ? audio.rungFoot(ev.v, ev.left) : audio.scuff(ev.v, ev.left, ev.grip);
+      else if (ev.type === 'slip') audio.slip(ev.v, ev.left, ev.steel);
       else if (ev.type === 'mantle') audio.overEdge();
       else if (ev.type === 'knee') audio.knee(ev.v);
-      else if (ev.type === 'letGo') audio.letGo(ev.v);
+      else if (ev.type === 'letGo') ev.steel ? audio.rung(.8 * ev.v, true, true) : audio.letGo(ev.v);
       else if (ev.type === 'ballsIn') { audio.ballsIn(ev.v); toys.spill(ev.x, ev.level, ev.z, ev.v, ballpit.mix); }
       else if (ev.type === 'bottom') audio.bottom(ev.v);
       else if (ev.type === 'ballsUp') audio.surface(1);
@@ -679,7 +693,7 @@ function frame(now) {
     audio.update(dt, heard = {
       exitDist: Math.max(0, ex.d - depth * 0.5),
       exitFront: source.front,
-      lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear, music: sense.music,
+      lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear, pour: sense.pour ? { v: sense.pour.v, h: sense.pour.h, d: sense.pour.d, front: rel(sense.pour.x, sense.pour.z).front } : null, music: sense.music,
       under, swim: player.swimming, buried: ballpit.dark, slide: player.slide.on ? player.slide.v : 0, tube: player.slide.tube, brake: player.slide.braking, wade: player.pit.depth > .1 ? player.pit.depth * player.speed : 0, fall: player.grounded || player.slide.on ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
     });
   }
@@ -722,7 +736,7 @@ function frame(now) {
 // Every shader there is, compiled now and not when the first ball, leaf or leg comes into view.
 {
   const all = new THREE.Scene(), one = new THREE.PlaneGeometry();
-  for (const m of [worldMat, waterMat, ...chunks.instances.materials, chunks.ballMat(0)]) all.add(new THREE.Mesh(one, m));
+  for (const m of [worldMat, waterMat, ...chunks.instances.materials, chunks.ballMat(0), chunks.fallMat]) all.add(new THREE.Mesh(one, m));
   renderer.setRenderTarget(ahead.target);
   renderer.compile(all, camera); renderer.compile(scene, camera);
   renderer.setRenderTarget(null);

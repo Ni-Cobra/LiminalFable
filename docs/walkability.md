@@ -66,6 +66,21 @@ increasing as the torso enters the water. Even with Space held, the first upward
 until the feet are 1.84 m down or reach the bottom, whichever comes first. Wading off a
 submerged shelf skips that plunge. The horizontal swimming pace varies with each arm pull.
 
+**Sections and ladders** (`sections.js`, the baths). Where two zones stand further apart than a few stairs, a *junction* joins them:
+a rectangle against the wall in the lower one (and, for a long flight, a strip in the upper), that no archetype may draw on (`c.bar`), with `PAD`
+cells of level floor at its end, which are `keep`. So an archetype only ever has to reach level floor, as with any doorway: `mouth`, `seedOf` and
+`interior` go by `p.end` and `p.m`. The rectangles of the four sides of a block never meet (each lies between cells 14 and 34 of its edge and is at most 13
+deep), and the middle 20 × 20 cells of the block are always the archetype's.
+
+- **A ladder** is two cells of wall side by side, the first an even one, with their `hold` bits set. The model needs nothing new for it (`climbTop`), but
+  that a swimmer may take it as well. `ladderHolds` has its rungs, for the hands and for the mesher; it goes 1.75 m down under water.
+- **A fall** only leads down. Every junction can be passed both ways but those with `one` set, and of these there is at most one on the ring of four edges round
+  every other corner of the grid of blocks (`oneWay`). Each edge is on one such ring, so the other three edges of it are the way round. `test/gen.test.mjs` checks that
+  (`borders`), and that whoever comes down one can go on from there.
+- **Under a fall** the water is 3.4 to 8 m deep (a body goes 3.4 m under from 10 m up) and 3.5 to 4.5 m long, which a runner flies over. So over its far end there is a wall, with
+  the floor in under it: they come down that into the water. `test/climb.test.mjs` walks and runs over them, and climbs the ladders.
+- If the junctions leave an archetype no way to some doorway (`seal` returns false; one zone in ten thousand), `build` gives it up for plain passages.
+
 **Climbing out** (`Player.grab`, `climbOut`). Swim into a low edge with your head clear.
 The whole landing must have room for the body. Hands take the weight, legs tuck, then the
 body moves across onto the deck. A climb onto dry tile takes 1.63 s including putting down

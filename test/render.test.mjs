@@ -345,12 +345,12 @@ function mirrors(level) {
 }
 
 const baths = mirrors(1);
-for (let x = -86.4; x < -85.5; x += .05) {
-  const planes = baths(x, 1.78, -136, -Math.PI / 2, -.46);
-  assert.ok(planes.includes(-45) && planes.includes(-105), 'lost a visible pool at ' + x);
+for (let x = -88.5; x < -87.6; x += .05) {
+  const planes = baths(x, 1.6, 53.75, -Math.PI / 2, -.46);
+  assert.ok(planes.includes(-5) && planes.includes(-65), 'lost a visible pool at ' + x);
 }
-assert.deepEqual(baths(-83, -.6, -136, -Math.PI / 2, -.46), [], 'stale reflection underwater');
-assert.ok(baths(-83, -.20, -136, -Math.PI / 2, -.46).includes(-45), 'resurfacing');
+assert.deepEqual(baths(-86.5, -.8, 56, -Math.PI / 2, -.46), [], 'stale reflection underwater');
+assert.ok(baths(-86.5, .15, 56, -Math.PI / 2, -.46).includes(-5), 'resurfacing');
 
 const street = mirrors(4);
 for (let x = 54.75; x > 52.3; x -= .1) {

@@ -17,7 +17,7 @@
 //
 // In the gym of a level of rock (rock.js) every face too steep to walk on has holds on it, so with `{ climb: true }`
 // a walker may go up and down all of them there, but for those that lean out over it (there are ways round).
-import { CELL, SWIM_SPEED, SINK, ballPace, STOREYS, BODY, STEP_UP, newStances, stances, sameSpaces, climbTop, openTo, floorOf, ceilOf } from './genlib.js';
+import { CELL, SWIM, CLIMB, SWIM_SPEED, SINK, ballPace, STOREYS, BODY, STEP_UP, newStances, stances, sameSpaces, climbTop, openTo, floorOf, ceilOf } from './genlib.js';
 import { pipesAt, swept } from './pipes.js';
 
 const WS = 256, WN = WS * WS, NODES = WN * STOREYS;   // the search window, in cells (128 m square)
@@ -126,7 +126,7 @@ export class Nav {
     const from = this.stand[a], to = this.stand[b];
     if (this.climbs && dist === 1 && (Math.abs(to - from) > UP || this.steep[b]) && this.gym((a / STOREYS) | 0, from) && this.gym((b / STOREYS) | 0, to))
       return Math.min(this.head[a], this.head[b]) - Math.max(from, to) >= BODY ? 2 : 0;
-    if (dist === 2 && to > from + UP && !this.swim[a]) {
+    if (dist === 2 && to > (this.swim[a] ? this.out[a] : from + UP)) {   // (a ladder may stand in the water)
       if (this.head[a] < to + BODY) return 0;
       const p = (a / STOREYS) | 0, top = climbTop(this.cells, this.ox + (p % WS), this.oz + ((p / WS) | 0), this.spaces[a], from, side);
       return top !== null && Math.abs(top - to) <= UP ? 2 : 0;
@@ -226,7 +226,7 @@ export class Nav {
     for (let id = this.goal; id >= 0; id = this.from[id]) out.push({ x: this.wx(id), z: this.wz(id), y: this.stand[id], h: this.head[id], swim: !this.fly && this.swim[id] > 0, steep: !this.fly && this.steep[id] === 1, climb: false });
     out.reverse();
     // (climb: this point is reached up a wall)
-    if (!this.fly) for (let k = 1; k < out.length; k++) out[k].climb = !out[k - 1].swim && (out[k].y > out[k - 1].y + UP || out[k].steep);
+    if (!this.fly) for (let k = 1; k < out.length; k++) out[k].climb = out[k].steep || out[k].y > out[k - 1].y + (out[k - 1].swim ? SWIM + CLIMB + 1e-3 : UP);
     this.path = out;
     this.state = 'done';
   }

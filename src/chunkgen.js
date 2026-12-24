@@ -327,7 +327,7 @@ export function buildChunk(world, bi, bj) {
   const NB = [[-1, 0], [1, 0], [0, -1], [0, 1]];
   const lcol = cfg.lightCols;
   // a wall this far down into a hole is a shaft, and this far up over a door is lost in the dark
-  const DEEP = cfg.tall ? 1e9 : cfg.deep || (cfg.layers ? 12 : 3.5), HIGH = cfg.tall ? 1e9 : 9;
+  const DEEP = cfg.tall ? 1e9 : cfg.deep || (cfg.layers ? 12 : 3.5), HIGH = cfg.tall ? 1e9 : cfg.high || 9;
   let yMin = 1e9, yMax = -1e9;
 
   // state of the wall being emitted (set by the loop below)
@@ -472,6 +472,20 @@ export function buildChunk(world, bi, bj) {
     }
   }
 
+  // ---------------- water going over an edge (falls.js): the stretches of it with a pool under them
+  const falls = [];
+  for (const f of world.getData(world.zoneAt(bi, bj)).falls) {
+    const cell = (k) => (f.x + (f.ax ? k : f.nx < 0 ? -1 : 0) - x0) + (f.z + (f.ax ? (f.nz < 0 ? -1 : 0) : k) - z0) * RW;
+    const mine = (k) => { const c = cell(k), x = c % RW - PAD, z = Math.floor(c / RW) - PAD; return x >= 0 && z >= 0 && x < B && z < B && F[c] < f.to && Math.abs(wat[c] - f.to) < .01; };
+    for (let k = 0; k < f.w; k++) {
+      if (!mine(k)) continue;
+      const from = k;
+      while (k < f.w && mine(k)) k++;
+      const l = lighting(cell((from + k) >> 1), 0);
+      falls.push((f.x + (f.ax ? from : 0)) * CELL, (f.z + (f.ax ? 0 : from)) * CELL, f.ax, (k - from) * CELL, f.nx, f.nz, f.y, f.to, f.spout ? 1 : 0, l[0], l[1], l[2]);
+    }
+  }
+
   // ---------------- slides
   const home = world.getData(world.zoneAt(bi, bj)), inBlock = (x, z) => x >= wx0 && x < wx0 + B * CELL && z >= wz0 && z < wz0 + B * CELL;
   if (home.slides.length) {
@@ -526,12 +540,12 @@ export function buildChunk(world, bi, bj) {
     wpos: wpos.done(), wlight: wlig.done(), windex: widx.done(),
     ...spaces[0], wat: crop(wat), decks: top ? spaces.slice(1) : null, lights: lg,
     bal: bal ? crop(bal) : null, bpos: bpos.done(), blight: blig.done(), bindex: bidx.done(), bcell,
-    toys: Float32Array.from(toys), slides: home.slides.filter((s) => inBlock(s.pts[0], s.pts[2])),
+    falls: Float32Array.from(falls), toys: Float32Array.from(toys), slides: home.slides.filter((s) => inBlock(s.pts[0], s.pts[2])),
     yMin: Math.max(yMin, -200), yMax,
     zone: { arch: zd.arch, H: world.getData(zd).H, base: zd.base, big: zd.bw * zd.bh, flood: zd.flood, mix: zd.mix || 0 },
   };
   out.transfer = [holds.buffer, balls.buffer, leaves.buffer, glass.buffer, out.direction.buffer, boxes.buffer, rods.buffer, out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, out.wat.buffer, lg.buffer];
-  out.transfer.push(out.bpos.buffer, out.blight.buffer, out.bindex.buffer, out.toys.buffer);
+  out.transfer.push(out.bpos.buffer, out.blight.buffer, out.bindex.buffer, out.toys.buffer, out.falls.buffer);
   if (bal) out.transfer.push(out.bal.buffer, bcell.buffer);
   for (const d of spaces) for (const a of Object.values(d)) if (a) out.transfer.push(a.buffer);
   return out;

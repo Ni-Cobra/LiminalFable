@@ -72,6 +72,9 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
 - Zone properties (`_makeZone`) are a cheap pure function: archetype, base level (noise, or the level's
   own `base`; multiples of 0.2 m), ceiling height, palette, light mood. Neighbours read them without
   generating each other.
+- On the baths heights come in **sections** (`sectionBase`, sections.js): the nearest of a lattice of shaken-up points, 4.4 blocks apart (as on level 0: `sectionHeight`, stairs.js), over a wavering
+  distance, gives the zone its height, one of nine from −5.2 to 5.2 m, 0 the commonest. The zones round an exit and round the start stand level with it.
+  `junction(world, bi, bj, side)` says what joins two of different height (null: an ordinary doorway); both neighbours ask it, and each `carve`s its own side.
 - **Portals** are a pure function of a block edge (`portal(bi, bj, side)`). Wall ownership: a
   zone owns the walls on its local column 0 and row 0 (its W and N sides); E and S walls belong
   to the neighbours. The owner carves the door and, if levels differ, a stair vestibule running
@@ -121,7 +124,7 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
 Per-cell data besides F/C: `fm/wm/cm` (texture layer for floor/wall/ceiling — wall faces use the
 layer of the *open cell that sees them*, so each room paints its own side), `wat` (water level),
 `emi/emc` (light panel emission, colour index, flags 64 = on the floor, 128 = flickers),
-`dd` (fake-door faces), `hold` (which of its walls have holds to climb by: a bit per side). Texture layer numbers are shared by convention across levels
+`dd` (fake-door faces), `hold` (which of its walls have holds to climb by, or a ladder: a bit per side). Texture layer numbers are shared by convention across levels
 (`LAYER` in genlib; 5 plaster, 8 door, 9 dark, 10 special, 11 sky, 15 light panel); the rest are
 per level (see `paint` in textures.js). The sports centre uses all 24 too (its numbers are at the top of arch-sports.js). The estate uses all 24 (20–23 are the ranges' wallpaper,
 bathroom tile, kitchen lino and concrete) and paints 9 as pebbledash, since it has no use for the
@@ -217,6 +220,11 @@ Each arm catches water 75 cm ahead, sweeps out and pulls back over 0.32 s. The h
 and the final kick disturb the water separately during a climb. Steep crests and direct
 impacts produce foam. Each 60 Hz step carries it down the local slope and lets some air
 escape. The shader breaks up the remaining foam into smaller streaks and patches.
+
+**Water going over an edge** (`falls.js`). A zone's `falls` are the sills it leaves from: where, how wide, which way out, from what height to what height, and whether it comes out
+of a slot (`spout`). The mesher keeps the stretches with water under them and lights them, and each becomes a sheet that follows the parabola of
+something leaving the edge at 0.6 m/s, its pattern carried down with it, and a patch of foam where it lands. Nothing collides with it. The upper water is a cell or
+more with its floor 0.2 m down and the level 5 cm under the edge, right up to it. The loudest one within 26 m is heard where it is (`sense.pour`).
 
 ## Lighting and distance
 

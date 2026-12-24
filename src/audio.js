@@ -213,6 +213,14 @@ export class GameAudio {
         keep(this.osc('sine', r1 * 0.37, f * 0.25, h.filter.frequency));
       };
       mk(620, 0.9, 0.5, 0.17, 0.41); mk(1900, 1.4, 0.2, 0.29, 0.73);
+      // water falling into water, somewhere you could turn to: a roar low down, and the hiss of it breaking up
+      const P = (A.pour = { mic: new Mic(ctx) });
+      P.out = ctx.createGain(); P.out.gain.value = 0; P.out.connect(P.mic.input); P.mic.output.connect(out);
+      const ps = ctx.createGain(); ps.gain.value = .55; P.out.connect(ps); ps.connect(rs);
+      P.low = keep(this.loop(this.brown, 'bandpass', 260, .5, .9, P.out));
+      P.mid = keep(this.loop(this.white, 'bandpass', 900, .5, .16, P.out));
+      P.hiss = keep(this.loop(this.white, 'highpass', 3000, .4, .05, P.out));
+      keep(this.osc('sine', .31, .03, P.mid.gain.gain)); keep(this.osc('sine', .77, .02, P.hiss.gain.gain));
       // the light at the bottom of the exit pool: a wide, bright, slowly breathing chord coming up out of the water
       const hs = ctx.createBiquadFilter(); hs.type = 'lowpass'; hs.frequency.value = 3200; hs.connect(A.cue);
       [146.83, 220, 293.66, 369.99, 440, 659.25, 880].forEach((f, i) => {
@@ -548,12 +556,39 @@ export class GameAudio {
     this.burst({ type: 'bandpass', f: 1050 + Math.random() * 500, f2: 640, q: 1.1, a: .018, d: .06 + .05 * (1 - grip), peak: .026 * v, pan, send: .35 });
     this.panel(v * .62, pan, .03);
   }
-  // a foot coming off: the sole squeaks down the ply, and the breath catches
-  slip(v, left) {
+  // ---- a steel ladder, wet, bolted to a tiled wall: a tube with a dull ring of its own, never quite the same rung
+  // twice, and the brackets answering a moment later. The room does the rest.
+  ring(v, pan, delay = 0) {
+    const f = 196 + Math.random() * 74;
+    for (const [k, a, d] of [[1, 1, .34], [2.76, .5, .2], [5.4, .22, .1]]) this.tone({ f: f * k * (.99 + .02 * Math.random()), a: .002, d: d * (.8 + .5 * Math.random()), peak: .03 * v * a, pan, dry: .7, send: 1, delay });
+    if (Math.random() < .3) this.burst({ type: 'bandpass', f: 1500 + Math.random() * 700, q: 4, a: .001, d: .03, peak: .02 * v, pan, send: .8, delay: delay + .03 + .03 * Math.random() });
+  }
+  // a wet hand closing on a rung (off: and coming off it)
+  rung(v, left, off = false) {
+    const pan = left ? -.24 : .24;
+    this.burst({ type: 'bandpass', f: 1900 + Math.random() * 800, f2: 900, q: .9, a: .006, d: .06, peak: .03 * v, pan, send: .3 });
+    if (!off) this.burst({ type: 'lowpass', f: 520, f2: 240, a: .002, d: .05, peak: .05 * v, pan, send: .3, delay: .01 });
+    this.ring(v * (off ? .5 : .62), pan, .008);
+    if (Math.random() < .45) this.drop(pan, .2 + Math.random() * .5);
+  }
+  // ... and a wet shoe
+  rungFoot(v, left) {
+    const pan = left ? -.13 : .13;
+    this.burst({ type: 'bandpass', f: 950 + Math.random() * 350, f2: 520, q: 1, a: .008, d: .07, peak: .04 * v, pan, send: .4 });
+    this.ring(v * .85, pan, .012);
+    if (Math.random() < .3) this.drop(pan, .3 + Math.random() * .6);
+  }
+  // a drop off the clothes, into whatever is down there
+  drop(pan, delay) {
+    const f = 1300 + Math.random() * 1500;
+    this.tone({ f, f2: f * .55, ft: .08, a: .002, d: .1, peak: .006 + .01 * Math.random(), pan, dry: .4, send: 1.1, delay });
+  }
+  // a foot coming off: the sole squeaks down the ply (or the steel), and the breath catches
+  slip(v, left, steel) {
     const pan = left ? -.13 : .13, f = 720 + Math.random() * 260;
     this.tone({ type: 'triangle', f, f2: f * .62, a: .006, d: .11, peak: .016 * v, pan, send: .5, lp: 2600 });
     this.burst({ type: 'bandpass', f: 1300, f2: 520, q: 1.2, a: .008, d: .17, peak: .05 * v, pan, send: .45 });
-    this.panel(v * .8, pan, .08);
+    if (steel) this.ring(v, pan, .06); else this.panel(v * .8, pan, .08);
     this.burst({ type: 'bandpass', f: 1700, f2: 1350, q: 1.3, a: .03, d: .1, peak: .012 * v, send: .06, delay: .12 });
   }
   // over the edge: the chest and sleeves dragged across it, and what it costs
@@ -825,6 +860,15 @@ export class GameAudio {
     A.cueMic.aim(s.exitFront, near, now, 0.12);
     if (A.hum) set(A.hum.gain, 0.15 + 0.85 * s.lightAmt, 0.5);
     if (A.water) set(A.water.gain, 0.05 + 0.4 * s.waterNear + (s.swim ? 0.2 : 0), 0.6);   // in it, it laps round you
+    if (A.pour) {
+      const p = s.pour, v = p ? p.v : 0;
+      set(A.pour.out.gain, .34 * v, .5);
+      if (p) {
+        A.pour.mic.aim(p.front, Math.min(1, p.d / 4), now, .15);
+        set(A.pour.low.filter.frequency, 190 + 420 / (1 + p.h), .4);   // (the further it falls, the deeper)
+        set(A.pour.hiss.gain.gain, .015 + .06 * Math.max(0, 1 - p.d / 11), .4);   // (and only close to is there any top to it)
+      }
+    }
     set(A.buzz.gain, s.flickNear * (s.flick > 0.5 ? 0.012 : 0.0), 0.01);
     if (s.flickNear > 0.05 && (s.flick > 0.5) !== (this.flickWas > 0.5)) this.tick(s.flickNear);
     this.flickWas = s.flick;

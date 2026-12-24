@@ -88,6 +88,20 @@ export function wallSpan(c, i, k, o, j) {
 }
 
 // ------------------------------------------------------------------------------------------
+// A steel ladder up a tiled wall (the baths). Its two cells, the first of them an even one, have their `hold` bits set, and
+// it stands on the line between them: the rungs are the holds, half of each to a cell, a left one and a right
+// one. They are counted down from the edge at the top (`hi`, as wallSpan has it), to `lo`: a little over the
+// floor, or as far under the water as a swimmer's feet.
+// ------------------------------------------------------------------------------------------
+export const RUNG = .3, LADDER = { half: .25, off: .15, under: 1.75 };   // from rung to rung; half its width, how far off the wall it stands, how far it goes under water (m)
+export const ladderLow = (floor, water) => Math.max(floor + .08, water - LADDER.under);
+export const rungs = (lo, hi) => { const out = []; for (let v = hi + .07 - .2; v > lo + .06; v -= RUNG) out.push(v); return out; };
+export function ladderHolds(plane, i, lo, hi) {
+  const u = ((i | 1) + (i & 1 ? .3 : -.3)) * CELL;
+  return rungs(lo, hi).map((v, k) => ({ u, v, w: .2, h: .034, d: LADDER.off / .6, kind: CRIMP, turn: 0, colour: 0xb5b7b3, grip: 1, id: hash(plane, i, k, 5061) }));
+}
+
+// ------------------------------------------------------------------------------------------
 // The holds of a face of the rock (rock.js): a flat polygon at any angle, { n, v, id }. They sit on
 // tiles in the plane of the face, and none of any one of them hangs over its edge (onto a floor, say). Where they are thick
 // and where there are none goes by where they are in space, and so do the routes, so both carry on from
