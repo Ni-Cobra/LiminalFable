@@ -25,6 +25,23 @@ diffused together only where they overlap in height.
 each zone stands (`base`): up to `CLIMB_OVER` (1.61 m) the portal between two zones is a stair as everywhere else, and past that, on a
 level with `climbs`, a wall to climb (`climbPortal`).
 
+**Sections** (the offices; `stairs.js`). Level 0 stands on large flat pieces of ground, about 4.5 blocks across, each at a height of its own
+(`sectionBase`: the nearest of a scatter of points, and a height for it out of `HEIGHTS`, up to two storeys, 6.4 m, between any two; about three in ten are at 0, so many
+neighbours are level with each other, and about three block edges between zones in ten are not). A level with `stairs` hands those edges to it:
+
+- One of the two zones **holds the stairs** (`hostOf`). The doorway is at the floor of the *other* one, which has nothing but a door in its wall; the whole climb is inside the
+  host, up out of its floor or down into it (there is never anything over or under a room here, so either is free). The start and the way out never hold any
+  (but where two ways out are side by side one has to, on its W or N side, clear of the pit).
+- `planOf(world, zd)` lays out **all the stairs a zone holds at once**: each a `Sheet` of cells of some kind (`KINDS`: `along` the wall, `across` from it, `passage` between two
+  walls and far too long or past where it is going and back, `grand`, `twin`, `well`), put somewhere along its block edge. They keep two cells from one another and off the
+  three cells along the zone's other sides. If eight goes at it fail, every side gets a small stairwell, laid out like a pinwheel, where there is always room.
+- Each has a ring of plain floor three cells wide round it (keep), so whatever the archetype had there still joins up. An archetype that puts something big in the middle asks
+  `c.reach` (per side W E N S, how many cells in are taken).
+- `viewOf` cuts a **view** into what is left of the edge, if there is over a metre between the two: windows, a parapet or a bare edge you can drop off (the way back is the
+  staircase on the same edge). A hall (`OPEN`) below is made as high as whoever looks in; out of anything else a hall 3 to 7 m deep is cut along the wall.
+- Portals on such an edge carry `level` (the height of the doorway's floor), `stair`, `held` (is it this zone that holds it) and `view`. All of it is a pure function of the two zones'
+  properties, never of what is generated in them.
+
 **Floors.** On top of that, whole plans of zones lie over one another. `world.floor(L)` is a `World` of its own (own hash, so own
 zones, portals and exits) with every height lifted by `L * FLOOR` (48 m); floor 0 is the world itself, where you start. Floor L
 owns the heights from 48L − 18 (`FLOOR_LOW`) to 48L + 30, and no room may leave them (`sportsBounds`). So anything that asks for a cell must
@@ -52,13 +69,13 @@ are boxes taken out of it (`rock.box(bi, bj, L)`), open only at their doorways (
 
 Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blocks) → **archetype**.
 
-- Zone properties (`_makeZone`) are a cheap pure function: archetype, base level (noise,
-  multiples of 0.2 m), ceiling height, palette, light mood. Neighbours read them without
+- Zone properties (`_makeZone`) are a cheap pure function: archetype, base level (noise, or the level's
+  own `base`; multiples of 0.2 m), ceiling height, palette, light mood. Neighbours read them without
   generating each other.
 - **Portals** are a pure function of a block edge (`portal(bi, bj, side)`). Wall ownership: a
   zone owns the walls on its local column 0 and row 0 (its W and N sides); E and S walls belong
   to the neighbours. The owner carves the door and, if levels differ, a stair vestibule running
-  inward. Portal spans start at ≥ 16 cells along the edge so vestibules never collide.
+  inward (on level 0 the stairs are laid out by `stairs.js` instead, see Sections). Portal spans start at ≥ 16 cells along the edge so vestibules never collide.
 - The **keep mask** reserves vestibules and mouths. Archetypes may write anywhere; keep cells are
   reset to flat base floor afterwards. Anything an archetype builds must be reachable from keep.
 - Cells `[18, 44)²` of a single-block zone are always keep-free — exits live there (not in the

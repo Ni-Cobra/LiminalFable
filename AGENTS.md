@@ -44,7 +44,8 @@ Read this before changing anything; most "obvious improvements" violate one of t
 4. **Not boring, not repetitive.** Variety comes from zone archetypes, height (stairs, terraces,
    basins, tall halls), per-zone palettes and lighting moods (some zones are failing or dark),
    and portals of very different widths. A new idea should add a *kind* of space, not a prop.
-   Each level must also *generate* differently, not just look different: the baths are carved
+   Each level must also *generate* differently, not just look different: the offices stand on
+   sections whose floors do not line up; the baths are carved
    out of solid as corridors, rings and long halls, with no doors and most of the water over
    your head; the mall lays out its own hallways (which never meet) and packs everything else
    with shops, with an atrium, a cinema or a loading bay somewhere behind them; in the playground down is easy and up is work: padded cells up to four floors high, and floors that just end over
@@ -126,7 +127,7 @@ Two warnings that matter more than anything in the docs:
 - **Generator** (pure, no three.js or DOM; runs in a worker and in Node): `rng.js` hashes,
   `genlib.js` shared pieces and the swimming rule, `worldgen.js` levels, zones, portals, exits and
   the start, `arch-carpet.js` / `arch-baths.js` / `arch-mall.js` (`mall-rooms.js`: its big rooms) / `arch-play.js` / `arch-sports.js` each level's own archetypes and
-  plan (`arch-estate.js`: a sixth level, kept but not played), `slidemesh.js` the slides, `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `chunkgen.js`
+  plan (`arch-estate.js`: a sixth level, kept but not played), `stairs.js` the sections level 0 stands on and the staircases between them, `slidemesh.js` the slides, `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `chunkgen.js`
   light baking and meshing, `worker.js` the shell around them.
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,
   `ahead.js` has the next level ready before you get there, `paints.js` puts its surfaces on the GPU, `instances.js` draws the props, `nav.js` finds routes on foot and through the air,
@@ -156,7 +157,7 @@ a ceiling (and on levels with storeys more such spaces above; the sports centre 
 zone edges get portals; all of it a pure function, so neighbours agree without generating each
 other. Details in [docs/world-model.md](docs/world-model.md).
 
-The levels, by number (the order they are played in is `ORDER` in worldgen.js: 0, 1, 2, 5, 3): 0 carpet offices (exit: a pit), 1 tiled baths (a pool with light at the bottom),
+The levels, by number (the order they are played in is `ORDER` in worldgen.js: 0, 1, 2, 5, 3): 0 carpet offices, on flat sections at different heights joined by staircases (exit: a pit), 1 tiled baths (a pool with light at the bottom),
 2 a shopping mall (an escalator down into black), 3 a sports centre (a house with every light on in
 the middle of a dark stadium; the last level). 4, a housing estate at night, is kept but not played (`?level=4`). 5 a playground, played between the mall and
 the sports centre (a slide lit from inside that goes down through the floor). See [docs/levels.md](docs/levels.md).

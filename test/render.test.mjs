@@ -358,7 +358,7 @@ for (let x = 54.75; x > 52.3; x -= .1) {
   assert.ok(planes.includes(0) && planes.includes(20), 'street or paving lost in doorway at ' + x);
 }
 const office = mirrors(0);
-assert.deepEqual(office(180, 2.18, -37, 4.91, -.22), [], 'carpet');
-assert.ok(office(1, 1.18, 1, -2.36, -.4).includes(-40), 'office linoleum');
+assert.deepEqual(office(180, 1.58, -37, 4.91, -.22), [], 'carpet');
+assert.ok(office(1, 2.78, 1, -2.36, -.4).includes(120), 'office linoleum');
 assert.deepEqual(mirrors(2)(-11.75, 1.58, 155.75, Math.PI / 2, -.09), [0], 'mall concourse');
 console.log('OK: reflections across weirs, resurfacing, doorways and floor finishes');

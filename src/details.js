@@ -212,6 +212,12 @@ export function fitOut(world, reg, bi, bj, lighting) {
   for (const m of reg.marks || []) {
     const x = (m.x0 + m.x1) / 2, z = (m.z0 + m.z1) / 2;
     if (x < bx || x >= bx + B || z < bz || z >= bz + B) continue;
+    if (m.y1 !== undefined) {   // the coping of a balustrade, sloping with its stairs (stairs.js)
+      const dx = (m.x1 - m.x0) * CELL, dz = (m.z1 - m.z0) * CELL, l = Math.hypot(dx, dz);
+      origin(x * CELL, (m.y0 + m.y1) / 2, z * CELL, 0, Math.floor(x) - x0 + (Math.floor(z) - z0) * stride, 0);
+      emit(0, 0, 0, m.w, .21, Math.hypot(l, m.y1 - m.y0) + .02, m.colour, 1, Math.atan2(dx, dz), -Math.atan2(m.y1 - m.y0, l));
+      continue;
+    }
     const at = (u, v) => Math.floor(u) - x0 + (Math.floor(v) - z0) * stride, i = at(x, z), f = F[i];
     if (f > 5000 || [[m.x0, m.z0], [m.x1, m.z1]].some(([u, v]) => Math.abs(F[at(u, v)] - f) > .001)) continue;
     const dx = (m.x1 - m.x0) * CELL, dz = (m.z1 - m.z0) * CELL;

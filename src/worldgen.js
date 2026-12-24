@@ -13,6 +13,7 @@
 //   * level differences between zones are absorbed by a stair vestibule on the W/N side owner, or,
 //     on a level with `climbs`, where they are too big for that, by a wall with holds on it on the
 //     lower side, whichever side that is: the portal is up there, at the higher floor
+//     (level 0 stands on large sections at heights of their own and lays out its staircases itself: stairs.js)
 //   * a "keep" mask reserves the vestibules; archetypes are free everywhere else but must be
 //     walkable back to the keep area (checked by test/gen.test.mjs)
 //   * each level bends these rules its own way (see LEVELS): the baths have no doors, the mall lays
@@ -35,6 +36,7 @@ import { ESTATE, streets, estatePortal, estateBand, estateForced, estateExit, es
 
 import { officeFurniture, records } from './setpieces.js';
 import { nested, halfwalls } from './arch-carpet.js';
+import { sectionBase, stairs } from './stairs.js';
 
 const START_CLEAR = 5.6, START_FAR = 6.8;   // blocks (24 m): about 135-165 m
 export { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER };
@@ -49,8 +51,9 @@ export const nextLevel = (level) => beside(level, 1), prevLevel = (level) => bes
 
 // portals: [kind, weight, min width, max width]; patterns: weights of 1x1, 2x2, 2x1, 1x2 zones
 export const LEVELS = [
-  { // 0 — carpet, wallpaper, fluorescent tubes: a lattice of rooms behind doors
-    water: false, levelAmp: 1.2, cuts: 0.27,
+  { // 0 — carpet, wallpaper, fluorescent tubes: a lattice of rooms behind doors, on large flat sections
+    // of different heights, with staircases wherever two of them meet (`base`, `stairs`: stairs.js)
+    water: false, base: sectionBase, stairs, cuts: 0.27, deep: 12,
     arch: [['maze', 26], ['offices', 18], ['pillars', 12], ['terrace', 9], ['plinths', 9], ['arcade', 8], ['hills', 7], ['void', 8], ['records', 9], ['nested', 5], ['halfwalls', 4]],
     startArch: 'maze', exitArch: 'pitroom', start: 'floor',
     palettes: [
@@ -910,6 +913,7 @@ export class World {
       p.climb = !!this.cfg.climbs && Math.abs(rise) > CLIMB_OVER;   // (too far apart for a flight of stairs)
       p.n = !p.climb && (p.side === 0 || p.side === 2) ? stairsCount(rise) : 0;
     }
+    if (this.cfg.stairs) this.cfg.stairs.ports(this, zd, out);   // (it has staircases of its own between two heights)
     if (this.rock) zd.ports = out;
     return out;
   }
@@ -945,6 +949,7 @@ export class World {
     // (a room's outside walls to the east and south, where there is no neighbour to have them)
     const shut = () => { if (this.rock && !gym) for (const p of ports) if (p.rock && p.side & 1) for (let t = p.blk * B; t < p.blk * B + B; t++) c.setSolid(p.side < 2 ? W - 1 : t, p.side < 2 ? t : D - 1); };
     shut();
+    if (cfg.stairs) cfg.stairs.reserve(c);
     ARCH[zd.arch].gen(c, r);
     shut();
     // vestibules stay clear and level
@@ -971,7 +976,7 @@ export class World {
           }
           continue;
         }
-        if (p.side !== 0 && p.side !== 2) continue;
+        if (p.stair || (p.side !== 0 && p.side !== 2)) continue;   // (`stairs` cuts its own)
         const nb = p.nb, n = p.n;
         if (p.climb) {   // an opening at the higher of the two floors
           const f = Math.max(base, nb.base), h = Math.max(2.2, Math.min(p.kind === 'door' ? 2.2 : 3.2, (nb.base > base ? nb.H : c.H)));
@@ -997,6 +1002,7 @@ export class World {
         }
       }
     }
+    if (cfg.stairs) cfg.stairs.build(c, r);
     if (cfg.post) cfg.post(c, r);
     const fd = cfg.fakeDoors[zd.arch];
     if (fd) fakeDoors(c, r, fd);

@@ -14,7 +14,7 @@ export const nested = {
     const { W, D, base, pal } = c;
     // the biggest box clear of every vestibule, with room to walk all the way round it
     const lo = [7, 7], hi = [W - 6, D - 6];
-    for (const p of c.ports) if (!(p.side & 1)) { const a = p.side >> 1; lo[a] = Math.max(lo[a], p.n + 7); }
+    c.reach.forEach((v, side) => { const a = side >> 1; if (side & 1) hi[a] = Math.min(hi[a], (a ? D : W) - v); else lo[a] = Math.max(lo[a], v + 1); });
     const mid = lo.map((v, a) => ((v + hi[a]) >> 1) | 1), size = mid.map((m, a) => Math.min(m - lo[a], hi[a] - m));   // (odd: lamps keep to the ceiling grid)
     // half the size of each room, walls included: always a share of the one round it
     const share = r.pick([0.74, 0.78, 0.82]);

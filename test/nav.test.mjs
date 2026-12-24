@@ -24,6 +24,10 @@ for (const seed of [1234, 99, 4242]) for (let level = 0; level < LEVELS.length; 
     // a point just inside each portal, on this zone's floor (upstairs, for one that is upstairs)
     const pts = d.ports.map((p) => {
       const a = p.a + p.w / 2;
+      if (p.level !== undefined) {   // (between two heights on level 0: in the doorway, at the top or the foot of the stairs)
+        const [x, z] = p.side === 0 ? [1, a] : p.side === 1 ? [d.W, a] : p.side === 2 ? [a, 1] : [a, d.D];
+        return [(d.gx0 + x) * CELL, p.level, (d.gz0 + z) * CELL];
+      }
       const [x, z] = p.side === 0 ? [p.n + 2, a] : p.side === 1 ? [d.W - 2, a] : p.side === 2 ? [a, p.n + 2] : [a, d.D - 2];
       return [(d.gx0 + x) * CELL, zd.base + (p.up ? p.y : 0), (d.gz0 + z) * CELL];
     });

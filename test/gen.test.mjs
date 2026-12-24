@@ -115,9 +115,9 @@ function analyze(world, zd) {
     return seen;
   };
   // (a portal on the ground is at the floor of the zone that owns it, stairs and all, unless it is
-  // over a climb; one upstairs, on the highest space there is)
+  // over a climb or says itself how high it is; one upstairs, on the highest space there is)
   const A = anchors.map(({ a: [x, z], p }) => {
-    const i = (x + z * W) * STOREYS, y = !p.rock && (p.climb || p.side === 0 || p.side === 2) ? p.nb.base : zd.base;
+    const i = (x + z * W) * STOREYS, y = p.level ?? (!p.rock && (p.climb || p.side === 0 || p.side === 2) ? p.nb.base : zd.base);
     for (let k = 0; k < STOREYS; k++) if (valid[i + k] && Math.abs(stand[i + k] - y) < .5) return i + k;
     return -1;
   });
