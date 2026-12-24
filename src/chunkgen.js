@@ -314,6 +314,13 @@ export function buildChunk(world, bi, bj) {
     const a = ends[d][0], b = ends[d][1], code = layer * 4 + (d < 2 ? 1 : 2);
     const xa = wx0 + (x + (a & 1)) * CELL, za = wz0 + (z + (a >> 1)) * CELL;
     const xb = wx0 + (x + (b & 1)) * CELL, zb = wz0 + (z + (b >> 1)) * CELL;
+    return lap(xa, za, xb, zb, a, b, code, yb, yt, hb, ht, cb, ct, mb, mt, wl);
+  };
+  // (each strip is a millimetre bigger than its part of the wall all round: beside stairs the next one begins at another
+  // height, and where edges do not meet corner to corner, dots of whatever is behind the wall shine through)
+  const lap = (xa, za, xb, zb, a, b, code, yb, yt, hb, ht, cb, ct, mb, mt, wl) => {
+    const ex = Math.sign(xb - xa) * .001, ez = Math.sign(zb - za) * .001;
+    xa -= ex; za -= ez; xb += ex; zb += ez; yb -= .001; yt += .001;
     vl(xa, yb, za, a, mb, hb, cb); vl(xb, yb, zb, b, mb, hb, cb);
     // Only subdivide where a nearby panel can actually reach the wall.
     if (ct === 0 && cb > 2.01 && (hot(a) || hot(b))) {
@@ -362,11 +369,16 @@ export function buildChunk(world, bi, bj) {
       strip(cx, cz, cd, s, s + 3, cwm, 100, 100, 100, 100, 0.6, 0.12, cwl);
       strip(cx, cz, cd, s + 3, s + 9, cwm, 100, 100, 100, 100, 0.12, 0, cwl);
       strip(cx, cz, cd, s + 9, t, cwm, 100, 100, 100, 100, 0, 0, cwl);
+    // where a ceiling of the offices steps down by a little (a beam, a vault, over stairs) that is plaster, not a strip
+    // of wallpaper; over a doorway it is the wall
+    } else if (atCeil && lv === 0 && !csolid && hgt <= BEAM && C[crj] - F[crj] > 2.35) {
+      strip(cx, cz, cd, s, t, LAYER.PLASTER, 100, 100, 100, 100, .8, .8, cwl);
     // (over 100: a wall that does not go down to the floor, and how far over it: for the paintings that go on over a door)
     } else if (atCeil) strip(cx, cz, cd, s, t, cwm, 100 + s - ca, 100 + t - ca, hgt, 0, cglow, cglow, cwl);
     else strip(cx, cz, cd, s, t, cwm, 100 + s - ca, 100 + t - ca, 100, 100, 1, 1, cwl);   // the edge of a deck
   };
 
+  const arch = world.zoneAt(bi, bj).arch, BEAM = arch === 'arcade' ? .25 : arch === 'pillars' ? .85 : arch === 'nested' ? 0 : .45;
   let top = 0;   // the highest space of the block
   for (let z = 0; z < B; z++) for (let x = 0; x < B; x++) {
     const ri = x + PAD + (z + PAD) * RW;
@@ -407,7 +419,7 @@ export function buildChunk(world, bi, bj) {
       }
       // walls: whatever part of [a, b] the neighbour's open space does not cover
       cx = x; cz = z; ck = k; cri = ri; ca = a; cb = b; cwl = wl; cwm = LWM[k][ri];
-      cglow = e > 0.1 && !(ec & 64) ? 2.2 : 1;
+      cglow = lv === 1 && e > 0.1 && !(ec & 64) ? 2.2 : 1;   // (the sides of a light well)
       for (let d = 0; d < 4; d++) {
         const rj = ri + NB[d][0] + NB[d][1] * RW;
         cd = d; crj = rj; csolid = F[rj] > 5000;

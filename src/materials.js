@@ -243,6 +243,15 @@ export function makeWorldMaterial() {
         vec3 alb = texture(uTex, vec3(tuv, layer)).rgb;
         vec4 micro = texture(uSurface, vec3(tuv, layer));
         vec3 V = normalize(vV);
+        if (uLevel == 1 && !face && (li < 4 || li == 6 || li == 7)) {
+          // No two tiles came out of the kiln the same. By their place in the world, or a wall repeats itself every metre
+          float n = li == 1 ? 16. : li == 2 || li == 7 ? 4. : 8.;
+          vec2 cell = floor(tuv * n + .001);
+          float q = h21(cell * .173 + axis * 3.7 + 11.3), odd = h21(cell.yx * .311 + 5.1);
+          float far = 1. - smoothstep(.3, .9, max(fwidth(tuv.x), fwidth(tuv.y)) * n);
+          float mixed = li == 1 ? .26 : li == 3 ? .24 : li == 6 ? .34 : .1;
+          alb *= 1. + far * (1. - micro.a) * ((q - .5) * mixed + (odd > .985 ? .16 : odd < .012 ? -.2 : 0.));
+        }
         if (uLevel == 3 && !face && axis > .5 && (li == 6 || li == 5)) {
           // The sports centre's walls have gloss paint to the height of an elbow, one colour to a stretch of building
           vec2 side = axis < 1.5 ? vec2(sign(V.x), 0.) : vec2(0., sign(V.z));
@@ -358,6 +367,8 @@ export function makeWorldMaterial() {
             vec2 warp = (slope * .04 + vec2(g-.5, vn(uv*5.)-.5) * .008);
             // (never up the picture: past the foot of a wall the mirror has whatever is behind it)
             warp.y = -.006 - abs(warp.y) - .5 * abs(warp.x);
+            // (the baths' mirror lies at the waterline, a hand below the deck: look that much further down the picture)
+            if (uLevel == 1) warp.y -= .11 / max(.6, dist);
             vec3 reflected = mirror(slot, warp, .3 + r*4.);
             col = mix(col, reflected, rate) + reflected * .05 * wet * sheen;
           }
@@ -523,7 +534,7 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
       attribute vec3 aOrigin, aSize;
       attribute vec4 aRotation, aFinish, aLight, aIncident;
       varying vec3 vW, vN, vP, vLocal;
-      varying vec4 vFinish, vLight, vIncident;
+      varying vec4 vFinish, vLight, vIncident, vSize;
       ${holds ? 'uniform highp sampler2D uShapes;' : ''}
       vec3 rotatePart(vec3 p){
         vec3 t = 2. * cross(aRotation.xyz, p);
@@ -537,12 +548,13 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
         vP = at * s; vLocal = at;
         vW = aOrigin + rotatePart(vP);
         vN = rotatePart(normalize(facing / s));` : `
-        float bevel = ${curved ? '0.0' : 'min(aFinish.a == 3.0 ? .042 : .009, min(s.x, min(s.y, s.z)) * .19)'};
+        float bevel = ${curved ? '0.0' : 'min(floor(aFinish.a + .5) == 3. ? .042 : .009, min(s.x, min(s.y, s.z)) * .19)'};
         vP = position * (s - 2.0 * bevel) + normal * bevel;
         vLocal = vP * (2. / s);
         vW = aOrigin + rotatePart(vP);
-        vN = rotatePart(aFinish.a == 3. ? normal + .26 * vLocal : normalize(normal / s));`}
+        vN = rotatePart(floor(aFinish.a + .5) == 3. ? normal + .26 * vLocal : normalize(normal / s));`}
         vFinish = aFinish; vLight = aLight; vIncident = aIncident;
+        vSize = vec4(aSize, fract(dot(aOrigin, vec3(3.17, 5.39, 7.43))) * 9.);
         gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
         ${split ? `if (distance(cameraPosition, aOrigin) ${split > 0 ? '<' : '>='} ${CLOSE.toFixed(1)}) gl_Position = vec4(2., 2., 2., 1.);` : ''}
       }`,
@@ -550,7 +562,7 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
       uniform vec3 uFogCol, uFlickCol; uniform float uFogDen, uFlick;
       uniform vec4 uPanic, uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
       varying vec3 vW, vN, vP, vLocal;
-      varying vec4 vFinish, vLight, vIncident;
+      varying vec4 vFinish, vLight, vIncident, vSize;
       ${COMMON}
       ${DARK}
       ${FARFOG}
@@ -564,11 +576,16 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
         if (uPanic.x > 0.) light *= mix(1.,mix(.22,1.,smoothstep(uPanic.w-.06,uPanic.w+.06,vn(vW.xz*.05+uPanic.yz))),uPanic.x);
         if(uDark.w > 0.) light *= dark(vW, true);
         float mat = floor(vFinish.w + .5);
+        // (a long thing has more light at one end than at the other: see "graded" in details.js)
+        light *= 1. + (vFinish.w - mat) / .45 * (vSize.y >= max(vSize.x, vSize.z) ? vLocal.y : vSize.z > vSize.x ? vLocal.z : vLocal.x);
         vec3 color = vFinish.rgb;
         vec2 p = vec2(vP.x + vP.z, vP.y - vP.z);
         float noise = vn(p * 180.);
         if (mat == 1.) {
-          float grain = vn(vec2(p.x*7., p.y*105. + vn(p*11.)*2.));
+          // The grain runs the long way of the piece, whichever that is, and no two are cut from the same place
+          p = vSize.y >= max(vSize.x, vSize.z) ? vec2(vP.y, vP.x - vP.z) : vSize.z > vSize.x ? vec2(vP.z, vP.x - vP.y) : vec2(vP.x, vP.y - vP.z);
+          vec2 g = vec2(p.x*3.1 + vSize.w, p.y*105. + vn(p*vec2(2.3,11.) + vSize.w)*3.);
+          float grain = mix(.6*vn(g) + .4*vn(g*vec2(.9,.31)), .5, smoothstep(.5, 1.6, fwidth(p.y)*105.));
           color *= .71 + .54 * grain;
           // Pale scratches in the varnish at shoe height.
           float wear = (1. - smoothstep(.06,.24,vW.y - vIncident.w)) * smoothstep(.64,.86,grain*.72 + noise*.28);

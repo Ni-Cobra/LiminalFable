@@ -278,8 +278,18 @@ Steel door frames are painted steel, only levels 0 and 4 have wooden ones (`join
 - **Walls.** Dirt gathers low on walls, most where the damp and runoff noise agree, and at the
   foot of closed inside corners (the mesher darkens those vertices). On level 1 a band of dirty
   grout follows the waterline.
-- **Tiles** (`tiles` in textures.js) sit slightly out of line. Each one is shifted and turned
+- **Tiles** (`tiles` in textures.js) sit slightly out of line. How light or dark each is comes from the shader, by its place in the world, so that no wall of the baths repeats itself every metre. Each one is shifted and turned
   inside its joint. The alpha of the surface texture holds grout coverage.
 - **Trim.** On levels 0 and 2 the light panels are recessed 5.5 cm (`panelInset` in details.js)
   in a frame. The mesher also closes the recess, because the frame is dropped with distance. Door
   frames and skirting stand a little further off the wall. Wooden props are scuffed at shoe height.
+  On level 0 the skirting beside a flight of stairs is one sloping board (`skirt` in details.js), along
+  walls and balustrades alike. The moulding under the ceiling stops where the ceiling comes down in steps and in
+  the thickness of an arch. A small step in a ceiling (a beam, a vault, the roof over stairs) is plaster,
+  not wallpaper (`BEAM` in chunkgen.js), unless it is the wall over a doorway. Papered walls over 3.3 m high have a picture rail
+  2.72 m over the floor of their zone. `lintels` (stairs.js) clears
+  away the lintels a staircase or a hall has cut the pier from under.
+- **The baths' fittings.** A pipe needs three metres of straight wall. Drains come at most one to a
+  square of 4 m, on level floor. A lamp gets a metal lip only if it has a well of its own.
+- **Cracks.** Each strip of wall is drawn a millimetre bigger than it is, all round (`lap` in chunkgen.js), as edges
+  beside stairs do not meet corner to corner and what is behind would shine through in dots.

@@ -192,6 +192,15 @@ export function model(name, w, d, h, r, box) {
         box(x, h * .49, -d / 2 + .006, w / n - .038, h - .1, .011, col, METAL);
         drawers(x, d / 2 - .05, w / n, Math.round(h / .33), h, col, METAL);
         box(x, h - .017, 0, w / n - .003, .034, d - .006, col, METAL);
+        // the back: a folded edge round a sheet that has been leant on, and spots of weld
+        for (const s of pair) { box(x + s * (w / n / 2 - .03), h * .49, -d / 2 + .002, .024, h - .1, .006, col, METAL); }
+        box(x, .075, -d / 2 + .002, w / n - .04, .03, .006, col, METAL); box(x, h - .075, -d / 2 + .002, w / n - .04, .03, .006, col, METAL);
+      }
+      // the two ends, which have paint on them, and what somebody stuck there
+      for (const s of pair) {
+        box(s * (w / 2 - .001), h * .49, -.02, .004, h - .09, d - .1, col, METAL);
+        for (const z of [-.5, .5]) box(s * (w / 2 + .001), h * .49, z * (d - .15) - .02, .005, h - .13, .012, 0x55584f, METAL);
+        if (r() < .4) for (let k = r.int(1, 3); k > 0; k--) box(s * (w / 2 + .0035), h * r.range(.55, .86), r.range(-.12, .1), .002, r.range(.06, .15), r.range(.07, .11), r.pick([paper, paper, 0xb9b08c, 0x9fae9b]), 0, 0, r.range(-.08, .08));
       }
       break;
     }
@@ -217,6 +226,12 @@ export function model(name, w, d, h, r, box) {
       box(0, .706, .406, .662, .072, .023, ink);
       box(0, .674, .433, .679, .019, .108, enamel);
       for (let j = 0; j < 8; j++) box(.411, .507 + j * .022, -.21, .008, .01, .225, ink);
+      // the side nobody was meant to see: a plate with screws in it, slots for the heat, the lead
+      box(0, .45, -.41, .7, .6, .012, 0x8f8b7e);
+      for (let j = 0; j < 9; j++) box(.12, .5 + j * .02, -.418, .3, .008, .006, ink);
+      for (const s of pair) for (const t of pair) rod(s * .32, .45 + t * .27, -.418, .014, .006, chrome, PI / 2);
+      box(-.2, .3, -.424, .1, .07, .03, ink); rod(-.2, .14, -.43, .014, .28, ink);
+      box(-.18, .6, -.418, .14, .09, .003, paper);
       break;
     case 'sofa': {
       legs(.12, .085, walnut);
@@ -688,6 +703,7 @@ export function model(name, w, d, h, r, box) {
       const frame = r.pick([0x2b2e31, 0xb23a2c, 0xc9cbc7]), seat = r.pick([ink, ink, 0x7c2622, 0x26425f]);
       box(0, .43, .1, .29, .07, 1.22, seat, FABRIC);
       box(0, .37, .1, .1, .06, 1.12, frame, METAL);
+      for (const s of pair) { box(s * .53, .74, -.44, .02, .02, .076, ink, METAL); for (let k = 0; k < 4; k++) box(s * .54, .62 + k * .09, -.4035, .018, .018, .003, 0x0c0d0e); box(s * .54, .28, -.27, .05, .05, .46, frame, METAL, 0, .95); }
       for (const z of [-.42, .6]) { box(0, .2, z, .06, .4, .06, frame, METAL); box(0, .025, z, .52, .05, .07, frame, METAL); }
       for (const s of pair) {
         box(s * .54, .54, -.44, .07, 1.08, .07, frame, METAL);
@@ -726,6 +742,11 @@ export function model(name, w, d, h, r, box) {
         box(s * .38, .98, -d / 2 + .62, .05, .05, .62, rubber, 0, 0, .06);
         box(s * .36, .045, d / 2 - .1, .1, .09, .14, rubber);
       }
+      rod(0, .2, d / 2 - .06, .075, .52, 0x55585a, PI / 2, PI / 2);   // (the roller the belt goes round)
+      for (const s of pair) { box(s * .4, .19, d / 2 - .1, .06, .1, .14, ink); box(s * .34, .243, .2, .008, .004, d - .5, 0xd8b030); }
+      box(0, .31, -d / 2 + .28, .3, .012, .2, ink, 0, 0, .12);
+      box(0, .7, -d / 2 + .33, .7, .07, .05, body, METAL);
+      box(.1, 1.03, -d / 2 + .5, .05, .02, .05, 0xa63c2c);
       box(0, 1.17, -d / 2 + .3, .84, .3, .09, body, 0, 0, -.5);
       box(0, 1.185, -d / 2 + .347, .4, .17, .012, 0x101719, METAL, 0, -.5);
       for (const s of pair) for (let k = 0; k < 3; k++) box(s * (.27 + k * .05), 1.14 + .02 * k, -d / 2 + .36, .035, .035, .012, k ? 0x9b9d98 : 0xa63c2c, 0, 0, -.5);
@@ -737,9 +758,13 @@ export function model(name, w, d, h, r, box) {
       for (const z of [-.4, .4]) box(0, .03, z, .46, .05, .07, ink, METAL);
       box(0, .07, 0, .07, .05, .82, ink, METAL);
       rod(0, .36, -.23, .44, .05, 0x3a3e40, PI / 2, PI / 2); rod(0, .36, -.23, .3, .064, chrome, PI / 2, PI / 2);
-      box(0, .36, -.18, .13, .24, .4, body);
-      box(0, .56, .16, .06, .66, .06, body, METAL, 0, -.2);
-      box(0, .92, .24, .19, .07, .27, ink, FABRIC); box(0, .915, .1, .08, .05, .14, ink, FABRIC);
+      // (the frame: a fork over the wheel, a tube down to the crank, and the post the saddle goes up and down in)
+      for (const s of pair) box(s * .045, .24, -.23, .022, .36, .05, body, METAL);
+      box(0, .36, -.02, .13, .22, .36, body); rod(0, .36, .02, .2, .15, 0x4a4e50, PI / 2, PI / 2);
+      box(0, .23, .12, .07, .3, .09, body, METAL);
+      box(0, .52, .17, .07, .56, .07, body, METAL, 0, .16); rod(0, .8, .215, .036, .22, chrome, .16);
+      rod(.05, .76, .2, .05, .04, ink, PI / 2, PI / 2);
+      box(0, .925, .26, .21, .065, .2, ink, FABRIC); box(0, .92, .1, .08, .05, .2, ink, FABRIC);
       box(0, .7, -.27, .06, .68, .06, body, METAL, 0, -.12);
       for (const s of pair) { rod(s * .17, 1.06, -.24, .032, .3, rubber, PI / 2 - .2); rod(s * .09, 1.05, -.36, .03, .2, chrome, PI / 2, PI / 2); rod(s * .1, .33 + s * .12, .02, .02, .1, chrome, PI / 2, PI / 2); box(s * .15, .33 + s * .12, .02, .09, .025, .1, rubber); }
       box(0, 1.09, -.37, .2, .13, .03, 0x161b1d, 0, 0, -.5);
@@ -751,6 +776,8 @@ export function model(name, w, d, h, r, box) {
         for (const t of pair) box(s * X + t * .15, h / 2, -.12, .05, h, .07, 0xc6c8c4, METAL);
         stack(s * X, -.12, .24, r.int(8, 14));
         box(s * X, .03, 0, .4, .06, d - .1, 0xc6c8c4, METAL);
+        box(s * (X + .13), .78, -.075, .006, 1.3, .15, 0x8b9094, METAL);   // (a guard beside the weights)
+        for (const y of [.12, h - .13]) rod(s * X, y, .02, .13, .03, ink, PI / 2, PI / 2);
         rod(s * X, h * .52, .12, .03, h - .16, chrome);
         const y = r.range(.5, h - .35);
         box(s * X, y, .13, .09, .16, .09, ink, METAL); rod(s * X - s * .08, y, .18, .09, .02, ink, PI / 2, PI / 2);
@@ -761,7 +788,18 @@ export function model(name, w, d, h, r, box) {
     }
     case 'legpress': {
       const f = r.pick([0xc6c8c4, 0x34383b]);
-      for (const s of pair) { box(s * .42, .04, 0, .07, .08, d - .1, f, METAL); box(s * .42, .72, -.32, .06, 1.62, .06, f, METAL, 0, -.86); rod(s * .3, .78, -.3, .04, 1.5, chrome, -.86); }
+      // (two rails go up from the seat to a frame at the back; the plate runs on them)
+      for (const s of pair) {
+        box(s * .42, .04, 0, .07, .08, d - .1, f, METAL); box(s * .42, .72, -.32, .06, 1.62, .06, f, METAL, 0, -.86);
+        rod(s * .3, .78, -.3, .04, 1.5, chrome, -.86); rod(s * .3, .92, -.46, .075, .16, ink, -.86);
+        box(s * .42, .64, -.86, .07, 1.2, .07, f, METAL); box(s * .42, .16, .28, .07, .2, .07, f, METAL);
+        box(s * .36, 1.23, -.87, .16, .06, .06, f, METAL); box(s * .36, .27, .27, .16, .06, .06, f, METAL);
+        rod(s * .34, .47, .42, .034, .3, chrome, .35); rod(s * .34, .6, .47, .042, .11, rubber, .35);
+      }
+      for (const z of [.72, -.86]) box(0, .04, z, .84, .07, .07, f, METAL);
+      box(0, 1.23, -.89, .84, .07, .06, f, METAL);
+      for (let k = -2; k <= 2; k++) box(k * .15, 1.03, -.53, .03, .012, .56, rubber, 0, 0, .72);
+      rod(0, .92, -.5, .05, 1.0, chrome, PI / 2, PI / 2);
       box(0, 1.0, -.56, .84, .05, .62, 0x4b4f50, METAL, 0, .72);
       box(0, .62, .5, .46, .09, .78, ink, FABRIC, 0, -.72); box(0, .34, .2, .46, .09, .42, ink, FABRIC, 0, .2);
       box(0, .2, .5, .3, .36, .5, f, METAL);
@@ -788,7 +826,9 @@ export function model(name, w, d, h, r, box) {
       rod(0, (h - .12 + y) / 2, .3, .007, h - .12 - y, ink);
       rod(0, y, .3, .034, .7, chrome, PI / 2, PI / 2); for (const s of pair) rod(s * .42, y - .04, .3, .034, .2, rubber, PI / 2 + .45 * s, PI / 2);
       box(0, .46, .26, .34, .08, .34, ink, FABRIC); box(0, .23, .26, .07, .4, .07, f, METAL);
-      box(0, .62, .02, .5, .11, .12, ink, FABRIC); box(0, .36, .04, .05, .5, .05, f, METAL);
+      box(0, .62, .02, .5, .11, .12, ink, FABRIC); box(0, .34, .02, .05, .56, .05, f, METAL);
+      box(0, .73, -d / 2 + .265, .4, 1.3, .008, 0x8b9094, METAL);   // (a guard over the weights)
+      rod(0, h - .12, -d / 2 + .3, .12, .03, ink, PI / 2, PI / 2); rod(0, (h + .5) / 2, -d / 2 + .245, .007, h - .8, ink);
       break;
     }
     case 'hurdle': {

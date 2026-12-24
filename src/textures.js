@@ -38,10 +38,10 @@ const plaster = (base, seed, amt = .15) => (x, y) => {
 };
 function tiles(n, base, grout, vary, seed, alt) {
   // Keep the displacement inside the joint, including at the texture wrap.
-  const px = S / n, half = px / 2, joint = Math.max(1.16, px * .011);
+  const px = S / n, half = px / 2, joint = Math.max(1.16, px * (n > 4 ? .024 : .011));
   const laid = Array.from({ length: n * n }, (_, i) => ({
-    x: (rnd(i, 1, seed + 5) - .5) * joint * .78,
-    y: (rnd(i, 2, seed + 5) - .5) * joint * .78,
+    x: (rnd(i, 1, seed + 5) - .5) * joint * .6,
+    y: (rnd(i, 2, seed + 5) - .5) * joint * .6,
     tilt: (rnd(i, 3, seed + 5) - .5) * .88 * joint / half,
   }));
   return (x, y) => {
@@ -187,15 +187,15 @@ function paint(level) {
       const c = L[0](x, y);
       return mul(c, 0.22 + 0.3 * fbm(x, y, 4, 91));
     };
-  } else if (level === 1) {
-    L[0] = tiles(8, [0.84, 0.86, 0.84], [0.5, 0.54, 0.54], 0.06, 101);
-    L[1] = tiles(16, [0.5, 0.78, 0.82], [0.72, 0.84, 0.84], 0.16, 102);
-    L[2] = tiles(4, [0.86, 0.87, 0.85], [0.56, 0.58, 0.57], 0.04, 103);
-    L[3] = tiles(8, [0.16, 0.46, 0.46], [0.5, 0.62, 0.6], 0.14, 104);
+  } else if (level === 1) {   // (how much one tile differs from the next is up to the shader: it never repeats)
+    L[0] = tiles(8, [0.84, 0.86, 0.84], [0.5, 0.54, 0.54], -0.03, 101);
+    L[1] = tiles(16, [0.5, 0.78, 0.82], [0.72, 0.84, 0.84], -0.02, 102);
+    L[2] = tiles(4, [0.86, 0.87, 0.85], [0.56, 0.58, 0.57], -0.04, 103);
+    L[3] = tiles(8, [0.16, 0.46, 0.46], [0.5, 0.62, 0.6], -0.03, 104);
     L[4] = plaster([0.8, 0.82, 0.82], 105, 0.06);
     L[5] = plaster([0.55, 0.56, 0.55], 106, 0.18);
-    L[6] = tiles(8, [0.07, 0.11, 0.2], [0.24, 0.3, 0.36], 0.25, 107);
-    L[7] = tiles(4, [0.86, 0.87, 0.85], [0.5, 0.55, 0.56], 0.05, 108, [0.3, 0.58, 0.66]);
+    L[6] = tiles(8, [0.13, 0.225, 0.37], [0.36, 0.42, 0.47], -0.02, 107);
+    L[7] = tiles(4, [0.86, 0.87, 0.85], [0.5, 0.55, 0.56], -0.04, 108, [0.3, 0.58, 0.66]);
     L[9] = plaster([0.03, 0.035, 0.04], 109, 0.5);
     L[10] = () => [0.97, 0.97, 0.97];
   } else if (level === 2) {   // the mall after hours (0 and 1 are only ever the hallways' floors)

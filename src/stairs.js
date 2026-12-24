@@ -249,6 +249,24 @@ function coping(c, list) {
   }
 }
 
+// A staircase or a hall cut out of a row of arches leaves lintels with nothing to rest on at one end: they go up
+// into the ceiling, one cell after another, as far as the next pier
+function lintels(c) {
+  if (!['arcade', 'maze', 'offices'].includes(c.zd.arch)) return;
+  const { W, D, F, C, base } = c, low = (i) => F[i] > 5000 || C[i] < base + 2.9;
+  for (let again = true, n = 0; again && n < 24; n++) {
+    again = false;
+    for (let z = 2; z < D - 1; z++) for (let x = 2; x < W - 1; x++) {
+      const i = c.i(x, z);
+      if (F[i] !== base || C[i] > base + 2.85) continue;
+      for (const [o, t] of [[1, W], [W, 1]]) {   // (o: along it, t: through it)
+        const high = Math.min(C[i + t], C[i - t]);
+        if (F[i + t] < 5000 && F[i - t] < 5000 && high > C[i] + 0.35 && !(low(i + o) && low(i - o))) { C[i] = high; again = true; break; }
+      }
+    }
+  }
+}
+
 export const stairs = {
   // the doorways: what `World.zonePortals` found for a zone, those between two heights put where their stairs are
   // (`level`: the height of their floor)
@@ -343,5 +361,6 @@ export const stairs = {
         else cut(t + p.off, v.hi, Math.min(v.H, v.top - v.hi));
       }
     }
+    if (mine.length || halls.length) lintels(c);
   },
 };

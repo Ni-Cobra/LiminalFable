@@ -671,7 +671,7 @@ function hallway(c, r, exit) {
     }
     for (let k = 1, n = 0; k + 4 <= 24; k += 5, n++) {
       piece(c, 'escalator', XZ(e.u(k), e.vc), XZ(e.u(k + 4), e.vc + 3), front, base - (k + 2) * RISE - 0.75, 0.75, null);
-      c.props.at(-1).dim = [1, 0.4, 0.06, 0][n];
+      c.props.at(-1).dim = [[0.62, 1.15], [0.2, 0.62], [0.02, 0.2], [0, 0.02]][n];   // (at its foot, at its head)
     }
     // the only lights on: the comb at the head and the balustrade tops beside it
     for (const j of [1, 2]) { const [x, z] = XZ(e.u(0), e.vc + j); c.light(x, z, 1, 1, { floor: true, col: WHITE, E: 0.35, well: 0, stay: true, flick: false, emi: 2.4 }); }
