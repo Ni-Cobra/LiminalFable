@@ -47,7 +47,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    Each level must also *generate* differently, not just look different: the baths are carved
    out of solid as corridors, rings and long halls, with no doors and most of the water over
    your head; the mall lays out its own hallways (which never meet) and packs everything else
-   with shops; in the playground down is easy and up is work: padded cells up to four floors high, and floors that just end over
+   with shops, with an atrium, a cinema or a loading bay somewhere behind them; in the playground down is easy and up is work: padded cells up to four floors high, and floors that just end over
    deep balls, and slides, none of which lead back; the sports centre is built upwards: its rooms are floors set 48 m apart into an endless
    climbing gym, a volume of flat faces at any angle, and the only way from floor to floor is to climb.
    A new level should bend the generator's rules, not re-skin the old ones.
@@ -125,7 +125,7 @@ Two warnings that matter more than anything in the docs:
 
 - **Generator** (pure, no three.js or DOM; runs in a worker and in Node): `rng.js` hashes,
   `genlib.js` shared pieces and the swimming rule, `worldgen.js` levels, zones, portals, exits and
-  the start, `arch-carpet.js` / `arch-baths.js` / `arch-mall.js` / `arch-play.js` / `arch-sports.js` each level's own archetypes and
+  the start, `arch-carpet.js` / `arch-baths.js` / `arch-mall.js` (`mall-rooms.js`: its big rooms) / `arch-play.js` / `arch-sports.js` each level's own archetypes and
   plan (`arch-estate.js`: a sixth level, kept but not played), `slidemesh.js` the slides, `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `chunkgen.js`
   light baking and meshing, `worker.js` the shell around them.
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,

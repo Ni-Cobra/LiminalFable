@@ -63,9 +63,9 @@ next tape starts on the same level.
 - Each level generates differently, not just looks different (`src/arch-*.js`): the offices are a
   lattice of rooms; the baths are carved out of solid, with no doors: bending tiled corridors,
   lap pools, ring corridors, changing cubicles, pools stepping down weir by weir, and water
-  deep enough that you have to swim; the mall is nothing but long, empty hallways that never
+  deep enough that you have to swim; the mall is long, empty hallways that never
   meet and an irregular grid of shops between them, each its own kind with its own fixtures and
-  light; the sports centre is a climbing gym without end, up and down as much as sideways: white walls
+  light, and here and there behind them an atrium, a cinema, a food hall or a loading bay; the sports centre is a climbing gym without end, up and down as much as sideways: white walls
   leaning at any angle, overhangs and roofs, with whole floors of rooms set into it 48 m apart that you climb between. The rooms are
   stadiums up to 96 m across, of grass, sand and boards with lines painted all over them that mean nothing, rooms of weight machines, changing rooms, squash courts, corridors lined with
   doors and corridors that cross over and under each other; most of a floor is that, and the gym comes up between them here and there. The playground, which comes before it, is built so that

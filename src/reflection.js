@@ -8,7 +8,7 @@ const MIN_HITS = 12;   // ~1.5% of the view for a secondary patch of dry tile
 export const POLISHED = [
   [7],                           // office lino
   [0, 1, 2, 3, 6, 7],           // pool tile
-  [0, 1, 3, 14, 19],            // terrazzo, slabs, vinyl, wood and checker
+  [0, 1, 3, 14, 19, 20],        // terrazzo, slabs, vinyl, wood, checker and quarry tile
   [2, 14, 18],                  // sports hall boards, wet room tile, corridor vinyl
   [0, 1, 14, 16, 19, 21, 22],   // streets, paving and hard floors
   [2, 18],                      // playground lino, washroom tile

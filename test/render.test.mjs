@@ -7,6 +7,7 @@ import { buildChunk } from '../src/chunkgen.js';
 import { INSTANCE_FLOATS } from '../src/details.js';
 import { loose, rotation, compose } from '../src/props.js';
 import { makeRng } from '../src/rng.js';
+import { ROOMS } from '../src/mall-rooms.js';
 import { PLASTIC } from '../src/arch-play.js';
 import './lib/three-loader.mjs';
 const { buildTextureArray, UV_SCALE, NL } = await import('../src/textures.js');
@@ -270,6 +271,9 @@ for (const level of LEVELS.keys()) {
   if (level === 2) {
     check(world, -6, -6);
     check(world, -5, -6);
+    const kinds = new Set();   // a block of each of the big rooms
+    for (let k = 0; k < 625; k++) { const i = k % 25 - 12, j = (k / 25 | 0) - 12, a = world.zoneAt(i, j).arch; if (ROOMS[a] && !kinds.has(a)) { kinds.add(a); check(world, i, j); } }
+    assert.equal(kinds.size, 4, 'a big room is missing from the mall');
   }
   if (level === 3) {
     // a block or two of every kind there is, on three floors, and the gym from two storeys down to two up

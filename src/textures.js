@@ -259,6 +259,17 @@ function paint(level) {
       const fx = x % q, fy = y % q, edge = Math.min(fx, q - fx, fy, q - fy);
       return mul(a ? [0.78, 0.77, 0.72] : [0.08, 0.08, 0.09], (edge < 1.5 ? 0.8 : 1) * (0.9 + 0.2 * fbm(x, y, 5, 255)));
     };
+    L[20] = tiles(6, [0.43, 0.25, 0.17], [0.27, 0.22, 0.18], 0.24, 260);   // brown quarry tile
+    L[21] = (x, y) => {  // red drapes, floor to ceiling, gone dark
+      const u = x / S * 5 + .22 * tn(x, y, 5, 1, 261), f = Math.abs(u % 1 - .5) * 2;
+      return mul([.36, .062, .06], (.24 + .95 * f * f) * (.88 + .24 * tn(x, y, 60, 3, 262)));
+    };
+    L[22] = (x, y) => {  // block work under thick cream paint (2 m to the picture)
+      const h = S / 10, w = S / 5, row = Math.floor(y / h), u = (x + (row & 1) * w / 2) % w, v = y - row * h;
+      const e = Math.min(u, w - u, v, h - v), k = rnd(Math.floor((x + (row & 1) * w / 2) / w) % 5, row, 263);
+      return mul([.6, .58, .5], (e < 1.6 ? .66 : e < 3.4 ? (v > h - 4 ? 1.08 : .86) : 1) * (.94 + .08 * k) * (.84 + .16 * tn(x, y, 80, 80, 265) + .16 * fbm(x, y, 5, 266)));
+    };
+    L[23] = tiles(16, [.27, .37, .38], [.4, .4, .36], .34, 264);     // the small tiles of a fountain, gone grey
   } else if (level === 3) {   // the sports centre
     // painted ply for the walls you climb: panels of 1 m x 2 m, a grid of threaded holes for the
     // holds, chalk where hands have been, and black streaks of rubber where shoes have
@@ -537,7 +548,7 @@ const pad = (a) => a.concat(new Array(NL - a.length).fill(1));
 export const UV_SCALE = [
   pad([0.75, 0.75, 1, 1, 1, 0.5, 1, 1, 1, 0.5, 0.6]),
   pad([1, 1, 1, 1, 0.5, 0.5, 1, 1, 1, 0.5, 0.5]),
-  pad([0.5, 0.5, 1, 1, 1, 0.5, 0.8, 0.5, 1, 0.5, 2, 1, 0.8, 1, 1, 1, 1, 1, 1, 1]),
+  pad([0.5, 0.5, 1, 1, 1, 0.5, 0.8, 0.5, 1, 0.5, 2, 1, 0.8, 1, 1, 1, 1, 1, 1, 1, 1, 0.5, 0.5, 1]),
   pad([1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 1, 0.5, 0.5, 1, 0.5, 0.5, 1, 1, 1, 1, 0.5, 0.5, 0.75, 1, 0.5, 1]),
   pad([1, 1, 1, 1, 0.5, 0.5, 1, 0.5, 1, 0.5, 0.5, 0.25, 0.5, 0.6, 1, 1, 1, 1, 1, 1, 0.5, 1, 1, 0.5]),
   pad([0.5, 0.25, 0.8, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 0.5, 1, 0.25, 1, 0.25, 1, 1, 1, 0.5, 1, 0.33, 0.5, 1, 1, 0.5]),

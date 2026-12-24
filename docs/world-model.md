@@ -93,7 +93,11 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
   test checks it like any other. The exit (`exitAt`) is at a hallway's end and the start
   (`startable`) in a hallway. The mall's archetypes keep walls and fixtures out of the portal
   mouths themselves and then clear the keep mask (so nothing is reset to the zone palette), and
-  `post` (`mallPost`) refinishes the doorways the generic carve cut.
+  `post` (`mallPost`) refinishes the doorways the generic carve cut. A big room (`mall-rooms.js`) is a leaf among
+  the shops of `shops`, with a `style`, a `build` run once the doors are cut, and `part`, which says behind which
+  of its walls there may be a door (and keeps each stretch apart). `mallPortal` puts the doorways of such a zone
+  in the middle of each edge, so its long walls can end near the corners. Only the atrium has anything
+  over the first floor (`layers`).
 
 Per-cell data besides F/C: `fm/wm/cm` (texture layer for floor/wall/ceiling — wall faces use the
 layer of the *open cell that sees them*, so each room paints its own side), `wat` (water level),

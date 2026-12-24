@@ -11,6 +11,8 @@ Checklists for a new archetype, level or surface. Part of the agent docs; start 
   is water. Mark a light the place depends on `stay: true`, or a power cut may take it. On the baths, an archetype carved out of solid draws on a `Plan` and finishes with
   `ensure` (prune, reconnect stray doorways) and `build` (cells, then `seal`). In the sports centre it also needs a weight in `ROOMS` and
   its reach in `UNDER` (and `OVER`), and furniture goes in once every doorway is where it will be (`stand` keeps clear of them).
+- **Big room in the mall**: a plan in `ROOMS` (mall-rooms.js), registered in arch-mall.js with `shops(c, r, { ...round, room })`. Put walls that reach the
+  edge of the zone within 18 cells of a corner (`place`), return false if that fails, push the room as a leaf with `build`, and `split` the rest.
 - **Level**: add an entry to `LEVELS` (worldgen), `LOOK` and a `UV_SCALE` row plus a `paint`
   branch (materials, textures), `AMBIENT`/`BOUNCE`/`GAIN` entries in chunkgen, an ambience
   branch and event set in `audio` (plus its per-level arrays in `update`: cue gain, reverb, event timing), a `SURFACE` row in `main.js`,

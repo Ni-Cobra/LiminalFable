@@ -1,5 +1,5 @@
-// Level 2 — the mall after hours. One storey, and a plan made of two things only: hallways and
-// shops.
+// Level 2 — the mall after hours. A plan made of two things, hallways and shops, and here and there
+// among the shops one of the big rooms of mall-rooms.js.
 //
 // Hallways. Every exit region (RG x RG blocks) holds exactly one: a straight, wide, tall, empty
 // concourse two to five blocks long. It runs along x in regions where rx + rz is even and along z
@@ -19,9 +19,13 @@
 // anything else and never touching the walls, so a clear aisle runs round every shop), its own
 // finishes and light colour, and is lit, dim or dark.
 //
+// Big rooms. A few of those zones (`atrium`, `cinema`, `foodhall`, `docks`) are laid out round one room, with
+// what is left of the zone cut into shops like any other, so the room is always behind somebody's shop.
+//
 // The way out is at one end of the hallway of each region (`escalator`): its last block is dark,
 // and an escalator, still running, goes down through the floor into the dark.
 import { piece } from './setpieces.js';
+import { ROOMS } from './mall-rooms.js';
 import { hash, makeRng } from './rng.js';
 import { B, CELL, RG, SOLID, LAYER } from './genlib.js';
 
@@ -110,7 +114,9 @@ export function mallPortal(world, bi, bj, side, r) {
   const x = r();
   const kind = x < 0.36 ? 'door' : x < 0.76 ? 'opening' : 'wide';
   const w = kind === 'door' ? 2 : kind === 'opening' ? r.int(3, 6) : r.int(8, 14);
-  return { kind, pos: r.int(6, B - 6 - w), w, gh: kind === 'door' ? 2.2 : kind === 'opening' ? 2.6 : 2.8, up: false };
+  // (beside one of the big rooms, in the middle of the edge, where none of their own walls end)
+  const big = ROOMS[world.zoneAt(bi, bj).arch] || ROOMS[(side ? world.zoneAt(bi, bj - 1) : world.zoneAt(bi - 1, bj)).arch];
+  return { kind, pos: big ? r.int(21, 33 - Math.min(w, 12)) : r.int(6, B - 6 - w), w: big ? Math.min(w, 12) : w, gh: kind === 'door' ? 2.2 : kind === 'opening' ? 2.6 : 2.8, up: false };
 }
 
 // The generic carve opens a doorway in a zone's own W / N wall with the zone palette and a header
@@ -448,14 +454,19 @@ function shops(c, r, o) {
     }
     leaves.push({ x0, z0, x1, z1 });
   };
-  split(1, 1, W, D);
+  // A big room takes its own piece of the zone (a leaf with a `style` and a `build` of its own) and has the
+  // rest split. `part`: which stretch of its walls a cell of it is behind, for doors (-1: none here)
+  let room = false;   // (a doorway may be in the way of it: then it is tried another way round)
+  for (let k = 0; k < 5 && o.room && !room; k++) room = o.room({ c, r, split, wall, hits, leaves, style });
+  if (!room) split(1, 1, W, D);
 
   const id = new Int16Array(W * D).fill(-1);
   leaves.forEach((L, k) => {
-    L.style = style(r, leafKind(r, L));
+    L.style = L.style || style(r, o.kinds && r() < 0.75 && !L.cor ? r.pick(o.kinds) : leafKind(r, L));
     paint(c, L.style, L.x0, L.z0, L.x1, L.z1);
     for (let z = L.z0; z < L.z1; z++) for (let x = L.x0; x < L.x1; x++) id[x + z * W] = k;
   });
+  const part = (k, x, z) => (leaves[k].part ? leaves[k].part(x, z) : 0);
   // where two shops share a stretch of wall
   const shared = new Map();
   for (let z = 1; z < D - 1; z++) for (let x = 1; x < W - 1; x++) {
@@ -463,7 +474,9 @@ function shops(c, r, o) {
     if (id[i] >= 0) continue;
     for (const [a, b, vert] of [[id[i - 1], id[i + 1], true], [id[i - W], id[i + W], false]]) {
       if (a < 0 || b < 0 || a === b) continue;
-      const key = Math.min(a, b) + ',' + Math.max(a, b) + (vert ? 'v' : 'h');
+      const pa = part(a, vert ? x - 1 : x, vert ? z : z - 1), pb = part(b, vert ? x + 1 : x, vert ? z : z + 1);
+      if (pa < 0 || pb < 0) continue;
+      const key = Math.min(a, b) + ',' + Math.max(a, b) + (vert ? 'v' : 'h') + pa + ',' + pb;
       let s = shared.get(key);
       if (!s) shared.set(key, (s = { a, b, cells: [] }));
       s.cells.push([x, z]);
@@ -488,18 +501,25 @@ function shops(c, r, o) {
     if (s.cells.length < 2) continue;
     const fa = find(s.a), fb = find(s.b), tree = fa !== fb;
     if (tree) uf[fa] = fb;
-    if (tree || (s.cells.length >= 4 && r() < 0.22)) cut(s, r.weighted([['door', 40], ['opening', 35], ['wide', leaves[s.a].cor || leaves[s.b].cor ? 0 : 25]]));
-    else if (s.cells.length >= 9 && r() < 0.12 && !leaves[s.a].cor && !leaves[s.b].cor) {
+    if (tree || (s.cells.length >= 4 && r() < (leaves[s.a].build || leaves[s.b].build ? 0.35 : 0.22))) cut(s, r.weighted([['door', 40], ['opening', 35], ['wide', leaves[s.a].cor || leaves[s.b].cor ? 0 : 25]]));
+    else if (s.cells.length >= 9 && !leaves[s.a].build && !leaves[s.b].build && r() < 0.12 && !leaves[s.a].cor && !leaves[s.b].cor) {
       const n = r.int(3, Math.min(6, s.cells.length - 4)), t0 = r.int(2, s.cells.length - 2 - n);
       for (let t = t0; t < t0 + n; t++) { const [x, z] = s.cells[t], i = c.i(x, z); c.F[i] = base + 1.0; c.C[i] = base + 2.2; c.fm[i] = METAL; c.wm[i] = leaves[s.a].style.wl; c.cm[i] = PLASTER; }
     }
   }
-  for (const L of leaves) furnish(c, r, { x0: L.x0, z0: L.z0, x1: L.x1, z1: L.z1, style: L.style });
+  for (const L of leaves) if (!L.build) furnish(c, r, { x0: L.x0, z0: L.z0, x1: L.x1, z1: L.z1, style: L.style });
+  for (const L of leaves) if (L.build) L.build();
   c.keep.fill(0);
 }
 
 MALL.units = { H: () => 4.4, gen(c, r) { shops(c, r, { min: r.int(9, 11), area: r.int(260, 700), cor: 0.16 }); } };
 MALL.stores = { H: () => 4.4, gen(c, r) { shops(c, r, { min: r.int(13, 18), area: r.int(1100, 2600), cor: 0.1 }); } };
+// the big rooms (mall-rooms.js), each with a few shops round it
+const round = { min: 9, area: 420, cor: 0 };
+MALL.atrium = { H: () => 22, gen(c, r) { shops(c, r, { ...round, room: ROOMS.atrium }); } };
+MALL.cinema = { H: () => 5, gen(c, r) { shops(c, r, { ...round, room: ROOMS.cinema }); } };
+MALL.foodhall = { H: () => 6, gen(c, r) { shops(c, r, { ...round, room: ROOMS.foodhall }); } };
+MALL.docks = { H: () => 7, gen(c, r) { shops(c, r, { ...round, room: ROOMS.docks, kinds: ['stock', 'stock', 'service', 'empty'] }); } };
 
 // ------------------------------------------------------------------------------------------
 // Hallway blocks

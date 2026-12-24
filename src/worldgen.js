@@ -83,11 +83,12 @@ export const LEVELS = [
     portals: [['opening', 52, 3, 5], ['wide', 36, 6, 10], ['grand', 12, 14, 20]],
     patterns: [46, 6, 24, 24],
   },
-  { // 2 — a shopping mall after hours, one storey of nothing but hallways and shops. The level
-    // lays out its own hallways (one per exit region, along x or z in a checkerboard, never
-    // meeting) and decides every edge between blocks; all the rest is a grid of shops
-    water: false, levelAmp: 0, cuts: 0.32,
-    arch: [['units', 68], ['stores', 32]],
+  { // 2 — a shopping mall after hours: hallways and shops, and now and then, behind a shop, one of the big
+    // rooms every mall has. The level lays out its own hallways (one per exit region, along x or z in a
+    // checkerboard, never meeting) and decides every edge between blocks; all the rest is a grid of shops,
+    // on one storey but for the galleries of an atrium (`layers`)
+    water: false, levelAmp: 0, cuts: 0.32, layers: 4, deep: 3.5,
+    arch: [['units', 68], ['stores', 32], ['atrium', 14], ['cinema', 13], ['foodhall', 13], ['docks', 13]],
     forced: mallForced, portal: mallPortal, exitAt: mallExit, startable: mallStartable, post: mallPost,
     startArch: 'hallway', exitArch: 'escalator', start: 'hall',
     music: HALL_FLOORS,   // the floors the PA plays over (main.js / audio.js)
@@ -96,7 +97,7 @@ export const LEVELS = [
     lightCols: [[1.0, 0.9, 0.76], [0.82, 0.94, 1.12], [1.0, 0.6, 0.76], [1, 1, 1], [0.78, 1.06, 0.86], [0.5, 0.72, 1.25], [1.0, 0.66, 0.36]],
     lightColW: [[0, 1]],
     fakeDoors: { units: 0.03, stores: 0.02 },
-    patterns: [30, 20, 25, 25],
+    patterns: [26, 28, 23, 23],
   },
   { // 3 — a sports centre, built upwards. Neighbouring zones are often metres apart in height, and
     // where they are the way between them is a climbing wall (`climbs`); inside a zone floors, tunnels
@@ -158,7 +159,8 @@ export const LEVELS = [
 // how much likelier an archetype gets in a 1-, 2- or 4-block zone
 const SIZEW = {
   void: [0.25, 1, 4], cistern: [0.25, 1, 4], pillars: [1, 1.6, 1.6], hills: [1, 1.6, 1.6],
-  stores: [0.35, 1.2, 2.4], close: [0, 0, 6], hall: [1, 1.5, 0.5], park: [0.6, 1, 2.5], carpark: [1, 1, 0.4],
+  stores: [0.35, 1.2, 2.4], atrium: [0, 0, 2.6], cinema: [0, 1.1, 1], foodhall: [0, 1.1, 1.3], docks: [0.5, 1, 0.8],
+  close: [0, 0, 6], hall: [1, 1.5, 0.5], park: [0.6, 1, 2.5], carpark: [1, 1, 0.4],
   climbing: [1, 1.2, 0.9], stadium: [0.12, 1, 3.6], weights: [1, 1.1, 0.5], lockers: [1.2, 1, 0.3], service: [1, 1, 0.8],
   nested: [0.5, 1, 2], halfwalls: [0.3, 1, 3],
   frame: [0.6, 1.2, 2], sea: [0.3, 1, 2.4], shafts: [1.4, 1, 0.5], party: [1.2, 1.1, 0.5], burrow: [1.2, 1, 0.5], splash: [1, 1, 0.8], blocks: [0.8, 1.2, 1],
@@ -1049,7 +1051,7 @@ export class World {
       }
     }
     let upto;
-    if (cfg.balls) { upto = 0; while (upto < c.decks.length && c.decks[upto].F.some((f) => f < 5000)) upto++; }
+    if (c.decks) { upto = 0; while (upto < c.decks.length && c.decks[upto].F.some((f) => f < 5000)) upto++; }
     return {
       upto, zd, W, D, gx0: c.gx0, gz0: c.gz0, F: c.F, C: c.C, fm: c.fm, wm: c.wm, cm: c.cm, wat: c.wat, emi: c.emi, emc: c.emc, dd: c.dd,
       hold: c.hold, decks: c.decks,
@@ -1068,8 +1070,8 @@ export class World {
       x0, z0, w, h, props: [], marks: [], ...space(), wat: new Float32Array(n), dd: new Uint8Array(n), bal: this.cfg.balls ? new Float32Array(n) : null,
       decks: this.cfg.layers > 1 ? Array.from({ length: this.cfg.layers - 1 }, space) : null,
     };
-    // (most zones of the playground have nothing upstairs: `upto`, how many decks there is anything in)
-    if (this.cfg.balls) for (const s of out.decks) { s.F.fill(SOLID); s.C.fill(SOLID); }
+    // (most zones have nothing upstairs: `upto`, how many decks there is anything in)
+    if (out.decks) for (const s of out.decks) { s.F.fill(SOLID); s.C.fill(SOLID); }
     const b0 = Math.floor(x0 / B), b1 = Math.floor((x0 + w - 1) / B), c0 = Math.floor(z0 / B), c1 = Math.floor((z0 + h - 1) / B);
     for (let bj = c0; bj <= c1; bj++) for (let bi = b0; bi <= b1; bi++) {
       const d = this.getData(this.zoneAt(bi, bj));
@@ -1082,7 +1084,7 @@ export class World {
         const s = xa - d.gx0 + (z - d.gz0) * d.W, t = xa - x0 + (z - z0) * w;
         for (const k of LAYERED) if (out[k]) out[k].set(d[k].subarray(s, s + len), t);
         out.wat.set(d.wat.subarray(s, s + len), t); if (out.bal) out.bal.set(d.bal.subarray(s, s + len), t); out.dd.set(d.dd.subarray(s, s + len), t);
-        if (out.decks) for (let q = 0; q < (d.upto ?? out.decks.length); q++) for (const k of LAYERED) if (out.decks[q][k]) out.decks[q][k].set(d.decks[q][k].subarray(s, s + len), t);
+        if (out.decks) for (let q = 0; q < d.upto; q++) for (const k of LAYERED) if (out.decks[q][k]) out.decks[q][k].set(d.decks[q][k].subarray(s, s + len), t);
       }
     }
     return out;
