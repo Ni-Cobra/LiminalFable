@@ -189,7 +189,7 @@ function enclosed(w, zd) {
 // The floors of such a level: each its own plan and its own ways out, the same whatever order they are asked
 // for in; and the rock they are set in, closed and all in one piece from one floor to the next.
 const FLOORS = [-2, -1, 0, 1, 2, 3];
-function floors(seed, level) {
+function floors(seed, level, short) {
   const w = new World(level, seed), v = new World(level, seed), errs = [], [a, b] = w.startBlock, R = 10, plan = {}, exits = {};
   for (const L of FLOORS) {
     const f = w.floor(L);
@@ -209,7 +209,7 @@ function floors(seed, level) {
     }
   }
   // (the region of the start: there is gym in every region, on every floor)
-  const n = w.rg, i0 = Math.floor(a / n) * n, j0 = Math.floor(b / n) * n, r = checkRock(w, i0, j0, i0 + n, j0 + n, -1, 4);
+  const n = w.rg, i0 = Math.floor(a / n) * n, j0 = Math.floor(b / n) * n, r = checkRock(w, i0, j0, i0 + n, j0 + n, ...(short ? [-1, 3] : [-1, 4]));
   errs.push(...r.errs);
   if (r.lost || r.open) errs.push(`${r.lost} doorways cut off, ${r.open} open edges`);
   if (r.floors.length < 2) errs.push('there are doorways on one floor only');
@@ -268,7 +268,7 @@ if (args[0] === 'dump') {
   const SEEDS = args[2] !== undefined ? args[2].split(',').map(Number) : [1234, 99, 4242, 7, 31337];   // optional: which seeds
   for (const seed of SEEDS) for (const level of LVS) {
     const ground = new World(level, seed), layers = ground.rock ? FLOORS : [0];
-    if (ground.rock && floors(seed, level)) bad++;
+    if (ground.rock && floors(seed, level, range < 6)) bad++;   // (fewer floors on a small radius)
     for (const L of layers) {
     const w = ground.floor(L), R = L ? Math.min(5, range) : range;
     const counts = {}, seen = new Set();
