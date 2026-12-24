@@ -110,7 +110,7 @@ export class Post {
     this.tape = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
     this.measure = new THREE.ShaderMaterial({
       uniforms: {
-        tMap: { value: this.rtScene.texture }, tLast: { value: null }, uDt: { value: 0 }, uTime: { value: 0 },
+        tMap: { value: this.rtScene.texture }, tLast: { value: null }, uDt: { value: 0 }, uTime: { value: 0 }, uStir: { value: 0 },
         tDepth: this.occlusion.uniforms.tDepth, uView: this.occlusion.uniforms.uView,
       },
       vertexShader: VS, fragmentShader: METER, depthTest: false, depthWrite: false,
@@ -342,6 +342,7 @@ export class Post {
     // fear: how hard the chase is, from main.js (0 when there is none); lost: how much of the
     // picture is snow right now, for the sound (recording.js cuts out with it)
     this.fear = 0; this.lost = 0;
+    this.stir = 0;   // how much the case is being handled, from main.js: the autofocus loses its mark (opening.js)
     const fault = () => ({ t: 0, length: 1, peak: 0 });
     this.broken = { next: 0, flag: fault(), snow: fault(), mono: fault() };
   }
@@ -474,7 +475,7 @@ export class Post {
     const dt = this.lastTime == null ? 0 : time - this.lastTime;
     this.lastTime = time;
     const m = this.measure.uniforms;
-    m.tLast.value = dt ? this.lastMeter.texture : null; m.uDt.value = dt; m.uTime.value = time;
+    m.tLast.value = dt ? this.lastMeter.texture : null; m.uDt.value = dt; m.uTime.value = time; m.uStir.value = this.stir;
     this.pass(this.measure, this.meter);
     u.tMeter.value = this.meter.texture;
     [this.meter, this.lastMeter] = [this.lastMeter, this.meter];

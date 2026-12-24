@@ -14,6 +14,7 @@ import { LensWater } from './lens-water.js';
 import { Jump, GRAVITY } from './jump.js';
 import { Climber } from './climb.js';
 import { Near, walkRock, isRock } from './solid.js';
+import { Opening } from './opening.js';
 import { clamp, unit } from './kinematics.js';
 
 function ease(x) {
@@ -53,7 +54,7 @@ export class Player {
     this.speed = 0; this.surface = 0; this.frozen = false; this.fl = 0; this.storey = 0; this.roomH = 2.6;
     this.boost = 1;   // fear: main.js raises it while something is after you
     this.events = [];
-    this.climb = this.ledge = null; this.plunging = false;
+    this.climb = this.ledge = this.opening = null; this.plunging = false;
   }
   spawn(s) {
     this.x = s.x; this.y = s.y; this.z = s.z; this.yaw = s.yaw; this.pitch = s.falling ? -0.25 : 0;
@@ -61,11 +62,18 @@ export class Player {
     this.grounded = !s.falling; this.camFeet = s.y; this.camRise = this.stride = this.bob = this.speed = 0;
     this.events.length = 0;
     this.jump.reset(); this.climber.reset(); this.near.forget(); this.rocky = false; this.wedge = null;
-    this.climb = null; this.plunging = false; this.glass.reset();
+    this.climb = this.opening = null; this.plunging = false; this.glass.reset();
     this.waterLevel = -1e4; this.waterDepth = this.gasp = 0; this.dryT = 9;
     this.wasInWater = false; this.swimming = false; this.haul = 0; this.wasUnder = false; this.under = false; this.held = 0;
     this.roof = 1e9; this.swimT = 0;
     this.body.reset(this);
+  }
+  // The tape begins with the camcorder out of their hands (opening.js). Not in the middle of a fall,
+  // nor in water: those begin as they are. The pose is there at once, for the picture before PLAY.
+  begin(kind, things) {
+    if (!this.grounded || this.swimming) return;
+    this.opening = new Opening(this, kind, things);
+    this.body.update(1/240, this, this.events.length, 0);
   }
   // can the body stand in / pass through this cell? sets this.fl to the floor it would be over
   // (and this.cl to the ceiling over it)
@@ -174,7 +182,7 @@ export class Player {
     if (stand > this.waterLevel+CLIMB+.02 || roof-stand < HEIGHT) return false;
     const dry = L.f >= this.waterLevel - .01;
     this.climb = { x, z, y: L.f, fromX: this.x, fromY: this.y, fromZ: this.z,
-      t: 0, dry, roof, stand, yaw: Math.atan2(-L.dx, -L.dz), hold: 0,
+      t: 0, dry, roof, stand, yaw: Math.atan2(-L.dx, -L.dz), hold: 0, high: .115, pitch: .028, roll: -.034,
       grip: dry ? this.body.planPickup(ON_FOOT) : null };
     this.body.legs.hit(-L.dx, -L.dz, Math.hypot(this.vx, this.vz));
     this.body.legs.ax = this.body.legs.az = 0;
@@ -249,6 +257,7 @@ export class Player {
     this.roomH = ceilOf(here, hi, k) - floorOf(here, hi, k);
     this.waterDepth = Math.max(0, this.waterLevel - this.y);
 
+    if (this.opening) keys = this.opening.advance(dt, this, keys);
     const run = !!(keys.ShiftLeft || keys.ShiftRight), up = !!keys.Space;
     if (this.climb) {
       this.jump.down = up;

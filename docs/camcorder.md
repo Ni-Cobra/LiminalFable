@@ -207,6 +207,38 @@ every climb so the time to start running again stays consistent.
 contact and any slip use the same timing as the hands. If caught, `release` starts with the actual
 orientation of the recorder, including when it is on the tile.
 
+### How a tape begins (`opening.js`)
+
+A tape does not start with somebody standing there. `Player.begin(kind)` puts an `Opening` in
+`player.opening`, which `Handheld.update` treats like the case resting at the edge of a pool: the same
+grip (`planPickup`), lift (`liftCase`) and pose (`caseAngles`), with a `pitch`, `roll` and height
+(`high`) of its own.
+
+| Tape | How it begins |
+| --- | --- |
+| The first | The camcorder lies on the floor within reach, either tilted up on its strap (`upright`) or right over on its side (`side`), looking along the floor at a wall a few metres off where there is one. This is also the picture behind the deck's page before PLAY. After 1.6 to 2.7 s somebody bends down to it, lifts it, breathes in and looks up |
+| After a catch | In a hurry and out of breath: snatched off the floor within half a second (`dropped`), or already in a hand by the hip, filming the floor, and coming up (`carried`) |
+| Another level, by the way out or skipped to | As it was: no opening. Nor when the start is a fall (the baths), nor with `?debug=1` (see [tools.md](tools.md)) |
+
+- **Every wish counts.** The mouse turns the gaze from the first moment, and the case comes up to
+  wherever they look by then. Any key, or more than `TRAVEL` of the mouse, brings the hands at once
+  and hurries them (`HURRY`). The feet go as soon as the case is more than half way up (`FREE`), under
+  about a second after the key; `carried`, they are free all along. Space only gets
+  them moving: it is not a jump until it is pressed again.
+- **Never in anything.** `place` leaves the case only where the floor is flat, dry and empty round it,
+  with a clear way up to the eyes. Most props that lie about are not in the collision field, so
+  main.js has instances.js collect the parts drawn near the start as the blocks arrive
+  (`instances.near`, `partsNear`). With nowhere to put it, the tape begins `carried`, which stays
+  inside the operator's own circle. Once the feet are free the lens is inside it too.
+- **The picture.** The heads find the recording under one tracking slip. While the case is handled
+  (`stir` → `post.stir` → `uStir` in `METER`) the autofocus is slow and hunts, whatever the light;
+  the exposure settles by itself as the view changes.
+- **The sound.** `crouch` (cloth, a knee on that floor, fingers on the case), `pickUp`, and `sigh`
+  (one calm breath, before looking up). In a hurry it is `pickUp`'s hard breath, and the operator's
+  `effort` starts high, so the breathing and the unsteady hands of a run fade out under the first seconds.
+
+It all varies with `salt` and the number of tapes begun, not `Math.random`.
+
 ### Climbing (`climb.js`, `solid.js`, `holds.js`)
 
 In front of holds, Space (or the comma key) takes hold of them instead of jumping, also out of the air (not falling faster
@@ -367,7 +399,7 @@ Focus is a motor, worked in dioptres (inverse metres), clamped between 0.04 and 
   good light (ω 10, ζ 0.42), so it overshoots a little and comes back. As the light fails (the
   meter's average level going from 2⁻³·⁵ down to 2⁻⁶·⁵) it becomes slow and loose (ω 3.8,
   ζ 0.22), overshoots more, and hunts round the mark in bouts, because contrast detection cannot
-  tell sharp from soft without light.
+  tell sharp from soft without light. Picked up at the beginning of a tape (`uStir`), it does the same.
 - **The blur.** Each pixel blurs by how far its own distance is from the focus, in dioptres:
   `0.5 + min(9, 5.5 × error)` tape samples, spread over 12 golden-spiral taps that share the
   shutter's reprojected motion. With the lens focused at 1 m, a wall at 3 m is about 4 samples
@@ -557,6 +589,7 @@ These use `Math.random`; they never touch the simulation.
 | Mouse sensitivity, turn timing | `aim.js` | `SENSITIVITY`, `duration` in `advance` |
 | Ground force, braking, cutting | `legs.js` | `response`, `maxForce` in `drive` |
 | How key combinations curve | `legs.js` | `share`, `grip`, `sharp` in `curve` |
+| How a tape begins: when, how fast, which kinds | `opening.js` | `Opening` (`at`, `lift`, `look`), `HURRY`, `FREE`, `place` |
 | Finding doors: reach, width, commitment | `doorway.js` | `REACH`, `ROOM`, `FACING`, `commit` |
 | The lamp: when it comes on, the beam | `lamp.js`, `materials.js` | `LAMP`, `lamp()` |
 | Step variety, stumbles | `legs.js` | `heavy`, `risk`, `force` in `plant` |
@@ -592,6 +625,8 @@ After touching any of it, run `npm test`. The footage test checks:
 - key combinations that bend the path without shoving the body or rolling the picture;
 - quarter turns at a run, with and without fear;
 - the lens staying within `WIDE / 2` standing still;
+- how a tape begins, from the real starts of every level: the lens clear of everything, the feet
+  free soon, the camcorder in their hands at the end;
 - the tape chain wiring (no pass samples its own target, `cut` drops history), and a chase's
   faults (frequent, and none once it is over);
 - the clock's nights and midnight;

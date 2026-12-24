@@ -123,6 +123,7 @@ Two warnings that matter more than anything in the docs:
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,
   `instances.js` draws the props, `nav.js` finds routes on foot and through the air.
 - **The operator**: `player.js` the walker and swimmer, `jump.js` the takeoff, `solid.js` the exact faces round them, `climb.js` the climber, `legs.js` the biped, `aim.js` the gaze,
+  `opening.js` how a tape begins,
   `doorway.js` the feet finding a door, `handheld.js` the body holding the camera, `lamp.js` the
   light on it, `kinematics.js` their joints.
 - **The creature**: `monster.js` (all its numbers in `TUNE`), `voice.js`.

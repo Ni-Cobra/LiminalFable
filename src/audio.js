@@ -442,14 +442,32 @@ export class GameAudio {
     this.burst({ dest: this.master, type: 'bandpass', f: 1150, q: 1.4, a: .001, d: .03, peak: .07, delay: .012 });
     if (on) this.tone({ dest: this.master, f: 3400, f2: 3650, a: .02, d: .16, peak: .006, delay: .03 });
   }
-  pickUp({ lag, slip, slipAt }) {
+  pickUp({ lag, slip, slipAt, calm }) {
     this.burst({ dest: this.master, type: 'bandpass', f: 1430, f2: 450, a: .03, d: .16, peak: .055 });
     // The second hand catches the weight. A slipping grip squeaks
     // against the plastic right as the lens dips.
     this.burst({ dest: this.master, brown: true, f: 150, f2: 360, a: .018, d: .24, peak: .17, delay: lag });
     if (slip > 0) this.burst({ dest: this.master, type: 'bandpass', f: 1230, f2: 620, q: 1.5,
       a: .012, d: .11, peak: .085*slip, delay: slipAt });
-    this.breath(true);
+    if (!calm) this.breath(true);
+  }
+  // Somebody bends down to it where it lies: cloth, a knee on the floor (kind: surfaceKind) beside
+  // the mic, and fingers finding the case. Snatched up, there is no knee.
+  crouch(kind, calm) {
+    const soft = kind === 'carpet' || kind === 'mat' || kind === 'grass';
+    this.burst({ type: 'bandpass', f: 720, f2: 1250, q: .8, a: .1, d: .3, peak: calm ? .05 : .085, dry: .9, send: .2 });
+    if (calm) {
+      this.burst({ brown: true, f: soft ? 170 : 300, f2: 80, a: .008, d: .17, peak: .2, delay: .2, send: .25 });
+      if (!soft) this.burst({ type: 'bandpass', f: 950, f2: 500, q: 1.2, a: .003, d: .05, peak: .05, delay: .2, send: .4 });
+    }
+    for (const delay of [.27, .32]) this.burst({ dest: this.master, type: 'bandpass', f: 1700 + 700*Math.random(), q: 1.8,
+      a: .002, d: .03, peak: .035 + .03*Math.random(), delay: delay + .02*Math.random() });
+  }
+  // One breath in as they straighten up, held a moment, and let go; close to the mic, not afraid
+  sigh() {
+    if (!this.ctx) return;
+    this.inhale(.62 + .2*Math.random(), .13, 0, 0);
+    this.exhale(.85 + .3*Math.random(), .11, 0, 0, .95 + .2*Math.random());
   }
   kick() {
     this.burst({ type: 'bandpass', f: 260, f2: 660, a: .012, d: .32, peak: .09, send: .58 });

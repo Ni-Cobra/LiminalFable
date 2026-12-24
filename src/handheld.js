@@ -24,6 +24,8 @@ export class Handheld {
     // every operator walks differently: the per-step variation is hashed with this
     this.salt = this.legs.salt = Math.floor(time * 7919) | 0;
     this.pickups = 0;
+    this.openings = 0;   // tapes begun (opening.js)
+    this.travel = 0;     // mouse counts so far
     this.aim = new Aim();
     this.arms = [arm(-1), arm(1)];
     this.chest = point();
@@ -54,13 +56,14 @@ export class Handheld {
     this.lastX = this.lastZ = this.forceX = this.forceZ = 0;
     this.lens.x = p.x; this.lens.y = p.y + 1.62; this.lens.z = p.z;
   }
-  mouse(dx, dy) { this.aim.mouse(dx, dy); }
+  mouse(dx, dy) { this.travel += Math.abs(dx) + Math.abs(dy); this.aim.mouse(dx, dy); }
   // Choose the grip once per recovery. Either hand can get there first.
   // A poor grip takes longer to find and sometimes slips under load.
-  planPickup(finish) {
+  // `start`: when the first hand takes it, where something else decides that (opening.js).
+  planPickup(finish, start) {
     const n = ++this.pickups, rand = i => frand(428, n, this.salt, i);
     const lag = .07+.09*rand(0), slip = Math.max(0, 2*rand(1)-1);
-    const at = .97+.085*rand(2)+.025*slip;
+    const at = start ?? .97+.085*rand(2)+.025*slip;
     return {
       at, duration: finish-at,
       lead: rand(4) < .66 ? 1 : -1, lag, slip,
@@ -242,7 +245,7 @@ export class Handheld {
     // stops the wrists still have momentum and settle under their own load.
     const desired = gaze + .006*neck.y.v + .075*(yaw-gaze) + .55*pull + .0036*noise(2,.73) + driftYaw + swingYaw;
     const v = r.y.drive(dt, desired + .004*noise(4,2) + tremor*noise(5,16), 39, .79);
-    const pitch = r.x.drive(dt, p.pitch + .16*lean + .19*rise + .002*(1 + 2*this.effort)*breath + .004*noise(6,.9) + driftPitch
+    const pitch = r.x.drive(dt, p.pitch - (p.opening ? p.opening.droop : 0) + .16*lean + .19*rise + .002*(1 + 2*this.effort)*breath + .004*noise(6,.9) + driftPitch
       + tremor*noise(9,18) - .009*Math.abs(angularLoad) + tuck*(wall.nod + .012*noise(15,.61)), 38, .77, 5*mount.y.v);
     const cant = r.z.drive(dt, twist*(1-.6*tuck) + .17*bank + swim + swingRoll + (.009 + .4*loose + .02*tuck)*noise(10,.49) + tuck*wall.tilt, 23, .71);
     // Keep room for the near plane even while leaning against a jamb.
@@ -262,19 +265,21 @@ export class Handheld {
 
     // Reach over the coping, then settle the case on its base. Resolve
     // yaw once per reach so a turn through pi can't flip the case.
-    const c = p.climb;
+    // (At the beginning of a tape it is lying there already, or hangs in a hand: opening.js.)
+    const c = p.climb || p.opening;
     this.rest = c?.dry ? c : null;
     if (this.rest) {
       const t = c.contact;
       c.knock = t < 0 ? 0 : Math.exp(-32*t)*Math.sin(85*t);
+      c.follow?.(p);
       this.liftCase(dt,c);
       const l = this.lens, k = c.hold;
       l.x += (c.x - l.x)*k;
       l.z += (c.z - l.z)*k;
-      l.y += (c.y + .115 + .011*c.knock - l.y)*k;
+      l.y += (c.y + c.high + .011*c.knock - l.y)*k;
       l.y += 4*k*(1-k)*Math.max(0,c.y+.1-l.y);
       offset(l,l,c.yaw,c.grip.side,0,c.grip.forward);
-      if (c.target === undefined || k === 1) c.target = v + wrap(c.yaw-v);
+      if (c.target === undefined || k === 1 || c.carried) c.target = v + wrap(c.yaw-v);
     }
     const pose = this.rest && this.caseAngles();
     const caseYaw = pose ? pose.y : v, tiltX = pose ? pose.x : pitch, rollZ = pose ? pose.z : cant;
@@ -328,9 +333,9 @@ export class Handheld {
   caseAngles() {
     const r = this.rotation, c = this.rest, k = c.hold;
     return {
-      x: r.x.x + (.028 + .06*c.knock - r.x.x)*k + c.grip.pitch,
+      x: r.x.x + (c.pitch + .06*c.knock - r.x.x)*k + c.grip.pitch,
       y: r.y.x + (c.target - r.y.x)*k + c.grip.pan,
-      z: r.z.x + (-.034 + .04*c.knock - r.z.x)*k + c.grip.bank,
+      z: r.z.x + (c.roll + .04*c.knock - r.z.x)*k + c.grip.bank,
     };
   }
   view(camera) {

@@ -12,7 +12,7 @@ export const METER = /* glsl */ `
   uniform sampler2D tMap, tLast;
   uniform highp sampler2D tDepth;
   uniform vec4 uView;
-  uniform float uDt, uTime;
+  uniform float uDt, uTime, uStir;
   void main() {
     vec3 sum = vec3(0.);
     float weight = 0.;
@@ -47,11 +47,12 @@ export const METER = /* glsl */ `
     // sharp enough, then drives the lens past it and back. In poor light
     // it cannot tell sharp from soft: it is slow, overshoots more, and
     // hunts back and forth around the mark.
-    float dark = 1. - smoothstep(-6.5, -3.5, level);
+    // Moved about in somebody's hands (uStir) it does much the same.
+    float dark = max(1. - smoothstep(-6.5, -3.5, level), .55*uStir);
     float lock = motor.y;
     if (abs(aim - lock) > .1 + .12*lock) lock = aim;
     float bout = pow(max(0., sin(uTime*.29 + 1.3*sin(uTime*.11))), 3.);
-    float hunt = dark * (.05 + .25*bout) * sin(uTime*2.9 + 2.*sin(uTime*.83));
+    float hunt = dark * (.05 + .25*bout) * sin(uTime*2.9 + 2.*sin(uTime*.83)) + .16*uStir*sin(uTime*8.3);
     float w = mix(10., 3.8, dark), zeta = mix(.42, .22, dark);
     float focus = last.a, speed = motor.x;
     for (int k = 0; k < 4; k++) {

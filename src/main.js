@@ -110,7 +110,7 @@ function skipKey(code) {
   const to = state.level + (code === 'ArrowRight' ? 1 : -1);
   if (to < 0 || to >= PLAYED || state.loading || state.switching) return;
   state.switching = true;
-  loadLevel(to, { yaw: player.yaw, pitch: player.pitch }).then(() => { state.switching = false; state.arriving = false; state.white = 0; state.fade = 0; state.fadeTo = 0; });
+  loadLevel(to, { yaw: player.yaw, pitch: player.pitch }, state.played ? null : beginning('first')).then(() => { state.switching = false; state.arriving = false; state.white = 0; state.fade = 0; state.fadeTo = 0; });
 }
 // a touch screen's fast-forward: on to the next level, through black. Refused like a pause while
 // something is after you.
@@ -193,7 +193,11 @@ function pause() {
 }
 
 // ---------------------------------------------------------------- levels
-async function loadLevel(level, view = null) {   // view: { yaw, pitch } to keep looking the way you were
+// How a tape begins (opening.js), if one does here: 'first', or 'next' after a catch. Automation is
+// on its feet at once, unless it asks for one (?opening=).
+const beginning = (how) => (DEBUG ? params.get('opening') : how);
+// view: { yaw, pitch } to keep looking the way you were; tape: how one begins here (null: it does not)
+async function loadLevel(level, view = null, tape = null) {
   water.reset();
   state.loading = true; state.level = level;
   for (let k = 0; k < texs.length; k++) if (k !== level && texs[k]) { texs[k].dispose(); texs[k] = null; }   // there is no going back
@@ -208,6 +212,7 @@ async function loadLevel(level, view = null) {   // view: { yaw, pitch } to keep
   audio.setLevel(level);
   voice.hush(); monster.reset(level); player.boost = 1; lamp.reset();
   const start = await chunks.setLevel(level, SEED);
+  const near = chunks.instances.near = tape ? { x: start.x, y: start.y, z: start.z, r: 1.2, parts: [] } : null;
   if (DEBUG && params.has('x')) { start.x = +params.get('x'); start.z = +params.get('z'); start.y = +(params.get('y') ?? start.y); start.falling = true; }
   if (DEBUG && params.has('yaw')) start.yaw = +params.get('yaw');
   player.spawn(start);
@@ -217,8 +222,11 @@ async function loadLevel(level, view = null) {   // view: { yaw, pitch } to keep
   await new Promise((res) => {
     const iv = setInterval(() => { if (chunks.readyAround(player.x, player.z, 1)) { clearInterval(iv); res(); } }, 40);
   });
+  chunks.instances.near = null;
+  if (tape) player.begin(tape, near.parts);
   camera.position.set(player.x, player.eyeY(), player.z);
   camera.rotation.set(player.pitch, player.yaw, 0);
+  if (player.opening) handheld.view(camera);   // (the picture behind the deck's page, before PLAY)
   post.cut();
   state.loading = false;
 }
@@ -400,7 +408,7 @@ function restart() {
   deadEl.classList.remove('show');
   audio.restore();
   enter();   // the click is a gesture, so the mouse can be taken straight back
-  loadLevel(state.level).then(() => { state.fadeTo = 0; state.fadeRate = 0.5; });   // (from the level it stopped on)
+  loadLevel(state.level, null, beginning('next')).then(() => { state.fadeTo = 0; state.fadeRate = player.opening ? 4 : 0.5; });   // (from the level it stopped on)
 }
 nextEl.addEventListener('click', restart);
 // tape noise behind the end card
@@ -446,6 +454,7 @@ function frame(now) {
 
   const playing = !state.loading && state.mode === 'play';
   if (playing) {
+    if (!state.played && player.opening) post.track(.45 + .4*Math.random(), 40 + 60*Math.random(), 1);   // the heads finding the start of a recording
     state.played += dt;
     player.boost += ((monster.chasing ? TUNE.playerBoost : 1) - player.boost) * Math.min(1, dt * 4);   // fear is fast
     if (dev?.noclip) {
@@ -464,6 +473,8 @@ function frame(now) {
       else if (ev.type === 'jump') audio.step(kind, ev.run, true, player.waterDepth, .72);
       else if (ev.type === 'setDown') audio.setDown();
       else if (ev.type === 'pickUp') audio.pickUp(ev);
+      else if (ev.type === 'crouch') audio.crouch(kind, ev.calm);
+      else if (ev.type === 'sigh') audio.sigh();
       else if (ev.type === 'kick') audio.kick();
       else if (ev.type === 'land') audio.land(kind === 'water' ? ev.v * 0.35 : ev.v, kind);
       else if (ev.type === 'splash') audio.splash(ev.v);
@@ -637,13 +648,14 @@ function frame(now) {
     next: state.level < PLAYED - 1,
   });
   post.paused = still;
+  post.stir = playing && player.opening ? player.opening.stir : 0;
   post.render(scene, camera, tsec, dev?.clean ? dev.preview : null);
   audio.record(dt, post.slip, chase, post.lost);
   if (dev && logic && !state.loading) dev.render(exitsAround());
 }
 
 // ---------------------------------------------------------------- boot
-loadLevel(START).then(() => {
+loadLevel(START, null, beginning('first')).then(() => {
   state.mode = 'menu';
   state.fadeTo = 0; state.fadeRate = 0.5;
   if (DEBUG) { state.mode = 'play'; state.fade = 0; osd.say('PLAY'); }

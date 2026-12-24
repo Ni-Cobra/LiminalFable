@@ -379,3 +379,53 @@ console.log('OK: shoe impacts, decay and surface differences');
   for (const f of [-1, 0, 1]) { close(pickup(f, 0).gain, 1); close(pickup(f, 0).shelf, 0); }
 }
 console.log('OK: the camcorder\'s auto level, its mic, the tape transport and a chase\'s cuts');
+
+// How a tape begins (opening.js), from the real starts of every level played: whichever way it
+// goes, idle or with the keys down and the mouse going, the lens is never in a wall, the floor or
+// anything drawn there, the picture never jumps, nobody waits long for their feet, and it ends
+// with the camcorder in their hands exactly as on any other tape.
+{
+  const { World, PLAYED, B, CELL } = await import('../src/worldgen.js');
+  const { Cells } = await import('./lib/cells.mjs');
+  const { buildChunk } = await import('../src/chunkgen.js');
+  const { INSTANCE_FLOATS } = await import('../src/details.js');
+  const { KINDS, partsNear } = await import('../src/opening.js');
+  const seen = {};
+  for (let level = 0; level < PLAYED; level++) for (const seed of [3, 1234]) {
+    const world = new World(level, seed), s = world.findStart(), cells = new Cells(world), near = { ...s, r: 1.2 }, parts = [];
+    cells.follow(s.y);
+    const block = buildChunk(world, Math.floor(s.x/(B*CELL)), Math.floor(s.z/(B*CELL)));
+    for (const k of ['boxes', 'rods', 'glass', 'leaves', 'balls']) partsNear(near, block[k], INSTANCE_FLOATS, parts);
+    for (const kind of KINDS) for (const [n, fps] of [20, 60, 144, 60].entries()) {
+      const p = new Player(cells, 7*n + seed), body = p.body, keys = n === 1 ? {} : { KeyW: n < 3, KeyD: n > 1, ShiftLeft: true, Space: n === 0 };
+      p.spawn(s);
+      p.begin(kind, parts);
+      if (s.falling) { assert.equal(p.opening, null); continue; }
+      seen[p.opening.kind] = 1 + (seen[p.opening.kind] || 0);
+      const lying = !p.opening.carried;
+      assert.ok(lying ? p.eyeY() < s.y + .13 : p.eyeY() < s.y + .8);
+      let t = 0, off = 0, last = { ...body.lens };
+      while (p.opening) {
+        if (n) body.mouse(n === 1 ? 0 : 300/fps, n === 3 ? 200/fps : 0);
+        p.update(1/fps, keys);
+        t += 1/fps;
+        if (!off && p.speed > .5) off = t;
+        const l = body.lens, d = distance(l, last);
+        assert.ok(d < 7/fps + .02, `${kind}: the lens went ${d.toFixed(2)} m in a frame`);
+        last = { ...l };
+        for (let a = 0; a < 8; a++) {
+          const c = cells.cell(Math.floor((l.x + .06*Math.cos(a*Math.PI/4))/CELL), Math.floor((l.z + .06*Math.sin(a*Math.PI/4))/CELL), p.y + .9), i = cells.ci;
+          assert.ok(c.F[i] < l.y - .05 && c.C[i] > l.y + .05, `${kind}, level ${level}, seed ${seed}: the lens is in something`);
+        }
+        if (t < .8) for (const b of parts) assert.ok(distance(l, b) > .1 || Math.min(b.w, b.h, b.d) < .02, 'nothing drawn round the lens');
+        assert.ok(t < 5, `${kind} takes too long`);
+      }
+      if (n !== 1) assert.ok(off > 0 && off < (lying ? 1.15 : .4), `${kind}: ${off.toFixed(2)} s before the feet went`);
+      assert.ok(!p.jump.loading && p.haul === 0 && body.arms.every(a => a.strain < .6));
+      for (let i = 0; i < 2*fps; i++) p.update(1/fps, {});
+      assert.ok(Math.abs(body.rotation.x.x - p.pitch) < .07 && Math.abs(body.rotation.z.x) < .085 && !body.rest);
+    }
+  }
+  console.log('OK: how a tape begins, from ' + Object.values(seen).reduce((a, b) => a + b) + ' starts');
+  assert.ok(seen.upright && seen.side && seen.dropped && seen.carried);
+}
