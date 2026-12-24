@@ -1,4 +1,4 @@
-// Level 4 — the estate (kept, but not one of the levels the game plays any more: PLAYED in
+// Level 4 — the estate (kept, but not one of the levels the game plays any more: ORDER in
 // worldgen.js). A housing estate at night under a ceiling painted as sky. There are no
 // walls between zones: a road runs along every zone edge and each zone is a street block. The
 // estate is a grid of courtyards, 4x4 blocks each, and on every line between two courtyards stands

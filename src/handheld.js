@@ -164,6 +164,16 @@ export class Handheld {
         this.spine.z.v += 1.6*way*s;
         this.effort += .7*s;
       }
+      if (e.type === 'ballsIn') {   // no floor under it: a slump, not a blow, and the case goes over sideways
+        const s = unit(e.v/12), way = frand(424, legs.count, this.salt) - .5;
+        impulse = .4 + 1.1*s;
+        this.rotation.x.v -= 2.6*s;
+        this.rotation.z.v += 7*way*s;
+        this.mount.y.v -= .5*s;
+      }
+      if (e.type === 'bottom') impulse = Math.min(1.2, .2*e.v);
+      if (e.type === 'heave') { impulse = .35; this.rotation.z.v += (e.left ? 1 : -1)*.7; }
+      if (e.type === 'slideOut') this.rotation.x.v -= .12*e.v;
       if (e.type === 'letGo') {
         // the arms lose their load at once: the case comes off the shoulder and floats up as they drop
         this.mount.y.v += 1.4*e.v;

@@ -43,6 +43,8 @@ tune what).
   the estate's doorways let a runner see round a corner early and one escape became a catch.
   Standing still it must stay within half of `WIDE` (monster.js), which the footage test holds.
   During a climb the lens travels out of the hands onto the deck. Sight still follows that lens.
+- **A slide turns the operator, not the view.** Going down one (`slide.js` `carry`) the gaze, the spine, the wrists and the feet all turn with it by the same angle, as if
+  the room did; where they look within that is still theirs. Sitting, the lens is 0.47 m over the trough, and bends lean it.
 - **The operator is never still and never the same.** The frame wanders off the gaze, more the
   harder the body works, and settles when they hold a shot; standing, they shift their weight
   every few seconds; running, the arms swing the case once a stride (harder in a chase); every

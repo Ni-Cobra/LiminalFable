@@ -15,6 +15,8 @@ const floors = {
   rubber:  { modes: [[205,.009,.028]],                   slap:  930, drag: .063, grit:  1, send: .38 },
   mat:     { modes: [[92,.031,.052], [158,.021,.024]],   slap:  480, drag: .058, grit:  0, send: .3 },
   sand:    { modes: [[118,.012,.017]],                   slap:  430, drag: .11,  grit: 58, send: .12 },
+  // (hollow plastic, dozens of them, knocking together round a shin)
+  balls:   { modes: [[610,.010,.034], [930,.007,.024], [1480,.005,.016]], slap: 1250, drag: .06, grit: 34, send: .4 },
   grass:   { modes: [[147,.011,.019]],                   slap:  540, drag: .072, grit: 32, send: .12 },
 };
 

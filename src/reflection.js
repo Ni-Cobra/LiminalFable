@@ -11,6 +11,7 @@ export const POLISHED = [
   [0, 1, 3, 14, 19],            // terrazzo, slabs, vinyl, wood and checker
   [2, 14, 18],                  // sports hall boards, wet room tile, corridor vinyl
   [0, 1, 14, 16, 19, 21, 22],   // streets, paving and hard floors
+  [2, 18],                      // playground lino, washroom tile
 ].map(layers => layers.reduce((mask, l) => mask | (1 << l), 0));
 
 // A cascade can expose four different waterlines. Most views need just one

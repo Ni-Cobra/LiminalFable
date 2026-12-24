@@ -17,11 +17,12 @@
 //
 // In the gym of a level of rock (rock.js) every face too steep to walk on has holds on it, so with `{ climb: true }`
 // a walker may go up and down all of them there, but for those that lean out over it (there are ways round).
-import { CELL, SWIM, CLIMB, SWIM_SPEED, STOREYS, BODY, STEP_UP, newStances, stances, sameSpaces, climbTop, openTo, floorOf, ceilOf } from './genlib.js';
+import { CELL, SWIM_SPEED, SINK, ballPace, STOREYS, BODY, STEP_UP, newStances, stances, sameSpaces, climbTop, openTo, floorOf, ceilOf } from './genlib.js';
 
 const WS = 256, WN = WS * WS, NODES = WN * STOREYS;   // the search window, in cells (128 m square)
 const UP = STEP_UP + 1e-3;
 const CLIMBING = 3.4;                  // climbing half a metre of wall takes as long as walking this many cells
+const IN_BALLS = ballPace(SINK);
 export const GAP = 1.3;                // the band a flying body needs
 export const RH = 0.3, RV = 0.4;       // ... and the box it is judged by: half-width, half-height
 // dx, dz, cells, side (0 W, 1 E, 2 N, 3 S)
@@ -32,13 +33,14 @@ export class Nav {
     this.src = cells; this.J = 0;
     this.fly = !!opts.fly; this.climbs = !!opts.climb; this.limit = opts.limit || 90000;   // (places looked at before it gives up)
     this.spot = [0, 0, 0, null];
+    this.known = this.tiers = false;
     this.lo = 0; this.hi = 0; this.wet = false;   // the band bandAt() found (wet: it starts at a water surface)
     this.ox = 0; this.oz = 0;
     this.stamp = 1;
     // per footprint position: how many places there are to stand (or bands to fly in), once known
     this.vs = new Uint32Array(WN); this.count = new Uint8Array(WN); this.S = newStances();
     // per node (position x STOREYS + which of them) and its search state
-    this.stand = new Float32Array(NODES); this.head = new Float32Array(NODES); this.spaces = new Uint16Array(NODES); this.swim = new Uint8Array(NODES); this.steep = new Uint8Array(NODES);
+    this.stand = new Float32Array(NODES); this.head = new Float32Array(NODES); this.spaces = new Uint16Array(NODES); this.swim = new Uint8Array(NODES); this.out = new Float32Array(NODES); this.steep = new Uint8Array(NODES);
     this.gs = new Uint32Array(NODES); this.g = new Float32Array(NODES); this.f = new Float32Array(NODES);
     this.from = new Int32Array(NODES); this.closed = new Uint8Array(NODES);
     this.heap = new Int32Array(NODES); this.hn = 0;
@@ -56,7 +58,7 @@ export class Nav {
   }
   // forget what was known about the cells (they stream in and out) and centre the window
   recentre(x, z) {
-    this.sync();
+    this.sync(); this.known = false;
     this.ox = Math.round(x / CELL / 32) * 32 - WS / 2; this.oz = Math.round(z / CELL / 32) * 32 - WS / 2;
     this.stamp++;
     this.state = 'idle';
@@ -73,6 +75,8 @@ export class Nav {
     if (this.vs[p] === this.stamp) return this.count[p];
     this.vs[p] = this.stamp; this.count[p] = 0;
     const S = this.S, cs = this.cells;
+    // (the frames of the playground: a short way over and under everything is a long one, so there going up and down counts)
+    if (this.fly && !this.known) { const c = cs.cell(this.ox + x, this.oz + z); if (c) { this.known = true; this.tiers = !!c.bal; } }
     let n = stances(S, cs, this.ox + x, this.oz + z, this.fly ? GAP : 0, this.climbs && !!this.src.rock);
     if (n && !this.fly) {   // the pit is not a place
       const c = cs.cell(this.ox + x, this.oz + z);
@@ -81,7 +85,7 @@ export class Nav {
     let id = p * STOREYS;
     for (let k = 0; k < n; k++) {
       if (S.steep[k] && !this.gym(p, S.stand[k])) continue;   // (in the rooms a slope is a flight of blocks, with nothing to hold)
-      this.stand[id] = S.stand[k]; this.head[id] = S.head[k]; this.spaces[id] = S.at[k]; this.swim[id] = S.swim[k]; this.steep[id++] = S.steep[k];
+      this.stand[id] = S.stand[k]; this.head[id] = S.head[k]; this.spaces[id] = S.at[k]; this.swim[id] = S.swim[k]; this.out[id] = S.out[k]; this.steep[id++] = S.steep[k];
     }
     return (this.count[p] = id - p * STOREYS);
   }
@@ -108,7 +112,7 @@ export class Nav {
       return top !== null && Math.abs(top - to) <= UP ? 2 : 0;
     }
     if (!sameSpaces(this.spaces[a], this.spaces[b], dx, dz)) return 0;       // never change storey inside a cell
-    if (this.swim[a] && to <= from + SWIM + CLIMB) return 1;                 // climbing out of the water
+    if (this.swim[a] && to <= this.out[a]) return 1;                         // climbing out of the water, or the balls
     if (dist === 1) return this.head[b] >= from + BODY - 1e-3 && to <= from + UP ? 1 : 0;
     return to < from - 0.01 && this.head[b] >= from + BODY ? 1 : 0;          // a drop
   }
@@ -147,6 +151,8 @@ export class Nav {
     this.state = 'busy';
     return this.state;
   }
+  // where in its band something flying keeps, about (monster.js `hover`)
+  height(id) { return this.stand[id] + Math.min(2.9, (this.head[id] - this.stand[id]) / 2); }
   h(id) { const p = (id / STOREYS) | 0; return (Math.abs((p % WS) - this.gx) + Math.abs(((p / WS) | 0) - this.gz)) * 1.25; }
   push(id) {
     const hp = this.heap, f = this.f;
@@ -186,7 +192,7 @@ export class Nav {
           const how = this.edge(a, b, m);
           if (!how) continue;
           // swimming is slower, and climbing a good deal slower
-          const g = this.g[a] + (how === 2 ? (this.steep[b] ? CLIMBING : dist) + Math.abs(this.stand[b] - this.stand[a]) / CELL * CLIMBING : !this.fly && this.swim[b] ? dist / SWIM_SPEED : dist);
+          const g = this.g[a] + (how === 2 ? (this.steep[b] ? CLIMBING : dist) + Math.abs(this.stand[b] - this.stand[a]) / CELL * CLIMBING : !this.fly && this.swim[b] ? dist / (this.swim[b] === 2 ? IN_BALLS : SWIM_SPEED) : dist) + (this.tiers ? Math.abs(this.height(b) - this.height(a)) / CELL : 0);
           if (this.gs[b] === st && this.g[b] <= g) continue;
           this.gs[b] = st; this.closed[b] = 0; this.g[b] = g; this.from[b] = a; this.f[b] = g + this.h(b);
           this.push(b);
@@ -197,7 +203,7 @@ export class Nav {
   }
   finish() {
     const out = [];
-    for (let id = this.goal; id >= 0; id = this.from[id]) out.push({ x: this.wx(id), z: this.wz(id), y: this.stand[id], h: this.head[id], swim: !this.fly && this.swim[id] === 1, steep: !this.fly && this.steep[id] === 1, climb: false });
+    for (let id = this.goal; id >= 0; id = this.from[id]) out.push({ x: this.wx(id), z: this.wz(id), y: this.stand[id], h: this.head[id], swim: !this.fly && this.swim[id] > 0, steep: !this.fly && this.steep[id] === 1, climb: false });
     out.reverse();
     // (climb: this point is reached up a wall)
     if (!this.fly) for (let k = 1; k < out.length; k++) out[k].climb = !out[k - 1].swim && (out[k].y > out[k - 1].y + UP || out[k].steep);
@@ -247,6 +253,7 @@ export class Nav {
         const i = cs.ci;
         let f = c.F[i], h = c.C[i], w = false;
         if (c.wat[i] > f) { f = c.wat[i]; w = true; }   // it flies over water, never in it
+        if (c.bal && c.bal[i] > f) f = c.bal[i];        // (nor in balls)
         if (f > 5000) return false;
         // the space y is in, or the nearest one
         if (c.decks) for (let k = 1; k <= c.decks.length && y > h; k++) {
@@ -271,7 +278,7 @@ export class Nav {
       const c = cs.cell(gx, gz);
       if (!c) return false;
       const i = cs.ci;
-      if (!openTo(c, i, ylo, yhi) || (ylo < c.wat[i] && ylo >= c.F[i])) return false;
+      if (!openTo(c, i, ylo, yhi) || (ylo < c.wat[i] && ylo >= c.F[i]) || (c.bal && ylo < c.bal[i] && ylo >= c.F[i])) return false;
     }
     return true;
   }

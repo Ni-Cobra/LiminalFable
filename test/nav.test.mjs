@@ -40,7 +40,7 @@ for (const seed of [1234, 99, 4242]) for (let level = 0; level < LEVELS.length; 
       const P = nav.path;
       for (let i = 1; i < P.length; i++) {
         const hop = Math.abs(P[i].x - P[i - 1].x) + Math.abs(P[i].z - P[i - 1].z), rise = P[i].y - P[i - 1].y;
-        const out = P[i - 1].swim && rise <= SWIM + CLIMB + 1e-4;   // a swimmer climbing out onto a ledge
+        const out = P[i - 1].swim && rise <= SWIM + CLIMB + 1e-4;   // a swimmer (or somebody in balls) climbing out onto a ledge
         if (hop > 2 * CELL + 1e-6 || (!out && ((rise > STEP_UP + .01 && !P[i].climb) || (hop > CELL + 1e-6 && rise >= 0 && !P[i].climb)))) { bad++; console.log(`seed ${seed} L${level} zone ${zd.key}: impossible step in route`, P[i - 1], P[i]); break; }
       }
     }

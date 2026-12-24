@@ -385,13 +385,13 @@ console.log('OK: the camcorder\'s auto level, its mic, the tape transport and a 
 // anything drawn there, the picture never jumps, nobody waits long for their feet, and it ends
 // with the camcorder in their hands exactly as on any other tape.
 {
-  const { World, PLAYED, B, CELL } = await import('../src/worldgen.js');
+  const { World, ORDER, B, CELL } = await import('../src/worldgen.js');
   const { Cells } = await import('./lib/cells.mjs');
   const { buildChunk } = await import('../src/chunkgen.js');
   const { INSTANCE_FLOATS } = await import('../src/details.js');
   const { KINDS, partsNear } = await import('../src/opening.js');
   const seen = {};
-  for (let level = 0; level < PLAYED; level++) for (const seed of [3, 1234]) {
+  for (const level of ORDER) for (const seed of [3, 1234]) {
     const world = new World(level, seed), s = world.findStart(), cells = new Cells(world), near = { ...s, r: 1.2 }, parts = [];
     cells.follow(s.y);
     const block = buildChunk(world, Math.floor(s.x/(B*CELL)), Math.floor(s.z/(B*CELL)));

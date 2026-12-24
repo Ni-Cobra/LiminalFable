@@ -26,7 +26,7 @@ export class GameAudio {
   constructor() {
     this.ctx = null; this.level = -1; this.pending = null;
     this.amb = null; this.t = 0;
-    this.nextEvent = 8; this.nextDrip = 2; this.nextTune = 45; this.clack = 0; this.nextHome = 1; this.throb = 0;
+    this.nextEvent = 8; this.nextDrip = 2; this.nextTune = 45; this.clack = 0; this.nextHome = 1; this.nextBox = 0; this.throb = 0;
     this.tuneFront = Math.random() * 2 - 1;   // the far-off tune is always somewhere off that way
     this.flickWas = 1; this.ended = false; this.dead = false;
     this.panT = 0; this.fear = 0; this.hiss = null;
@@ -93,7 +93,7 @@ export class GameAudio {
     const dull = ctx.createBiquadFilter(); dull.type = 'lowpass'; dull.frequency.value = 1300; dull.Q.value = 0.5;
     const boom = ctx.createBiquadFilter(); boom.type = 'lowshelf'; boom.frequency.value = 250; boom.gain.value = 4;
     this.lungs.connect(lhp).connect(dull).connect(boom).connect(this.master);
-    this.ir = [this.makeIR(1.1, 2.6, 0.35), this.makeIR(4.2, 1.8, 0.9), this.makeIR(3.2, 2.0, 0.7), this.makeIR(3.0, 2.2, 0.55), this.makeIR(2.4, 2.6, 0.45)];
+    this.ir = [this.makeIR(1.1, 2.6, 0.35), this.makeIR(4.2, 1.8, 0.9), this.makeIR(3.2, 2.0, 0.7), this.makeIR(3.0, 2.2, 0.55), this.makeIR(2.4, 2.6, 0.45), this.makeIR(2.2, 2.3, 0.5)];
     // always-there layers
     // Close, dry sounds. They go through the recording chain, never
     // through the room reverb. The transport runs even at a standstill.
@@ -106,6 +106,9 @@ export class GameAudio {
     this.gripT = 0;
     this.wind = this.loop(this.white, 'bandpass', 500, 0.7, 0, this.master);
     this.rumble = this.loop(this.brown, 'lowpass', 320, 0.5, 0, this.master);
+    this.scrape = this.loop(this.white, 'bandpass', 400, 0.8, 0, this.master);
+    this.barrel = this.loop(this.brown, 'bandpass', 150, 2.2, 0, this.master);
+    this.rattle = this.loop(this.white, 'bandpass', 1150, 1.6, 0, this.master);
     this.master.gain.setTargetAtTime(0.9, ctx.currentTime, 0.8);
     if (this.pending !== null) this.setLevel(this.pending);
   }
@@ -163,7 +166,7 @@ export class GameAudio {
     A.cue = ctx.createGain(); A.cue.gain.value = 0;
     A.cueMic = new Mic(ctx);
     A.cue.connect(A.cueMic.input); A.cueMic.output.connect(out);
-    const cueSend = ctx.createGain(); cueSend.gain.value = [0.5, 1.1, 0.9, 0.7, 0.7][level]; A.cueMic.output.connect(cueSend); cueSend.connect(rs);
+    const cueSend = ctx.createGain(); cueSend.gain.value = [0.5, 1.1, 0.9, 0.7, 0.7, 0.9][level]; A.cueMic.output.connect(cueSend); cueSend.connect(rs);
     // failing tube buzz
     A.buzz = ctx.createGain(); A.buzz.gain.value = 0;
     const bz = ctx.createBiquadFilter(); bz.type = 'bandpass'; bz.frequency.value = 2100; bz.Q.value = 2.5;
@@ -262,6 +265,27 @@ export class GameAudio {
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 950; lp.connect(A.hum);
       keep(this.osc('sawtooth', 100, 0.014, lp)); keep(this.osc('sine', 200.4, 0.008, A.hum)); keep(this.osc('sine', 50, 0.02, A.hum));
       this.home(A, keep);
+    } else if (level === 5) {
+      // the blowers that keep things inflated, in some other hall, and one of them with a bad bearing; the
+      // air of a big soft room, which takes the edge off everything
+      const hall = ctx.createGain(); hall.gain.value = 1; hall.connect(out); hall.connect(rs);
+      keep(this.loop(this.brown, 'lowpass', 240, 0.4, 0.2, hall));
+      const blow = keep(this.loop(this.white, 'bandpass', 410, 0.6, 0.0052, hall));
+      keep(this.osc('sine', 0.083, 60, blow.filter.frequency));
+      const motor = ctx.createBiquadFilter(); motor.type = 'lowpass'; motor.frequency.value = 330; motor.connect(hall);
+      keep(this.osc('triangle', 73.4, 0.012, motor)); keep(this.osc('triangle', 74.1, 0.009, motor));
+      const whine = keep(this.osc('sine', 587, 0.0009, hall)); keep(this.osc('sine', 0.21, 5, whine.src.frequency));
+      A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
+      keep(this.osc('sine', 100, 0.017, A.hum)); keep(this.osc('sine', 200.3, 0.005, A.hum));
+      // the way out: a musical box, going round somewhere down in a tube of plastic, and the breath of the tube
+      const pipe = ctx.createBiquadFilter(); pipe.type = 'peaking'; pipe.frequency.value = 920; pipe.Q.value = 2.2; pipe.gain.value = 9;
+      const mouth = ctx.createBiquadFilter(); mouth.type = 'lowpass'; mouth.frequency.value = 3400; pipe.connect(mouth); mouth.connect(A.cue);
+      const slap = ctx.createDelay(.2), again = ctx.createGain(); slap.delayTime.value = .064; again.gain.value = .46; mouth.connect(slap); slap.connect(again); again.connect(slap); again.connect(A.cue);
+      A.box = ctx.createGain(); A.box.gain.value = 1; A.box.connect(pipe);
+      const draught = keep(this.loop(this.white, 'bandpass', 178, 9, 0.5, A.cue));
+      keep(this.osc('sine', 0.11, 22, draught.filter.frequency));
+      keep(this.osc('sine', 89, 0.05, A.cue)); keep(this.osc('sine', 133.7, 0.022, A.cue));
+      this.nextBox = 0;
     } else {
       // night air, indoors
       keep(this.loop(this.brown, 'lowpass', 110, 0.5, 0.3, out));
@@ -334,7 +358,7 @@ export class GameAudio {
   // Do not leave a rub or a breath hanging when simulation stops.
   quietHands() {
     if (!this.ctx) return;
-    for (const h of [this.rub, this.sleeve, this.breathing]) h.gain.gain.setTargetAtTime(0, this.ctx.currentTime, .05);
+    for (const h of [this.rub, this.sleeve, this.breathing, this.scrape, this.barrel, this.rattle]) h.gain.gain.setTargetAtTime(0, this.ctx.currentTime, .05);
     this.gripT = 0;
   }
   handling(dt, rig, player) {
@@ -561,6 +585,65 @@ export class GameAudio {
     this.burst({ type: 'bandpass', f: 1700, f2: 1300 - 400 * k, q: 1.2, a: 0.04, d: 0.22 + 0.3 * k, peak: 0.018 + 0.045 * k, send: 0.1, delay: 0.12 });
     if (k > 0.4) this.burst({ type: 'bandpass', f: 700, f2: 950, q: 1, a: 0.06, d: 0.4, peak: 0.025 * k, send: 0.1, delay: 0.55 + 0.2 * k });
   }
+  // ------------------------------------------------------------------ balls and slides (pit.js, slide.js, toys.js)
+  // one hollow ball against something
+  tock(v, delay = 0, pan = Math.random() * 1.2 - .6) {
+    const f = 560 + Math.random() * 620;
+    this.tone({ type: 'triangle', f, f2: f * .82, a: .001, d: .035 + Math.random() * .03, peak: .02 * v, pan, send: .5, lp: 2600, delay });
+    this.burst({ type: 'bandpass', f: 1700 + Math.random() * 1500, q: 1.6, a: .001, d: .014, peak: .022 * v, pan, send: .35, delay });
+  }
+  squeak(v) {   // rubber along rubber
+    const f = 420 + Math.random() * 260;
+    this.tone({ type: 'sawtooth', f, f2: f * (1.2 + .5 * Math.random()), a: .03, d: .09, peak: .006 * v, send: .3, lp: 1900 });
+    this.tone({ f: 128, f2: 96, a: .004, d: .16, peak: .05 * v, send: .35 });
+  }
+  // into them (v: how fast): the weight of a body among a few hundred of them, and then they go on and on
+  ballsIn(v) {
+    const k = Math.min(1, v / 11);
+    this.burst({ brown: true, f: 420, f2: 130, a: .01, d: .4, peak: .5 * k + .08, send: .4 });
+    this.burst({ type: 'bandpass', f: 1500, f2: 760, q: .7, a: .012, d: .42 + .5 * k, peak: .16 * k + .05, send: .5 });
+    for (let i = 0, n = 16 + Math.round(46 * k); i < n; i++) this.tock((.4 + .9 * Math.random()) * (.5 + .6 * k), .02 + (.5 + 1.5 * k) * Math.random() ** 1.7);
+  }
+  bottom(v) {   // the floor of the pit, through a metre of them
+    this.burst({ brown: true, f: 210, f2: 80, a: .01, d: .26, peak: Math.min(.3, .06 * v), send: .3 });
+  }
+  heave(v, left) {
+    this.burst({ type: 'bandpass', f: 1050, f2: 1450, q: 1, a: .07, d: .24, peak: .06 * v, pan: left ? -.2 : .2, send: .25 });
+    for (let i = 0; i < 9; i++) this.tock(.3 + .4 * Math.random(), .4 * Math.random());
+    this.breath(true);
+  }
+  ballsOut() {
+    this.burst({ type: 'bandpass', f: 700, f2: 1200, q: .8, a: .14, d: .5, peak: .05, send: .3 });
+    this.burst({ brown: true, f: 240, f2: 110, a: .03, d: .3, peak: .14, delay: .35, send: .3 });
+    for (let i = 0; i < 12; i++) this.tock(.3 + .4 * Math.random(), .1 + .9 * Math.random());
+  }
+  slideIn(tube) {
+    this.burst({ brown: true, f: 330, f2: 120, a: .008, d: .2, peak: .26, send: tube ? .9 : .4 });
+    this.tone({ f: 118, f2: 84, a: .004, d: .26, peak: .12, send: tube ? 1 : .4 });
+  }
+  seam(v) {   // over a joint in it
+    const k = Math.min(1, v / 7);
+    this.tone({ f: 132 + Math.random() * 14, f2: 92, a: .002, d: .1, peak: .11 * k, send: .7 });
+    this.burst({ type: 'bandpass', f: 520, q: 1.3, a: .002, d: .045, peak: .08 * k, send: .6 });
+  }
+  slideOut(v) { this.burst({ type: 'bandpass', f: 900, f2: 380, q: .7, a: .01, d: .25, peak: .03 * Math.min(2, v / 3), send: .5 }); }
+  // A few bars wound out of a musical box that wants winding: it slows, and stops in the middle, and goes on.
+  // Returns how long it lasts.
+  musicBox(dest) {
+    const sc = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66], n = 9 + Math.floor(Math.random() * 9);
+    let t = .1, i = 2 + Math.floor(Math.random() * 3), gap = .26 + Math.random() * .05;
+    for (let k = 0; k < n; k++) {
+      i = Math.max(0, Math.min(sc.length - 1, i + Math.floor(Math.random() * 5) - 2));
+      const f = sc[i] * .994;
+      this.tone({ dest, f, a: .002, d: 1.5, peak: .11, delay: t });
+      this.tone({ dest, f: f * 2.98, a: .001, d: .34, peak: .035, delay: t });
+      this.tone({ dest, f: f * 5.42, a: .001, d: .1, peak: .016, delay: t });
+      if (k % 4 === 0) this.tone({ dest, f: f / 2, a: .003, d: 1.8, peak: .06, delay: t });
+      gap *= 1.03;
+      t += gap * [1, 1, 1, 2][Math.floor(Math.random() * 4)];
+    }
+    return t;
+  }
   // ------------------------------------------------------------------ under water: your own body
   // the water closing over your head (v: how fast you went in)
   dive(v) {
@@ -654,6 +737,26 @@ export class GameAudio {
         const p = far();
         for (const f of [233, 294, 349.5]) this.tone({ type: 'sawtooth', f, a: 0.03, d: 1.9, peak: 0.011, pan: p, dry: 0.1, send: 1.5, lp: 620 });
       }
+    } else if (this.level === 5) {
+      const p = far();
+      if (r < 0.24) {         // balls, a great many, let go of all at once somewhere
+        for (let i = 0; i < 46; i++) { const t = 2.6 * Math.random() ** 1.6, f = 520 + Math.random() * 500; this.tone({ type: 'triangle', f, f2: f * .8, a: .002, d: .05, peak: .006 * (1 - t / 3.4), pan: p, dry: .1, send: 1.4, lp: 1900, delay: t }); }
+        this.burst({ type: 'bandpass', f: 900, f2: 600, q: .7, a: .2, d: 2.2, peak: .012, pan: p, dry: .1, send: 1.4 });
+      } else if (r < 0.42) {  // somebody coming down a slide, and nobody getting up at the end of it
+        this.burst({ brown: true, type: 'bandpass', f: 180, f2: 320, q: 1.4, a: 1.5, d: .5, peak: .12, pan: p, dry: .12, send: 1.4 });
+        for (let i = 0; i < 5; i++) this.tone({ f: 120, f2: 90, a: .003, d: .1, peak: .035, pan: p, dry: .1, send: 1.4, delay: .3 + i * .28 - i * i * .02 });
+        this.tone({ f: 66, f2: 40, a: .006, d: .6, peak: .11, pan: p, dry: .15, send: 1.3, delay: 1.75 });
+      } else if (r < 0.58) {  // a balloon going
+        this.burst({ f: 2600, a: .001, d: .05, peak: .1, pan: p, dry: .1, send: 1.8 });
+        this.tone({ f: 190, f2: 70, a: .001, d: .09, peak: .08, pan: p, dry: .1, send: 1.6 });
+      } else if (r < 0.76) {  // a ride that takes a coin, running down: half a bar, flat
+        [392, 493.9, 587.3, 493.9, 392, 440].slice(0, 3 + Math.floor(Math.random() * 4)).forEach((f, i) => this.tone({ type: 'square', f: f * (1 - .012 * i * i), a: .02, d: .3, peak: .0035, pan: p, dry: .08, send: 1.7, lp: 1100, delay: i * (.24 + .03 * i), wow: 20 }));
+      } else if (r < 0.9) {   // something soft falling over
+        this.burst({ brown: true, f: 170, f2: 80, a: .02, d: .5, peak: .24, pan: p, dry: .2, send: 1.1 });
+        this.burst({ type: 'bandpass', f: 520, q: .7, a: .04, d: .4, peak: .012, pan: p, dry: .1, send: 1.2, delay: .05 });
+      } else {                // a spring, rocking, not for long
+        for (let i = 0; i < 7; i++) { const f = i & 1 ? 610 : 545; this.tone({ type: 'triangle', f, f2: f * 1.1, a: .06, d: .16, peak: .006 * (1 - i / 9), pan: p, dry: .08, send: 1.6, lp: 1800, delay: i * .47 }); }
+      }
     } else if (this.level === 4) {
       if (r < 0.3) {          // a car, a few streets over, that never comes round the corner
         const p = far();
@@ -716,7 +819,7 @@ export class GameAudio {
     // points where the lens does); close to it, it is all round you
     const lv = this.level;
     const cv = Math.max(0, 1 - s.exitDist / (lv === 0 ? 75 : 60));
-    const cg = cv * cv * [1.7, 0.55, 0.6, 0.75, 0.75][lv];   // (the pit's is loud, but only in its throbs)
+    const cg = cv * cv * [1.7, 0.55, 0.6, 0.75, 0.75, 1.0][lv];   // (the pit's is loud, but only in its throbs)
     const near = Math.min(1, s.exitDist / 4);
     set(A.cue.gain, cg, 0.4);
     A.cueMic.aim(s.exitFront, near, now, 0.12);
@@ -726,7 +829,15 @@ export class GameAudio {
     if (s.flickNear > 0.05 && (s.flick > 0.5) !== (this.flickWas > 0.5)) this.tick(s.flickNear);
     this.flickWas = s.flick;
     // under water everything is muffled (a little, with your ears at the surface as you swim)
-    set(this.muffle.frequency, s.under ? 380 : s.swim ? 7000 : 20000, s.under ? 0.08 : 0.015);
+    // (and under balls, by degrees)
+    set(this.muffle.frequency, s.under ? 380 : s.swim ? 7000 : s.buried ? 700 + 19300 * (1 - s.buried) ** 3 : 20000, s.under || s.buried ? 0.08 : 0.015);
+    // the seat of your trousers on plastic: a roar in a tube, a hiss in the open; balls shoved aside as you wade
+    const ride = Math.min(1, (s.slide || 0) / 7);
+    set(this.scrape.gain.gain, ride * ride * (s.tube ? .3 : .16) + (s.brake ? .05 : 0), .06);
+    set(this.scrape.filter.frequency, (s.tube ? 230 : 640) + 520 * ride + (s.brake ? 500 : 0), .08);
+    set(this.barrel.gain.gain, s.tube ? .34 * ride : 0, .08);
+    set(this.barrel.filter.frequency, 120 + 90 * ride, .1);
+    set(this.rattle.gain.gain, Math.min(.05, .05 * (s.wade || 0)), .09);
     set(this.rumble.gain.gain, s.under ? 0.5 : 0, 0.15);
     const fs = Math.max(0, s.fall - 5) / 25;
     set(this.wind.gain.gain, Math.min(1, fs * fs) * 0.5, 0.2);
@@ -735,10 +846,11 @@ export class GameAudio {
       : lv === 1 ? Math.min(1.1, 0.55 + 0.07 * Math.max(0, s.roomH - 3))
       : lv === 2 ? Math.min(1.0, 0.38 + 0.06 * Math.max(0, s.roomH - 3))
       : lv === 3 ? Math.min(1.0, 0.3 + 0.065 * Math.max(0, s.roomH - 2.6))
+      : lv === 5 ? Math.min(0.95, 0.2 + 0.075 * Math.max(0, s.roomH - 2))
       : s.roomH < 5 ? 0.34 : 0.2;   // the estate: rooms ring a little, the street hardly at all
     set(this.wet.gain, wet, 1.0);
     this.nextEvent -= dt;
-    if (this.nextEvent <= 0) { this.event(); this.nextEvent = [9, 7, 10, 8, 9][lv] + Math.random() * [24, 16, 22, 18, 20][lv]; }
+    if (this.nextEvent <= 0) { this.event(); this.nextEvent = [9, 7, 10, 8, 9, 8][lv] + Math.random() * [24, 16, 22, 18, 20, 20][lv]; }
     if (lv === 1) { this.nextDrip -= dt; if (this.nextDrip <= 0) { this.drip(); this.nextDrip = 0.6 + Math.random() * 4.5; } }
     if (lv === 0) { this.nextTune -= dt; if (this.nextTune <= 0) { this.tune(); this.nextTune = 75 + Math.random() * 90; } }
     if (A.pulse) {   // the pit throbs: a quick swell, a slower fall, nearly nothing, about every 1.2 s
@@ -761,7 +873,8 @@ export class GameAudio {
         }
       }
     }
-    if (lv >= 3) { this.nextHome -= dt; if (this.nextHome <= 0) this.nextHome = this.tune(A.cue) + 1.5 + Math.random() * 3; }
+    if (A.box) { this.nextBox -= dt; if (this.nextBox <= 0) this.nextBox = this.musicBox(A.box) + .5; }
+    if (lv === 3 || lv === 4) { this.nextHome -= dt; if (this.nextHome <= 0) this.nextHome = this.tune(A.cue) + 1.5 + Math.random() * 3; }
     if (A.music) {   // clear only out in the hallways; in a shop it comes through the wall; it stops for a chase
       const m = s.music || 0, calm = Math.max(0, 1 - this.fear * 1.6);
       set(A.music.out.gain, (0.035 + 0.2 * Math.pow(m, 1.3)) * calm, 0.9);

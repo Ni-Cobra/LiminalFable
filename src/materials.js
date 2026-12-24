@@ -35,6 +35,12 @@ export const LOOK = [
     waterTint: [0.2, 0.5, 0.6], exposure: 1.1, noise: 0.043, tint: [0.97, 0.99, 1.05], bloom: 0.61,
     sky: [0.2, 0.24, 0.44], horizon: [0.03, 0.04, 0.085],
   },
+  { // the playground
+    fogCol: [0.66, 0.63, 0.6], fogDen: 0.0112, clear: [0.06, 0.057, 0.056],
+    flickCol: [1.0, 0.96, 0.88], baseboard: 0, baseCol: [0, 0, 0],
+    waterTint: [0.3, 0.75, 0.78], exposure: 1.0, noise: 0.031, tint: [1.02, 1.0, 0.97], bloom: 0.52,
+    sky: [0, 0, 0], horizon: [0, 0, 0],
+  },
 ];
 
 // Distance: whatever the level's own fog leaves, the world melts into the background colour
@@ -42,7 +48,7 @@ export const LOOK = [
 // world reaches at least 120 m along an axis; past FAR[1] nothing is drawn but that colour, and its
 // edge (blocks still arriving, the void beyond) is never seen.
 export const FAR = [66, 110];
-const FARFOG = /* glsl */ `
+export const FARFOG = /* glsl */ `
 uniform vec3 uFarCol; uniform vec2 uFar;
 float farFog(float dist){ return smoothstep(uFar.x, uFar.y, dist); }
 `;
@@ -51,7 +57,7 @@ const farUniforms = () => ({ uFarCol: { value: new THREE.Vector3() }, uFar: { va
 // The darkness the thing carries: a soft-edged ball around its body, and a smaller one where
 // each foot holds on. 1 = untouched, down to almost nothing.
 export const NFEET = 12;
-const DARK = /* glsl */ `
+export const DARK = /* glsl */ `
 float dark(vec3 p, bool feet){
   float k = (1.0 - smoothstep(uDarkR * 0.25, uDarkR, length(p - uDark.xyz))) * 0.95;
   if (feet) for (int i = 0; i < ${NFEET}; i++) k = max(k, (1.0 - smoothstep(0.2, 1.7, length(p - uFeet[i]))) * 0.85);
@@ -84,7 +90,7 @@ const glowUniforms = () => ({
 // a pool of light in the middle of the frame, and barely a glimmer round it. It sits so close to the lens that what it
 // lights hides its own shadows. xyz: where it is, w: how bright; the way it points. The world adds
 // it to the baked light; the darkness the thing carries swallows it like any other.
-const LAMP = /* glsl */ `
+export const LAMPLIGHT = /* glsl */ `
 uniform vec4 uLamp; uniform vec3 uLampDir;
 vec3 lamp(vec3 p, vec3 n){
   if (uLamp.w <= 0.) return vec3(0.);
@@ -146,7 +152,7 @@ vec4 waves(vec2 pos, float level) {
 }
 `;
 
-const COMMON = /* glsl */ `
+export const COMMON = /* glsl */ `
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
   return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
@@ -198,7 +204,7 @@ export function makeWorldMaterial() {
       ${DARK}
       ${FARFOG}
       ${GLOW}
-      ${LAMP}
+      ${LAMPLIGHT}
       ${MIRROR}
       ${WAVES}
       void main(){
@@ -220,6 +226,8 @@ export function makeWorldMaterial() {
         }
         vec2 tuv = sampleUV * uScale[li];
         if (li == 8) tuv = vec2(vInfo.z, vInfo.y / 2.1);
+        // (the playground's painted walls: what is on them begins at their foot, and the last of it goes on up)
+        if (uLevel == 5 && axis > .5 && !face && (li == 11 || li == 13)) tuv.y = clamp(vInfo.y < 90. ? vInfo.y * uScale[li].y : .97, .004, .97);
         vec3 alb = texture(uTex, vec3(tuv, layer)).rgb;
         vec4 micro = texture(uSurface, vec3(tuv, layer));
         vec3 V = normalize(vV);
@@ -378,7 +386,7 @@ export function makeWaterMaterial() {
       ${DARK}
       ${FARFOG}
       ${GLOW}
-      ${LAMP}
+      ${LAMPLIGHT}
       ${MIRROR}
       ${WAVES}
       float hgt(vec2 p){ float t = uTime;
@@ -518,7 +526,7 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
       ${COMMON}
       ${DARK}
       ${FARFOG}
-      ${LAMP}
+      ${LAMPLIGHT}
       void main(){
         vec3 V = cameraPosition - vW;
         float dist = length(V);

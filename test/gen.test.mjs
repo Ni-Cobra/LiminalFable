@@ -61,14 +61,14 @@ function analyze(world, zd) {
   // bottom up (src/genlib.js `stances`: on the highest thing under it, floor or deep water, every
   // side-by-side pair of cells no more than a step apart, with headroom)
   const NN = N * STOREYS, count = new Uint8Array(N), S = newStances();
-  const valid = new Uint8Array(NN), stand = new Float32Array(NN), head = new Float32Array(NN), swim = new Uint8Array(NN), at = new Uint16Array(NN);
+  const valid = new Uint8Array(NN), stand = new Float32Array(NN), head = new Float32Array(NN), swim = new Uint8Array(NN), leave = new Float32Array(NN), at = new Uint16Array(NN);
   for (let z = 0; z < D - 1; z++) for (let x = 0; x < W - 1; x++) {
     const i = x + z * W, n = stances(S, cells, x, z);
     count[i] = n;
     for (let k = 0; k < n; k++) {
       if (S.stand[k] < zd.base - PIT_DEPTH + 5) continue;       // inside the exit pit: not a place
       const a = i * STOREYS + k;
-      valid[a] = 1; stand[a] = S.stand[k]; head[a] = S.head[k]; swim[a] = S.swim[k]; at[a] = S.at[k];
+      valid[a] = 1; stand[a] = S.stand[k]; head[a] = S.head[k]; swim[a] = S.swim[k]; leave[a] = S.out[k]; at[a] = S.at[k];
     }
   }
   // can a body on a get to b, `dist` cells away towards `side`? (generous: anything someone might
@@ -83,8 +83,8 @@ function analyze(world, zd) {
     if (generous && dist === 1 && stand[b] > stand[a] + UP && head[a] >= stand[b] + EYE) for (const s of side < 2 ? [2, 3] : [0, 1]) if (held(a, s) && held(b, s)) return true;
     if (!sameSpaces(at[a], at[b], dx, dz)) return false;             // cannot change storey inside a cell
     // (a jump, onto something next to them or a cell further on)
-    if (generous && !swim[a] && side >= 0 && stand[b] <= stand[a] + LEAP && head[a] >= stand[b] + EYE) return true;
-    const out = swim[a] && stand[b] <= stand[a] + SWIM + CLIMB;      // climbing out of the water onto a ledge
+    if (generous && !swim[a] && side >= 0 && stand[b] <= stand[a] + LEAP && head[a] >= stand[b] + EYE && head[b] > stand[a]) return true;
+    const out = swim[a] && stand[b] <= leave[a];                     // climbing out of the water, or the balls, onto a ledge
     if (dist === 1) return generous ? out || stand[b] <= stand[a] + UP : (out || stand[b] <= stand[a] + UP) && head[b] >= stand[a] + EYE - 1e-3;
     if (generous) return (out || stand[b] <= stand[a] + UP) && (!reg.decks || head[b] > stand[a]);   // never through a deck
     return out || (stand[b] < stand[a] && head[b] >= stand[a] + EYE);
@@ -131,14 +131,28 @@ function analyze(world, zd) {
   A.forEach((a, k) => { if (a < 0) errs.push(`anchor ${k} (side ${anchors[k].p.side}) invalid`); });
   AU.forEach((a, k) => { if (!valid[a] || stand[a] < zd.base + 2) errs.push(`upper anchor ${k} (side ${upper[k].p.side}) invalid`); });
   if (!A.length) errs.push('no portal on the ground');
+  // Slides: no way through (they only go down), but where they begin must be a place that can be reached, and
+  // wherever they throw a body is one it may be in
+  const ridden = () => {
+    const ends = [], mouths = [];
+    const nodes = (x, z, y, up) => { const gx = Math.floor(x * 2) - d.gx0 + M, gz = Math.floor(z * 2) - d.gz0 + M, out = []; for (let v = -2; v <= 1; v++) for (let u = -2; u <= 1; u++) { const p = gx + u + (gz + v) * W; for (let k = 0; k < count[p]; k++) { const a = p * STOREYS + k; if (valid[a] && stand[a] < y + up && (up > 1 || stand[a] > y - 0.4)) out.push(a); } } return out; };
+    for (const s of d.slides || []) {
+      const P = s.pts, n = P.length, dx = P[n - 3] - P[n - 6], dz = P[n - 1] - P[n - 4], l = Math.hypot(dx, dz) || 1;
+      const ex = (P[3] - P[0]) / Math.hypot(P[3] - P[0], P[5] - P[2]), ez = (P[5] - P[2]) / Math.hypot(P[3] - P[0], P[5] - P[2]);
+      mouths.push(nodes(P[0] - ex * 0.5, P[2] - ez * 0.5, P[1], 0.4));
+      if (!zd.isExit) for (const q of [0.5, 1.5, 2.5]) ends.push(...nodes(P[n - 3] + dx / l * q, P[n - 1] + dz / l * q, P[n - 2], 1.01).filter((a) => swim[a] === 2));
+    }
+    return { ends, mouths };
+  };
   if (errs.length) return { errs, reg, W, D, M };
-  const R = bfs([A[0]], moves, false, false), Bk = bfs([A[0]], moves, false, true), G = bfs(A.concat(AU), gmoves, true, false), Out = bfs([A[0]], moves, true, true);
+  const R = bfs([A[0]], moves, false, false), Bk = bfs([A[0]], moves, false, true), rides = ridden(), G = bfs(A.concat(AU, rides.ends), gmoves, true, false), Out = bfs([A[0]], moves, true, true);
   A.forEach((a, k) => { if (!R[a] || !Bk[a]) errs.push(`portal ${k} (side ${anchors[k].p.side}, ${anchors[k].p.kind}) not connected fwd=${R[a]} back=${Bk[a]}`); });
   AU.forEach((a, k) => {
     const p = upper[k].p, face = p.side === 0 || p.side === 2 ? 1 : 0;   // which face of the line this zone is on
     if (!Bk[a]) errs.push(`upper portal ${k} (side ${p.side}, ${p.kind}) has no way down`);
     if ((p.from === undefined || p.from < 0 || p.from === face) && !R[a]) errs.push(`upper portal ${k} (side ${p.side}, ${p.kind}) cannot be reached from below`);
   });
+  rides.mouths.forEach((m, k) => { if (!m.some((a) => R[a])) errs.push(`the mouth of slide ${k} cannot be reached`); });
   let traps = 0, first = null;
   const trap = new Uint8Array(N);
   // (where there are platforms all over the place someone will jump from one to another: there

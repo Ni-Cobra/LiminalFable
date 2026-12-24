@@ -17,9 +17,14 @@
 // above you and waits there, low over the surface, following you wherever you swim, and it does
 // not tire, lose you or give up while it waits (the one exception to the rules above). Come up
 // within its reach and it has you. Stay down and it keeps waiting.
+//
+// Balls (the playground) are different: they hide you, but they do not keep it off. It does not go
+// into them either, but its legs do. If you are under them and keep still it does not know where
+// you are: it comes to where it last heard you, feels about over it for a while, and goes. Move,
+// and it hears them roll. And nothing can take hold of somebody going down a slide.
 import * as THREE from 'three';
 import { CELL } from './worldgen.js';
-import { wade, openTo } from './genlib.js';
+import { wade, openTo, ballPace } from './genlib.js';
 import { Nav, RV } from './nav.js';
 import { FAR } from './materials.js';
 import { raycast } from './solid.js';
@@ -53,6 +58,9 @@ export const TUNE = {
   safe: 0.2,              // it cannot reach a head whose eyes are this far (m) under the surface ...
   campY: 0.9,             // ... so it camps: hovers this high over the water above the diver, as fast as it chases, never tiring ...
   campHold: 0.6,          // ... and on for this long (s) after the head is up again, if it is out of reach
+  balls: [2.5, 20, 1.25], // someone wading in balls gets on slower than it does, so it comes slower too, as with someone on a wall: its full speed this far off (m, the second), down to this near (the first), where it makes so much (m/s)
+  hush: 0.7,              // under them and this long (s) without moving, you are hidden from it ...
+  sniff: [7, 5, 2.4],     // ... and it feels about where it last heard you for so long (s, random extra), this high over the balls (m), and then gives up
   legs: [[6.2, 7.0, 0.9], [5.0, 6.0, 0.82], [4.0, 4.8, 0.7]],    // three kinds of leg: length (m) and how far out it likes to reach
   aura: 8,                // the darkness it carries (radius, m; see materials.js)
 };
@@ -252,7 +260,7 @@ export class Monster {
   }
   remove() {
     this.state = 'none'; this.group.visible = false; this.path = null; this.direct = false; this.camp = false;
-    this.nav.state = 'idle'; this.dist = 1e9; this.los = false; this.vis = false; this.head = false; this.hidden = false; this.giveUp = false; this.speed = 0; this.vx = this.vz = 0;
+    this.nav.state = 'idle'; this.dist = 1e9; this.los = false; this.vis = false; this.head = false; this.hidden = false; this.giveUp = false; this.speed = 0; this.vx = this.vz = 0; this.blind = this.hid = false;
   }
 
   // ------------------------------------------------------------------ the cell field
@@ -275,7 +283,7 @@ export class Monster {
     const c = this.air.cell(Math.floor(x / CELL), Math.floor(z / CELL));
     if (!c) return false;
     const i = this.air.ci;
-    if (y >= c.F[i] && y <= c.C[i]) return !wet || y >= c.wat[i];
+    if (y >= c.F[i] && y <= c.C[i]) return !wet || (y >= c.wat[i] && !(c.bal && y < c.bal[i]));
     return openTo(c, i, y, y);
   }
   // is there water at (x, y, z)?
@@ -283,7 +291,7 @@ export class Monster {
     const c = this.air.cell(Math.floor(x / CELL), Math.floor(z / CELL));
     if (!c) return false;
     const i = this.air.ci;
-    return c.wat[i] > c.F[i] && y >= c.F[i] - 0.05 && y < c.wat[i] + 0.06;
+    return (c.wat[i] > c.F[i] && y >= c.F[i] - 0.05 && y < c.wat[i] + 0.06) || (!!c.bal && c.bal[i] > c.F[i] && y >= c.F[i] - 0.05 && y < c.bal[i] + 0.06);
   }
   // march from o along unit d until something solid (or water, if wet); fills this.hit with the
   // last open point and the face it stopped against
@@ -339,6 +347,7 @@ export class Monster {
   // is a point on the player's screen (margin: how far out to the edges, 1 = the frame) with
   // nothing in front of it?
   sees(cam, x, y, z, range, margin = 0.96) {
+    if (this.blind) return false;   // (their eyes are under balls)
     const v = this._v.set(x, y, z).applyMatrix4(cam.matrixWorldInverse);
     if (v.z > -0.2 || -v.z > range) return false;
     v.applyMatrix4(cam.projectionMatrix);
@@ -474,9 +483,10 @@ export class Monster {
       if (!this.enabled || env.quiet) return;
       this.cool -= dt;
       this.tryT -= dt;
-      if (this.cool <= 0 && this.tryT <= 0 && p.grounded && !p.climber.on && !env.noSpawn) { this.tryT = 0.7; this.trySpawn(env); }   // not beside the way out, nor while you hang on a wall
+      if (this.cool <= 0 && this.tryT <= 0 && p.grounded && !p.climber.on && !p.pit.under && !env.noSpawn) { this.tryT = 0.7; this.trySpawn(env); }   // not beside the way out, nor while you hang on a wall or lie under balls
       return;
     }
+    this.blind = p.pit.under;
     const range = Math.min(45, 1.1 / env.fogDen);
     if (this.state === 'pending') {
       const s = this.nav.step(2500);
@@ -542,11 +552,16 @@ export class Monster {
         this.lostT = 0; this.stuckT = 0;
       } else {
         this.chaseT += dt;
-        if (p.grounded) { this.tx = p.x; this.ty = p.y + 1.4; this.tz = p.z; }
+        // under balls and still: it does not know where they are any more
+        const hid = p.pit.still > TUNE.hush;
+        if (hid && !this.hid) { this.sniffT = TUNE.sniff[0] + Math.random() * TUNE.sniff[1]; this.sx = p.x; this.sz = p.z; }
+        this.hid = hid;
+        if (hid) { this.sniffT -= Math.hypot(this.tx - this.x, this.tz - this.z) < 6 ? dt : dt * 0.3; this.tx = this.sx + 1.3 * Math.cos(this.time * 0.8); this.tz = this.sz + 1.3 * Math.sin(this.time * 1.1); this.ty = p.pit.level + TUNE.sniff[2]; this.stuckT = 0; }
+        else if (p.grounded) { this.tx = p.x; this.ty = p.y + 1.4; this.tz = p.z; }
         this.lostT = this.los ? 0 : this.lostT + dt;
       }
       // close enough to come straight at you?
-      this.direct = dist < 16 && this.nav.flyLine(this.x, this.by, this.z, p.x, this.chestY(p), p.z);
+      this.direct = !this.hid && dist < 16 && this.nav.flyLine(this.x, this.by, this.z, p.x, this.chestY(p), p.z);
       if (!this.direct) this.route(dt, this.tx, this.ty, this.tz, 0.3);
       sp = TUNE.chaseSpeed;
       if (!this.camp) {
@@ -563,6 +578,7 @@ export class Monster {
         // it flies over water, but its feet wade (or swim) as yours do: water slows it as it slows
         // you (but not when there is someone under it: then it keeps up)
         if (c && c.wat[ci] > c.F[ci] && this.by < c.C[ci]) sp *= wade(c.wat[ci] - c.F[ci]);
+        if (c && c.bal && c.bal[ci] > c.F[ci] && this.by < c.C[ci]) sp *= Math.max(0.55, ballPace(c.bal[ci] - c.F[ci]));
         // in a low, narrow place it has to fold itself through, and it is slower there
         if (this.room < TUNE.cramped[0] && !this.nav.bandAt(this.x, this.by, this.z, TUNE.cramped[1])) sp *= TUNE.cramped[2];
       }
@@ -576,9 +592,14 @@ export class Monster {
         const k = clamp((Math.hypot(dist, this.by - (p.y + 1.3)) - TUNE.wall[0]) / (TUNE.wall[1] - TUNE.wall[0]), 0, 1);
         sp = Math.min(sp, TUNE.wall[2] + (sp - TUNE.wall[2]) * k);
       }
-      this.giveUp = !this.camp && (this.stuckT > 4 || (!this.closing && (away > this.loseAt || (this.lostT > TUNE.loseSight[0] && away > TUNE.loseSight[1]) || (this.chaseT > TUNE.loseTime[0] && away > TUNE.loseTime[1]))));
+      if (p.pit.depth > 0.5 && !this.camp) {
+        const k = clamp((dist - TUNE.balls[0]) / (TUNE.balls[1] - TUNE.balls[0]), 0, 1);
+        sp = Math.min(sp, TUNE.balls[2] + (sp - TUNE.balls[2]) * k);
+      }
+      if (this.hid) sp = Math.min(sp, 2.2);   // (feeling its way)
+      this.giveUp = !this.camp && ((this.hid && this.sniffT <= 0) || this.stuckT > 4 || (!this.closing && (away > this.loseAt || (this.lostT > TUNE.loseSight[0] && away > TUNE.loseSight[1]) || (this.chaseT > TUNE.loseTime[0] && away > TUNE.loseTime[1]))));
       // in reach: close across, near your chest in height, nothing between, and your head out of the water
-      if (sub < TUNE.safe && dist < TUNE.catchDist && Math.abs(this.by - (p.y + 1.3)) < TUNE.catchHigh && this.clear(cam.position.x, cam.position.y, cam.position.z, this.x, this.by, this.z)) {
+      if (!this.hid && !p.slide.on && sub < TUNE.safe && dist < TUNE.catchDist && Math.abs(this.by - (p.y + 1.3)) < TUNE.catchHigh && this.clear(cam.position.x, cam.position.y, cam.position.z, this.x, this.by, this.z)) {
         this.state = 'catch'; this.events.push({ type: 'catch' });
       } else if (env.quiet) {
         return this.gone();
@@ -672,7 +693,7 @@ export class Monster {
     this.state = 'chase'; this.chaseT = fresh ? 0 : TUNE.rear; this.boost = fresh ? TUNE.boostTime + Math.max(0, this.dist - 25) / TUNE.boostSpeed : 0;   // seen from far off, a longer lunge
     this.loseAt = Math.max(TUNE.loseDist, this.dist + 5);
     this.closing = fresh && this.dist > TUNE.approach[0];   // seen from far off, it comes anyway: you have to outrun it
-    this.lostT = 0; this.stuckT = 0; this.planT = 0; this.path = null; this.direct = false; this.giveUp = false; this.hidden = false; this.climb = this.wallT = 0;
+    this.lostT = 0; this.stuckT = 0; this.planT = 0; this.path = null; this.direct = false; this.giveUp = false; this.hidden = false; this.climb = this.wallT = 0; this.hid = false; this.sniffT = 0;
     this.tx = this.x; this.ty = this.by; this.tz = this.z;
     this.events.push({ type: 'seen', x: this.x, z: this.z });
   }
@@ -695,10 +716,11 @@ export class Monster {
   // and low over it if you are under it
   chestY(p) {
     if (this.camp) return p.waterLevel + TUNE.campY;
+    if (this.hid) return p.pit.level + TUNE.sniff[2];
     const n = this.nav, y = p.y + 1.4;
     if (!n.bandAt(p.x, y, p.z)) return y;
     const h = n.hi - n.lo > HIGH || p.y > n.lo + 1 ? clamp(y, n.lo + 0.5, n.hi - 0.55) : hover(n.lo, n.hi);
-    return p.swimming ? Math.min(h, p.y + 2.3) : h;
+    return p.swimming || p.pit.depth > 0.5 ? Math.min(h, p.y + 2.3) : h;
   }
 
   // keep a route to (tx, ty, tz) fresh; the search is spread over frames

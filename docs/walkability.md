@@ -94,6 +94,23 @@ checks that (`C - wat >= 0.45` over all water deeper than `SWIM`), and player.js
 body under any ceiling rather than pushing it sideways. How deep water is does not matter to the
 model; only the surface does.
 
+**Balls** (`genlib.js` `SINK`, `ballPace`; `pit.js`; the playground). A body rests `SINK` (1 m) under the top of them, or on the floor if
+that is nearer, and goes at `ballPace` of its pace on land (30% at that depth). From anywhere in them it can crawl out onto any floor
+at most `CLIMB` above them, over an edge as high as that makes it. In the model a footprint with balls in it has `S.swim` 2 and `S.out`, the
+highest floor it may leave onto; nothing else is different. So a pit may have sheer sides and any depth, as long as
+
+- some edge of it is a floor no more than `CLIMB` over the balls, straight for two cells, with two cells to stand on beyond it, and
+- it has no cove narrower than three cells (`sea` rounds them off): a footprint half in it is wedged.
+
+A fall carries the body deeper: they pack under the feet (the force grows with depth^1.2, equal to its weight at `SINK`) and those thrown aside take
+its speed (`DRAG`). Feet end up 1.8 m down after half a metre, 2.2 after two, 2.5 after five, 3.1 after fifteen, and stay there: balls lock,
+they do not float you. None of this is a hard landing (`Player.land`: bent knees, lost pace): they slump, and if there is still speed left at the floor of the pit it is a thud. Space, or trying to walk, heaves you up at about half a metre a second. There is no time limit under them, and nothing over them
+but the open air, so nobody is ever trapped.
+
+**Slides** (`slide.js`) are not in the model as ways. The test sends nobody down them for a route, but where one ends has to be somewhere the
+body can walk away from, like anywhere it can fall (`node test/gen.test.mjs` checks both ends). Their tubes are not cells: `Slide.fend` pushes a walker out
+from under or beside one.
+
 On levels with storeys a node is a footprint *in one space of each of its cells*; you can only change
 storey where the two spaces are not both present in a shared cell (by stairs or up a wall, never through a deck).
 Things learned the hard way:

@@ -40,6 +40,14 @@ export const support = (f, w) => (w - SWIM > f ? w - SWIM : f);
 // your pace in water this deep, as a share of your pace on land
 export const wade = (depth) => Math.max(SWIM_SPEED, 1 - 0.5 * Math.min(1, depth / 1.1));
 
+// Balls (the playground: pit.js, arch-play.js). A cell may have them up to a height `bal`, lying on its
+// first floor. A body sinks into them until it is SINK deep and no further (a fall carries it down
+// deeper, and it works its way up again), so that is what it rests on, or the floor if that is higher.
+// It may crawl out of them, however deep they are, onto anything at most CLIMB above them.
+// ballPace: its pace in them, as a share of that on land
+export const SINK = 1.0;
+export const ballPace = (depth) => Math.max(0.3, 1 - 0.7 * Math.min(1, depth / SINK));
+
 // ------------------------------------------------------------------------------------------
 // The open spaces of a cell. A block (or a region, or a zone) has the first space of each of its
 // cells in F / C and, where a level has storeys, the ones above it in `decks`: a list of
@@ -87,9 +95,10 @@ export const holdOf = (c, i, k) => (k ? c.decks[k - 1].hold : c.hold)?.[i] || 0;
 // with room over it. S.at[n]: the space it is in in each of the cells, four bits a cell: a body
 // never changes storey inside a cell. `fly`: bands of air at least that tall instead, for something
 // that is carried through them. `steep`: on a slope too steep to stand on as well (for someone who climbs it; S.steep says which).
+// S.swim: 1 in deep water, 2 in balls, and S.out the highest floor it may climb out onto from there.
 export const newStances = () => ({
-  n: 0, stand: new Float32Array(STOREYS), head: new Float32Array(STOREYS), swim: new Uint8Array(STOREYS), steep: new Uint8Array(STOREYS), at: new Uint16Array(STOREYS),
-  f: new Float64Array(STOREYS * 4), c: new Float64Array(STOREYS * 4), w: new Uint8Array(4), m: new Uint8Array(4),
+  n: 0, stand: new Float32Array(STOREYS), head: new Float32Array(STOREYS), swim: new Uint8Array(STOREYS), out: new Float32Array(STOREYS), steep: new Uint8Array(STOREYS), at: new Uint16Array(STOREYS),
+  f: new Float64Array(STOREYS * 4), c: new Float64Array(STOREYS * 4), w: new Uint8Array(4), b: new Float64Array(4), m: new Uint8Array(4),
 });
 const PAIRS = [[0, 1], [2, 3], [0, 2], [1, 3]];
 const NEXT = [0, 0, 0, 0];
@@ -98,9 +107,9 @@ export function stances(S, cells, x, z, fly = 0, steep = false) {
   for (let k = 0; k < 4; k++) {
     const c = cells.cell(x + (k & 1), z + (k >> 1)), i = cells.ci;
     if (!c || c.F[i] > 5000) return 0;
-    const wet = c.wat[i];
-    S.f[k * STOREYS] = fly ? Math.max(c.F[i], wet) : support(c.F[i], wet); S.c[k * STOREYS] = c.C[i];
-    S.w[k] = S.f[k * STOREYS] > c.F[i] + 1e-3 ? 1 : 0;
+    const wet = c.wat[i], bal = c.bal && c.bal[i] > c.F[i] + 0.05 ? c.bal[i] : -1e9;
+    S.f[k * STOREYS] = fly ? Math.max(c.F[i], wet, bal) : Math.max(support(c.F[i], wet), bal - SINK); S.b[k] = bal; S.c[k * STOREYS] = c.C[i];
+    S.w[k] = wet > c.F[i] && S.f[k * STOREYS] > c.F[i] + 1e-3 ? 1 : 0;
     let m = 1;
     if (c.decks) for (const d of c.decks) { if (d.F[i] > 5000) break; S.f[k * STOREYS + m] = d.F[i]; S.c[k * STOREYS + m] = d.C[i]; m++; }
     S.m[k] = m;
@@ -118,19 +127,20 @@ export function stances(S, cells, x, z, fly = 0, steep = false) {
     }
     if (y > 5000) break;
     last = y;
-    let ok = true, hi = 1e9, swim = 0, at = 0, slope = 0;
+    let ok = true, hi = 1e9, swim = 0, out = -1e9, at = 0, slope = 0;
     for (let k = 0; k < 4 && ok; k++) {
       let m = NEXT[k] - 1;
       for (let q = m + 1; q < S.m[k] && S.f[k * STOREYS + q] <= y + 1e-3; q++) m = q;
       if (m < 0) { ok = false; break; }
       at |= m << (k * 4);
       if (S.c[k * STOREYS + m] < hi) hi = S.c[k * STOREYS + m];
-      if (!m && S.w[k] && S.f[k * STOREYS] > y - 1e-3) swim = 1;
+      if (!m && S.w[k] && S.f[k * STOREYS] > y - 1e-3) { swim = 1; out = y + SWIM + CLIMB; }
+      if (!m && S.b[k] > y) { swim = 2; out = Math.max(out, S.b[k] + CLIMB); }
     }
     if (!ok || hi - y < (fly || BODY)) continue;
     if (!fly) for (const [a, b] of PAIRS) if (Math.abs(S.f[a * STOREYS + ((at >> (a * 4)) & 15)] - S.f[b * STOREYS + ((at >> (b * 4)) & 15)]) > STEP_UP + 1e-3) { slope = 1; break; }
     if (slope && !steep) continue;
-    S.stand[S.n] = y; S.head[S.n] = hi; S.swim[S.n] = swim; S.steep[S.n] = slope; S.at[S.n] = at;
+    S.stand[S.n] = y; S.head[S.n] = hi; S.swim[S.n] = swim; S.out[S.n] = out; S.steep[S.n] = slope; S.at[S.n] = at;
     S.n++;
   }
   return S.n;
@@ -177,6 +187,9 @@ export class Ctx {
     this.wm = new Uint8Array(n).fill(zd.pal.wall);
     this.cm = new Uint8Array(n).fill(zd.pal.ceil);
     this.wat = new Float32Array(n).fill(NOWATER);
+    this.bal = this.cfg.balls ? new Float32Array(n).fill(NOWATER) : null;   // how high the balls in a cell come
+    this.slides = [];  // what there is to slide down: { pts, r, tube, colour, ... } (arch-play.js, slide.js)
+    this.toys = [];    // loose balls and balloons: x, y, z (metres), kind, colour each (toys.js)
     this.emi = new Float32Array(n);
     this.emc = new Uint8Array(n);
     this.dd = new Uint8Array(n);
@@ -205,7 +218,7 @@ export class Ctx {
   setSolid(x, z) {
     if (!this.inb(x, z)) return;
     const i = x + z * this.W;
-    this.F[i] = SOLID; this.C[i] = SOLID;
+    this.F[i] = SOLID; this.C[i] = SOLID; if (this.bal) this.bal[i] = NOWATER;
     this.bare(i);
   }
   // nothing above the first space of cell i, and no holds on its walls
@@ -220,6 +233,8 @@ export class Ctx {
     this.F[i] = f; this.C[i] = c;
     this.bare(i);
   }
+  // balls over a rectangle of cells, up to height y
+  pour(x0, z0, x1, z1, y) { for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) { const i = this.i(x, z); if (this.F[i] < y - 0.05) this.bal[i] = y; } }
   // the whole column at once: spaces [[floor, ceiling, { f, w, c } finishes], ...] from the bottom up
   // (none: solid)
   column(x, z, list) {

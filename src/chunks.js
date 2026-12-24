@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { instanceFactory } from './instances.js';
 import { CLOSE } from './materials.js';
+import { ballMaterials } from './balls.js';
 import { B, CELL, World } from './worldgen.js';
 import { FLOOR, FLOOR_LOW } from './genlib.js';
 import { S, SIDE } from './rock.js';
@@ -29,6 +30,7 @@ export class Chunks {
     this.scene = scene; this.worldMat = worldMat; this.waterMat = waterMat;
     this.map = new Map();
     this.instances = instanceFactory(worldMat.uniforms);
+    this.ballMat = ballMaterials(worldMat.uniforms);
     this.level = -1; this.seed = 0; this.run = 0;   // (run: counts the levels loaded. An answer to what an earlier one asked is no use)
     this.inflight = 0; this.horizon = 0;
     this.ci = 0; this._lc = null; this._lbi = NaN; this._lbj = NaN;
@@ -101,6 +103,7 @@ export class Chunks {
     if (c.eighths) for (const e of c.eighths) if (e) for (const m of e) { this.scene.remove(m); m.geometry.dispose(); }
     if (c.mesh) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); }
     if (c.water) { this.scene.remove(c.water); c.water.geometry.dispose(); }
+    if (c.pit) { this.scene.remove(c.pit); c.pit.geometry.dispose(); }
   }
   onMsg(m) {
     if (m.run !== this.run) return;
@@ -148,6 +151,18 @@ export class Chunks {
       c.water.matrixAutoUpdate = false; c.water.renderOrder = 2;
       this.scene.add(c.water);
     }
+    if (m.bindex.length) {
+      const b = new THREE.BufferGeometry();
+      b.setAttribute('position', attr(m.bpos, 3));
+      b.setAttribute('aLight', new THREE.BufferAttribute(m.blight, 4));   // (kept: the balls that move are lit by it too, ballpit.js)
+      b.setIndex(attr(m.bindex, 1));
+      b.boundingSphere = g.boundingSphere;
+      c.pit = new THREE.Mesh(b, this.ballMat(m.zone.mix));
+      c.pit.matrixAutoUpdate = false; c.pit.layers.enable(1);
+      this.scene.add(c.pit);
+      c.blight = m.blight; c.bcell = m.bcell;
+    }
+    c.bal = m.bal; c.slides = m.slides; c.toys = m.toys;   // balls (how high in each cell), slides that begin here, loose things
     this._lc = null; this._lbi = NaN;
     c.F = m.F; c.C = m.C; c.wat = m.wat; c.fm = m.fm; c.lights = m.lights; c.zone = m.zone;
     c.lit = m.lit; c.hold = m.hold;   // baked brightness per cell, and the walls with holds on them
@@ -199,6 +214,7 @@ export class Chunks {
   show(c, near, far, viewLimit) {
     c.mesh.visible = near <= viewLimit + 2;
     if (c.water) c.water.visible = c.mesh.visible;
+    if (c.pit) c.pit.visible = c.mesh.visible;
     const tier = far < 40 ? 0 : far < 66 ? 1 : 2;
     for (const mesh of c.details) {
       const g = mesh.geometry;

@@ -7,6 +7,7 @@
 //   flee    looks, then runs along sensible routes   -> must nearly always get away
 //   dive    (level 1) waits in deep water, looks, and goes under when it comes: it must camp over
 //           the diver for as long as they stay down and catch them if they surface under it
+// (and on level 5, somebody who lies still under balls, comes up out of them, or goes down a slide)
 // (the ones that look wander about until they see something of it, as people exploring do, and
 // all of them hold Space in deep water, as anyone would who did not mean to go under)
 // and for every encounter: it arrives out of sight (legs included), far off and ahead (in the
@@ -455,6 +456,73 @@ if (LVS.includes(1)) {
     else { out++; if (!camped) fail(`${tag}: did not camp over a diver in the exit pool`); }
   }
   console.log(`L1 exit  : dived into the way out with it after them ${tried}x, got out ${out}x`);
+}
+// Balls (level 5) hide you but do not keep it off. It is after somebody who drops into a deep pit of them: as long as they
+// lie still under them it must not have them, and it must go away; if they come up while it stands over them, it does.
+function bury(seed, comeUp) {
+  seedRandom(seed);
+  const sim = new Sim(5, seed), m = sim.monster, p = sim.player, w = sim.world, [bi, bj] = w.startBlock;
+  // the nearest place with two metres and more of them for some way round
+  let spot = null, near = 1e9;
+  for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) {
+    const d = w.getData(w.zoneAt(bi + a, bj + b));
+    for (let z = 4; z < d.D - 4; z += 3) for (let x = 4; x < d.W - 4; x += 3) {
+      const i = x + z * d.W, r = Math.hypot((d.gx0 + x) * CELL - p.x, (d.gz0 + z) * CELL - p.z);
+      if (r < near && [0, -2, 2, -2 * d.W, 2 * d.W].every((o) => d.bal[i + o] - d.F[i + o] > 2) && d.C[i] - d.bal[i] > 3.5) { near = r; spot = { x: (d.gx0 + x + 0.5) * CELL, z: (d.gz0 + z + 0.5) * CELL, level: d.bal[i] }; }
+    }
+  }
+  if (!spot) return null;
+  p.spawn({ x: spot.x, z: spot.z, y: spot.level + 1.4, yaw: 0, falling: true });
+  sim.cells.follow(p.y);
+  let ok = false;
+  for (let a = 0; a < 8 && !ok; a++) { p.yaw = (a / 8) * Math.PI * 2; ok = m.summon({ player: p, camera: sim.cam }, 13); }
+  if (!ok) return null;
+  m.startChase(false);
+  const tag = `L5 seed ${seed} in the balls (${comeUp ? 'comes up' : 'lies still'})`, r = { comeUp, over: 1e9, outcome: 'still', t: 0 };
+  let above = 0;
+  for (; r.t < 60; r.t += DT) {
+    sim.up = comeUp && above > 0.6;
+    sim.step();
+    const d = sim.dist();
+    r.over = Math.min(r.over, d);
+    if (d < 1.4 && m.state === 'chase') above += DT;
+    if (r.t > 2 && !sim.up && !p.pit.under) { fail(`${tag}: did not stay under them`); break; }
+    if (m.state === 'catch') { r.outcome = 'caught'; break; }
+    if (m.state === 'none') { r.outcome = 'gone'; break; }
+  }
+  if (!comeUp && r.outcome !== 'gone') fail(`${tag}: ${r.outcome === 'caught' ? 'caught lying still' : 'it never went away'}`);
+  if (comeUp && above > 0.6 && r.outcome !== 'caught') fail(`${tag}: came up under it and was not caught (${r.outcome})`);
+  return r;
+}
+// ... and somebody going down a slide is out of its reach until it lets them go
+function rideAway(seed) {
+  seedRandom(seed);
+  const sim = new Sim(5, seed), m = sim.monster, p = sim.player, w = sim.world, [bi, bj] = w.startBlock;
+  let s = null, near = 1e9;
+  for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) for (const q of w.getData(w.zoneAt(bi + a, bj + b)).slides) { const r = Math.hypot(q.pts[0] - p.x, q.pts[2] - p.z); if (r < near && !q.glow) { near = r; s = q; } }
+  if (!s) return null;
+  const P = s.pts, l = Math.hypot(P[3] - P[0], P[5] - P[2]), dx = (P[3] - P[0]) / l, dz = (P[5] - P[2]) / l;
+  p.spawn({ x: P[0] - dx * 0.7, z: P[2] - dz * 0.7, y: P[1] - 0.1, yaw: Math.atan2(-dx, -dz), falling: false });
+  if (!m.summon({ player: p, camera: sim.cam }, 6, true) && !m.summon({ player: p, camera: sim.cam }, 6)) return null;
+  m.startChase(false);
+  let rode = 0;
+  for (let t = 0; t < 12; t += DT) {
+    sim.keys.KeyW = !rode;
+    const on = !!p.slide.on;
+    sim.step();
+    if (on) rode += DT;
+    if (on && p.slide.on && m.state === 'catch') { fail(`L5 seed ${seed}: caught going down a slide`); break; }
+    if (rode && !p.slide.on) break;
+  }
+  return { rode };
+}
+if (LVS.includes(5)) {
+  const R = [], S = [];
+  for (let k = 0; k < 4; k++) { const r = bury(5000 + k * 31, k % 2 === 1); if (r) R.push(r); const s = rideAway(6000 + k * 23); if (s) S.push(s); }
+  const lie = R.filter((r) => !r.comeUp), up = R.filter((r) => r.comeUp), avg = (a) => (a.reduce((s, r) => s + r.t, 0) / a.length).toFixed(1);
+  console.log(`L5 balls : lay still under them ${lie.length}x, it came within ${Math.min(...lie.map((r) => r.over)).toFixed(1)} m and went after ${avg(lie)} s; came up under it ${up.length}x, caught ${up.filter((r) => r.outcome === 'caught').length}; ${S.filter((s) => s.rode).length}/${S.length} got away from it down a slide`);
+  if (!lie.length || !up.length) fail('L5 balls: nobody got under them');
+  if (!S.some((s) => s.rode)) fail('L5 slides: nobody went down one');
 }
 // Climbing with it after you (level 3): at the foot of a real wall with it some 10 m off and
 // already coming. Going straight up must nearly always work (it is slower than you there too);

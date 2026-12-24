@@ -22,7 +22,7 @@
 //     zones are metres above and below each other, and its rooms are stacked inside them
 //
 // Archetypes live here (the shared, older ones) and in arch-carpet.js / arch-baths.js / arch-mall.js /
-// arch-sports.js / arch-estate.js.
+// arch-sports.js / arch-estate.js / arch-play.js.
 
 import { hash, frand, makeRng, vnoise } from './rng.js';
 import { CELL, B, STEP, RG, SOLID, NOWATER, FLOOR, PIT_DEPTH, DOOR_H, SLAB, LAYER, CLIMB_OVER, Ctx, distField, lines, addWater } from './genlib.js';
@@ -30,6 +30,7 @@ import { BATHS, EXIT_DEPTH, EXIT_HALF } from './arch-baths.js';
 import { MALL, HALL_FLOORS, mallForced, mallPortal, mallExit, mallStartable, mallPost, escalatorHead, hallStart } from './arch-mall.js';
 import { SPORTS, sportsBase, sportsExit, sportsPlan, sportsBounds, rockFinish, FINAL_HOUSE } from './arch-sports.js';
 import { Rock } from './rock.js';
+import { PLAY, CHUTE } from './arch-play.js';
 import { ESTATE, streets, estatePortal, estateBand, estateForced, estateExit, estateStartable } from './arch-estate.js';
 
 import { officeFurniture, records } from './setpieces.js';
@@ -38,9 +39,13 @@ import { nested, halfwalls } from './arch-carpet.js';
 const START_CLEAR = 5.6, START_FAR = 6.8;   // blocks (24 m): about 135-165 m
 export { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER };
 
-// How many of these levels the game plays, in order. The ones after them still work, and are still
-// tested, but nothing in the game leads there (only `?level=`).
-export const PLAYED = 4;
+// The levels the game plays, in the order it plays them. A level's number is only its name (the
+// arrays per level and `?level=` go by it): this is the one place that says what follows what. The
+// ones that are not here still work, and are still tested, but nothing in the game leads there.
+export const ORDER = [0, 1, 2, 5, 3];
+const beside = (level, by) => { const k = ORDER.indexOf(level); return k < 0 ? null : ORDER[k + by] ?? null; };
+// the level after this one, or before it (null: there is none)
+export const nextLevel = (level) => beside(level, 1), prevLevel = (level) => beside(level, -1);
 
 // portals: [kind, weight, min width, max width]; patterns: weights of 1x1, 2x2, 2x1, 1x2 zones
 export const LEVELS = [
@@ -115,7 +120,7 @@ export const LEVELS = [
     portals: [['door', 22, 2, 2], ['opening', 34, 4, 6], ['wide', 30, 8, 14], ['grand', 14, 16, 24]],
     patterns: [30, 20, 25, 25],
   },
-  { // 4 — (not part of the game any more: see PLAYED) a housing estate at night, under a ceiling: no zone walls, streets between zones;
+  { // 4 — (not part of the game any more: see ORDER) a housing estate at night, under a ceiling: no zone walls, streets between zones;
     // courtyards of 4x4 blocks, and on the lines between them ranges of two-storey flats thirty
     // metres deep, crossed through pends, arches and lobbies (`portal`). The blocks either side of
     // a line are the range's (`forced`, all of them keep: `band`), the 2x2 in the middle are houses
@@ -130,6 +135,24 @@ export const LEVELS = [
     portals: [['open', 1, 6, 10]],
     patterns: [30, 16, 27, 27],
   },
+  { // 5 — (played between the mall and the sports centre: see ORDER) an indoor playground. Down is easy here and
+    // up is work: rooms are packed into frames of padded cells up to four floors high, and besides the ways a body can
+    // walk there are the ones it can only fall or slide along, into balls (`balls`: cells may have them, `bal`)
+    water: false, balls: true, levelAmp: 0.7, cuts: 0.3, layers: 4, deep: 26, header: 3.2,
+    arch: [['frame', 36], ['sea', 14], ['shafts', 12], ['party', 14], ['burrow', 12], ['splash', 7], ['blocks', 8]],
+    startArch: 'cloaks', exitArch: 'chute', start: 'floor',
+    palettes: [
+      [{ floor: 0, floor2: 1, basin: 23, wall: 13, wall2: 5, ceil: 16 }, 40],
+      [{ floor: 2, floor2: 0, basin: 23, wall: 5, wall2: 13, ceil: 16 }, 34],
+      [{ floor: 1, floor2: 2, basin: 23, wall: 11, wall2: 5, ceil: 16 }, 26],
+    ],
+    // white, warm, red, yellow, blue, green, and the light in the last slide
+    lightCols: [[0.96, 1.0, 1.02], [1.0, 0.86, 0.66], [1.15, 0.42, 0.34], [1.05, 0.8, 0.34], [0.4, 0.62, 1.2], [0.5, 1.02, 0.56], [1.15, 0.62, 0.24]],
+    lightColW: [[0, 72], [1, 28]],
+    fakeDoors: { party: 0.04, cloaks: 0.03 },
+    portals: [['door', 20, 2, 2], ['opening', 38, 4, 6], ['wide', 30, 8, 14], ['grand', 12, 16, 22]],
+    patterns: [30, 24, 23, 23],
+  },
 ];
 
 // how much likelier an archetype gets in a 1-, 2- or 4-block zone
@@ -138,6 +161,7 @@ const SIZEW = {
   stores: [0.35, 1.2, 2.4], close: [0, 0, 6], hall: [1, 1.5, 0.5], park: [0.6, 1, 2.5], carpark: [1, 1, 0.4],
   climbing: [1, 1.2, 0.9], stadium: [0.12, 1, 3.6], weights: [1, 1.1, 0.5], lockers: [1.2, 1, 0.3], service: [1, 1, 0.8],
   nested: [0.5, 1, 2], halfwalls: [0.3, 1, 3],
+  frame: [0.6, 1.2, 2], sea: [0.3, 1, 2.4], shafts: [1.4, 1, 0.5], party: [1.2, 1.1, 0.5], burrow: [1.2, 1, 0.5], splash: [1, 1, 0.8], blocks: [0.8, 1.2, 1],
   baths: [1, 0.7, 0.5], lanes: [1, 1.4, 0.8], rings: [1.3, 0.8, 0.5], cascade: [0.3, 1.6, 1.2], well: [1.3, 0.8, 0.5],
 };
 
@@ -596,7 +620,11 @@ function fakeDoors(c, r, p) {
   }
 }
 
-Object.assign(ARCH, BATHS, MALL, SPORTS, ESTATE);
+// (all levels share the names: two of the same would quietly be one)
+for (const own of [BATHS, MALL, SPORTS, ESTATE, PLAY]) for (const name in own) {
+  if (ARCH[name]) throw new Error(`two archetypes are called ${name}`);
+  ARCH[name] = own[name];
+}
 
 // The lower side of a portal to a zone too far above it for stairs: the wall under the opening, and
 // a little either side of it, has holds on it, and the vestibule at its foot is a shaft that goes up
@@ -691,6 +719,7 @@ export class World {
     const h = hash(this.seed, bi, bj, 202);
     if (this.level === 0) return { px: 22 + (h % 13), pz: 22 + ((h >>> 8) % 13) };
     if (this.level === 1) return { px: 26 + (h % 11), pz: 26 + ((h >>> 8) % 11) };   // the centre of the pool
+    if (this.level === 5) return { px: 26 + (h % 5), pz: 26 + ((h >>> 8) % 5), dir: (h >>> 4) % 4 };   // the middle of the hole the slide goes down
     return { dir: (h >>> 4) % 4, lat: 19 + ((h >>> 8) % 20) };
   }
   // world-space description of the exit of region (rx, rz)
@@ -707,6 +736,10 @@ export class World {
     if (lv === 2) {   // the head of the escalator
       const q = escalatorHead(this, bi, bj);
       return { bi, bj, x: q.x, z: q.z, y: zd.base, base: zd.base };
+    }
+    if (lv === 5) {   // the slide that goes down through the floor
+      const { px, pz } = this.exitSpot(bi, bj);
+      return { bi, bj, x: (bi * B + px) * CELL, z: (bj * B + pz) * CELL, y: zd.base, base: zd.base, half: CHUTE.half * CELL };
     }
     if (lv >= 3) {   // the lit room of the house, whichever level it stands on
       const dir = this.exitSpot(bi, bj).dir, p = lv === 3 ? FINAL_HOUSE.plan(dir) : ESTATE.home.plan(dir, bi, bj);
@@ -737,6 +770,12 @@ export class World {
     }
     if (lv === 2) {
       const p = clamp01((e.base - y - 1.0) / 3.6);
+      return { fade: Math.pow(p, 1.3), white: false, done: p >= 1 };
+    }
+    if (lv === 5) {   // down the slide, or down the hole beside it
+      const depth = e.base - y;
+      if (depth <= CHUTE.fade[0] || Math.max(Math.abs(x - e.x), Math.abs(z - e.z)) > e.half + 0.5) return NONE;
+      const p = clamp01((depth - CHUTE.fade[0]) / (CHUTE.fade[1] - CHUTE.fade[0]));
       return { fade: Math.pow(p, 1.3), white: false, done: p >= 1 };
     }
     if (x < e.x0 || x > e.x1 || z < e.z0 || z > e.z1) return NONE;
@@ -806,6 +845,7 @@ export class World {
       if (pal.floor === 6) { zd.lightP *= 0.5; zd.lightCol = r.pick([1, 1, 2]); }
     }
     if (arch === 'void') { zd.deadP = 0; }
+    if (cfg.balls) zd.mix = r.weighted([[0, 46], [1, 12], [2, 11], [3, 12], [4, 9], [5, 10]]);   // which colours its balls are (balls.js)
     return zd;
   }
 
@@ -907,7 +947,7 @@ export class World {
     shut();
     // vestibules stay clear and level
     if (!gym) for (let i = 0; i < W * D; i++) if (c.keep[i]) {
-      c.F[i] = base; c.C[i] = base + c.H; c.dd[i] = 0; c.fm[i] = c.pal.floor; c.wm[i] = c.pal.wall; c.cm[i] = c.pal.ceil; c.wat[i] = NOWATER;
+      c.F[i] = base; c.C[i] = base + c.H; c.dd[i] = 0; c.fm[i] = c.pal.floor; c.wm[i] = c.pal.wall; c.cm[i] = c.pal.ceil; c.wat[i] = NOWATER; if (c.bal) c.bal[i] = NOWATER;
       const held = c.hold ? c.hold[i] : 0;   // (a wall beside it may be the way up from it)
       c.bare(i);
       if (held) { c.hold[i] = held; c.wm[i] = c.pal.climb; }
@@ -941,7 +981,7 @@ export class World {
           }
           continue;
         }
-        const hdr = p.kind === 'door' ? 2.2 : Math.max(2.2, Math.min(nb.base + nb.H, base + c.H) - nb.base);
+        const hdr = p.kind === 'door' ? 2.2 : Math.max(2.2, Math.min(nb.base + nb.H, base + c.H, nb.base + (cfg.header || 1e9)) - nb.base);
         for (let t = 0; t < p.w; t++) {
           if (p.w >= 12 && t % 6 === 5 && t < p.w - 1) continue;
           for (let k = 0; k <= n; k++) {
@@ -1008,10 +1048,12 @@ export class World {
         lights.push({ x: c.gx0 + l.x + l.w / 2, z: c.gz0 + l.z + l.d / 2, y, pow: zd.E0 * (l.E || 1) * h * h * (0.75 + 0.25 * area), col, flick, omni: false });
       }
     }
+    let upto;
+    if (cfg.balls) { upto = 0; while (upto < c.decks.length && c.decks[upto].F.some((f) => f < 5000)) upto++; }
     return {
-      zd, W, D, gx0: c.gx0, gz0: c.gz0, F: c.F, C: c.C, fm: c.fm, wm: c.wm, cm: c.cm, wat: c.wat, emi: c.emi, emc: c.emc, dd: c.dd,
+      upto, zd, W, D, gx0: c.gx0, gz0: c.gz0, F: c.F, C: c.C, fm: c.fm, wm: c.wm, cm: c.cm, wat: c.wat, emi: c.emi, emc: c.emc, dd: c.dd,
       hold: c.hold, decks: c.decks,
-      keep: c.keep, lights, props: c.props, marks: c.marks, ports, H: c.H, spawn: c.spawn || null,
+      keep: c.keep, lights, props: c.props, marks: c.marks, bal: c.bal, slides: c.slides, toys: c.toys, ports, H: c.H, spawn: c.spawn || null,
     };
   }
 
@@ -1023,9 +1065,11 @@ export class World {
       emc: new Uint8Array(n), hold: climbs ? new Uint8Array(n) : null,
     });
     const out = {
-      x0, z0, w, h, props: [], marks: [], ...space(), wat: new Float32Array(n), dd: new Uint8Array(n),
+      x0, z0, w, h, props: [], marks: [], ...space(), wat: new Float32Array(n), dd: new Uint8Array(n), bal: this.cfg.balls ? new Float32Array(n) : null,
       decks: this.cfg.layers > 1 ? Array.from({ length: this.cfg.layers - 1 }, space) : null,
     };
+    // (most zones of the playground have nothing upstairs: `upto`, how many decks there is anything in)
+    if (this.cfg.balls) for (const s of out.decks) { s.F.fill(SOLID); s.C.fill(SOLID); }
     const b0 = Math.floor(x0 / B), b1 = Math.floor((x0 + w - 1) / B), c0 = Math.floor(z0 / B), c1 = Math.floor((z0 + h - 1) / B);
     for (let bj = c0; bj <= c1; bj++) for (let bi = b0; bi <= b1; bi++) {
       const d = this.getData(this.zoneAt(bi, bj));
@@ -1037,8 +1081,8 @@ export class World {
       for (let z = za; z < zb; z++) {
         const s = xa - d.gx0 + (z - d.gz0) * d.W, t = xa - x0 + (z - z0) * w;
         for (const k of LAYERED) if (out[k]) out[k].set(d[k].subarray(s, s + len), t);
-        out.wat.set(d.wat.subarray(s, s + len), t); out.dd.set(d.dd.subarray(s, s + len), t);
-        if (out.decks) for (let q = 0; q < out.decks.length; q++) for (const k of LAYERED) if (out.decks[q][k]) out.decks[q][k].set(d.decks[q][k].subarray(s, s + len), t);
+        out.wat.set(d.wat.subarray(s, s + len), t); if (out.bal) out.bal.set(d.bal.subarray(s, s + len), t); out.dd.set(d.dd.subarray(s, s + len), t);
+        if (out.decks) for (let q = 0; q < (d.upto ?? out.decks.length); q++) for (const k of LAYERED) if (out.decks[q][k]) out.decks[q][k].set(d.decks[q][k].subarray(s, s + len), t);
       }
     }
     return out;

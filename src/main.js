@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { World, LEVELS, PLAYED, B, CELL } from './worldgen.js';
+import { World, LEVELS, nextLevel, prevLevel, B, CELL } from './worldgen.js';
 import { buildTextureArray } from './textures.js';
 import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR, NGLOW } from './materials.js';
 import { Post } from './post.js';
@@ -12,6 +12,8 @@ import { Monster, TUNE } from './monster.js';
 import { MonsterVoice } from './voice.js';
 import { DevTools } from './devtools.js';
 import { LENS } from './handheld.js';
+import { BallPit } from './ballpit.js';
+import { Toys } from './toys.js';
 import { Osd } from './osd.js';
 import { Touch } from './touch.js';
 import { Lamp, LAMP, brightness } from './lamp.js';
@@ -38,6 +40,7 @@ const worldMat = makeWorldMaterial(), waterMat = makeWaterMaterial();
 const chunks = new Chunks(scene, worldMat, waterMat);
 post.reflection = new Reflection(chunks);
 const water = new Water(scene, chunks);
+const ballpit = new BallPit(scene, chunks, worldMat.uniforms), toys = new Toys(scene, chunks, worldMat.uniforms);   // (the playground's: they do nothing elsewhere)
 // the camcorder's clock in the picture, and the deck's words over it
 const osd = new Osd();
 osd.seed(SEED);
@@ -106,22 +109,22 @@ function skipKey(code) {
   skip.n = code === skip.code ? skip.n + 1 : 1; skip.code = code;
   if (skip.n < 3) return;
   skip.n = 0;
-  const to = state.level + (code === 'ArrowRight' ? 1 : -1);
-  if (to < 0 || to >= PLAYED || state.loading || state.switching) return;
+  const to = (code === 'ArrowRight' ? nextLevel : prevLevel)(state.level);
+  if (to === null || state.loading || state.switching) return;
   state.switching = true;
   loadLevel(to, { yaw: player.yaw, pitch: player.pitch }, state.played ? null : beginning('first')).then(() => { state.switching = false; state.arriving = false; state.white = 0; state.fade = 0; state.fadeTo = 0; });
 }
 // a touch screen's fast-forward: on to the next level, through black. Refused like a pause while
 // something is after you.
 function fastForward() {
-  if (state.mode !== 'play' || state.loading || state.switching || state.level >= PLAYED - 1) return;
+  if (state.mode !== 'play' || state.loading || state.switching || nextLevel(state.level) === null) return;
   if (monster.chasing) { refuse(); return; }
   audio.button(); osd.say('FF', Infinity);
   state.switching = true; state.arriving = false; state.white = 0; state.fade = 1; state.fadeTo = 1;
   touch.release();
   // (loading holds the page up for a moment: let the word and the black be drawn first)
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    loadLevel(state.level + 1, { yaw: player.yaw, pitch: player.pitch }).then(() => { state.switching = false; state.fadeTo = 0; state.fadeRate = .9; osd.say('PLAY'); });
+    loadLevel(nextLevel(state.level), { yaw: player.yaw, pitch: player.pitch }).then(() => { state.switching = false; state.fadeTo = 0; state.fadeRate = .9; osd.say('PLAY'); });
   }));
 }
 window.addEventListener('mousedown', () => { if (state.loose) enter(); });
@@ -134,7 +137,7 @@ const touch = new Touch(canvas, {
   pause: () => pause(),
   tap: () => enter(),
   next: () => fastForward(),
-  hasNext: () => state.level < PLAYED - 1,
+  hasNext: () => nextLevel(state.level) !== null,
 });
 // (a phone put away is a pause asked for)
 document.addEventListener('visibilitychange', () => { if (document.hidden && touch.on && state.mode === 'play') pause(); });
@@ -278,6 +281,7 @@ function updateLamp(dt, playing) {
   if (playing) {
     let level = brightness(chunks, player.x, player.y, player.z, player.yaw);
     if (level !== null && player.under) level *= Math.exp(-.2*Math.max(0, player.waterLevel - player.eyeY() - 2.5));
+    if (level !== null) level *= 1 - ballpit.dark;   // (it is dark under balls)
     if (white.milk > .05) level = 1;
     if (lamp.advance(dt, level)) audio.lamp(lamp.on);
   }
@@ -343,8 +347,10 @@ const SURFACE = [
   { 3: 'lino', 6: 'carpet', 14: 'wood', 10: 'metal', 13: 'metal' },
   { 0: 'rubber', 1: 'grass', 2: 'wood', 3: 'sand', 7: 'rubber', 12: 'mat', 13: 'wood', 18: 'lino', 20: 'carpet', 23: 'rubber' },
   { 0: 'asphalt', 14: 'asphalt', 16: 'asphalt', 7: 'grass', 12: 'grass', 13: 'carpet', 19: 'wood', 22: 'lino' },
+  { 0: 'mat', 1: 'carpet', 2: 'lino', 3: 'mat', 4: 'mat', 6: 'mat', 7: 'mat', 17: 'mat', 20: 'wood', 22: 'carpet', 23: 'rubber' },
 ];
 function surfaceKind(surface = player.surface, depth = player.waterDepth) {
+  if (player.pit.depth > .1) return 'balls';
   if (depth > 0.03) return 'water';
   return SURFACE[state.level][surface] || 'hard';
 }
@@ -466,6 +472,8 @@ function frame(now) {
     }
     keys.jumpPressed = false;
     water.update(dt, player, (.12 + sense.lightAmt + .3*lamp.glow) * (1 - .85*monster.panic));
+    toys.update(dt, player);
+    for (const ev of toys.events) if (ev.type === 'tock') audio.tock(ev.v); else audio.squeak(ev.v);
     const kind = surfaceKind();
     for (const ev of player.events) {
       if (ev.type === 'step') audio.step(surfaceKind(ev.surface, ev.depth), ev.run, ev.left, ev.depth, ev.force);
@@ -490,6 +498,14 @@ function frame(now) {
       else if (ev.type === 'mantle') audio.overEdge();
       else if (ev.type === 'knee') audio.knee(ev.v);
       else if (ev.type === 'letGo') audio.letGo(ev.v);
+      else if (ev.type === 'ballsIn') { audio.ballsIn(ev.v); toys.spill(ev.x, ev.level, ev.z, ev.v, ballpit.mix); }
+      else if (ev.type === 'bottom') audio.bottom(ev.v);
+      else if (ev.type === 'ballsUp') audio.surface(1);
+      else if (ev.type === 'ballsOut') audio.ballsOut();
+      else if (ev.type === 'heave') audio.heave(ev.v, ev.left);
+      else if (ev.type === 'slideIn') audio.slideIn(ev.tube);
+      else if (ev.type === 'seam') audio.seam(ev.v);
+      else if (ev.type === 'slideOut') audio.slideOut(ev.v);
       else if (ev.type === 'dive') audio.dive(ev.v);
       else if (ev.type === 'bubbles') audio.bubbles(ev.n, ev.deep);
     }
@@ -506,11 +522,11 @@ function frame(now) {
     extraFade = pr.fade;
     if (!state.arriving && state.mode !== 'ending') state.white = pr.white ? 1 : 0;
     if (pr.done && state.mode === 'play' && !state.switching) {
-      if (state.level === PLAYED - 1) finish();
+      if (nextLevel(state.level) === null) finish();
       else {
         const white = pr.white;
         state.switching = true; state.fade = 1; state.fadeTo = 1; state.white = white ? 1 : 0; state.arriving = white;
-        loadLevel(state.level + 1, { yaw: player.yaw, pitch: player.pitch }).then(() => { state.switching = false; state.fadeTo = 0; state.fadeRate = state.level === 1 ? 1.6 : 0.45; });
+        loadLevel(nextLevel(state.level), { yaw: player.yaw, pitch: player.pitch }).then(() => { state.switching = false; state.fadeTo = 0; state.fadeRate = state.level === 1 ? 1.6 : 0.45; });
       }
     }
   }
@@ -534,6 +550,7 @@ function frame(now) {
     handheld.view(camera);
     audio.handling(dt, handheld, player);
   }
+  if (playing) ballpit.update(dt, player, camera);
   // Sight tests and reflections use the pose we are about to draw.
   camera.updateMatrixWorld();
   updateLamp(dt, playing);
@@ -614,12 +631,12 @@ function frame(now) {
 
   if (audio.ctx && logic && !state.loading) {
     const e = ex.e, source = rel(e.x, e.z);
-    const depth = state.level <= 1 ? Math.max(0, e.base - player.y) : 0;   // (down the pit, down to the light)
+    const depth = state.level <= 1 || state.level === 5 ? Math.max(0, e.base - player.y) : 0;   // (down the pit, down to the light)
     audio.update(dt, {
       exitDist: Math.max(0, ex.d - depth * 0.5),
       exitFront: source.front,
       lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear, music: sense.music,
-      under, swim: player.swimming, fall: player.grounded ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
+      under, swim: player.swimming, buried: ballpit.dark, slide: player.slide.on ? player.slide.v : 0, tube: player.slide.tube, brake: player.slide.braking, wade: player.pit.depth > .1 ? player.pit.depth * player.speed : 0, fall: player.grounded || player.slide.on ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
     });
   }
   {
@@ -644,7 +661,7 @@ function frame(now) {
     page, go: blink ? (touch.on ? 'TAP' : 'CLICK') : null,
     pad: touch.on && state.mode === 'play' ? touch.pad : null,
     mark: touch.on && state.mode === 'play',
-    next: state.level < PLAYED - 1,
+    next: nextLevel(state.level) !== null,
   });
   post.paused = still;
   post.stir = playing && player.opening ? player.opening.stir : 0;
@@ -678,9 +695,9 @@ function tp(x, z, yaw, pitch = 0, y = player.y) {
   }
   return false;
 }
-if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, post, state, levels: PLAYED, loadLevel, tp, seed: () => SEED });
+if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, post, state, nextLevel, prevLevel, loadLevel, tp, seed: () => SEED });
 window.__game = {
-  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, canvas, osd, lamp,
+  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, canvas, osd, lamp,
   get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,
   // put the thing `dist` metres ahead of (or behind) the player; it still has to be looked at
   summon: (dist, behind) => monster.summon({ player, camera }, dist, behind),

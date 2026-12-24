@@ -12,7 +12,7 @@ const FLY = 9, FAST = 30;
 
 export class DevTools {
   constructor(g) {
-    this.g = g;               // { player, chunks, monster, camera, renderer, post, state, levels, loadLevel, tp }
+    this.g = g;               // { player, chunks, monster, camera, renderer, post, state, nextLevel, prevLevel, loadLevel, tp }
     this.xray = false; this.noclip = false; this.clean = false;
     // Inspect the resolved HDR scene at native resolution. Compress bright
     // fixtures and convert linear light to the display colour space.
@@ -66,8 +66,8 @@ export class DevTools {
     if (k === 'c') { this.setNoclip(!this.noclip); return true; }
     if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
       e.preventDefault();
-      const to = st.level + (e.code === 'ArrowRight' ? 1 : -1);
-      if (to < 0 || to >= g.levels || st.loading || st.switching || st.mode === 'dead' || st.mode === 'caught') return true;
+      const to = (e.code === 'ArrowRight' ? g.nextLevel : g.prevLevel)(st.level);
+      if (to === null || st.loading || st.switching || st.mode === 'dead' || st.mode === 'caught') return true;
       const p = g.player, view = { yaw: p.yaw, pitch: p.pitch };
       this.setNoclip(false);
       st.switching = true;

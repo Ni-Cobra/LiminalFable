@@ -4,7 +4,7 @@ Checklists for a new archetype, level or surface. Part of the agent docs; start 
 [AGENTS.md](../AGENTS.md).
 
 - **Archetype**: add `X.name = { H(r, level, blocks), gen(c, r) }` in the level's `arch-*.js`
-  file (or `ARCH` in worldgen for shared ones), give it a weight in `LEVELS[n].arch` (and an
+  file (or `ARCH` in worldgen for shared ones; the name must be no other level's, or loading throws), give it a weight in `LEVELS[n].arch` (and an
   entry in `SIZEW` if it should prefer big or small zones). Use `c.keep`/`c.anyKeep` to stay out
   of vestibules, `c.panel`/`c.lightGrid` for fixtures (validated later; `c.light(x, z, w, d,
   { ghost: true, y })` is light with no fixture, from somewhere you cannot see), `addWater` where there
@@ -14,13 +14,18 @@ Checklists for a new archetype, level or surface. Part of the agent docs; start 
 - **Level**: add an entry to `LEVELS` (worldgen), `LOOK` and a `UV_SCALE` row plus a `paint`
   branch (materials, textures), `AMBIENT`/`BOUNCE`/`GAIN` entries in chunkgen, an ambience
   branch and event set in `audio` (plus its per-level arrays in `update`: cue gain, reverb, event timing), a `SURFACE` row in `main.js`,
-  and `exitInfo`/`exitSpot`/`exitProgress` cases in `World` for how its exit is passed. The last level's exit calls `finish()` (main.js does it
-  from `PLAYED`, the number of levels the game goes through; entries of `LEVELS` past it are only reached by `?level=`). Per-level arrays and
-  `level === n` checks go by the number, so a level put in between moves the ones after it; give a moved level a `salt` to keep its worlds.
+  and `exitInfo`/`exitSpot`/`exitProgress` cases in `World` for how its exit is passed. Then put its number where it belongs in `ORDER` (worldgen.js), the one place that says what follows what: the last one there calls `finish()`,
+  and a level that is not in it is only reached by `?level=`. Per-level arrays and `level === n` checks go by the number, so give a new level the next free one
+  and never renumber the others.
 - **Climbable wall**: set the `hold` bit of the side in the open cells in front of it (see [walkability.md](walkability.md) for what makes it one
   the model counts on), on a level with `climbs`, and give the cells the climbing panel (white) as their wall finish.
 - **Something new in the climbing gym**: change the values in `rock.js`, under the tubes and beams (see [world-model.md](world-model.md)); faces, holds, light and
   collisions follow by themselves. Then run the generator test (falls, doorways, floors) and the climbing test on several seeds.
+- **Balls**: `c.pour(x0, z0, x1, z1, y)`, or set `c.bal` beside `F`, on a level with `balls`; nothing else (the sheet, the light, the wading and the creature follow). A
+  way out of a pit is any floor at most `CLIMB` over them. A mix of colours is a row of `SETS` in balls.js (and a weight in `_makeZone`).
+- **Slide**: `slide(c, r, x, y, z, dx, dz, end, ok, o)` in arch-play.js finds a line from a mouth (a hole 2 cells wide and 1.3 m high in a wall one cell thick) down to height `end`.
+  It must let go of you over something, 2.5 m on from its end as well. It never counts as a way through.
+- **Something loose** (a ball, a balloon): `toy` in arch-play.js, a kind in toys.js.
 - **Hold**: a kind in `holds.js` (`SHAPE`, a case in `shapePoint`, `KINDS`).
 - **Surface**: paint a free layer in `textures.js` (up to `NL` = 24), set its scale in
   `UV_SCALE`, and map it to a footstep kind in `SURFACE` if it should not sound `hard`.

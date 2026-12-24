@@ -68,6 +68,13 @@ One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at th
   submerged indefinitely, and it keeps waiting. Surface within its reach and it catches
   you. Surface out of reach and the ordinary chase resumes after `campHold` (0.6 s).
   You can still escape through the light at the bottom of the exit pool.
+- **Balls** (the playground): they hide you, but they do not keep it off. It does not go into them (its body stays over them and its feet
+  stand on them), and it slows over them as you do. Near someone wading in them more than half a metre deep it comes slower still, from its full speed 20 m off down to
+  1.25 m/s within 2.5 m (`TUNE.balls`), as with someone on a wall: standing or wading away does not save you, a head start does. With your eyes under
+  them it sees nothing of you and you nothing of it. Lie still there for 0.7 s (`hush`) and it has lost you: it feels its way (2.2 m/s) to where it
+  last heard you, circles over the place for 7–12 s (`sniff`) and is gone. Move, or work your way up, and it knows again, and has you if it is there.
+- **Frames**: routes there count going up and down as well as across (`tiers` in nav.js), or it would lose everybody by coming over the top.
+- **Slides**: it cannot take hold of somebody on one, and does not follow down it: it makes for the last place you stood, and learns where you are when you land.
 - **Caught** (within 1.5 m across, no more than 1.8 m above or below your chest, nothing between,
   and your head out of the water): the camera is wrenched to face it for 0.3 s with a last
   scream of its own (`voice.kill`: a shriek choked into a gargle, close and almost dry, both

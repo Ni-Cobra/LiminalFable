@@ -7,6 +7,7 @@ import { buildChunk } from '../src/chunkgen.js';
 import { INSTANCE_FLOATS } from '../src/details.js';
 import { loose, rotation, compose } from '../src/props.js';
 import { makeRng } from '../src/rng.js';
+import { PLASTIC } from '../src/arch-play.js';
 import './lib/three-loader.mjs';
 const { buildTextureArray, UV_SCALE, NL } = await import('../src/textures.js');
 
@@ -102,7 +103,7 @@ const visited = new Set();
 const cm = v => Math.round(v * 100);
 const key = (x, y, z) => x + '/' + cm(y) + '/' + z;
 const batches = ['boxes', 'rods', 'glass', 'leaves', 'holds', 'balls'];
-let bolted = 0, balls = 0, cubes = 0, facets = 0;
+let ballCells = 0, toys = 0, slides = 0, bolted = 0, balls = 0, cubes = 0, facets = 0;
 const painted = new Set();
 
 function check(world, bi, bj, repeat) {
@@ -145,12 +146,24 @@ function check(world, bi, bj, repeat) {
   const floors = new Map();
   for (let i = 0; i < verts; i += 4) {
     const code = c.info[4 * i];
-    assert.ok(code >= 0 && code < NL * 4 && code % 4 < 3 && painted.has(code >> 2), id + ' missing layer ' + (code >> 2));
+    assert.ok(code >= 0 && code < NL * 4 && (code % 4 < 3 || (code >> 2) === PLASTIC) && painted.has(code >> 2), id + ' missing layer ' + (code >> 2));
     if (code % 4 !== 0) continue;
     const j = i * 3;
     // Floor and ceiling quads have opposite winding.
     if (c.pos[j + 5] <= c.pos[j + 2]) continue;
     floors.set(key(c.pos[j] / CELL, c.pos[j + 1], c.pos[j + 2] / CELL), code / 4);
+  }
+  // balls: a sheet over every cell that has them and nowhere else, at their height, and the way back to its light
+  if (region.bal) {
+    assert.deepEqual(c.bal, region.bal, id + ' collision bal');
+    let sheets = 0;
+    for (let i = 0; i < B * B; i++) if (c.bcell[i]) {
+      const q = c.bcell[i] - 1;
+      assert.ok(c.bpos[q * 12] === (x0 + i % B) * CELL && c.bpos[q * 12 + 2] === (z0 + Math.floor(i / B)) * CELL && c.bpos[q * 12 + 1] === c.bal[i], id + ' balls out of place');
+      sheets++;
+    } else assert.ok(!(c.bal[i] > c.F[i] + .03), id + ' balls that are not drawn');
+    assert.ok(sheets * 12 === c.bpos.length && sheets * 16 === c.blight.length && sheets * 6 === c.bindex.length);
+    ballCells += sheets; toys += c.toys.length / 5; slides += c.slides.length;
   }
   assert.equal(new Set(region.props).size, region.props.length);
   for (const p of region.props) {
@@ -274,13 +287,18 @@ for (const level of LEVELS.keys()) {
     for (let k = 0; k < 25 && !e; k++) e = world.exitInfo(k % 5 - 2, Math.floor(k / 5) - 2);
     check(world, Math.floor(e.x / CELL / B), Math.floor(e.z / CELL / B)); // the house on the grass
   }
+  if (level === 5) {   // a few of every kind there is
+    const kinds = {};
+    for (let k = 0; k < 169; k++) { const i = x + k % 13 - 6, j = z + (k / 13 | 0) - 6, a = world.zoneAt(i, j).arch; if ((kinds[a] = (kinds[a] || 0) + 1) < 3) check(world, i, j); }
+    assert.ok(Object.keys(kinds).length >= 8 && ballCells > 1500 && slides > 2 && toys > 100, 'a dull playground');
+  }
   if (level === 4) {
     check(world, 1, -1); // upper bathroom
     check(world, 4, -1);
   }
 }
 assert.ok(upper && seams && visited.size >= 10 && bolted > 3000 && balls > 20);
-console.log('OK: ' + blocks + ' render blocks, ' + instances + ' instances, ' + seams + ' prop fragments at seams, ' + upper + ' upper-storey prop cells, ' + cubes + ' cubes of gym, ' + facets + ' triangles, ' + bolted + ' holds, ' + balls + ' balls');
+console.log('OK: ' + blocks + ' render blocks, ' + instances + ' instances, ' + seams + ' prop fragments at seams, ' + upper + ' upper-storey prop cells, ' + cubes + ' cubes of gym, ' + facets + ' triangles, ' + bolted + ' holds, ' + balls + ' balls; the playground: ' + ballCells + ' cells of them, ' + slides + ' slides, ' + toys + ' things lying about');
 
 // Exercise the actual mirror cameras and GPU inputs on a walk past a weir.
 // Several waterlines are visible together, even with a higher one behind us.

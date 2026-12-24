@@ -7,14 +7,15 @@
 import { B, CELL, LAYER, DOOR_H, NOWATER } from './genlib.js';
 
 import { fitOut, panelInset } from './details.js';
+import { meshSlides } from './slidemesh.js';
 import { hash } from './rng.js';
 
 const PAD = 36;   // context cells around the block
 const BM = 8;     // bounce margin (= diffusion iterations)
 const LR = 27;    // light reach in cells
-const AMBIENT = [[0.016, 0.014, 0.009], [0.022, 0.03, 0.034], [0.015, 0.014, 0.013], [0.019, 0.02, 0.022], [0.011, 0.014, 0.026]];
-const BOUNCE = [0.39, 0.5, 0.42, 0.44, 0.34];
-const GAIN = [0.38, 0.365, 0.305, 0.36, 0.56];     // overall fixture output per level
+const AMBIENT = [[0.016, 0.014, 0.009], [0.022, 0.03, 0.034], [0.015, 0.014, 0.013], [0.019, 0.02, 0.022], [0.011, 0.014, 0.026], [0.018, 0.017, 0.018]];
+const BOUNCE = [0.39, 0.5, 0.42, 0.44, 0.34, 0.47];
+const GAIN = [0.38, 0.365, 0.305, 0.36, 0.56, 0.35];     // overall fixture output per level
 
 // A list of numbers that grows. The mesher's own are kept from one block to the next (`BUFS`), and only
 // what is in them is copied out: they grow to the size of the biggest block and stay there
@@ -30,6 +31,7 @@ class Buf {
 const BUFS = {
   pos: new Buf(60000), lig: new Buf(80000), inf: new Buf(80000), idx: new Buf(40000, Uint32Array), direction: new Buf(60000, Int8Array),
   wpos: new Buf(3000), wlig: new Buf(3000), widx: new Buf(1500, Uint32Array),
+  bpos: new Buf(3000), blig: new Buf(4000), bidx: new Buf(1500, Uint32Array),
 };
 // s / n for the samples along a ray of n steps
 const FRACTIONS = [];
@@ -65,7 +67,7 @@ export function buildChunk(world, bi, bj) {
   const inset = panelInset(lv);
   const RW = B + 2 * PAD, x0 = bi * B - PAD, z0 = bj * B - PAD;
   const reg = world.fillRegion(x0, z0, RW, RW);
-  const { F, C, fm, wm, cm, wat, emi, emc, dd } = reg;
+  const { F, C, fm, wm, cm, wat, emi, emc, dd, bal } = reg;
   const cast = lv === 0 || lv === 2 ? blockers(reg) : F;
   const lights = world.lightsIn(x0, z0, x0 + RW, z0 + RW);
   // how many spaces has the most crowded cell around here?
@@ -247,7 +249,8 @@ export function buildChunk(world, bi, bj) {
   };
 
   // ---------------- mesh
-  const { pos, lig, inf, idx, direction, wpos, wlig, widx } = BUFS;
+  const { pos, lig, inf, idx, direction, wpos, wlig, widx, bpos, blig, bidx } = BUFS;
+  const bcell = bal ? new Uint16Array(B * B) : null;   // which square of the surface of balls is over a cell (from 1)
   for (const b of Object.values(BUFS)) b.empty();
   let nv = 0, fv = 0;
   // (v: the grid vertex whose light it has; its colour is r, g, b, a)
@@ -324,7 +327,7 @@ export function buildChunk(world, bi, bj) {
   const NB = [[-1, 0], [1, 0], [0, -1], [0, 1]];
   const lcol = cfg.lightCols;
   // a wall this far down into a hole is a shaft, and this far up over a door is lost in the dark
-  const DEEP = cfg.tall ? 1e9 : cfg.layers ? 12 : 3.5, HIGH = cfg.tall ? 1e9 : 9;
+  const DEEP = cfg.tall ? 1e9 : cfg.deep || (cfg.layers ? 12 : 3.5), HIGH = cfg.tall ? 1e9 : 9;
   let yMin = 1e9, yMax = -1e9;
 
   // state of the wall being emitted (set by the loop below)
@@ -376,7 +379,8 @@ export function buildChunk(world, bi, bj) {
       if (b > yMax) yMax = b;
       const wl = k ? NOWATER : wat[ri];
       // Share a consistent sampling height across the pool rim and stair edges.
-      const yr = Math.min(b - .01, Math.max(wl, a) + .75);
+      const balls = bal && !k && bal[ri] > a + .02 ? bal[ri] : -1e4;
+      const yr = Math.min(b - .01, Math.max(wl, a, balls) + .75);
       corner(0, x, z, yr); corner(1, x + 1, z, yr); corner(2, x, z + 1, yr); corner(3, x + 1, z + 1, yr);
       const e = LEM[k][ri], ec = LEC[k][ri];
       const ceiling = LCM[k][ri];
@@ -423,6 +427,18 @@ export function buildChunk(world, bi, bj) {
         }
         widx.a[widx.n++] = b0; widx.a[widx.n++] = b0 + 1; widx.a[widx.n++] = b0 + 2; widx.a[widx.n++] = b0; widx.a[widx.n++] = b0 + 2; widx.a[widx.n++] = b0 + 3;
       }
+      // the balls: a sheet over them, for the shader to draw them on (balls.js)
+      if (balls > -5000) {
+        bpos.need(12); blig.need(16); bidx.need(6);
+        const b0 = bpos.n / 3;
+        bcell[x + z * B] = b0 / 4 + 1;
+        for (const [px, pz, ci] of [[xa, za, 0], [xa, zb, 2], [xb, zb, 3], [xb, za, 1]]) {
+          bpos.a[bpos.n++] = px; bpos.a[bpos.n++] = balls; bpos.a[bpos.n++] = pz;
+          const o = at[ci] * 5, m = .6 + .4 * cl[o + 4];
+          for (let j = 0; j < 4; j++) blig.a[blig.n++] = cl[o + j] * m;
+        }
+        for (const j of [0, 1, 2, 0, 2, 3]) bidx.a[bidx.n++] = b0 + j;
+      }
       // Sample ceilings from their own side of a header or deck, independent
       // of changes to the floor below.
       if (e > 0 && !(ec & 64)) {
@@ -454,6 +470,24 @@ export function buildChunk(world, bi, bj) {
       }
     }
   }
+
+  // ---------------- slides
+  const home = world.getData(world.zoneAt(bi, bj)), inBlock = (x, z) => x >= wx0 && x < wx0 + B * CELL && z >= wz0 && z < wz0 + B * CELL;
+  if (home.slides.length) {
+    const lamp = (x, y, z) => {
+      const gx = Math.floor(x / CELL) - x0, gz = Math.floor(z / CELL) - z0, i = gx + gz * RW, q = gx - T0 + (gz - T0) * TW;
+      let k = 0;
+      while (k + 1 < NL && LF[k + 1][i] < 5000 && LF[k + 1][i] <= y) k++;
+      return LF[k][i] > 5000 ? [0, 0, 0, 0] : fin[k].map((l) => l[q]);
+    };
+    const [lo, hi] = meshSlides(home.slides, bi, bj, lamp, (p, uv, l, layer) => {
+      for (let k = 0; k < 4; k++) vert(p[k][0], p[k][1], p[k][2], l[k][0], l[k][1], l[k][2], l[k][3], uv[k][0], uv[k][1]);
+      face(layer * 4 + 3, -1e4);
+    });
+    yMin = Math.min(yMin, lo); yMax = Math.max(yMax, hi);
+  }
+  const toys = [];
+  for (let k = 0; k < home.toys.length; k += 5) if (inBlock(home.toys[k], home.toys[k + 2])) toys.push(...home.toys.slice(k, k + 5));
 
   // ---------------- collision / gameplay data for the main thread
   const n = B * B;
@@ -487,10 +521,14 @@ export function buildChunk(world, bi, bj) {
     index: nv < 65536 ? new Uint16Array(idx.a.subarray(0, idx.n)) : idx.done(),
     wpos: wpos.done(), wlight: wlig.done(), windex: widx.done(),
     ...spaces[0], wat: crop(wat), decks: top ? spaces.slice(1) : null, lights: lg,
+    bal: bal ? crop(bal) : null, bpos: bpos.done(), blight: blig.done(), bindex: bidx.done(), bcell,
+    toys: Float32Array.from(toys), slides: home.slides.filter((s) => inBlock(s.pts[0], s.pts[2])),
     yMin: Math.max(yMin, -200), yMax,
-    zone: { arch: zd.arch, H: world.getData(zd).H, base: zd.base, big: zd.bw * zd.bh, flood: zd.flood },
+    zone: { arch: zd.arch, H: world.getData(zd).H, base: zd.base, big: zd.bw * zd.bh, flood: zd.flood, mix: zd.mix || 0 },
   };
   out.transfer = [holds.buffer, balls.buffer, leaves.buffer, glass.buffer, out.direction.buffer, boxes.buffer, rods.buffer, out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, out.wat.buffer, lg.buffer];
+  out.transfer.push(out.bpos.buffer, out.blight.buffer, out.bindex.buffer, out.toys.buffer);
+  if (bal) out.transfer.push(out.bal.buffer, bcell.buffer);
   for (const d of spaces) for (const a of Object.values(d)) if (a) out.transfer.push(a.buffer);
   return out;
 }

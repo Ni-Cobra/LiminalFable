@@ -1,7 +1,7 @@
 # Liminal Fable
 
 A short first-person walk through four endless, procedurally generated liminal spaces — carpeted
-offices, tiled baths, a shopping mall after hours, a sports centre full of climbing walls (three.js, no assets
+offices, tiled baths, a shopping mall after hours, an indoor playground, a sports centre full of climbing walls (three.js, no assets
 — geometry, textures, lighting and sound are all generated). Something with twelve legs is in
 there with you. If you see it, run.
 
@@ -68,7 +68,8 @@ next tape starts on the same level.
   light; the sports centre is a climbing gym without end, up and down as much as sideways: white walls
   leaning at any angle, overhangs and roofs, with whole floors of rooms set into it 48 m apart that you climb between. The rooms are
   stadiums up to 96 m across, of grass, sand and boards with lines painted all over them that mean nothing, rooms of weight machines, changing rooms, squash courts, corridors lined with
-  doors and corridors that cross over and under each other; most of a floor is that, and the gym comes up between them here and there. (A fifth level, a housing estate at night, is
+  doors and corridors that cross over and under each other; most of a floor is that, and the gym comes up between them here and there. The playground, which comes before it, is built so that
+  down is easy and up is work: floors that end over deep pits of balls, and slides you can go down. (Another level, a housing estate at night, is
   still in the code but no longer part of the game: `?level=4`.)
 - `src/setpieces.js` lays out office furniture and the records department. Shops, flats and
   changing rooms fit their own fixtures to the room plans. The same seed recreates the layout,

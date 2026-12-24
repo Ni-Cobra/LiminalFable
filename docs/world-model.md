@@ -129,6 +129,20 @@ half swallowed, javelins standing in a field, things hanging out of ceilings, ho
 
 A `piece` marked `open` (a goal) is solid only in the cells it raises: you can walk about in the rest of it.
 
+## Balls, slides and loose things
+
+A level with `balls` has one more height per cell, `bal`: how high balls lie on its first floor (`NOWATER`: none). It is to balls what `wat` is to water, and
+everything that asks for one asks for the other: collision, `stances`, the creature, the light (a pit is lit at its surface). They are never cells or
+geometry. Every ball in the world has three whole numbers, and `site` (heap.js) says from those where it lies and what colour it is; the same function in GLSL
+(balls.js) lets a flat sheet over the pit find, for every pixel, the ball its ray meets, down to two layers, and blend into the mean colour with distance.
+Within `REACH` (1.5 m) of the body the sheet leaves them out and `Heap` has them, at the same places, as up to 3600 real ones that collide with the body, the lens and
+one another and go home on springs that are stiff at the edge, so there is no seam. With the eyes under them everything within half a metre of the lens is real as well.
+
+A zone's `slides` are lines of points `SEG` (0.3 m) apart along the bottom of a trough, with a radius, a colour and whether it is a tube. `slidemesh.js` sweeps them in the worker, each
+block its own stretch; the block a slide begins in sends the line along (`slides`) for the body (`slide.js`).
+
+`toys` is a list of loose things (x, y, z, kind, colour): balls that got out, balloons against the ceiling or on the floor. `toys.js` keeps and moves them on the main thread.
+
 ## Climbing holds and painted lines
 
 `holds.js` decides, tile by tile (0.5 m), what is bolted to a climbing wall: routes of one colour that wander up it, mostly of one

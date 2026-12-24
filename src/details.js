@@ -8,6 +8,7 @@ import { columnHolds, wallSpan } from './holds.js';
 import { BALLS } from './models.js';
 
 const PI = Math.PI, pair = [-1, 1];
+const PADDED = [3, 4, 6, 7, 17];   // (the playground's vinyl: no woodwork round a doorway in foam)
 const metal = 2, ink = 0x252728, nickel = 0xb5b7b3, porcelain = 0xdcd9c9;
 const linear = Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
 const normals = [PI / 2, -PI / 2, 0, PI];
@@ -466,7 +467,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
             rail(.266, .012, .45, .029, 0x56493d, metal);
             rail(.505, .019, .033, .045, 0xa58151, metal);
           }
-        } else if (Math.abs(F[j] - f) < .005 && C[j] - f > 1.8 && C[j] - f < 2.32 && c - C[j] > .12) {
+        } else if (Math.abs(F[j] - f) < .005 && C[j] - f > 1.8 && C[j] - f < 2.32 && c - C[j] > .12 && !(level === 5 && PADDED.includes(S.wm[i]))) {
           // Header and jambs, fitted from outside the opening.
           wallOrigin();
           const trim = level === 0 ? 0x755a3c : level === 2 ? 0x6f7072 : level === 3 ? 0x6b7378 : 0xd7cdb5;

@@ -743,5 +743,97 @@ export function model(name, w, d, h, r, box) {
       for (const s of pair) rod(s * .3, .014, .12 * s, .028, .14, 0xb23a2c, PI / 2, .6 * s);
       break;
     }
+    // ---- the playground
+    case 'net':   // from a padded edge up to the floor above it, laced to two rails
+      box(0, .56, 0, w, 1.12, .006, 0x2b2d33, NET);
+      for (const y of [.05, 1.1]) rod(0, y, 0, .034, w, 0x3a3d44, PI / 2, PI / 2);
+      break;
+    case 'pole':   // what holds a slide up
+      rod(0, h / 2, 0, .07, h, 0x8d9296); rod(0, h - .03, 0, .17, .05, 0x6b7074);
+      break;
+    case 'pegs': {   // a bench for people a metre high, a board of pegs over it at their height, and what was forgotten
+      const paint = r.pick([0xb8502e, 0x2f6494, 0xc29a35, 0x4c7f4a]), n = Math.round(w / .22);
+      box(0, h - .025, .02, w - .02, .05, d - .06, oak, WOOD);
+      for (let x = -w / 2 + .2; x < w / 2; x += (w - .4) / 2) box(x, (h - .05) / 2, .03, .05, h - .05, d - .16, paint, METAL);
+      box(0, .72, -d / 2 + .02, w - .02, .11, .03, paint);
+      for (let k = 0; k < n; k++) {
+        const x = (k + .5) / n * (w - .1) - w / 2 + .05, q = r();
+        rod(x, .71, -d / 2 + .075, .018, .08, 0xd9d3c4, PI / 2 - .25);
+        box(x, .79, -d / 2 + .036, .07, .05, .006, paper);   // a picture for each, instead of a name
+        box(x, .79, -d / 2 + .04, .032, .03, .004, [0xb0392c, 0x356a9c, 0xc79a2e, 0x4a8050][k % 4], 0, 0, 0);
+        if (q < .09) {   // a coat, very small
+          const c = r.pick([0xa33a30, 0x2c4f7c, 0x5d3f66, 0xb98a2c]);
+          box(x, .55, -d / 2 + .1, .2, .3, .09, c, FABRIC); for (const s of pair) box(x + s * .115, .56, -d / 2 + .1, .06, .26, .07, c, FABRIC, 0, .06 * s);
+          box(x, .705, -d / 2 + .09, .13, .07, .08, c, FABRIC);
+        } else if (q < .13) { const c = r.pick([0x356a9c, 0xb0392c, 0x3b7f73]); box(x, .56, -d / 2 + .1, .2, .22, .08, c, FABRIC); box(x, .6, -d / 2 + .15, .15, .1, .04, 0xd8c04a, FABRIC); }   // a bag
+      }
+      break;
+    }
+    case 'cubbies': {   // pigeonholes for shoes, nearly all of them empty
+      const n = Math.round(w / .33), m = 3, cell = (w - .02) / n, ch = (h - .06) / m;
+      box(0, h / 2, -d / 2 + .02, w - .01, h, .02, oak, WOOD);
+      for (let k = 0; k <= n; k++) box(-w / 2 + .012 + k * (w - .024) / n, h / 2, 0, .022, h, d - .06, oak, WOOD);
+      for (let k = 0; k <= m; k++) box(0, .03 + k * ch, 0, w - .01, .022, d - .06, oak, WOOD);
+      for (let a = 0; a < n; a++) for (let b = 0; b < m; b++) if (r() < .12) {
+        const c = r.pick([0xa83a30, 0x2d5c9a, 0xd0a030, 0xe0ded6]);
+        for (const s of pair) { const x = -w / 2 + (a + .5) * cell + s * .05; box(x, .03 + b * ch + .035, .06, .055, .045, .15, c, FABRIC); box(x, .03 + b * ch + .065, .015, .05, .05, .07, c, FABRIC); }
+      }
+      break;
+    }
+    case 'laid': {   // a table at the height of a knee, with its places set, and benches down both sides
+      const cloth2 = r.pick([0xe4ded0, 0xb8463a, 0x3f73a0, 0xd3ad45]), n = Math.floor((w - .3) / .5), gone = r() < .2;
+      box(0, h - .02, 0, w - .04, .03, d * .62, 0xd9d4c6); box(0, h - .002, 0, w + .02, .012, d * .66, cloth2);
+      for (const s of pair) { box(0, h - .07, s * d * .33, w + .02, .13, .008, cloth2); for (const t of pair) rod(t * (w / 2 - .25), (h - .04) / 2, s * d * .2, .035, h - .04); }
+      for (const s of pair) { box(0, .27, s * (d / 2 - .1), w - .3, .04, .19, r.pick([0xb8502e, 0x2f6494, 0xc29a35])); for (const t of pair) rod(t * (w / 2 - .4), .125, s * (d / 2 - .1), .03, .25); }
+      if (gone) break;
+      const hat = [0xb0392c, 0x356a9c, 0xc79a2e, 0x4a8050];
+      for (let k = 0; k < n; k++) for (const s of pair) {
+        const x = (k + .5 - n / 2) * .5, z = s * d * .19;
+        rod(x, h + .01, z, .18, .008, 0xeeeae0); rod(x, h + .014, z, .12, .006, hat[(k + (s > 0 ? 1 : 0)) % 4]);
+        rod(x + .13, h + .045, z - s * .07, .06, .08, hat[(k + 2) % 4]);
+        if (r() < .55) for (let q = 0; q < 5; q++) rod(x - .02, h + .035 + q * .03, z, .1 * (1 - q / 5) + .012, .031, hat[(k + q % 2) % 4]);   // a paper hat
+      }
+      if (r() < .7) {   // the cake, and nobody has cut it
+        const x = (r.int(0, 1) - .5) * .5;
+        rod(x, h + .02, 0, .36, .02, 0xd9d4c6); rod(x, h + .07, 0, .28, .09, 0xe9dccb); rod(x, h + .12, 0, .285, .018, 0xd98c94);
+        for (let q = 0; q < 7; q++) { const a = q / 7 * 2 * PI; rod(x + .1 * Math.cos(a), h + .155, .1 * Math.sin(a), .009, .06, hat[q % 4]); }
+      }
+      break;
+    }
+    case 'rocker': {   // something to ride, on a spring
+      const c = r.pick([0xb8402e, 0x2f6494, 0xc29a35, 0x4c7f4a]), lean = r.range(-.12, .12);
+      rod(0, .015, 0, .34, .03, 0x55585a);
+      for (let k = 0; k < 7; k++) rod(lean * .02 * k, .05 + k * .035, 0, .17, .02, 0x2a2c2e);
+      box(0, .4, 0, w * .62, .24, .06, c, 0, 0, 0); box(w * .24, .55, 0, .22, .2, .055, c); box(w * .33, .6, 0, .16, .1, .055, c);
+      box(-.08, .53, 0, .26, .05, .2, 0x26282b); rod(.12, .6, 0, .024, .34, chrome, PI / 2); box(-w * .3, .5, 0, .1, .14, .05, c);
+      for (const s of pair) rod(w * .3, .6, s * .03, .03, .01, 0xf0eee6, PI / 2);
+      break;
+    }
+    case 'shapes': {   // foam: a wedge, a cylinder, a cube, put away by nobody
+      const c = r.shuffle([0xa8362a, 0x2c5a92, 0xc39a30, 0x3f7a45, 0xb85a26]);
+      box(-w * .27, .2, 0, w * .42, .4, d * .8, c[0], FABRIC); box(w * .22, .15, -.05, w * .44, .3, d * .55, c[1], FABRIC, .12);
+      box(w * .2, .45, -.05, .3, .3, .3, c[2], FABRIC, .5); box(-w * .27, .5, .05, .24, .52, .24, c[3], 0, .3, PI / 2, true);
+      break;
+    }
+    case 'basin': {   // a trough and its taps, at the height of a chair
+      box(0, h - .09, 0, w - .02, .18, d - .04, 0xdcdcd4); box(0, h - .005, .02, w - .12, .014, d - .16, 0x8f9896);
+      for (let x = -w / 2 + .25; x < w / 2; x += .5) { rod(x, h + .07, -d / 2 + .09, .02, .15); rod(x, h + .14, -d / 2 + .13, .018, .1, chrome, PI / 2); box(x, h + .55, -d / 2 + .012, .32, .4, .012, 0xb9c6c8, METAL); }
+      for (const s of pair) box(s * (w / 2 - .2), (h - .18) / 2, 0, .07, h - .18, .1, 0xc9c8bf);
+      break;
+    }
+    case 'toadstool': {
+      const c = r.pick([0xa8362a, 0xb85a26, 0x2c5a92]);
+      rod(0, h * .35, 0, .34, h * .7, 0xd9d3c4);
+      for (let k = 0; k < 5; k++) { const t = k / 5; box(0, h * .68 + t * h * .3, 0, Math.sqrt(1 - t * t) * w * .92, h * .065, Math.sqrt(1 - t * t) * w * .92, c, 0, 0, 0, true); }
+      for (let k = 0; k < 5; k++) { const a = k * 1.3 + .4; rod(.24 * Math.cos(a), h * .945, .24 * Math.sin(a), .1, .02, 0xe6e1d3); }
+      break;
+    }
+    case 'tower': {   // building blocks, one on another, not straight
+      const c = [0xa8362a, 0x2c5a92, 0xc39a30, 0x3f7a45];
+      let y = 0;
+      for (let k = 0; y < h - .2; k++) { const s = r.range(.3, .42) * (1 - k * .06); box(r.range(-.05, .05), y + s / 2, r.range(-.05, .05), s * r.pick([1, 1, 1.7]), s, s, c[(k + (w * 7 | 0)) % 4], WOOD, r.range(-.5, .5)); y += s; }
+      for (let k = 0; k < 3; k++) { const a = r.range(0, 6); box(.36 * Math.cos(a), .13, .36 * Math.sin(a), .26, .26, .26, c[k], WOOD, a); }
+      break;
+    }
   }
 }
