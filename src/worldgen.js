@@ -730,8 +730,13 @@ export class World {
     if (this.level === 5) return { px: 26 + (h % 5), pz: 26 + ((h >>> 8) % 5), dir: (h >>> 4) % 4 };   // the middle of the hole the slide goes down
     return { dir: (h >>> 4) % 4, lat: 19 + ((h >>> 8) % 20) };
   }
-  // world-space description of the exit of region (rx, rz)
+  // world-space description of the exit of region (rx, rz), on this floor of rooms (L). Nobody may write on it
+  // (`floor` is the height of the light in the baths' pool, and was once overwritten)
   exitInfo(rx, rz) {
+    const e = this._exitInfo(rx, rz);
+    return e && Object.freeze({ ...e, L: this.L });
+  }
+  _exitInfo(rx, rz) {
     const eb = this.exitBlock(rx, rz);
     if (!eb) return null;   // cleared away around the start
     const [bi, bj] = eb;

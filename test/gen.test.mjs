@@ -18,6 +18,9 @@ import { checkRock } from './lib/rock.mjs';
 // The level 1 exit is a pool with the light at the bottom: someone who lets go of Space at its
 // surface should reach the bottom promptly. Check the duration of the descent.
 function diveExit(w, e) {
+  // (main.js keeps what exitInfo gives it, and once wrote over the depth of the pool)
+  if (!Object.isFrozen(e)) return { err: 'anybody can write on what exitInfo returns' };
+  if (w.exitProgress(e, e.x, e.y, e.z).fade > 0) return { err: 'it begins at the surface' };
   const p = new Player(new Cells(w)), DT = 1 / 60;
   p.spawn({ x: e.x + 0.1, z: e.z + 0.1, y: e.y - SWIM, yaw: 0, falling: false });
   const keys = { Space: true };

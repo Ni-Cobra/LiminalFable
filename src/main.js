@@ -276,7 +276,7 @@ function nearestExit() {
   for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {   // the exits near the start are cleared away: look further
     const key = rx + i + ',' + (rz + j) + ',' + L;
     let e = exitCache.get(key);
-    if (e === undefined) { e = on.exitInfo(rx + i, rz + j); if (e) e.floor = L; exitCache.set(key, e); }
+    if (e === undefined) { e = on.exitInfo(rx + i, rz + j); exitCache.set(key, e); }
     if (!e) continue;
     const d = Math.hypot(e.x - player.x, e.z - player.z);
     if (d < bd) { bd = d; best = e; }
@@ -290,7 +290,7 @@ function nearestExit() {
 function updateWhite(dt, e) {
   const wu = worldMat.uniforms, au = waterMat.uniforms, near = [];
   if (state.level === 1 && !state.loading) {
-    for (const x of exitCache.values()) if (x && x.floor === floorAt(player.y) && Math.hypot(x.x - player.x, x.z - player.z) < 160) near.push(x);
+    for (const x of exitCache.values()) if (x && x.L === floorAt(player.y) && Math.hypot(x.x - player.x, x.z - player.z) < 160) near.push(x);
     near.sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z));
   }
   for (let k = 0; k < NGLOW; k++) {
