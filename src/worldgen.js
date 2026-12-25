@@ -31,13 +31,15 @@ import { CARPET, officeFurniture } from './arch-carpet.js';
 import { BATHS } from './arch-baths.js';
 import { SPORTS, sportsBase, sportsExit, sportsPlan, sportsBounds, rockFinish } from './arch-sports.js';
 import { PLAY } from './arch-play.js';
+import { GARDEN } from './arch-garden.js';
+import { SCHOOL } from './arch-school.js';
 import { TERMINAL, terminalPlan, terminalPortal, terminalExit, terminalStart, terminalPost } from './arch-terminal.js';
 import { ESTATE, streets, estatePortal, estateBand, estateForced, estateExit, estateStartable } from './arch-estate.js';
 import { sectionBase, stairs } from './stairs.js';
 import * as sections from './sections.js';
 import { dress } from './threshold.js';
 import { NONE, PIT, POOL, ESCALATOR, SLIDE, AIRCRAFT, LIT_HOUSE, ESTATE_HOUSE } from './exits.js';
-import { stairwell, mallRooms, gymNextDoor, machinery } from './places.js';
+import { stairwell, mallRooms, gymNextDoor, machinery, gardenSchool } from './places.js';
 import { Rock } from './rock.js';
 
 const START_CLEAR = 5.6, START_FAR = 6.8;   // blocks (24 m): about 135-165 m
@@ -195,15 +197,15 @@ export const LEVELS = [
     // up is work: rooms are packed into frames of padded cells up to four floors high, and besides the ways a body can
     // walk there are the ones it can only fall or slide along, into balls (`balls`: cells may have them, `bal`)
     water: false, balls: true, levelAmp: 0.7, cuts: 0.3, layers: 4, deep: 26, header: 3.2,
-    arch: [['frame', 36], ['sea', 14], ['shafts', 12], ['party', 14], ['burrow', 12], ['splash', 7], ['blocks', 8]],
+    arch: [['frame', 36], ['sea', 14], ['shafts', 12], ['party', 14], ['burrow', 12], ['splash', 7], ['blocks', 8], ['garden', 17], ['school', 19]],
     startArch: 'cloaks', exitArch: 'chute', exit: SLIDE, start: 'house', post: dress,
     light: { ambient: [0.018, 0.017, 0.018], bounce: 0.47, gain: 0.35 },
     fit: { frames: 0xcac1ab, openings: 0xd7cdb5, padded: [3, 4, 6, 7, 17] },
-    happens: ['row', 'tube', 'still', 'balloon', 'ball', 'rocker'],
+    hears: gardenSchool, happens: ['row', 'tube', 'still', 'balloon', 'ball', 'rocker', 'lesson'],
     palettes: [
-      [{ floor: 0, floor2: 1, basin: 23, wall: 13, wall2: 5, ceil: 16 }, 40],
-      [{ floor: 2, floor2: 0, basin: 23, wall: 5, wall2: 13, ceil: 16 }, 34],
-      [{ floor: 1, floor2: 2, basin: 23, wall: 11, wall2: 5, ceil: 16 }, 26],
+      [{ floor: 0, floor2: 1, basin: 9, wall: 13, wall2: 5, ceil: 16 }, 40],
+      [{ floor: 2, floor2: 0, basin: 9, wall: 5, wall2: 13, ceil: 16 }, 34],
+      [{ floor: 1, floor2: 2, basin: 9, wall: 11, wall2: 5, ceil: 16 }, 26],
     ],
     // white, warm, red, yellow, blue, green, and the light in the last slide
     lightCols: [[0.96, 1.0, 1.02], [1.0, 0.86, 0.66], [1.15, 0.42, 0.34], [1.05, 0.8, 0.34], [0.4, 0.62, 1.2], [0.5, 1.02, 0.56], [1.15, 0.62, 0.24]],
@@ -239,7 +241,7 @@ const SIZEW = {
   close: [0, 0, 6], hall: [1, 1.5, 0.5], park: [0.6, 1, 2.5], carpark: [1, 1, 0.4],
   climbing: [1, 1.2, 0.9], stadium: [0.12, 1, 3.6], weights: [1, 1.1, 0.5], lockers: [1.2, 1, 0.3], service: [1, 1, 0.8],
   nested: [0.5, 1, 2], halfwalls: [0.3, 1, 3],
-  frame: [0.6, 1.2, 2], sea: [0.3, 1, 2.4], shafts: [1.4, 1, 0.5], party: [1.2, 1.1, 0.5], burrow: [1.2, 1, 0.5], splash: [1, 1, 0.8], blocks: [0.8, 1.2, 1],
+  frame: [0.6, 1.2, 2], sea: [0.3, 1, 2.4], shafts: [1.4, 1, 0.5], party: [1.2, 1.1, 0.5], burrow: [1.2, 1, 0.5], splash: [1, 1, 0.8], blocks: [0.8, 1.2, 1], garden: [0.7, 1.1, 1.8], school: [0.7, 1.2, 1.5],
   baths: [1, 0.7, 0.5], lanes: [1, 1.4, 0.8], rings: [1.3, 0.8, 0.5], cascade: [0.3, 1.6, 1.2], well: [1.3, 0.8, 0.5],
 };
 
@@ -253,7 +255,7 @@ const OUTAGE = { size: 56, edge: 0.05 };   // cells between the noise's nodes; h
 
 // every archetype there is, by name (all levels share the names: two of the same would quietly be one)
 const ARCH = {};
-for (const own of [CARPET, BATHS, MALL, SPORTS, ESTATE, PLAY, TERMINAL]) for (const name in own) {
+for (const own of [CARPET, BATHS, MALL, SPORTS, ESTATE, PLAY, GARDEN, SCHOOL, TERMINAL]) for (const name in own) {
   if (ARCH[name]) throw new Error(`two archetypes are called ${name}`);
   ARCH[name] = own[name];
 }
@@ -606,7 +608,7 @@ export class World {
     return {
       upto, zd, W, D, gx0: c.gx0, gz0: c.gz0, F: c.F, C: c.C, fm: c.fm, wm: c.wm, cm: c.cm, wat: c.wat, emi: c.emi, emc: c.emc, dd: c.dd,
       hold: c.hold, decks: c.decks,
-      keep: c.keep, lights, props: c.props, marks: c.marks, falls: c.falls, bal: c.bal, slides: c.slides, toys: c.toys, belts: c.belts, flaps: c.flaps, shut: c.shut, ports, H: c.H, spawn: c.spawn || null,
+      keep: c.keep, lights, props: c.props, marks: c.marks, falls: c.falls, bal: c.bal, slides: c.slides, grown: c.grown, toys: c.toys, belts: c.belts, flaps: c.flaps, shut: c.shut, ports, H: c.H, spawn: c.spawn || null,
     };
   }
 

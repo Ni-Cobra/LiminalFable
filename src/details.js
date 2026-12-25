@@ -121,7 +121,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
       origin(x * CELL, p.y, z * CELL, p.yaw, i, spaceAt(i, p.y + p.h));
       const width = side ? p.d : p.w, depth = side ? p.w : p.d;
       const rng = makeRng(hash(seed, p.x, p.z, p.y * 10));
-      if (p.floor == null) { graded = { w: width * CELL, dim: p.dim || [1, 1] }; model(p.name, width * CELL, depth * CELL, p.h, rng, emit); graded = null; }
+      if (p.floor == null) { graded = { w: width * CELL, dim: p.dim || [1, 1] }; const make = () => model(p.name, width * CELL, depth * CELL, p.h, rng, emit); if (GIVES[p.name]) { graded = null; gives(p.name, make); } else make(); graded = null; }
       else {
         // Sample along the supporting row so a long run of drawers or
         // shelves can pass from one pool of light into another.

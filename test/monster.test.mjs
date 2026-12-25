@@ -629,7 +629,8 @@ function rideAway(seed) {
 }
 if (!ONLY && LVS.includes(5)) {
   const R = [], S = [];
-  for (let k = 0; k < 4; k++) { const r = bury(5000 + k * 31, k % 2 === 1); if (r) R.push(r); const s = rideAway(6000 + k * 23); if (s) S.push(s); }
+  // (there is not a deep pit with room for it near every start: until each has been tried twice)
+  for (let k = 0; k < 14; k++) { if (R.filter((r) => r.comeUp === (k % 2 === 1)).length < 2) { const r = bury(5000 + k * 31, k % 2 === 1); if (r) R.push(r); } if (k > 3) continue; const s = rideAway(6000 + k * 23); if (s) S.push(s); }
   const lie = R.filter((r) => !r.comeUp), up = R.filter((r) => r.comeUp), avg = (a) => (a.reduce((s, r) => s + r.t, 0) / a.length).toFixed(1);
   console.log(`L5 balls : lay still under them ${lie.length}x, it came within ${Math.min(...lie.map((r) => r.over)).toFixed(1)} m and went after ${avg(lie)} s; came up under it ${up.length}x, caught ${up.filter((r) => r.outcome === 'caught').length}; ${S.filter((s) => s.rode).length}/${S.length} got away from it down a slide`);
   if (!lie.length || !up.length) fail('L5 balls: nobody got under them');

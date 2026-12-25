@@ -3,6 +3,7 @@
 // emit(x,y,z, width,height,depth, sRGB, finish, yaw,pitch, round): round true is a cylinder, 2 a ball
 // (finish 20 and up: how its panels are drawn, materials.js)
 import { MODELS } from './models-terminal.js';
+import { PLAYMODELS } from './models-play.js';
 
 const WOOD = 1, METAL = 2, FABRIC = 3, OPAL = 4, NET = 9;
 const ink = 0x242729, rubber = 0x141519, chrome = 0xb7bbb8, enamel = 0xd4cfc0;
@@ -17,6 +18,7 @@ export function model(name, w, d, h, r, box) {
   const rod = (x, y, z, diameter, length, color = chrome, pitch = 0, yaw = 0) =>
     box(x, y, z, diameter, length, diameter, color, METAL, yaw, pitch, true);
   if (Object.hasOwn(MODELS, name)) { MODELS[name](w, d, h, r, box, rod); return; }   // (the terminal's)
+  if (Object.hasOwn(PLAYMODELS, name)) { PLAYMODELS[name](w, d, h, r, box, rod); return; }   // (the playground's gardens and school)
   const wood = r.pick([oak, walnut, 0x86563d, 0x906645]);
   const cloth = r.pick([0x704744, 0x536663, 0x484658, 0x786754, 0x585644]);
   const legs = (height, size, color) => {

@@ -28,6 +28,9 @@ export const GIVES = {
   case: { way: ROLL, half: [.23, .14], high: .7, heft: .1, sound: 'castor' },
   cartons: { way: SHOVE, high: .84, heft: .4, sound: 'carton' }, shapes: { way: SHOVE, high: .6, heft: .25, sound: 'foam' },
   rocker: { way: SWAY, high: .75, heft: 0, sound: 'spring', far: .3, stiff: 90, drag: 1.5 }, ropes: { way: SWAY, high: .95, heft: 0, sound: 'post', far: .07, stiff: 260, drag: 3.2 },
+  // (hang: it hangs from so far up, m)
+  swingseat: { way: SWAY, half: [.24, .12], high: 1.5, heft: 0, sound: 'chain', far: .62, stiff: 5.2, drag: .45, hang: 2.2 },
+  smallchair: { way: SHOVE, half: [.17, .17], high: .64, heft: .12, sound: 'scrape' },
   basket: over(.13, .3, { sound: 'tin', lie: PI2 + .1 }), cone: over(.115, .32, { sound: 'hollow', lie: PI2 + .27 }), bottle: over(.037, .24, { sound: 'hollow' }), flask: over(.061, .32, { sound: 'tin' }),
   plate: over(.026, .42, { half: [.026, .2], sound: 'iron', round: false, flat: true, side: true, heft: .2 }),
   hurdle: over(.2, .8, { half: [.46, .2], sound: 'post', round: false, flat: true, heft: .1 }),

@@ -548,7 +548,28 @@ return mul([.93, .93, .93], (seam < .012 ? .42 : seam < .03 ? 1.05 : 1) * (.95 +
     return Math.hypot(((u + .5) % .5) - .25, ((v + .55) % .5) - .25) < .009 ? mul(c, .78) : c;
   };
   L[22] = carpet([.075, .078, .1], 651);
-  L[23] = plaster([.05, .05, .055], 655, .4);
+  L[10] = (() => {   // leaves, three deep, every one pointing its own way and shining a little; nothing but dark between them (2 m to the picture)
+    const n = 15, q = S / n;
+    return (x, y) => {
+      let c = mul([.05, .08, .03], .6 + .8 * rnd(x >> 1, y >> 1, 661));
+      for (let d = 0; d < 3; d++) {
+        const gx = Math.floor(x / q + d * .37), gy = Math.floor(y / q + d * .61);
+        let best = 9, at = 0, rib = 0, one = 0;
+        for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+          const i = (gx + a + n) % n, k = (gy + b + n) % n, h = rnd(i, k, 662 + d), t = h * 6.283 * 3;
+          const u = (x / q + d * .37 - (gx + a + .25 + .5 * rnd(i, k, 666 + d))), v = (y / q + d * .61 - (gy + b + .25 + .5 * rnd(i, k, 670 + d)));
+          const l = (u * Math.cos(t) + v * Math.sin(t)) / .72, w = (v * Math.cos(t) - u * Math.sin(t)) / (.3 * (1 - .5 * l)), e = l * l + w * w;   // (wide at the stalk, thin at the tip)
+          if (e < 1 && h < best) { best = h; at = l; rib = w; one = rnd(i, k, 674 + d); }
+        }
+        if (best < 9) c = mul(mix([.15, .3, .08], [.31, .44, .14], one), (.5 + .25 * d) * (.82 + .2 * at) * (Math.abs(rib) < .07 ? 1.3 : rib > 0 ? 1.1 : .86) * (.95 + .1 * rnd(x, y, 678)));
+      }
+      return c;
+    };
+  })();
+  L[23] = (x, y) => {   // plastic grass, laid in strips a metre wide, trodden flat along the ways people never went (2 m to the picture)
+    const lean = tn(x, y, 7, 7, 681), blade = rnd(x + (y >> 4), y >> 3, 682), odd = rnd(x, y, 683), base = mix([.1, .27, .07], [.2, .36, .1], tn(x, y, 24, 24, 684) * .6 + .3 * (lean - .4));
+    return mul(odd > .985 ? [.36, .38, .16] : base, (x % (S / 2) < 1.6 ? .66 : 1) * (.52 + .74 * blade) * (.84 + .3 * lean));
+  };
 }
 // cold, hard and wiped every night; and what is under it, which is not
 function terminal(L) {
@@ -670,10 +691,10 @@ export const SURFACES = [
     polished: mask([0, 1, 14, 16, 19, 21, 22]),   // streets, paving and hard floors
     underfoot: { 0: 'asphalt', 14: 'asphalt', 16: 'asphalt', 7: 'grass', 12: 'grass', 13: 'carpet', 19: 'wood', 22: 'lino', 23: 'concrete' } },
   { paint: playground,
-    scale: [0.5, 0.25, 0.8, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 0.5, 1, 0.25, 1, 0.25, 1, 1, 1, 0.5, 1, 0.33, 0.5, 0.5, 1, 0.5],
-    rough: [.86,.97,.46,.47,.47,.83,.47,.47,.5,.9,.6,.78,.93,.58,.3,.9,.85,.47,.27,.36,.62,.8,.97,.9],
+    scale: [0.5, 0.25, 0.8, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 0.5, 0.5, 0.25, 1, 0.25, 1, 1, 1, 0.5, 1, 0.33, 0.5, 0.5, 1, 0.5],
+    rough: [.86,.97,.46,.47,.47,.83,.47,.47,.5,.9,.62,.78,.93,.58,.3,.9,.85,.47,.27,.36,.62,.8,.97,.96],
     polished: mask([2, 18]),   // lino, washroom tile
-    underfoot: { 0: 'mat', 1: 'carpet', 2: 'lino', 3: 'mat', 4: 'mat', 6: 'mat', 7: 'mat', 17: 'mat', 20: 'wood', 22: 'carpet', 23: 'rubber' } },
+    underfoot: { 0: 'mat', 1: 'carpet', 2: 'lino', 3: 'mat', 4: 'mat', 6: 'mat', 7: 'mat', 17: 'mat', 20: 'wood', 22: 'carpet', 5: 'sand', 9: 'rubber', 10: 'grass', 23: 'grass' } },
   { paint: terminal, tubes: true,
     scale: [0.5, 0.5, 0.5, 0.5, 1, 0.5, 1, 1, 1, 0.5, 1, 0.5, 1, 0.5, 1, 1, 1, 0.5, 0.5, 0.25, 0.5, 0.5, 0.5, 0.25],
     rough: [.17,.97,.42,.97,.7,.84,.72,.42,.45,.9,.33,.8,.5,.4,.5,.9,.78,.5,.3,.46,.92,.97,.5,.93],

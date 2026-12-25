@@ -54,7 +54,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    out of solid as corridors, rings and long halls, with no doors and most of the water over
    your head, in flat sections at different heights joined by stairs, ladders and falls into water; the mall lays out its own hallways (which never meet) and packs everything else
    with shops, with an atrium, a cinema or a loading bay somewhere behind them; in the playground down is easy and up is work: padded cells up to four floors high, and floors that just end over
-   deep balls, and slides, none of which lead back; the airport is islands of one vast bright hall, under a roof and in a night that are only drawn,
+   deep balls, and slides, none of which lead back, with gardens under a ceiling and a school round a pit of balls in between; the airport is islands of one vast bright hall, under a roof and in a night that are only drawn,
    joined from below by a dead underground line, and by baggage belts that go one way through the walls; the sports centre is built upwards: its rooms are floors set 48 m apart into an endless
    climbing gym, a volume of flat faces at any angle, and the only way from floor to floor is to climb.
    A new level should bend the generator's rules, not re-skin the old ones.
@@ -135,7 +135,7 @@ Two warnings that matter more than anything in the docs:
 
 - **Generator** (pure, no three.js or DOM; runs in a worker and in Node): `rng.js` hashes,
   `genlib.js` shared pieces and the swimming rule, `worldgen.js` what each level is and their order, zones, portals and
-  the start, `exits.js` the ways out, `arch-carpet.js` / `arch-baths.js` / `arch-mall.js` (`mall-rooms.js`: its big rooms) / `arch-play.js` / `arch-terminal.js` / `arch-sports.js` each level's own archetypes and
+  the start, `exits.js` the ways out, `arch-carpet.js` / `arch-baths.js` / `arch-mall.js` (`mall-rooms.js`: its big rooms) / `arch-play.js` (`arch-garden.js`, `arch-school.js`: its gardens and its school; `growth.js` trees and what else is painted by the vertex) / `arch-terminal.js` / `arch-sports.js` each level's own archetypes and
   plan (`belts.js` / `beltmesh.js` the airport's belts, `airport-sky.js` its roof and its night, `sections.js` the heights of the baths and what joins them, `arch-estate.js`: a sixth level, kept but not played), `stairs.js` the sections level 0 stands on and the staircases between them, `slidemesh.js` the slides, `threshold.js` the finish inside doorways, `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `bake.js` the light, `chunkgen.js`
   the mesh, `worker.js` the shell around them.
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,

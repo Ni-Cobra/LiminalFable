@@ -189,6 +189,7 @@ export class Ctx {
     this.wat = new Float32Array(n).fill(NOWATER);
     this.bal = this.cfg.balls ? new Float32Array(n).fill(NOWATER) : null;   // how high the balls in a cell come
     this.slides = [];  // what there is to slide down: { pts, r, tube, colour, ... } (arch-play.js, slide.js)
+    this.grown = [];   // trees, hedges, sand, and what is painted by the vertex (growth.js)
     this.belts = [];   // what runs (belts.js): moving walkways, baggage belts, carousels
     this.flaps = [];   // the strips of rubber where one goes through a wall: { x, y, z, tx, tz, half, h }
     this.shut = this.cfg.belts ? new Uint8Array(n) : null;   // ... and the cells behind them: nobody sees through

@@ -190,10 +190,20 @@ Kinds 3 and 4 of `toys` are the pins and balls of the bowling alleys: `skittles.
 
 `places` is a list of what could make a sound (kind, x, y, z, yaw; places.js), found among the pieces of furniture, the shut doors and the parts the block is drawn from.
 
+## Trees, hedges, sand, and what is painted by the vertex
+
+`c.grown` (growth.js) is a list of what is neither cells nor furniture: `tree`, `hedges` (one entry has every raised cell floored with `LEAF` trimmed), `sand`, and `sheet` (a painting, which is the painted wall itself on a piece
+of paper, or a blackboard: a grid of vertices in greys). `meshGrown` makes triangles of them in the mesh of their block, with their light in the vertices: no draw call, no transparency, no `discard`. A tree is some 600 to 1000 of them: a bent
+trunk, a few lumps of 80, less what is inside another lump, and sprays of leaves, four corners each, that stand off the lumps and make its outline. A lump and its sprays belong to the block its middle is in, and how far they hang over its edges goes with `reach`; none of it needs `pierce`, as nothing of it shows in a cell that is solid. What is over the ceiling (`top`) is pressed flat against it.
+`shade` darkens the floor under a crown; no lamp looks through one.
+
+`plant(c, r, x, z, o)` puts a tree in a cell: it wants level ground round it (`near`, cells), raises the cell (a `trunk`, a piece of furniture that is not drawn) so that it is solid and throws a shadow, and takes away the lamps that would be in its leaves. So lamps go in first.
+Plant nothing closer to a wall of the zone than its leaves are wide.
+
 ## What gives when it is walked into
 
 `GIVES` in props.js names the props that move when somebody walks into them, and how: ROLL (castors: chair, rack, roll cage, cart, case), TIP (over, and then it rolls or lies: basket, cone, bottle,
-flask, hurdle, a weight plate), SKID (kicked: shoes, bats, dumb-bells, sheets of paper), SHOVE (as far as it is pushed: cartons, foam shapes), BALL, and SWAY (where it stands: rockers, posts with ropes). To
+flask, hurdle, a weight plate), SKID (kicked: shoes, bats, dumb-bells, sheets of paper), SHOVE (as far as it is pushed: cartons, foam shapes, the school's small chairs), BALL, and SWAY (where it stands: rockers, posts with ropes; or from what it hangs from, `hang`: the seat of a swing, which has no cells). To
 make another prop give, add it there; if it is not a `piece`, wrap its `model` or `loose` call in `gives` (details.js), or put it down with `standing`.
 
 - The worker marks them (`gives`: HEAD numbers each; `giving`: which instances of which batch; `given`: what those look like). On the main thread loose.js does the rest. Until touched, a thing is

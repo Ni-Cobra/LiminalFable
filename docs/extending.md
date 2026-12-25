@@ -31,6 +31,7 @@ Checklists for a new archetype, level or surface. Part of the agent docs; start 
 - **Escalator**: cells for the steps, with their sides a metre higher; then a piece `cell` on each side cell (draws it as a bare step), `escalator` for every five steps (its deck, pane and handrail; `h` 0.75, `y` 0.75 under the third step, front so that +x is up) and `newel` where it begins. `dim` on a prop scales its light.
 - **Belt**: `belt(c, way, v, o)` in arch-terminal.js on a level with `belts`; the corners of its way in cells, the last one where the next belt begins. Leave a floor beside it, and never let it be the only way. Rules in [world-model.md](world-model.md).
 - **Something in the halls of the airport**: an entry in `KINDS` and an archetype that begins with `hall(c, r)`. Keep it low (nothing reaches the roof), few parts (a hundred metres of hall can be in view at once) and out of `c.keep`. A new way over a gap: `gapKind`, with its doors in `terminalPortal`.
+- **Tree**: `plant` in growth.js, after the lamps; a new shape is a `form` there. **Classroom**: a kind in `classroom` (arch-school.js), its furniture put down with `stand(name, p, q)`: p along the wall the board is on, q away from it. `mend` clears up afterwards.
 - **Something loose** (a ball, a balloon): `toy` in arch-play.js, a kind in toys.js.
 - **Hold**: a kind in `holds.js` (`SHAPE`, a case in `shapePoint`, `KINDS`).
 - **Surface**: paint a free layer in `textures.js` (up to `NL` = 24) and give it its place in the level's entry in

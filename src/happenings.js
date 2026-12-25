@@ -289,6 +289,13 @@ export class Happenings {
       return k >= n;
     };
   }
+  // ---- In a classroom out of sight every chair is pushed back at the same moment. Nobody comes out
+  lesson(env) {
+    const q = this.hidden(env, KIND.clock, 7, 24);
+    if (!q) return null;
+    let t = 0;
+    return (dt) => { if (!t) this.say('lesson', q.x, q.y - 1.8, q.z); return (t += dt) > 6; };
+  }
   // ---- It drips into the pool in front of you, always in the same place, for a while
   drip(env) {
     const { p, eye, yaw, chunks } = env;

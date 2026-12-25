@@ -101,7 +101,7 @@ export class Loose {
     const { g } = t, pace = Math.hypot(vx, vz) || 1, first = t.age === 0;
     // the way it goes: half the way they are going, half straight off them
     let x = nx + vx / pace, z = nz + vz / pace; const l = Math.hypot(x, z) || 1; x /= l; z /= l;
-    if (g.way === SWAY) { const again = t.touch > 0; t.touch = .3; if (!again) { t.av += (Math.sin(t.way) * nx + Math.cos(t.way) * nz >= 0 ? 1 : -1) * Math.min(3, into) * g.far * 5; this.say(t, into / 4); } return; }
+    if (g.way === SWAY) { const again = t.touch > 0; t.touch = .3; if (!again) { t.av += (Math.sin(t.way) * nx + Math.cos(t.way) * nz >= 0 ? 1 : -1) * (g.hang ? -.6 : 1) * Math.min(3, into) * g.far * 5; this.say(t, into / 4); } return; }
     const v = Math.min(TOP, into * (g.way === SHOVE ? .95 : g.way === ROLL ? 1.12 - .4 * g.heft : g.way === BALL ? 1.15 : .8) * (g.way === BALL || g.way === SKID ? .85 + .3 * Math.random() : 1)), now = t.vx * x + t.vz * z;
     if (v > now) { t.vx += x * (v - now); t.vz += z * (v - now); }
     if (g.way === TIP && !t.down) {
@@ -157,6 +157,7 @@ export class Loose {
       q[0] = x * w - z * v; q[1] = c * v; q[2] = z * w + x * v; q[3] = c * w;
     }
     q[4] = t.x; q[5] = t.y; q[6] = t.z;
+    if (t.g.hang) { const s = Math.sin(t.a) * t.g.hang; q[4] -= s * Math.sin(t.way); q[5] += t.g.hang * (1 - Math.cos(t.a)); q[6] -= s * Math.cos(t.way); }   // (it turns about what it hangs from)
     if (t.roll) q[5] += t.g.high / 2;
     else if (t.g.way === TIP && t.dx + t.dz) { const e = t.g.foot; q[4] -= t.dx * e * Math.cos(t.a); q[6] -= t.dz * e * Math.cos(t.a); q[5] += e * Math.sin(t.a); }
     const r = this.room(t.x, t.y, t.z), l = Math.max(.012, r ? r.lit : .1);
@@ -211,7 +212,7 @@ export class Loose {
     if (g.way === SWAY) {
       t.av -= (g.stiff * t.a + g.drag * t.av) * h; t.a += t.av * h;
       if (Math.abs(t.a) > g.far) { t.a = Math.sign(t.a) * g.far; t.av *= -.4; }
-      return Math.abs(t.a) + Math.abs(t.av) * .1 > .004 && t.age < 2 * TIRED;
+      return Math.abs(t.a) + Math.abs(t.av) * .1 > .004 && t.age < (g.hang ? 3 : 2) * TIRED;
     }
     const v = Math.hypot(t.vx, t.vz), late = t.age > TIRED ? 3 : 0;
     this.slide(t, h);

@@ -8,6 +8,7 @@
 //   splash  paddling pools
 //   blocks  building blocks, the size of rooms
 //   cloaks  the cloakroom (where you start: at the door of a playhouse, which from the other side was a house)
+//   (garden, school: the gardens and the school, in arch-garden.js and arch-school.js)
 //   chute   the way out: a dark hall, and in it a slide lit from inside that goes down through the floor
 //
 // What is different about this place is the way down. A cell may hold balls (`bal`), which stop a fall; a floor may
@@ -17,13 +18,14 @@ import { piece } from './setpieces.js';
 import { hash, frand, vnoise } from './rng.js';
 import { B, CELL, STEP, LAYER, distField } from './genlib.js';
 import { noted } from './threshold.js';
+import { plant, GRASS } from './growth.js';
 
 export const PLAY = {};
 
 // textures.js: the level's own layers
 export const MATS = 0, ROADS = 1, LINO = 2, RED = 3, YELLOW = 4, BLUE = 6, GREEN = 7, MURAL = 11, TILES = 12, PAINT = 13, PLASTIC = 14;
-export const DECK = 16, ORANGE = 17, WET = 18, AQUA = 19, PLY = 20, PARTY = 21, FELT = 22, FLOOR = 23;
-const PADS = [RED, YELLOW, BLUE, GREEN, ORANGE];
+export const DECK = 16, ORANGE = 17, WET = 18, AQUA = 19, PLY = 20, PARTY = 21, FELT = 22, FLOOR = 9;   // (FLOOR: what is under the balls)
+export const PADS = [RED, YELLOW, BLUE, GREEN, ORANGE];
 // the plastic of the slides (linear light, as it tints what comes through it)
 const PLASTICS = [[0.56, 0.03, 0.018], [0.6, 0.29, 0.012], [0.02, 0.1, 0.5], [0.022, 0.3, 0.06], [0.6, 0.13, 0.012], [0.24, 0.05, 0.38]];
 
@@ -36,14 +38,14 @@ export const CHUTE = { half: 6, fade: [5, 23] };
 
 // (the arrays are single precision: 0.4 is not quite 0.4 in them)
 const onFloor = (c, i) => Math.abs(c.F[i] - c.base) < 1e-3;
-const q2 = (v) => Math.round(v / STEP) * STEP;
+export const q2 = (v) => Math.round(v / STEP) * STEP;
 
 // ------------------------------------------------------------------------------------------
 // Slides. A line of points (metres, world) SEG apart along the bottom of the trough, falling as it goes. `ok(x, z)`:
 // may it be there? `turns`: the radius of its bends, or one radius and a sign for a spiral. Returns whether it found a way.
 // ------------------------------------------------------------------------------------------
 export const SEG = 0.3;
-function slide(c, r, x, y, z, dx, dz, end, ok, o = {}) {
+export function slide(c, r, x, y, z, dx, dz, end, ok, o = {}) {
   const rad = o.r || 0.58, tube = o.tube !== false, near = (2 * rad + 0.3) ** 2;
   for (let go = 0; go < (o.tries || 50); go++) {
     const pts = [x, y, z], steep = o.steep || r.range(0.42, 0.56);
@@ -57,7 +59,7 @@ function slide(c, r, x, y, z, dx, dz, end, ok, o = {}) {
       }
       a += bend * SEG * flat;
       px += Math.sin(a) * SEG * flat; pz += Math.cos(a) * SEG * flat; py -= fall * SEG; s += SEG;
-      if (!ok(px, pz) || s > 140) { good = false; break; }
+      if (!ok(px, pz, py) || s > 140) { good = false; break; }
       const n = pts.length / 3;
       for (let k = 0; k < n - 8 && good; k++) if ((pts[k * 3] - px) ** 2 + (pts[k * 3 + 1] - py) ** 2 + (pts[k * 3 + 2] - pz) ** 2 < near) good = false;
       for (const q of c.slides) for (let k = 0; k < q.pts.length && good; k += 6) if ((q.pts[k] - px) ** 2 + (q.pts[k + 1] - py) ** 2 + (q.pts[k + 2] - pz) ** 2 < near + 0.3) good = false;
@@ -72,7 +74,7 @@ function slide(c, r, x, y, z, dx, dz, end, ok, o = {}) {
   return false;
 }
 // what holds a slide up, every few metres, wherever it hangs clear of the ground
-function poles(c, s) {
+export function poles(c, s) {
   for (let k = 8; k < s.pts.length / 3 - 4; k += 9) {
     const x = s.pts[k * 3] / CELL, z = s.pts[k * 3 + 2] / CELL, lx = Math.floor(x) - c.gx0, lz = Math.floor(z) - c.gz0;
     if (!c.inb(lx, lz)) continue;
@@ -81,10 +83,10 @@ function poles(c, s) {
   }
 }
 // a loose ball, or a balloon (kinds: toys.js). Local cells, height in metres
-function toy(c, kind, x, y, z, colour) { c.toys.push((c.gx0 + x) * CELL, y, (c.gz0 + z) * CELL, kind, colour); }
-const BALL = 0, AFLOAT = 1, SUNK = 2;
+export function toy(c, kind, x, y, z, colour) { c.toys.push((c.gx0 + x) * CELL, y, (c.gz0 + z) * CELL, kind, colour); }
+export const BALL = 0, AFLOAT = 1, SUNK = 2;
 // balls that got out: most of them just beside where they came from
-function strays(c, r, many = 1) {
+export function strays(c, r, many = 1) {
   if (!c.bal) return;
   const src = new Uint8Array(c.W * c.D);
   let any = false;
@@ -98,7 +100,7 @@ function strays(c, r, many = 1) {
   }
 }
 // balloons: against the ceiling with their strings hanging, or lying about
-function balloons(c, r, x, z, n, spread, floor = 0.3) {
+export function balloons(c, r, x, z, n, spread, floor = 0.3) {
   for (let k = 0; k < n; k++) {
     const u = x + r.range(-spread, spread), v = z + r.range(-spread, spread), gx = Math.floor(u), gz = Math.floor(v);
     if (!c.inb(gx, gz) || c.sol(gx, gz)) continue;
@@ -107,9 +109,9 @@ function balloons(c, r, x, z, n, spread, floor = 0.3) {
     toy(c, low ? SUNK : AFLOAT, u, low ? c.F[i] : c.C[i], v, r.int(0, 5));
   }
 }
-const colours = (r) => r.shuffle(PADS.slice());
+export const colours = (r) => r.shuffle(PADS.slice());
 // how dark a hall may be, and how its lamps hang
-function lamps(c, r, step, o = {}) { c.lightGrid(r, step, step, Math.min(1, c.zd.lightP + 0.12), { size: [2, 2], well: 0, ...o }); }
+export function lamps(c, r, step, o = {}) { c.lightGrid(r, step, step, Math.min(1, c.zd.lightP + 0.12), { size: [2, 2], well: 0, ...o }); }
 
 // ------------------------------------------------------------------------------------------
 // The frame. Modules of P cells; `K[L][m]` says what module m is on floor L, `ev` / `eh` what stands on the line
@@ -139,6 +141,9 @@ PLAY.frame = {
       for (let j = j0; j < q.j1; j++) for (let i = i0; i < q.i1; i++) pit[at(i, j)] = pits.length + 1;
       pits.push(q);
     }
+    // (now and then a tree stands in one of them, out of the balls and up past every floor there is)
+    let tree = null;
+    if (H > 7.5 && r() < 0.3) for (const q of pits) if (!tree && q.i1 - q.i0 > 3 && q.j1 - q.j0 > 3) tree = [ox + ((q.i0 + q.i1) >> 1) * P + 1 - r.int(0, 3), oz + ((q.j0 + q.j1) >> 1) * P + 1 - r.int(0, 3)];
     const K = Array.from({ length: floors }, () => new Uint8Array(n)), reach = big >= 4 ? r.pick([3, 4, 6]) : 4, sd = r.int(0, 1e6);
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
       const m = at(i, j);
@@ -239,7 +244,7 @@ PLAY.frame = {
       const x0 = (c.gx0 + ox + b.i0 * P + 1) * CELL + rim, x1 = (c.gx0 + ox + b.i1 * P) * CELL - rim, z0 = (c.gz0 + oz + b.j0 * P + 1) * CELL + rim, z1 = (c.gz0 + oz + b.j1 * P) * CELL - rim;
       const tube = r() < 0.62;
       // (the first metre is still in the doorway of it)
-      const ok = (x, z) => ((x - mx) * dx + (z - mz) * dz < rim + 0.1 && Math.abs((x - mx) * dz + (z - mz) * dx) < 0.05) || (x > x0 && x < x1 && z > z0 && z < z1);
+      const ok = (x, z) => ((x - mx) * dx + (z - mz) * dz < rim + 0.1 && Math.abs((x - mx) * dz + (z - mz) * dx) < 0.05) || (x > x0 && x < x1 && z > z0 && z < z1 && (!tree || Math.hypot(x / CELL - c.gx0 - tree[0], z / CELL - c.gz0 - tree[1]) > 2.8));
       if (!slide(c, r, mx - dx * 0.5, base + L * R + 0.1, mz - dz * 0.5, dx, dz, b.level + 0.42, ok, { tube, lead: 1.5, steep: tube ? undefined : r.range(0.4, 0.5) })) continue;
       setE(L, m, d, PORT);
       // (and nothing open right under it, or there would be more spaces in the line than a cell can have)
@@ -259,7 +264,8 @@ PLAY.frame = {
       for (let e = 0; out < 2 && e < side.length; e++) { setE(0, side[e][0], side[e][1], OPEN); out++; }
     }
     // ---- cells
-    const hue = colours(r), post = hue[0], paint = (L, m) => hue[1 + (hash(c.zd.seed, m % nx >> 1, (m / nx) >> 1, L) % 3)];
+    // (and some are all of one colour, every pad and post)
+    const one = r() < 0.16 ? r.pick(PADS) : 0, hue = one ? PADS.map(() => one) : colours(r), post = hue[0], paint = (L, m) => hue[1 + (hash(c.zd.seed, m % nx >> 1, (m / nx) >> 1, L) % 3)];
     const under = new Map(stairs.map((s) => [id(s.L + 1, s.q), s])), foot = new Map(stairs.map((s) => [id(s.L, s.m), s]));
     const RUN = 6, riser = R / RUN;
     // the height of a stair over its foot, u cells along it (0..3 in the first module, 4 on the line, 5.. in the next)
@@ -317,7 +323,7 @@ PLAY.frame = {
         let hi = L === floors - 1 ? H : lid ? (L + 1) * R - SLAB : (L + 1) * R;
         if (s.hi !== undefined) hi = Math.min(hi, s.hi);
         if (hi - lo < 0.25) continue;
-        const l = out[out.length - 1], f = L === 0 && s.f === 0 ? ground : s.f === null ? post : lo > L * R + 0.01 && lo < L * R + RAIL + 0.01 && !(lx && lz) ? post : paintFloor(c, L, here);
+        const l = out[out.length - 1], f = L === 0 && s.f === 0 ? ground : s.f === null ? post : lo > L * R + 0.01 && lo < L * R + RAIL + 0.01 && !(lx && lz) ? post : one || paintFloor(c, L, here);
         if (l && l[1] >= lo - 1e-6) l[1] = hi;
         else out.push([lo, hi, { f, w: s.w, c: PLY }]);
       }
@@ -344,6 +350,7 @@ PLAY.frame = {
     }
     for (const s of c.slides) poles(c, s);
     lamps(c, r, r.pick([9, 10, 11]), { E: 1.05 });
+    if (tree) plant(c, r, ...tree, { form: 'broad', near: 1, R: r.range(2.2, 2.9), h: Math.min(H - 1.2, r.range(4.6, 6.4)), thick: true });
     strays(c, r);
     if (r() < 0.5) balloons(c, r, W / 2, D / 2, 5 * big, W / 3, 0.1);
   },
@@ -360,7 +367,7 @@ PLAY.sea = {
     c.ring(r.int(3, 5));
     const dist = distField(W, D, c.keep, true), sd = r.int(0, 1e6), wide = r.range(9, 17), wild = r.range(1, 4), hue = colours(r);
     // how deep it is where cannot be seen: shelves of it, and holes a good deal deeper
-    const deep = r() < 0.75;
+    const deep = r() < 0.75, orchard = r() < 0.22;
     for (let z = 1; z < D; z++) for (let x = 1; x < W; x++) {
       const i = c.i(x, z), shore = dist[i] - wild * vnoise(sd + 3, x / 5, z / 5);
       if (shore < 1) continue;
@@ -370,6 +377,7 @@ PLAY.sea = {
       c.F[i] = level - Math.max(0.2, q2(d)); c.bal[i] = level; c.fm[i] = FLOOR; c.wm[i] = hue[0];
     }
     // islands, and what stands on them
+    const groves = [];
     const free = (x, z, a) => x - a > 4 && z - a > 4 && x + a < W - 4 && z + a < D - 4 && !c.anyKeep(x - a, z - a, x + a + 1, z + a + 1);
     for (let k = 0, n = r.int(2, 4) * big; k < n; k++) {
       const a = r.int(2, 6), x = r.int(8, W - 9), z = r.int(8, D - 9), round = r() < 0.6, h = r.pick([0, 0, 0.4, 0.4]);
@@ -380,7 +388,8 @@ PLAY.sea = {
         const i = c.i(x + u, z + v);
         c.F[i] = base + (e <= a - 2 ? h : 0); c.bal[i] = -1e4; c.fm[i] = hue[1 + k % 3];
       }
-      if (a >= 4 && r() < 0.6) c.fillSolid(x - 1, z - 1, x + 1, z + 1);
+      if (a >= 3 && !h && r() < 0.5) { for (let v = -a; v <= a; v++) for (let u = -a; u <= a; u++) { const i = c.i(x + u, z + v); if (c.bal[i] < -5000) c.fm[i] = GRASS; } groves.push([x, z]); }
+      else if (a >= 4 && r() < 0.6) c.fillSolid(x - 1, z - 1, x + 1, z + 1);
       else if (r() < 0.6) balloons(c, r, x, z, r.int(2, 5), 3, 0.2);
     }
     // (no coves a body could be wedged in: whatever is balls is so for three cells each way)
@@ -396,11 +405,15 @@ PLAY.sea = {
     // (all of one in the balls, or on an island: not on the edge of it)
     const alone = (x0, z0, x1, z1) => { const f = c.bal[c.i(x0, z0)] > -5000; for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) if ((c.bal[c.i(x, z)] > -5000) !== f || c.sol(x, z)) return false; return true; };
     const step = r.pick([10, 12, 15]), s = 2, o = r.int(4, 9);
-    if (r() < 0.75) for (let z = o; z < D - 5; z += step) for (let x = o; x < W - 5; x += step) if (!c.anyKeep(x - 1, z - 1, x + s + 1, z + s + 1) && alone(x - 2, z - 2, x + s + 2, z + s + 2)) {
+    if (orchard) lamps(c, r, 10);   // (before the trees, which push them aside)
+    if (orchard || r() < 0.75) for (let z = o; z < D - 5; z += step) for (let x = o; x < W - 5; x += step) if (!c.anyKeep(x - 1, z - 1, x + s + 1, z + s + 1) && alone(x - 2, z - 2, x + s + 2, z + s + 2)) {
+      // (or an orchard, in rows, up to its knees in them)
+      if (orchard) { if ((x + z) % 5) plant(c, r, x, z, { form: 'broad', near: 0, R: r.range(1.4, 1.9) }); continue; }
       for (let v = -1; v <= s; v++) for (let u = -1; u <= s; u++) { const i = c.i(x + u, z + v); c.wm[i] = hue[(x + z) % 4]; }
       c.fillSolid(x, z, x + s, z + s);
     }
-    lamps(c, r, r.pick([8, 10, 12]));
+    if (!orchard) lamps(c, r, r.pick([8, 10, 12]));
+    for (const [x, z] of groves) plant(c, r, x, z, { form: 'broad', near: 1 });
     strays(c, r, 1.4);
     if (r() < 0.6) balloons(c, r, W / 2, D / 2, r.int(8, 22) * big, W / 2.2, 0.05);
   },
@@ -497,14 +510,15 @@ PLAY.shafts = {
 // ------------------------------------------------------------------------------------------
 // Furniture: name -> cells across, cells deep, height
 // ------------------------------------------------------------------------------------------
-const KIT = {
+export const KIT = {
   pegs: [6, 1, 0.3], cubbies: [4, 1, 0.9], laid: [7, 2, 0.55], laid2: [11, 2, 0.55], rocker: [2, 1, 0.75], shapes: [3, 2, 0.6], trough: [4, 1, 0.55], toadstool: [2, 2, 0.5], tower: [2, 2, 1.3], cartons: [2, 1, 0.84],
+  parkbench: [4, 1, 0.45], seesaw: [5, 1, 0.5], lowlockers: [6, 1, 0.95], toyshelf: [4, 1, 1.05], wallbars: [4, 1, 0.6], mess: [7, 3, 0.62], teacher: [4, 2, 0.74], pupil: [2, 1, 0.6], smallchair: [1, 1, 0.64], cake: [2, 2, 0.6],
 };
 // Stand a piece at (x, z), its front towards side s (0 W, 1 E, 2 N, 3 S), if there are two clear cells round it; with its back
 // to a wall if `wall`, which must go on past both its ends
 // (the zone's own outside walls are only put up once it is done, and those to the east and south are the neighbour's)
-const walled = (c, x, z) => x <= 0 || z <= 0 || x >= c.W || z >= c.D || c.sol(x, z);
-function stand(c, name, x, z, s, wall = false) {
+export const walled = (c, x, z) => x <= 0 || z <= 0 || x >= c.W || z >= c.D || c.sol(x, z);
+export function stand(c, name, x, z, s, wall = false) {
   const [across, deep, h] = KIT[name], w = s < 2 ? deep : across, d = s < 2 ? across : deep, back = s ^ 1, y = c.F[c.i(x, z)];
   for (let v = z - 2; v < z + d + 2; v++) for (let u = x - 2; u < x + w + 2; u++) {
     const off = back === 0 ? x - u : back === 1 ? u - x - w + 1 : back === 2 ? z - v : v - z - d + 1;
@@ -519,7 +533,7 @@ function stand(c, name, x, z, s, wall = false) {
   return true;
 }
 // up against whatever walls there are
-function lineWalls(c, r, names, n, tries = 900 * c.zd.bw * c.zd.bh) {
+export function lineWalls(c, r, names, n, tries = 900 * c.zd.bw * c.zd.bh) {
   for (let t = 0; t < tries && n > 0; t++) {
     const name = r.pick(names), s = r.int(0, 3), x = r.int(1, c.W - 1), z = r.int(1, c.D - 1);
     if (c.sol(x, z)) continue;
@@ -569,11 +583,11 @@ PLAY.party = {
     for (const [v, s, a, w] of doors) for (let t = -1; t <= w; t++) for (let k = -4; k <= 4; k++) { const x = v ? s + k : a + t, z = v ? a + t : s + k; if (c.inb(x, z)) near[c.i(x, z)] = 1; }
     for (const m of out) {
       const w = m.x1 - m.x0, d = m.z1 - m.z0, cx = (m.x0 + m.x1) >> 1, cz = (m.z0 + m.z1) >> 1;
-      const kind = m.hall ? 'hall' : w * d < 90 ? r.pick(['wash', 'store', 'cloak']) : r.weighted([['party', 50], ['play', 18], ['balloons', 12], ['cloak', 10], ['balls', 14]]);
-      const fm = { hall: LINO, wash: WET, store: LINO, cloak: LINO, party: LINO, play: ROADS, balloons: MATS, balls: MATS }[kind];
-      const wm = { hall: PAINT, wash: WET, store: LAYER.PLASTER, cloak: PAINT, party: PARTY, play: MURAL, balloons: PARTY, balls: r.pick(PADS) }[kind];
+      const kind = m.hall ? 'hall' : w * d < 90 ? r.pick(['wash', 'store', 'cloak']) : r.weighted([['party', 44], ['waiting', 9], ['cakes', 8], ['play', 18], ['balloons', 12], ['cloak', 10], ['balls', 14]]);
+      const fm = { hall: LINO, wash: WET, store: LINO, cloak: LINO, party: LINO, waiting: FELT, cakes: LINO, play: ROADS, balloons: MATS, balls: MATS }[kind];
+      const wm = { hall: PAINT, wash: WET, store: LAYER.PLASTER, cloak: PAINT, party: PARTY, waiting: PARTY, cakes: PARTY, play: MURAL, balloons: PARTY, balls: r.pick(PADS) }[kind];
       for (let z = m.z0; z < m.z1; z++) for (let x = m.x0; x < m.x1; x++) { const i = c.i(x, z); if (c.F[i] > 5000) continue; c.fm[i] = fm; c.wm[i] = wm; c.cm[i] = TILES; }
-      const lit = r() < c.zd.lightP + 0.1;
+      const lit = kind !== 'waiting' && r() < c.zd.lightP + 0.1;
       if (m.hall) { for (let t = 4; t < (m.hall === 1 ? d : w) - 2; t += 8) if (r() < c.zd.lightP + 0.2) m.hall === 1 ? c.panel(cx, m.z0 + t, { size: [2, 2] }) : c.panel(m.x0 + t, cz, { size: [2, 2] }); }
       else for (let z = m.z0 + 4; z < m.z1 - 2; z += 8) for (let x = m.x0 + 4; x < m.x1 - 2; x += 8) if (lit) c.panel(x, z, { size: [2, 2] });
       if (kind === 'party') {
@@ -584,6 +598,12 @@ PLAY.party = {
           if (!stand(c, name, x, z, long ? 3 : 1)) continue;
           if (r() < 0.6) balloons(c, r, x + (long ? n / 2 : 1), z + (long ? 1 : n / 2), r.int(1, 3), 2.4, 0.25);
         }
+      } else if (kind === 'waiting') {   // everything is ready, and the lights have been put out but for the one over the cake
+        const long = w > d, n = KIT.laid[0];
+        if (stand(c, 'laid', long ? cx - (n >> 1) : cx - 1, long ? cz - 1 : cz - (n >> 1), long ? 3 : 1)) c.panel(cx, cz, { size: [2, 2], stay: true, flick: false, E: 1.05, col: 1 });
+        balloons(c, r, cx, cz, r.int(5, 9), Math.min(w, d) / 2 - 1, 0);
+      } else if (kind === 'cakes') {     // a cake to a table, and tables from wall to wall
+        for (let z = m.z0 + 2; z + 3 < m.z1; z += 4) for (let x = m.x0 + 2; x + 3 < m.x1; x += 4) stand(c, 'cake', x, z, 3);
       } else if (kind === 'balloons') balloons(c, r, cx, cz, Math.round(w * d / 5), Math.min(w, d) / 2 - 0.8, 0.35);
       else if (kind === 'balls') {   // the whole of the floor, a step down
         const deep = q2(r.range(0.6, 1.2));
@@ -715,7 +735,12 @@ PLAY.splash = {
   gen(c, r) {
     const { W, D, base } = c, S = r.pick([13, 15, 17]), hue = colours(r);
     c.fm.fill(WET);
-    for (let z = 7; z + 5 < D; z += S) for (let x = 7; x + 5 < W; x += S) {
+    if (r() < 0.25) {   // one of them, for all of the children there are
+      const src = c.keep.slice(); for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) if (x < 2 || z < 2 || x >= W - 1 || z >= D - 1) src[c.i(x, z)] = 1;
+      const far = distField(W, D, src, true), i = far.reduce((b, f, k) => (f > far[b] ? k : b), 0), a = Math.min(20, far[i] / 1.08 - 3.5), cx = i % W, cz = (i / W) | 0, n = Math.ceil(a) + 2;
+      for (let v = -n; v < n; v++) for (let u = -n; u < n; u++) if (Math.hypot(u + 0.5, v + 0.5) < a) { const q = c.i(cx + u, cz + v); c.F[q] = base - 0.4; c.fm[q] = c.wm[q] = AQUA; c.wat[q] = base - 0.1; }
+      c.props.push({ name: 'inflated', x: c.gx0 + cx - n, z: c.gz0 + cz - n, w: 2 * n, d: 2 * n, yaw: 0, y: base, h: a * CELL });
+    } else for (let z = 7; z + 5 < D; z += S) for (let x = 7; x + 5 < W; x += S) {
       const a = r.range(3.2, S / 2 - 1.6), cx = x + r.int(0, 3), cz = z + r.int(0, 3), n = Math.ceil(a) + 2, dry = r() < 0.2;
       if (cx - n < 3 || cz - n < 3 || cx + n > W - 3 || cz + n > D - 3 || c.anyKeep(cx - n, cz - n, cx + n, cz + n)) continue;
       const deep = r() < 0.75 ? 0.3 : 0.45, ring = r.int(0, 3);
@@ -751,6 +776,17 @@ PLAY.blocks = {
       }
       for (let z = z0 - 1; z <= z1; z++) for (let x = x0 - 1; x <= x1; x++) if (c.inb(x, z) && onFloor(c, c.i(x, z)) && c.decks[0].F[c.i(x, z)] > 5000) c.wm[c.i(x, z)] = hu;
     };
+    const way = r();
+    if (way < 0.2) {          // put away: every one the same size, the same way round and as far from the next; and one that is not
+      const s = r.pick([4, 5, 6]), step = s + r.pick([3, 4]), all = [];
+      for (let z = 4; z + s < D - 3; z += step) for (let x = 4; x + s < W - 3; x += step) if (free(x, z, x + s, z + s, 1)) all.push([x, z]);
+      const odd = r.int(0, Math.max(0, all.length - 1));
+      all.forEach(([x, z], k) => { mark(x, z, x + s, z + s); if (k !== odd) block(x, z, x + s, z + s, 0, q2(s * CELL), hue[0]); else if (r() < 0.6) block(x, z, x + s, z + s, 0, 0.6, hue[1]); });
+    } else if (way < 0.38) {   // a hill of them, a course at a time, as high as the ceiling lets anybody stand
+      const src = c.keep.slice(); for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) if (x < 3 || z < 3 || x >= W - 3 || z >= D - 3) src[c.i(x, z)] = 1;
+      const far = distField(W, D, src, true), top = Math.floor((H - 2.4) / 0.4);
+      for (let z = 1; z < D; z++) for (let x = 1; x < W; x++) { const i = c.i(x, z), k = Math.min(top, Math.floor((far[i] - 1) / 2)); if (k > 0) { c.F[i] = base + 0.4 * k; c.fm[i] = hue[k % 4]; used[i] = 1; } }
+    }
     for (let k = 0, n = 26 * big; k < n; k++) {
       const s = r.pick([4, 5, 6, 8]), x = r.int(4, W - 12), z = r.int(4, D - 12), t = r(), hu = r.pick(hue), h = q2(s * CELL);
       if (t < 0.4) {   // a cube, and sometimes another on it, not quite square

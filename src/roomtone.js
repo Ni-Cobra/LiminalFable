@@ -81,6 +81,23 @@ export const VOICES = {
       else { a.tone({ dest, type: 'triangle', f: R(210, 330), f2: R(240, 380), a: .3, d: .7, peak: .035, lp: 900 }); a.burst({ dest, type: 'bandpass', f: 520, f2: 760, q: 5, a: .25, d: .6, peak: .1 }); }
     } } };
   },
+  // a bird, on a tape, out of a small loudspeaker among the leaves: the same three phrases in the same order, and where the tape ends its hum stops too, and begins
+  // again. Whoever recorded it was standing a long way off
+  birdsong(a, to, keep) {
+    const hiss = keep(a.loop(a.white, 'bandpass', 3100, .6, .012, to)), hum = keep(a.osc('triangle', 100, .02, to));
+    const SONG = [[0, 2950, 3500, .09], [.14, 3480, 2900, .12], [.33, 2950, 3520, .09], [.47, 3480, 2900, .12], [2.1, 2400, 2430, .3], [2.5, 2400, 3300, .1], [2.66, 3300, 2500, .1], [2.82, 3300, 2500, .1], [5.2, 2950, 3500, .09], [5.34, 3480, 2900, .12], [5.6, 2150, 2080, .5]];
+    let t = 9.4;
+    return { tick(dt, s) {
+      if ((t += dt) < 11.7) { if (t > 8.6 && t - dt <= 8.6) { hiss.gain.gain.setTargetAtTime(0, a.ctx.currentTime, .02); hum.gain.gain.setTargetAtTime(0, a.ctx.currentTime, .02); a.burst({ dest: s.out, type: 'bandpass', f: 1400, q: 1, a: .001, d: .03, peak: .05 }); } return; }
+      t = 0; hiss.gain.gain.setTargetAtTime(.012, a.ctx.currentTime, .08); hum.gain.gain.setTargetAtTime(.02, a.ctx.currentTime, .08);
+      for (const [at, f, f2, d] of SONG) { const w = 1 + .012 * Math.sin(at * 2.3); a.tone({ dest: s.out, f: f * w, f2: f2 * w, ft: d, a: .012, d: d + .03, peak: .075, delay: at + .5 }); a.tone({ dest: s.out, f: f * w * .5, f2: f2 * w * .5, ft: d, a: .02, d, peak: .012, delay: at + .56 }); }
+    } };
+  },
+  // a clock with no hands, still going: a slave of some other one, that moves once a second and a little harder every tenth time
+  clock(a, to, keep) {
+    const hits = []; for (let k = 0; k < 10; k++) { const g = k ? R(.7, .85) : 1.15; hits.push([k + .02, g, [[1980, .004, 1], [3350, .0025, .6], [620, .009, .5]]], [k + .055, g * .4, [[1420, .004, 1], [440, .01, .5]]]); }
+    keep(a.wheelLoop(wheel(24000, 10, hits), 24000, .16, to)); keep(a.osc('triangle', 100, .008, to));
+  },
   // ---- what happens
   // two gongs and a clapper, on a desk
   bell(a, to, keep) {
@@ -136,11 +153,11 @@ export const VOICES = {
   },
 };
 // how loud each is with the camera on it: right beside it, for a room; happenings fall off with distance (`reach`, m)
-export const LEVEL = { projector: .4, cooler: .42, dock: .75, atrium: .42, shaft: 1.7, gym: .6, bell: .62, shower: .34, treadmill: 1.3, ballast: .14, belt: .62, walkway: .42, wheels: .8, leaves: .6 };
+export const LEVEL = { projector: .4, cooler: .42, dock: .75, atrium: .42, shaft: 1.7, gym: .6, bell: .62, shower: .34, treadmill: 1.3, ballast: .14, belt: .62, walkway: .42, wheels: .8, leaves: .6, birdsong: .55, clock: .5 };
 const REACH = { bell: 12, shower: 8, treadmill: 9, ballast: 3, wheels: 13, leaves: 9 };
-const SEND = { projector: .3, cooler: .3, dock: .6, atrium: .9, shaft: .8, gym: 1, bell: .55, shower: .8, treadmill: .6, ballast: .2, belt: .5, walkway: .4, wheels: .9, leaves: .7 };
+const SEND = { projector: .3, cooler: .3, dock: .6, atrium: .9, shaft: .8, gym: 1, bell: .55, shower: .8, treadmill: .6, ballast: .2, belt: .5, walkway: .4, wheels: .9, leaves: .7, birdsong: .5, clock: .3 };
 
-const LOUD = { cut: 2.4, strike: 4, tick: 6, lift: 1.3, valve: 1.5, spring: 2.4, tock: 2.4, plip: 1, pin: 1.7, knock: 1.6, roll: 1, stand: 2, castor: 1.3, cage: 1.5, hangers: 1.2, carton: 1.8, foam: 1.6, post: 1.4, tin: 1.4, hollow: 1.5, wood: 1.6, iron: 1.8, shoe: 1.6, paper: 1.2, bounce: 1.8 };
+const LOUD = { cut: 2.4, strike: 4, tick: 6, lift: 1.3, valve: 1.5, spring: 2.4, tock: 2.4, plip: 1, pin: 1.7, knock: 1.6, roll: 1, stand: 2, castor: 1.3, cage: 1.5, hangers: 1.2, carton: 1.8, foam: 1.6, post: 1.4, tin: 1.4, hollow: 1.5, wood: 1.6, iron: 1.8, shoe: 1.6, paper: 1.2, bounce: 1.8, scrape: 1.5, chain: 1.4, lesson: 2.2 };
 
 // What things sound like when they are walked into, fall over or run up against a wall (loose.js): a, where it goes, how hard (0..1)
 const thump = (a, o, v, f, d = .1) => { a.tone({ ...o, f, f2: f * .62, a: .003, d, peak: .2 * v }); a.burst({ ...o, brown: true, type: 'bandpass', f: f * 3.2, q: .9, a: .002, d: d * .7, peak: .4 * v }); };
@@ -156,6 +173,9 @@ const KNOCKS = {
   tin(a, o, v) { ring(a, o, v, 540, .16, .07); ring(a, o, v, 1360, .1, .04); click(a, o, v, 2100); },
   hollow(a, o, v) { ring(a, o, v, 330, .06, .09); click(a, o, v, 1300); },
   wood(a, o, v) { ring(a, o, v, 620, .06, .1); ring(a, o, v, 1420, .035, .04); click(a, o, v, 2400); },
+  // (four thin steel feet over lino, that catch as they go)
+  scrape(a, o, v) { for (let k = 0, at = 0, n = 3 + Math.floor(R(0, 4)); k < n; k++, at += R(.018, .045)) a.burst({ ...o, type: 'bandpass', f: R(820, 1350), q: 6, a: .004, d: R(.03, .07), peak: .2 * v * R(.4, 1), delay: at }); ring(a, o, .5 * v, 1870, .07, .03); thump(a, o, .35 * v, 210, .05); },
+  chain(a, o, v) { for (let k = 0; k < 4; k++) ring(a, { ...o, delay: R(0, .2) }, v * R(.4, 1), R(2300, 3400), .05, .035); a.tone({ ...o, type: 'triangle', f: 480, f2: 610, a: .12, d: .3, peak: .035 * v, lp: 1700, delay: .1 }); },
   iron(a, o, v) { thump(a, o, v, 88, .16); ring(a, o, v, 1840, .22, .025); },
   shoe(a, o, v) { thump(a, o, .5 * v, 190, .05); a.burst({ ...o, type: 'bandpass', f: 1250, q: .8, a: .015, d: .09, peak: .07 * v }); },
   paper(a, o, v) { for (let k = 0; k < a.some(3); k++) a.burst({ ...o, type: 'highpass', f: R(2600, 4200), a: .01, d: R(.03, .09), peak: .035 * (.4 + v), delay: R(0, .14) }); },
@@ -257,6 +277,9 @@ export class RoomTone {
       a.tone({ ...o, f: 118, f2: 72, a: .003, d: .16, peak: .22 * ev.v }); a.burst({ ...o, brown: true, type: 'bandpass', f: 420, q: 1, a: .002, d: .07, peak: .4 * ev.v });
     } else if (ev.type === 'roll') {  // and going along boards: one of many short pieces, laid over one another
       a.burst({ ...o, brown: true, type: 'bandpass', f: 95 + 130 * ev.v, q: .9, a: .09, d: .26, peak: .5 * ev.v });
+    } else if (ev.type === 'lesson') {  // a whole class gets up at once, two walls off; and that was all of it
+      for (let k = 0, n = a.some(15); k < n; k++) { const at = .9 * Math.random() ** 1.6; for (let q = 0; q < 3; q++) a.burst({ ...o, type: 'bandpass', f: R(780, 1300), q: 5, a: .006, d: R(.05, .11), peak: R(.05, .14), delay: at + q * R(.03, .05) }); }
+      for (let k = 0; k < a.some(6); k++) a.burst({ ...o, brown: true, type: 'bandpass', f: R(180, 320), q: 1, a: .003, d: .08, peak: R(.12, .3), delay: R(.3, 1.4) });
     } else if (KNOCKS[ev.type]) {     // something that was in the way (loose.js)
       KNOCKS[ev.type](a, o, ev.v);
     } else if (ev.type === 'stand') {   // the case is stood up, and its handle goes in

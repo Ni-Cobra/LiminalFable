@@ -7,6 +7,7 @@ import { bake, PAD, BM, RW, T0, TW } from './bake.js';
 import { fitOut, INSTANCE_FLOATS } from './details.js';
 import { placesOf } from './places.js';
 import { meshSlides } from './slidemesh.js';
+import { meshGrown, shade } from './growth.js';
 import { meshBelts } from './beltmesh.js';
 import { crosses } from './belts.js';
 import { hash } from './rng.js';
@@ -66,6 +67,7 @@ export function buildChunk(world, bi, bj) {
   const cl = new Float32Array(VN * 5);         // r, g, b, flicker, occlusion
   const angles = new Float32Array(VN * 3), underProp = new Float32Array(VN), upper = new Float32Array(VN * 4);
   const at = [0, 0, 0, 0];                     // the vertices of the cell in hand
+  const wx0 = bi * B * CELL, wz0 = bj * B * CELL;
   const AOT = [1, .83, .59, .42, .33];
   const corner = (ci, vx, vz, y) => {
     const v = at[ci] = vx + vz * VW, r0 = vx - 1 + PAD + (vz - 1 + PAD) * RW;
@@ -100,7 +102,7 @@ export function buildChunk(world, bi, bj) {
     else cl[o] = cl[o + 1] = cl[o + 2] = cl[o + 3] = 0;
     cl[o + 4] = AOT[4 - n];
     upper[j] = sr * scale; upper[j + 1] = sg * scale; upper[j + 2] = sb * scale; upper[j + 3] = sf * scale;
-    underProp[v] = 1 / (1 + covered * .75);
+    underProp[v] = 1 / (1 + covered * .75) * (home.grown.length ? shade(home.grown, wx0 + vx * CELL, wz0 + vz * CELL) : 1);
     angles[v * 3] = dx / sum; angles[v * 3 + 1] = dy / sum; angles[v * 3 + 2] = dz / sum;
   };
 
@@ -145,7 +147,6 @@ export function buildChunk(world, bi, bj) {
     }
     fv = nv;
   };
-  const wx0 = bi * B * CELL, wz0 = bj * B * CELL;
   // One old leak in a quarter of the 5 m squares. Leave room for the whole mark
   // inside its square. The same coordinates on the carpet pick out the damp below.
   // Horizontal faces have no use for the two wall heights in aInfo.
@@ -386,6 +387,18 @@ export function buildChunk(world, bi, bj) {
     });
     yMin = Math.min(yMin, lo); yMax = Math.max(yMax, hi);
   }
+  const crowns = [0, 0, 0, 0];   // (how far what grows here hangs over the edges of the block)
+  if (home.grown.length) {
+    const [lo, hi] = meshGrown(home.grown, bi, bj, lamp, (V, T, layer) => {
+      const b0 = nv;
+      for (const v of V) { const S = B * CELL; crowns[0] = Math.max(crowns[0], wx0 - v[0]); crowns[1] = Math.max(crowns[1], v[0] - wx0 - S); crowns[2] = Math.max(crowns[2], wz0 - v[2]); crowns[3] = Math.max(crowns[3], v[2] - wz0 - S); vert(v[0], v[1], v[2], v[5], v[6], v[7], v[8], v[3], v[4]); direction.a[direction.n - 3] = 26; direction.a[direction.n - 2] = 100; direction.a[direction.n - 1] = 14; }   // (its light comes from over it)
+      for (let k = b0; k < nv; k++) { inf.a[k * 4] = layer * 4 + 3; inf.a[k * 4 + 3] = -1e4; }
+      idx.need(T.length);
+      for (const t of T) idx.a[idx.n++] = b0 + t;
+      fv = nv;
+    }, reg);
+    yMin = Math.min(yMin, lo); yMax = Math.max(yMax, hi);
+  }
   const toys = [];
   for (let k = 0; k < home.toys.length; k += 5) if (inBlock(home.toys[k], home.toys[k + 2])) toys.push(...home.toys.slice(k, k + 5));
 
@@ -422,7 +435,7 @@ export function buildChunk(world, bi, bj) {
     ...spaces[0], wat: crop(wat), decks: top ? spaces.slice(1) : null, lights: lg,
     belts: belts.map(({ plinth, ...b }) => b), flaps: home.flaps.filter((f) => inBlock(f.x, f.z)), shut: reg.shut ? crop(reg.shut) : null,
     bal: bal ? crop(bal) : null, bpos: bpos.done(), blight: blig.done(), bindex: bidx.done(), bcell,
-    solid, reach: overhang([boxes, rods, glass, leaves, holds, balls], wx0, wz0),
+    solid, reach: overhang([boxes, rods, glass, leaves, holds, balls], wx0, wz0, crowns),
     falls: Float32Array.from(falls), places: placesOf(reg, bi, bj, boxes, INSTANCE_FLOATS), toys: Float32Array.from(toys), slides: home.slides.filter((s) => inBlock(s.pts[0], s.pts[2])),
     yMin: Math.max(yMin, -200), yMax,
     zone: { arch: zd.arch, H: home.H, base: zd.base, big: zd.bw * zd.bh, flood: zd.flood, mix: zd.mix || 0 },
@@ -435,9 +448,9 @@ export function buildChunk(world, bi, bj) {
   return out;
 }
 
-// how far what stands in a block at (X, Z) reaches over its west, east, north and south edge (m); null: nowhere
-function overhang(batches, X, Z) {
-  const S = B * CELL, R = [0, 0, 0, 0];
+// how far what stands in a block at (X, Z) reaches over its west, east, north and south edge (m); null: nowhere. R: how far something else does already
+function overhang(batches, X, Z, R) {
+  const S = B * CELL;
   for (const a of batches) for (let i = 0; i < a.length; i += INSTANCE_FLOATS) {
     const x = a[i] - X, z = a[i + 2] - Z, w = a[i + 3] / 2, h = a[i + 4] / 2, d = a[i + 5] / 2, r = Math.hypot(w, h, d);
     if (x > r && z > r && x < S - r && z < S - r) continue;

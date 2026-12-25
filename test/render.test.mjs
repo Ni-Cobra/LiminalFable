@@ -146,12 +146,12 @@ function check(world, bi, bj, repeat) {
   assert.equal(c.wpos.length, c.wlight.length);
   assert.ok(c.index.every(i => i < verts));
   assert.ok(c.windex.every(i => i < c.wpos.length / 3));
-  assert.ok(c.index.length % 6 === 0 && c.windex.length % 6 === 0);
+  assert.ok(c.index.length % 3 === 0 && c.windex.length % 6 === 0);
   if (c.lights.length) assert.ok(c.direction.some((v, i) => i % 3 !== 1 && v !== 0), id + ' lost light direction');
   const floors = new Map();
   for (let i = 0; i < verts; i += 4) {
     const code = c.info[4 * i];
-    assert.ok(code >= 0 && code < NL * 4 && (code % 4 < 3 || (code >> 2) === PLASTIC || (world.level === 6 && [BELT, TREAD, STEEL].includes(code >> 2))) && painted.has(code >> 2), id + ' missing layer ' + (code >> 2));
+    assert.ok(code >= 0 && code < NL * 4 && (code % 4 < 3 || (code >> 2) === PLASTIC || (world.level === 6 && [BELT, TREAD, STEEL].includes(code >> 2)) || (world.level === 5 && code >> 2 !== 15)) && painted.has(code >> 2), id + ' missing layer ' + (code >> 2));
     if (code % 4 !== 0) continue;
     const j = i * 3;
     // Floor and ceiling quads have opposite winding.
