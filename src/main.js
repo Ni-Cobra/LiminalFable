@@ -232,6 +232,7 @@ async function loadLevel(level, view = null, tape = null, way = null) {
   if (!ahead.ready) { state.way = way; await new Promise((res) => { waiting = res; }); state.way = null; }
   const got = ahead.take(), { start } = got;
   water.reset();
+  const { tune } = LEVELS[state.level].exit;   // (what they came through has a tune in it: it is heard behind them yet)
   state.level = level;
   applyLook(level, worldMat, got.paints);
   if (paints !== got.paints) { paints?.dispose(); paints = got.paints; }   // there is no going back
@@ -247,7 +248,7 @@ async function loadLevel(level, view = null, tape = null, way = null) {
   // (a start inside somewhere faces its way out; and whoever comes on foot, or out of a slide, comes out of the dark facing the room, not the wall)
   if (view) { if (!start.face && (start.falling || !way)) player.yaw = view.yaw; player.pitch = view.pitch; }
   if (DEBUG && params.has('pitch')) player.pitch = +params.get('pitch');
-  if (way) arrive(way, start);
+  if (way) { arrive(way, start); if (tune) audio.behind(); }
   handheld.reset(player);
   if (tape && got.near) player.begin(tape, got.near.parts);
   camera.position.set(player.x, player.eyeY(), player.z);

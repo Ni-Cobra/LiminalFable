@@ -7,7 +7,7 @@
 //   burrow  passages cut out of solid foam, low, one colour at a time, some of them full of balls
 //   splash  paddling pools
 //   blocks  building blocks, the size of rooms
-//   cloaks  the cloakroom (where you start)
+//   cloaks  the cloakroom (where you start: at the door of a playhouse, which from the other side was a house)
 //   chute   the way out: a dark hall, and in it a slide lit from inside that goes down through the floor
 //
 // What is different about this place is the way down. A cell may hold balls (`bal`), which stop a fall; a floor may
@@ -604,6 +604,9 @@ PLAY.cloaks = {
     for (const m of out) {
       for (let z = m.z0; z < m.z1; z++) for (let x = m.x0; x < m.x1; x++) { const i = c.i(x, z); if (c.F[i] < 5000) { c.wm[i] = m.hall ? PAINT : MURAL; c.cm[i] = TILES; c.fm[i] = m.hall ? LINO : MATS; } }
       for (let z = m.z0 + 4; z < m.z1 - 1; z += 8) for (let x = m.x0 + 4; x < m.x1 - 1; x += 8) c.panel(x, z, { size: [2, 2] });
+    }
+    playhouse(c, r);
+    for (const m of out) {
       if (m.hall) continue;
       for (let z = m.z0 + 4; z + 3 < m.z1; z += 5) for (let x = m.x0 + 3; x + 8 < m.x1; x += 9) stand(c, r() < 0.6 ? 'cubbies' : 'pegs', x, z, 3);
     }
@@ -612,6 +615,38 @@ PLAY.cloaks = {
     for (let k = 0; k < 3; k++) balloons(c, r, r.int(8, 40), r.int(8, 40), 2, 2, 0.4);
   },
 };
+// Where you come out: the house in the stadium (`final` in arch-sports.js) again, every light on, its door as high as it was and all the rest of it
+// shrunk to fit under the ceiling of a cloakroom. One small room, nothing in it, and no way on through it. It stands clear of everything,
+// its door to the longest view there is (`spawn`: a step out of that door, facing away from it).
+const HUT = { w: 8, d: 6, before: 5 };
+function playhouse(c, r) {
+  let best = null;
+  const free = (x0, z0, x1, z1) => { if (x0 < 1 || z0 < 1 || x1 > c.W || z1 > c.D || c.anyKeep(x0, z0, x1, z1)) return false; for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) if (!onFloor(c, c.i(x, z))) return false; return true; };
+  // (u across the front of it, v from its door inwards)
+  const map = (dir, x, z) => (u, v) => (dir === 2 ? [x + u, z + v] : dir === 3 ? [x + u, z - v] : dir === 0 ? [x + v, z + u] : [x - v, z + u]);
+  for (let t = 0; t < 1600; t++) {
+    const dir = r.int(0, 3), P = map(dir, r.int(2, c.W - 2), r.int(2, c.D - 2)), a = P(-1, -HUT.before), b = P(HUT.w, HUT.d);
+    if (!free(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]) + 1, Math.max(a[1], b[1]) + 1)) continue;
+    let far = 0;
+    for (; far < 40; far++) { const [x, z] = P(HUT.w / 2, -1 - far); if (!c.inb(x, z) || !onFloor(c, c.i(x, z))) break; }
+    if (!best || far > best.far) best = { far, P };
+  }
+  if (!best) return;   // (then you just start somewhere in it)
+  const { P } = best, { base } = c, top = base + c.H, door = HUT.w / 2 - 1, rh = (v) => Math.min(top - 0.2, base + 2.4 + 0.2 * Math.min(v, HUT.d - 1 - v));
+  for (let v = -1; v <= HUT.d; v++) for (let u = -1; u <= HUT.w; u++) {
+    const [x, z] = P(u, v), i = c.i(x, z), R = rh(v), out = u < 0 || v < 0 || u === HUT.w || v === HUT.d, edge = !out && (u === 0 || v === 0 || u === HUT.w - 1 || v === HUT.d - 1);
+    const way = v === 0 && u >= door && u < door + 2, pane = edge && !way && ((v === 0 || v === HUT.d - 1) ? u === 1 || u === HUT.w - 2 : v === 2 || v === 3);
+    if (out) { c.deck(x, z, base + 2.4, top, base + 2.25); c.cm[i] = LAYER.PLASTER; c.wm[i] = PLY; }
+    else if (edge && !way && !pane) { c.single(x, z, R, top); c.fm[i] = RED; c.wm[i] = PLY; continue; }
+    else { c.F[i] = pane ? base + 0.9 : base; c.C[i] = base + (way || pane ? 2.05 : 2.2); c.F2[i] = R; c.C2[i] = top; c.dd[i] = 0; c.fm[i] = pane ? PLY : FELT; c.wm[i] = PARTY; c.cm[i] = LAYER.PLASTER; }
+    c.fm2[i] = RED; c.wm2[i] = PLY; c.cm2[i] = TILES;
+  }
+  for (const u of [1, HUT.w - 3]) { const [ax, az] = P(u, 2), [bx, bz] = P(u + 1, 3); c.light(Math.min(ax, bx), Math.min(az, bz), 2, 2, { well: 0, stay: true, flick: false, dead: false, col: 1, E: 1.1 }); }
+  const f0 = P(1, -HUT.before), f1 = P(HUT.w - 2, -1);
+  c.markKeep(Math.min(f0[0], f1[0]), Math.min(f0[1], f1[1]), Math.max(f0[0], f1[0]) + 1, Math.max(f0[1], f1[1]) + 1);   // (nobody's pegs in front of it)
+  const [sx, sz] = P(door, -2), [tx, tz] = P(door + 1, -2), [ox, oz] = P(door, -3);
+  c.spawn = { x: (c.gx0 + (sx + tx + 1) / 2) * CELL, z: (c.gz0 + (sz + tz + 1) / 2) * CELL, y: base, yaw: Math.atan2(-(ox - sx), -(oz - sz)) };
+}
 
 // ------------------------------------------------------------------------------------------
 // The burrow: cut out of solid foam. Nodes on a grid, passages between them, all of it low; where a passage dips it is

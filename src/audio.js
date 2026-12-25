@@ -8,7 +8,7 @@
 import { footfall, stepSeconds, SHOE_RATE } from './footsteps.js';
 import { Tape, Mic, Valve, alcStep, filter, glide, loosen } from './recording.js';
 import { RoomTone } from './roomtone.js';
-import { SOUND } from './ambience.js';
+import { SOUND, tuneBehind } from './ambience.js';
 import { PHONE } from './cores.js';
 
 // The tape keeps nothing over 6 kHz, so nothing is worked out for more than twice that and a bit: half the samples of a sound card
@@ -198,6 +198,8 @@ export class GameAudio {
     o.connect(g); g.connect(dest); o.start();
     return { src: o, gain: g };
   }
+  // through the lit house: its tune once more, out of the door they have just come through
+  behind() { if (this.awake) tuneBehind(this); }
   setLevel(level) {
     this.pending = level;
     if (!this.ctx) return;

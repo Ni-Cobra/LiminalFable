@@ -36,7 +36,7 @@ import { ESTATE, streets, estatePortal, estateBand, estateForced, estateExit, es
 import { sectionBase, stairs } from './stairs.js';
 import * as sections from './sections.js';
 import { dress } from './threshold.js';
-import { NONE, PIT, POOL, ESCALATOR, SLIDE, AIRCRAFT, LAST_HOUSE, ESTATE_HOUSE } from './exits.js';
+import { NONE, PIT, POOL, ESCALATOR, SLIDE, AIRCRAFT, LIT_HOUSE, ESTATE_HOUSE } from './exits.js';
 import { stairwell, mallRooms, gymNextDoor, machinery } from './places.js';
 import { Rock } from './rock.js';
 
@@ -46,7 +46,7 @@ export { CELL, B, STEP, NOWATER, PIT_DEPTH };
 // The levels the game plays, in the order it plays them. A level's number is only its name (LEVELS and the
 // other tables, and `?level=`, go by it): this is the one place that says what follows what. The
 // ones that are not here still work, and are still tested, but nothing in the game leads there.
-export const ORDER = [0, 1, 2, 5, 6, 3];
+export const ORDER = [0, 1, 2, 3, 5, 6];
 const beside = (level, by) => { const k = ORDER.indexOf(level); return k < 0 ? null : ORDER[k + by] ?? null; };
 // the level after this one, or before it (null: there is none)
 export const nextLevel = (level) => beside(level, 1), prevLevel = (level) => beside(level, -1);
@@ -159,7 +159,7 @@ export const LEVELS = [
     // rooms, a rock without end in any direction (rock.js), and `plan` says which blocks are rooms
     rock: true, plan: sportsPlan, bounds: sportsBounds, finish: rockFinish, rg: 8,
     exitAt: sportsExit, exitSize: 4,   // the way out is a house in the middle of a stadium of 4x4 blocks
-    startArch: 'lockers', exitArch: 'final', exit: LAST_HOUSE, start: 'floor', post: (c, r) => dress(c, r, false),
+    startArch: 'lockers', exitArch: 'final', exit: LIT_HOUSE, start: 'floor', post: (c, r) => dress(c, r, false),
     light: { ambient: [0.019, 0.02, 0.022], bounce: 0.44, gain: 0.36 },
     fit: { frames: 0x6b7378, openings: 0x6b7378, litter: true },
     hears: gymNextDoor, happens: ['row', 'tube', 'still', 'shower', 'treadmill', 'bowl'],
@@ -191,12 +191,12 @@ export const LEVELS = [
     fakeDoors: {},
     patterns: [30, 16, 27, 27],
   },
-  { // 5 — (played between the mall and the sports centre: see ORDER) an indoor playground. Down is easy here and
+  { // 5 — (played between the sports centre and the airport: see ORDER) an indoor playground. Down is easy here and
     // up is work: rooms are packed into frames of padded cells up to four floors high, and besides the ways a body can
     // walk there are the ones it can only fall or slide along, into balls (`balls`: cells may have them, `bal`)
     water: false, balls: true, levelAmp: 0.7, cuts: 0.3, layers: 4, deep: 26, header: 3.2,
     arch: [['frame', 36], ['sea', 14], ['shafts', 12], ['party', 14], ['burrow', 12], ['splash', 7], ['blocks', 8]],
-    startArch: 'cloaks', exitArch: 'chute', exit: SLIDE, start: 'floor', post: dress,
+    startArch: 'cloaks', exitArch: 'chute', exit: SLIDE, start: 'house', post: dress,
     light: { ambient: [0.018, 0.017, 0.018], bounce: 0.47, gain: 0.35 },
     fit: { frames: 0xcac1ab, openings: 0xd7cdb5, padded: [3, 4, 6, 7, 17] },
     happens: ['row', 'tube', 'still', 'balloon', 'ball', 'rocker'],
@@ -212,7 +212,7 @@ export const LEVELS = [
     portals: [['door', 20, 2, 2], ['opening', 38, 4, 6], ['wide', 30, 8, 14], ['grand', 12, 16, 22]],
     patterns: [30, 24, 23, 23],
   },
-  { // 6 — (played between the playground and the sports centre) an airport at night: islands of one vast bright hall, under a roof that is
+  { // 6 — (the last one: see ORDER) an airport at night: islands of one vast bright hall, under a roof that is
     // not there (`sky` in LOOK), and an underground line beneath them, which is the only way between most of them. The whole plan is
     // the level's own (`plan`, `portal`), in bands four blocks deep. Baggage belts go through some of the walls (`belts`: belts.js)
     water: false, levelAmp: 0, cuts: 0.2, layers: 2, belts: true, slab: [0, -8], deep: 20, high: 99, rg: 8, pa: true,
@@ -717,7 +717,7 @@ export class World {
       return { x: (d.gx0 + 31) * CELL, z: (d.gz0 + 30) * CELL, y: zd.base + 15, yaw, falling: true };   // inside the dark shaft above the pool
     }
     if (this.cfg.start === 'hall') return hallStart(this, bi, bj, d);   // in the middle of a hallway, facing down it
-    // inside a house, wherever its archetype put you (`face`: looking the way it says, whichever
+    // in a house, or before the door of a small one, wherever the archetype put you (`face`: looking the way it says, whichever
     // way you were looking before)
     if ((this.cfg.start === 'house' || this.cfg.start === 'belt') && d.spawn) return { ...d.spawn, falling: false, face: true };
     const free = (x, z) => x > 0 && z > 0 && x < d.W && z < d.D && Math.abs(d.F[x + z * d.W] - zd.base) < 0.01 && d.C[x + z * d.W] - zd.base >= 2.2;

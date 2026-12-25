@@ -11,14 +11,14 @@
 //   service   corridors on three levels that cross over and under each other, joined by shafts
 //   alley     bowling lanes that go on for seventy metres, into the dark: seldom
 //   final     the biggest stadium there is, dark, and in the middle of the grass a house (arch-estate.js)
-//             with every light on: the way out
+//             with every light on: the way out, which is the way into the playground, and some of that has got out
 //
 // `service` works on a grid of 1 m (two cells), so that anything it leaves open is wide enough for a body.
 import { piece } from './setpieces.js';
-import { litHouse, litPlan } from './arch-estate.js';
+import { litHouse, litPlan, HOME } from './arch-estate.js';
 import { noted } from './threshold.js';
 import { hash, frand, vnoise, makeRng } from './rng.js';
-import { B, STEP, LAYER, WALK_NY, SIDES, distField, walkable } from './genlib.js';
+import { B, CELL, STEP, LAYER, WALK_NY, SIDES, distField, walkable } from './genlib.js';
 
 export const SPORTS = {};
 
@@ -809,6 +809,15 @@ SPORTS.final = {
     const [gx, gz] = [c.gx0 + at0, c.gz0 + at0];
     c.marks = c.marks.filter((m) => Math.max(m.x0, m.x1) < gx || Math.min(m.x0, m.x1) > gx + PLOT || Math.max(m.z0, m.z1) < gz || Math.min(m.z0, m.z1) > gz + PLOT);
     litHouse(c, P, lawn, { roof: ROOF, sky: c.pal.ceil, plaster: PAPER, soffit: WHITE, siding: CLAP, floor: CARPET, path: CONCRETE, lamp: 5 });
+    // What is behind it has begun to come out: balls out of a pit there must be somewhere, all over the floor of the lit room, a good
+    // few down the hallway, one or two on the grass; and a balloon in the hallway, one more in the light. (toys.js: they move if you do)
+    const at = (u, v) => (dir === 2 ? [at0 + u, at0 + v] : dir === 3 ? [at0 + u, at0 + PLOT - v] : dir === 0 ? [at0 + v, at0 + u] : [at0 + PLOT - v, at0 + u]);
+    const put = (kind, u, v) => { const [x, z] = at(u, v), i = c.i(Math.floor(x), Math.floor(z)); if (c.F[i] < 5000 && c.F[i] < lawn + 0.5) c.toys.push((c.gx0 + x) * CELL, kind === 1 ? c.C[i] : c.F[i], (c.gz0 + z) * CELL, kind, r.int(0, 5)); };
+    const { hall, du, hu0, hw, hv0, hd } = HOME;
+    for (let k = 0; k < 190; k++) { const v = hall + 0.3 + (hd + hv0 - hall - 1.6) * r() ** 0.8, near = 1 - Math.min(1, (v - hall) / 3); put(0, near > r() ? r.range(du + 0.2, du + 1.8) : r.range(hu0 + 1.2, hu0 + hw - 1.2), v); }
+    for (let k = 0; k < 34; k++) put(0, r.range(du - 0.8, du + 2.8), hall - (hall - hv0) * r() ** 1.7);
+    for (let k = 0; k < 6; k++) put(0, r.range(du - 1.5, du + 3.5), hv0 - 3.2 * r() ** 1.4);
+    put(1, du + 2.5, hv0 + 3.4); put(1, du - 2.2, hall + 4); put(1, du + 4.6, hall + 2.6); put(2, du + 3.4, hall + 1.7);
     // a few of the floodlights still work, up over the terraces
     for (let k = 0; k < 28; k++) {
       const a = k / 28 * 2 * Math.PI, R = 0.41 * W;

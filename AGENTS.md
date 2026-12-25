@@ -1,7 +1,7 @@
 # Agent guide — Liminal Fable
 
 A short first-person liminal-space game in three.js. Six endless procedural levels (carpet
-offices, tiled baths, a shopping mall, an indoor playground, an airport, a sports centre); each hides a rare exit, about 140 m from
+offices, tiled baths, a shopping mall, a sports centre, an indoor playground, an airport); each hides a rare exit, about 140 m from
 where you start, and something with twelve legs hunts you on the way. No assets:
 geometry, textures, lighting and audio are all generated at runtime.
 No build step, no dependencies beyond the vendored `vendor/three.module.min.js` (r170).
@@ -19,7 +19,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    The player is guided by light and sound alone (the pit sits in a dead-lit room and throbs;
    a pool in a dead hall is white at the bottom and a chord rises out of it; at the end of a hallway the escalator is the one thing still
    running, down into black; in a dead hall of the playground a slide is lit from inside and goes down through the floor, a musical box playing
-   in it; in a dim corner of a bright airport one gate is open, with a rush of air in it; in the middle of a dark stadium stands a house with every light on, and the tune is coming from it).
+   in it; in a dim corner of a bright airport one gate is open, with a rush of air in it; in the middle of a dark stadium stands a house with every light on, the tune is coming from it, and somebody's coloured balls have rolled down its hallway).
 2. **Nothing video-gamey.** Exits are places, not objects: a hole in the carpet, a pool with
    light at the bottom. No glowing collectibles, inventory or health. On foot Space loads a small
    jump, and in front of a wall with climbing holds it takes hold of it, for exactly as long as it is held (let go of
@@ -72,8 +72,8 @@ Read this before changing anything; most "obvious improvements" violate one of t
    and slightly uneasy. Every few minutes something in the building does something by itself, a row of lights, a telephone, a shower (`happenings.js`): from a real place, never explained,
    never a jump scare, never a hint about the way out, and never while the creature is about (see [docs/levels.md](docs/levels.md)). No music beyond the faint far-away tune on level 0, the mall's slow muzak
    coming down from its ceiling speakers (clear only out in the hallways, through the walls in the
-   shops, gone during a chase), and the level 0 tune heard clearly, coming from the exit house,
-   in the last stadium. The creature's voice is the one loud thing in the game, and only during a
+   shops, gone during a chase), the level 0 tune heard clearly, coming from the lit house
+   in the middle of a dark stadium, once more out of the door behind you on the other side of it, and then never again, and the musical box down in the playground's last slide. The creature's voice is the one loud thing in the game, and only during a
    chase (when it opens its eyes the building goes quiet, and there is something small and wet).
 8. **Frightening, but fair.** The creature may be in several places, all round you, 20 to 50 m off, wherever there is light to see it by; but these
    are only places, and the first you look at is the one it was in: there is one on the picture and never a sign of another. (The next room, round
@@ -169,10 +169,10 @@ a ceiling (and on levels with storeys more such spaces above; the sports centre 
 zone edges get portals; all of it a pure function, so neighbours agree without generating each
 other. Details in [docs/world-model.md](docs/world-model.md).
 
-The levels, by number (the order they are played in is `ORDER` in worldgen.js: 0, 1, 2, 5, 6, 3): 0 carpet offices, on flat sections at different heights joined by staircases (exit: a pit), 1 tiled baths (a pool with light at the bottom),
+The levels, by number (the order they are played in is `ORDER` in worldgen.js: 0, 1, 2, 3, 5, 6): 0 carpet offices, on flat sections at different heights joined by staircases (exit: a pit), 1 tiled baths (a pool with light at the bottom),
 2 a shopping mall (an escalator down into black), 3 a sports centre (a house with every light on in
-the middle of a dark stadium; the last level). 4, a housing estate at night, is kept but not played (`?level=4`). 5 a playground, played after the mall (a slide lit from inside that goes down through the floor), and 6 an airport at night, played after
-that and before the sports centre (a jet bridge that turns into the inside of an aircraft, which then leaves). See [docs/levels.md](docs/levels.md).
+the middle of a dark stadium: in at its door, and out of a playhouse in the playground). 4, a housing estate at night, is kept but not played (`?level=4`). 5 a playground, played after the sports centre (a slide lit from inside that goes down through the floor), and 6 an airport at night, the last
+level (a jet bridge that turns into the inside of an aircraft, which then leaves). See [docs/levels.md](docs/levels.md).
 
 ## Conventions and pitfalls
 

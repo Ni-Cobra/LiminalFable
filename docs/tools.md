@@ -51,7 +51,7 @@ times running (←←← or →→→) loads the previous / next level (`skipKey
 shown anywhere. On a touch screen the fast-forward mark at the top right goes to the next level.
 
 URL params: `?seed=N` fixes the world (and every "next footage" after a death; without it each
-tape is a new world), `?level=0..6` picks the level by its number (5 is the playground and 6 the airport, played between 2 and 3; 4 is the estate, which the game itself no longer leads to), `?monster=0` keeps the creature away,
+tape is a new world), `?level=0..6` picks the level by its number (5 is the playground and 6 the airport, played after 3; 4 is the estate, which the game itself no longer leads to), `?monster=0` keeps the creature away,
 `?debug=1` plays without pointer lock and is meant for automation: the operator is on their feet at once, unless
 `&opening=first` (or `next`, `upright`, `side`, `dropped`, `carried`) asks for a beginning of a tape (`src/opening.js`). `?stats=1` shows small figures in the bottom right corner, made for a screenshot of a phone with no computer beside it
 (`src/stats.js`, loaded only then): frames in the last second and the worst of the last ten, script time a frame, render scale and size, draw calls and triangles of all passes, how many loose things are awake (and near), blocks there and waiting,

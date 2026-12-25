@@ -5,6 +5,7 @@
 //   through(e, x, y, z)       how far through it a body is: the screen fades with it, to white or black, then the level ends
 //   boards                    going through it is not a matter of where they are (`through` never says so) but of what happens there: boarding.js
 //   deep                      going down it brings you no further from the sound of it
+//   tune                      there is a tune in it, which is heard once more on the other side, behind them (ambience.js)
 //   light                     its bottom is pure light (materials.js uGlow): `floor` is how high that is, `half` half its width
 import { B, CELL, STEP } from './genlib.js';
 import { unit } from './kinematics.js';
@@ -78,6 +79,7 @@ export const AIRCRAFT = {
 };
 // the lit room of a house (`plan`), which stands `ground` over the zone's base
 const house = (plan, ground) => ({
+  tune: true,
   spot: side,
   place(world, bi, bj, base) {
     const p = plan(world.exitSpot(bi, bj).dir, bi, bj);
@@ -92,4 +94,4 @@ const house = (plan, ground) => ({
     return { fade: Math.pow(p, 1.5), white: p > 0, done: p >= 1 };
   },
 });
-export const LAST_HOUSE = house(FINAL_HOUSE.plan, FINAL_HOUSE.ground), ESTATE_HOUSE = house(ESTATE.home.plan, 0);
+export const LIT_HOUSE = house(FINAL_HOUSE.plan, FINAL_HOUSE.ground), ESTATE_HOUSE = house(ESTATE.home.plan, 0);

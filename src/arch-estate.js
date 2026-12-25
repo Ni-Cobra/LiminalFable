@@ -1071,7 +1071,7 @@ const homeMap = (dir, bi, bj) => {
   return (u, v) => (dir === 2 ? [f.x0 + u, f.z0 + v] : dir === 3 ? [f.x0 + u, f.z1 - 1 - v] : dir === 0 ? [f.x0 + v, f.z0 + u] : [f.x1 - 1 - v, f.z0 + u]);
 };
 // The house with every light on, its front door open, on ground at height `lawn`: a hallway straight
-// ahead, and across the back the lit room (the way out). Level 3 ends in the same one (arch-sports.js).
+// ahead, and across the back the lit room (the way out). The way out of level 3 is the same one (arch-sports.js).
 export function litHouse(c, P, lawn, m = STREET) {
   const h = HOME, I = (u, v) => { const [x, z] = P(u, v); return c.i(x, z); };
   const fl = lawn + STEP;

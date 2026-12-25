@@ -19,7 +19,7 @@ const midi = (m) => 440 * Math.pow(2, (m - 69) / 12);
 // something that comes round again: `next` does it and says in how many seconds
 function every(a, what, dt, next) { if ((a.timers[what] -= dt) <= 0) a.timers[what] = next(); }
 
-// the house (the last level's way out): a warm, steady chord (homeTune plays over it)
+// the house (the sports centre's way out): a warm, steady chord (homeTune plays over it)
 function home(a, A, keep) {
   const ctx = a.ctx, hp = filter(ctx, 'lowpass', 1400); hp.connect(A.cue);
   [130.81, 196, 261.63, 329.63].forEach((f, i) => {
@@ -36,13 +36,14 @@ function drip(a) {
   a.tone({ f, f2: f * 0.55, ft: 0.08, a: 0.002, d: 0.11, peak: v, pan: p, dry: 0.3, send: 1.2 });
   if (Math.random() < 0.35) a.tone({ f: f * 1.2, f2: f * 0.7, ft: 0.07, a: 0.002, d: 0.09, peak: v * 0.6, pan: p, dry: 0.3, send: 1.2, delay: 0.13 + Math.random() * 0.1 });
 }
-// A few bars of something cheerful. On level 0 it is heard through too many walls; on the last
-// level it is given a destination (the exit cue) and plays clearly: this is where it came from.
-function tune(a, dest) {
+// A few bars of something cheerful. On level 0 it is heard through too many walls; in the last stadium
+// it is given a destination (the exit cue) and plays clearly: this is where it came from. Whoever goes in there hears one more
+// round of it on the other side, out of the door behind them (`behind`), and that is the last of it.
+function tune(a, dest, behind) {
   const sc = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33];
   let i = 2 + Math.floor(Math.random() * 3), t = 0;
   const n = 14 + Math.floor(Math.random() * 12);
-  const o = dest ? { dest, peak: 0.13, lp: 2400, wow: 5 } : { front: a.tuneFront, off: 0.6, dry: 0.12, send: 1.5, peak: 0.011, lp: 650, wow: 14 };
+  const o = behind ? { front: -1, off: 0.55, dry: 0.7, send: 0.7, peak: 0.05, lp: 1100, wow: 9, vital: true } : dest ? { dest, peak: 0.13, lp: 2400, wow: 5 } : { front: a.tuneFront, off: 0.6, dry: 0.12, send: 1.5, peak: 0.011, lp: 650, wow: 14 };
   for (let k = 0; k < n; k++) {
     i = Math.max(0, Math.min(sc.length - 1, i + Math.floor(Math.random() * 5) - 2));
     const d = [0.45, 0.45, 0.9, 0.9, 1.35][Math.floor(Math.random() * 5)];
@@ -52,6 +53,7 @@ function tune(a, dest) {
   }
   return t;
 }
+export const tuneBehind = (a) => { tune(a, null, true); };
 // A few bars wound out of a musical box that wants winding: it slows, and stops in the middle, and goes on.
 // Returns how long it lasts.
 function musicBox(a, dest) {
