@@ -3,9 +3,11 @@
 // sent along with its block as `toys`); from then on it is wherever it has been kicked to, for as long as the block
 // is there. Only what is close to somebody, or still moving, costs anything.
 import * as THREE from 'three';
-import { CELL, storeyAt, floorOf, ceilOf } from './genlib.js';
+import { CELL } from './genlib.js';
+import { roomAt } from './places.js';
 import { makeDetailMaterial } from './materials.js';
 import { INSTANCE_FLOATS } from './details.js';
+import { moving } from './instances.js';
 import { ballMesh } from './ballpit.js';
 import { COLOURS } from './balls.js';
 import { RB } from './heap.js';
@@ -22,22 +24,13 @@ function skin() {
   for (let k = 1; k <= 14; k++) { const t = k / 14, a = t * Math.PI; line.push([k === 14 ? 0 : 0.5 * Math.sin(a) ** 0.86 * (0.84 + 0.16 * t * 1.2) + 0.05 * (1 - t) ** 3, 0.1 + 0.9 * (0.5 - 0.5 * Math.cos(a * (0.93 + 0.07 * t)))]); }
   return new THREE.LatheGeometry(line.map(([x, y]) => new THREE.Vector2(x, y)), 18);
 }
-function batch(geo, uniforms, max) {
-  const g = new THREE.InstancedBufferGeometry(), data = new Float32Array(max * INSTANCE_FLOATS), buffer = new THREE.InstancedInterleavedBuffer(data, INSTANCE_FLOATS).setUsage(THREE.DynamicDrawUsage);
-  g.setAttribute('position', geo.attributes.position); g.setAttribute('normal', geo.attributes.normal); g.setIndex(geo.index);
-  let o = 0;
-  for (const [k, n] of [['aOrigin', 3], ['aSize', 3], ['aRotation', 4], ['aFinish', 4], ['aLight', 4], ['aIncident', 4]]) { g.setAttribute(k, new THREE.InterleavedBufferAttribute(buffer, n, o)); o += n; }
-  const mesh = new THREE.Mesh(g, makeDetailMaterial(uniforms, { curved: true }));
-  mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
-  return { mesh, data, show(n) { g.instanceCount = n; buffer.clearUpdateRanges(); buffer.addUpdateRange(0, n * INSTANCE_FLOATS); buffer.needsUpdate = n > 0; mesh.visible = n > 0; } };
-}
-
 export class Toys {
   constructor(scene, chunks, uniforms) {
     this.chunks = chunks;
     this.balls = ballMesh(uniforms, BALLS + SPILT);
-    this.skins = batch(skin(), uniforms, BALLOONS);
-    this.strings = batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 5), uniforms, BALLOONS);
+    const rubber = makeDetailMaterial(uniforms, { curved: true });
+    this.skins = moving(skin(), rubber, BALLOONS);
+    this.strings = moving(new THREE.CylinderGeometry(0.5, 0.5, 1, 5), rubber, BALLOONS);
     scene.add(this.balls.mesh, this.skins.mesh, this.strings.mesh);
     this.list = []; this.air = []; this.spilt = []; this.events = [];
     this.look = 0; this.run = -1; this.t = 0;
@@ -64,12 +57,7 @@ export class Toys {
     }
     this.fresh = true;
   }
-  light(t) {
-    const c = this.chunks.cell(Math.floor(t.x/CELL), Math.floor(t.z/CELL), t.y);
-    if (!c?.lit) return .2;
-    const i = this.chunks.ci, k = storeyAt(c, i, t.y, .4);
-    return Math.max(.012, (k ? c.decks[k - 1] : c).lit[i]/255);
-  }
+  light(t) { return Math.max(.012, roomAt(this.chunks, t.x, t.y, t.z, this._l || (this._l = {}))?.lit ?? .2); }
   // balls thrown out of a pit at (x, y, z), hit at v m/s
   spill(x, y, z, v, mix) {
     for (let n = Math.min(34, Math.round(2.2*v)); n > 0; n--) {
@@ -127,14 +115,8 @@ export class Toys {
   }
   // the floor and the ceiling a thing at (x, y, z) has, and whether that floor is balls
   room(x, y, z) {
-    const c = this.chunks.cell(Math.floor(x/CELL), Math.floor(z/CELL), y);
-    if (!c) return null;
-    const i = this.chunks.ci;
-    if (c.F[i] > 5000) return null;
-    const k = storeyAt(c, i, y, .06), r = this._r || (this._r = {});
-    r.f = floorOf(c, i, k); r.c = ceilOf(c, i, k); r.pit = !k && !!c.bal && c.bal[i] > r.f;
-    if (r.pit) r.f = c.bal[i];
-    if (c.wat[i] > r.f && !k) r.f = c.wat[i];
+    const r = roomAt(this.chunks, x, y, z, this._r || (this._r = {}), .06);
+    if (r) { r.pit = r.bal > r.f; r.f = Math.max(r.f, r.bal, r.wat); }
     return r;
   }
   roll(dt, t) {

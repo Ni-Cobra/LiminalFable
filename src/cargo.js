@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { CELL, storeyAt } from './genlib.js';
 import { makeDetailMaterial } from './materials.js';
 import { INSTANCE_FLOATS } from './details.js';
+import { moving } from './instances.js';
 import { MODELS } from './models-terminal.js';
 import { compose, rotation } from './props.js';
 import { makeRng, hash } from './rng.js';
@@ -18,16 +19,6 @@ const TAKEN = { bag: .42, case: 1, tray: .7 };                 // how many of th
 const EASY = 3.2;                                              // how fast a strip falls back (rad/s)
 const linear = (c) => [16, 8, 0].map((k) => ((c >> k & 255) / 255) ** 2.2);
 
-function batch(uniforms, max) {
-  const geo = new THREE.BoxGeometry(1, 1, 1), g = new THREE.InstancedBufferGeometry(), data = new Float32Array(max * INSTANCE_FLOATS);
-  const buffer = new THREE.InstancedInterleavedBuffer(data, INSTANCE_FLOATS).setUsage(THREE.DynamicDrawUsage);
-  g.setAttribute('position', geo.attributes.position); g.setAttribute('normal', geo.attributes.normal); g.setIndex(geo.index);
-  let o = 0;
-  for (const [k, n] of [['aOrigin', 3], ['aSize', 3], ['aRotation', 4], ['aFinish', 4], ['aLight', 4], ['aIncident', 4]]) { g.setAttribute(k, new THREE.InterleavedBufferAttribute(buffer, n, o)); o += n; }
-  const mesh = new THREE.Mesh(g, makeDetailMaterial(uniforms, { curved: true }));
-  mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.layers.enable(1); mesh.visible = false;
-  return { mesh, data, n: 0, max, show() { g.instanceCount = this.n; buffer.clearUpdateRanges(); buffer.addUpdateRange(0, this.n * INSTANCE_FLOATS); buffer.needsUpdate = this.n > 0; mesh.visible = this.n > 0; } };
-}
 // the parts of one thing, once and for all
 function parts(name, size, seed) {
   const out = [], r = makeRng(seed);
@@ -39,7 +30,9 @@ function parts(name, size, seed) {
 export class Cargo {
   constructor(scene, chunks, uniforms) {
     this.chunks = chunks; this.on = false; this.t = 0;
-    this.bags = batch(uniforms, MOST); this.strips = batch(uniforms, STRIPS);
+    const box = new THREE.BoxGeometry(1, 1, 1), m = makeDetailMaterial(uniforms, { curved: true });
+    this.bags = moving(box, m, MOST); this.strips = moving(box, m, STRIPS);
+    for (const b of [this.bags, this.strips]) b.mesh.layers.enable(1);
     scene.add(this.bags.mesh, this.strips.mesh);
     this.models = null; this.things = []; this.events = []; this.swing = new Map();
     this.o = {};

@@ -161,7 +161,7 @@ export class Chunks {
     this.map.clear(); this.cubes.clear(); this.rock = null; this.air = this; this.scan = true; this.want = []; this.gaps = []; this.inflight = 0; this.horizon = 0; this._lc = null; this._lbi = NaN;
   }
   drop(c) {
-    this.haze?.remove(c);
+    this.haze?.remove(c); c.gone = true;
     if (c.details) for (const mesh of c.details) { this.scene.remove(mesh); mesh.geometry.dispose(); }
     if (c.eighths) for (const e of c.eighths) if (e) for (const m of e) { this.scene.remove(m); m.geometry.dispose(); }
     if (c.mesh) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); }
@@ -201,11 +201,11 @@ export class Chunks {
     c.mesh.matrixAutoUpdate = false;
     c.mesh.layers.enable(1); // static scenery visible to the reflection camera
     this.scene.add(c.mesh);
-    c.details = [];
+    c.details = []; c.batches = [];
     for (const [kind, data] of [m.boxes, m.rods, m.glass, m.leaves, m.holds, m.balls].entries()) if (data.length) {
       const mesh = this.instances(data, kind, g.boundingSphere, m.counts[kind], this.near);
       this.scene.add(mesh);
-      c.details.push(mesh);
+      c.details.push(mesh); c.batches[kind] = mesh.geometry.getAttribute('aOrigin').data;
     }
     if (rock) return;
     if (m.windex.length) {
@@ -239,6 +239,7 @@ export class Chunks {
       c.blight = m.blight; c.bcell = m.bcell;
     }
     c.belts = m.belts; c.flaps = m.flaps; c.shut = m.shut;   // belts that come over this block (all of each), rubber strips, and the cells behind those
+    c.gives = m.gives; c.giving = m.giving; c.given = m.given;   // what gives when somebody walks into it (loose.js)
     c.bal = m.bal; c.slides = m.slides; c.toys = m.toys;   // balls (how high in each cell), slides that begin here, loose things
     this._lc = null; this._lbi = NaN;
     c.F = m.F; c.C = m.C; c.wat = m.wat; c.fm = m.fm; c.lights = m.lights; c.zone = m.zone;

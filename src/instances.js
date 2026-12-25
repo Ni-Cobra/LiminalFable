@@ -85,6 +85,18 @@ function drum() {
   return g;
 }
 
+// A batch of things that move: as many as `show` says, out of `data`, sent whenever it is called
+export function moving(geo, material, max) {
+  const g = new THREE.InstancedBufferGeometry(), data = new Float32Array(max * INSTANCE_FLOATS), buffer = new THREE.InstancedInterleavedBuffer(data, INSTANCE_FLOATS).setUsage(THREE.DynamicDrawUsage);
+  g.setAttribute('position', geo.attributes.position); g.setAttribute('normal', geo.attributes.normal); g.setIndex(geo.index);
+  if (geo.userData.ranges) g.setDrawRange(...geo.userData.ranges[0]);
+  let at = 0;
+  for (const [k, n] of [['aOrigin', 3], ['aSize', 3], ['aRotation', 4], ['aFinish', 4], ['aLight', 4], ['aIncident', 4]]) { g.setAttribute(k, new THREE.InterleavedBufferAttribute(buffer, n, at)); at += n; }
+  const mesh = new THREE.Mesh(g, material);
+  mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; g.instanceCount = 0; mesh.visible = false;
+  return { mesh, data, max, n: 0, show(n = this.n) { g.instanceCount = this.n = n; mesh.visible = n > 0; if (!n) return; buffer.clearUpdateRanges(); buffer.addUpdateRange(0, n * INSTANCE_FLOATS); buffer.needsUpdate = true; } };
+}
+
 export function instanceFactory(uniforms) {
   const shape = die(), hold = holdDie();
   const dies = [shape, drum(), shape, blade(), hold.g, new THREE.SphereGeometry(.5, 20, 14)];
@@ -136,6 +148,6 @@ export function instanceFactory(uniforms) {
     };
     return mesh;
   };
-  make.materials = [...materials, beyond, within];
+  make.materials = [...materials, beyond, within]; make.dies = dies;
   return make;
 }

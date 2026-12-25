@@ -119,11 +119,13 @@ export function gymNextDoor(chunks, p, out, put) {
 }
 
 // the floor and the ceiling at (x, y, z), or null
-export function roomAt(chunks, x, y, z) {
+// (rise: how far over y a floor may be and still be the one they are on. out: where to put it)
+export function roomAt(chunks, x, y, z, out = {}, rise = .4) {
   const c = chunks.cell(Math.floor(x / CELL), Math.floor(z / CELL), y);
   if (!c) return null;
   const i = chunks.ci;
   if (c.F[i] > 5000) return null;
-  const k = storeyAt(c, i, y, .4);
-  return { f: floorOf(c, i, k), c: ceilOf(c, i, k), wat: k ? -1e4 : c.wat[i], lit: ((k ? c.decks[k - 1] : c).lit?.[i] ?? 255) / 255, bal: !k && c.bal ? c.bal[i] : -1e4 };
+  const k = storeyAt(c, i, y, rise);
+  out.f = floorOf(c, i, k); out.c = ceilOf(c, i, k); out.wat = k ? -1e4 : c.wat[i]; out.lit = ((k ? c.decks[k - 1] : c).lit?.[i] ?? 255) / 255; out.bal = !k && c.bal ? c.bal[i] : -1e4;
+  return out;
 }

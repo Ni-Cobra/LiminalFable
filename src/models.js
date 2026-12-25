@@ -207,6 +207,15 @@ export function model(name, w, d, h, r, box) {
       }
       break;
     }
+    case 'basket': {   // for waste paper, and nearly always empty
+      const c = r.pick([ink, 0x4c524e, 0x6a4b36, 0x55585a]);
+      rod(0, .15, 0, w, h, c); rod(0, h - .008, 0, w + .018, .018, c); box(0, h + .0015, 0, w - .02, .004, w - .02, 0x0b0b0c, 0, 0, 0, true);
+      for (let k = r.int(0, 3); k > 0; k--) { const a = r.range(-PI, PI), s = r.range(.05, .08); box(.05 * Math.sin(a), h + .006, .05 * Math.cos(a), s, s * .7, s, paper, 0, a, r.range(-1, 1)); }
+      break;
+    }
+    case 'sheet':
+      box(0, .003, 0, w, .002, d, r.pick([paper, 0xe9e6da, 0xe9e6da, 0xd9d2a6]));
+      break;
     case 'cartons':
       for (const s of pair) for (let j = 0; j < (s === 1 ? 2 : 1); j++) {
         const x = s * .24, y = .205 + j * .42, a = r.range(-.062, .062);

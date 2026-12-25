@@ -140,7 +140,27 @@ export const LEVEL = { projector: .4, cooler: .42, dock: .75, atrium: .42, shaft
 const REACH = { bell: 12, shower: 8, treadmill: 9, ballast: 3, wheels: 13, leaves: 9 };
 const SEND = { projector: .3, cooler: .3, dock: .6, atrium: .9, shaft: .8, gym: 1, bell: .55, shower: .8, treadmill: .6, ballast: .2, belt: .5, walkway: .4, wheels: .9, leaves: .7 };
 
-const LOUD = { cut: 2.4, strike: 4, tick: 6, lift: 1.3, valve: 1.5, spring: 2.4, tock: 2.4, plip: 1, pin: 1.7, knock: 1.6, roll: 1, stand: 2 };
+const LOUD = { cut: 2.4, strike: 4, tick: 6, lift: 1.3, valve: 1.5, spring: 2.4, tock: 2.4, plip: 1, pin: 1.7, knock: 1.6, roll: 1, stand: 2, castor: 1.3, cage: 1.5, hangers: 1.2, carton: 1.8, foam: 1.6, post: 1.4, tin: 1.4, hollow: 1.5, wood: 1.6, iron: 1.8, shoe: 1.6, paper: 1.2, bounce: 1.8 };
+
+// What things sound like when they are walked into, fall over or run up against a wall (loose.js): a, where it goes, how hard (0..1)
+const thump = (a, o, v, f, d = .1) => { a.tone({ ...o, f, f2: f * .62, a: .003, d, peak: .2 * v }); a.burst({ ...o, brown: true, type: 'bandpass', f: f * 3.2, q: .9, a: .002, d: d * .7, peak: .4 * v }); };
+const ring = (a, o, v, f, d, peak = .05) => a.tone({ ...o, type: 'triangle', f: f * R(.96, 1.04), a: .001, d, peak: peak * v, lp: 5200 });
+const click = (a, o, v, f, delay = 0) => a.burst({ ...o, type: 'bandpass', f: f * R(.85, 1.15), q: 1.8, a: .001, d: .018, peak: .11 * v, delay });
+const KNOCKS = {
+  castor(a, o, v) { a.burst({ ...o, brown: true, type: 'bandpass', f: 260 + 240 * v, q: 1, a: .03, d: .2, peak: .4 * v }); click(a, o, v, 1500); click(a, o, .6 * v, 1200, R(.04, .11)); if (v > .3) thump(a, o, .6 * v, 150); },
+  cage(a, o, v) { for (const [f, d] of [[312, .3], [871, .24], [1490, .16]]) ring(a, o, v, f, d, .045); for (let k = 0; k < a.some(3); k++) click(a, o, v, 2300, R(0, .16)); a.burst({ ...o, brown: true, type: 'bandpass', f: 230, q: .8, a: .03, d: .24, peak: .45 * v }); },
+  hangers(a, o, v) { a.burst({ ...o, type: 'bandpass', f: 1100, f2: 700, q: .6, a: .06, d: .3, peak: .06 * v }); for (let k = 0; k < a.some(5); k++) ring(a, { ...o, delay: R(0, .3) }, v * R(.3, 1), 2900, .05, .03); },
+  carton(a, o, v) { thump(a, o, v, 96, .12); a.burst({ ...o, type: 'bandpass', f: 720, f2: 460, q: .7, a: .02, d: .2, peak: .1 * v }); },
+  foam(a, o, v) { a.burst({ ...o, brown: true, type: 'lowpass', f: 240, a: .012, d: .16, peak: .7 * v }); a.burst({ ...o, type: 'bandpass', f: 900, q: .8, a: .04, d: .14, peak: .025 * v }); },
+  post(a, o, v) { ring(a, o, v, 418, .5); ring(a, o, v, 1127, .34, .03); thump(a, o, .4 * v, 170); },
+  tin(a, o, v) { ring(a, o, v, 540, .16, .07); ring(a, o, v, 1360, .1, .04); click(a, o, v, 2100); },
+  hollow(a, o, v) { ring(a, o, v, 330, .06, .09); click(a, o, v, 1300); },
+  wood(a, o, v) { ring(a, o, v, 620, .06, .1); ring(a, o, v, 1420, .035, .04); click(a, o, v, 2400); },
+  iron(a, o, v) { thump(a, o, v, 88, .16); ring(a, o, v, 1840, .22, .025); },
+  shoe(a, o, v) { thump(a, o, .5 * v, 190, .05); a.burst({ ...o, type: 'bandpass', f: 1250, q: .8, a: .015, d: .09, peak: .07 * v }); },
+  paper(a, o, v) { for (let k = 0; k < a.some(3); k++) a.burst({ ...o, type: 'highpass', f: R(2600, 4200), a: .01, d: R(.03, .09), peak: .035 * (.4 + v), delay: R(0, .14) }); },
+  bounce(a, o, v) { a.tone({ ...o, f: 168, f2: 118, a: .002, d: .09, peak: .2 * v }); a.burst({ ...o, type: 'bandpass', f: 820, q: 1.2, a: .001, d: .03, peak: .1 * v }); },
+};
 
 export class RoomTone {
   constructor(audio) { this.a = audio; this.on = {}; this.hushed = false; }
@@ -237,6 +257,8 @@ export class RoomTone {
       a.tone({ ...o, f: 118, f2: 72, a: .003, d: .16, peak: .22 * ev.v }); a.burst({ ...o, brown: true, type: 'bandpass', f: 420, q: 1, a: .002, d: .07, peak: .4 * ev.v });
     } else if (ev.type === 'roll') {  // and going along boards: one of many short pieces, laid over one another
       a.burst({ ...o, brown: true, type: 'bandpass', f: 95 + 130 * ev.v, q: .9, a: .09, d: .26, peak: .5 * ev.v });
+    } else if (KNOCKS[ev.type]) {     // something that was in the way (loose.js)
+      KNOCKS[ev.type](a, o, ev.v);
     } else if (ev.type === 'stand') {   // the case is stood up, and its handle goes in
       a.tone({ ...o, f: 150, f2: 90, a: .002, d: .12, peak: .2 }); a.burst({ ...o, type: 'bandpass', f: 900, q: 1.5, a: .001, d: .04, peak: .12 });
       for (const at of [.62, .71]) a.burst({ ...o, type: 'bandpass', f: 1900, q: 2, a: .001, d: .02, peak: .1, delay: at });

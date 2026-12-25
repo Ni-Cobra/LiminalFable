@@ -18,6 +18,7 @@ import { LENS } from './handheld.js';
 import { BallPit } from './ballpit.js';
 import { Toys } from './toys.js';
 import { Skittles } from './skittles.js';
+import { Loose } from './loose.js';
 import { Cargo } from './cargo.js';
 import { Boarding } from './boarding.js';
 import { Osd } from './osd.js';
@@ -56,6 +57,7 @@ post.reflection = new Reflection(chunks);
 const water = new Water(scene, chunks);
 const ballpit = new BallPit(scene, chunks, worldMat.uniforms), toys = new Toys(scene, chunks, worldMat.uniforms);   // (the playground's: they do nothing elsewhere)
 const skittles = new Skittles(scene, chunks, worldMat.uniforms);   // (the sports centre's bowling alleys)
+const loose = new Loose(scene, chunks);   // what gives when somebody walks into it
 const cargo = new Cargo(scene, chunks, worldMat.uniforms);   // what the belts of the airport carry
 const boarding = new Boarding(scene, new THREE.MeshBasicMaterial({ color: new THREE.Color(.115, .114, .109) }));   // and its way out
 // the camcorder's clock in the picture, and the deck's words over it
@@ -585,6 +587,8 @@ function play(dt) {
   toys.update(dt, player);
   skittles.update(dt, player);
   for (const ev of skittles.events) heardAt(ev);
+  loose.update(dt, player, monster);
+  for (const ev of loose.events) heardAt(ev);
   cargo.update(dt, state.time, player);
   if (LEVELS[state.level].exit.boards) board(dt);
   for (const ev of toys.events) if (ev.type === 'tock') audio.tock(ev.v); else audio.squeak(ev.v);
@@ -842,7 +846,7 @@ loadLevel(START, null, beginning('first')).then(() => {
   if (DEBUG) { state.mode = 'play'; state.fade = 0; osd.say('PLAY'); }
   setTimeout(() => { audio.build(); voice.ensure(); }, 50);   // (while they read the deck's page: the sound is there with the first tap)
 });
-if (params.get('stats') === '1') import('./stats.js').then(({ Stats }) => { stats = new Stats({ renderer, chunks, ahead, player, state, audio, voice, seed: () => SEED, arch: () => chunks.get(chunks.pbi, chunks.pbj)?.zone?.arch }); });
+if (params.get('stats') === '1') import('./stats.js').then(({ Stats }) => { stats = new Stats({ renderer, chunks, loose, ahead, player, state, audio, voice, seed: () => SEED, arch: () => chunks.get(chunks.pbi, chunks.pbj)?.zone?.arch }); });
 requestAnimationFrame(frame);
 
 // debug / test hook: jump to the nearest standable spot around a world position
@@ -864,7 +868,7 @@ function tp(x, z, yaw, pitch = 0, y = player.y) {
 }
 if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, post, state, nextLevel, prevLevel, loadLevel, tp, seed: () => SEED });
 window.__game = {
-  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, skittles, cargo, boarding, canvas, osd, lamp, ahead, happenings,
+  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, skittles, loose, cargo, boarding, canvas, osd, lamp, ahead, happenings,
   get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,
   // put the thing `dist` metres ahead of (or behind) the player; it still has to be looked at
   summon: (dist, behind) => monster.summon({ player, camera }, dist, behind),

@@ -190,6 +190,21 @@ Kinds 3 and 4 of `toys` are the pins and balls of the bowling alleys: `skittles.
 
 `places` is a list of what could make a sound (kind, x, y, z, yaw; places.js), found among the pieces of furniture, the shut doors and the parts the block is drawn from.
 
+## What gives when it is walked into
+
+`GIVES` in props.js names the props that move when somebody walks into them, and how: ROLL (castors: chair, rack, roll cage, cart, case), TIP (over, and then it rolls or lies: basket, cone, bottle,
+flask, hurdle, a weight plate), SKID (kicked: shoes, bats, dumb-bells, sheets of paper), SHOVE (as far as it is pushed: cartons, foam shapes), BALL, and SWAY (where it stands: rockers, posts with ropes). To
+make another prop give, add it there; if it is not a `piece`, wrap its `model` or `loose` call in `gives` (details.js), or put it down with `standing`.
+
+- The worker marks them (`gives`: HEAD numbers each; `giving`: which instances of which batch; `given`: what those look like). On the main thread loose.js does the rest. Until touched, a thing is
+  nothing but instances in its block's batches and, if it is furniture, solid cells.
+- Touched, its instances are written over with nothing, **its cells are floor from then on**, and it is one of at most `MOST` (12) that are awake: moved on the CPU, drawn out of three small batches. It sleeps within seconds, and is written back
+  into its block's batch where it is now. So nothing costs anything while it does not move, and it stays where it went until its block goes.
+- A thing never goes where it does not fit (`fits`): not into walls, not onto steps, not over an edge if it is big. It is never solid to anybody: what cannot give way is walked through, a little slower
+  (`Player.bump`), and a body is never lifted or pushed. So nothing here can block a way or make a trap, and the generator's test need not know of it.
+- The creature shoves things aside the same way.
+- Nothing flies (`TOP`), nothing is worth doing twice, and each has its own noise (`KNOCKS` in roomtone.js).
+
 ## Belts
 
 A level with `belts` has things that run (`belts.js`): moving walkways, baggage belts, carousels. A zone's `belts` are lines of points `DS` (0.25 m) apart along the middle of a

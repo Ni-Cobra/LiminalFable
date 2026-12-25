@@ -6,7 +6,7 @@ const LATELY = 10;   // s: how far back the worst frames are looked for
 const n0 = (v) => (Number.isFinite(v) ? v.toFixed(0) : '-'), n1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : '-');
 
 export class Stats {
-  // g: { renderer, chunks, ahead, player, state, audio, voice, seed(), arch() }
+  // g: { renderer, chunks, ahead, loose, player, state, audio, voice, seed(), arch() }
   constructor(g) {
     this.g = g; this.frames = []; this.next = 0; this.last = 0; this.busy = 0;
     this.el = document.createElement('pre');
@@ -27,13 +27,13 @@ export class Stats {
     this.el.textContent = this.lines(now).join('\n');
   }
   lines(now) {
-    const { renderer: r, chunks: c, ahead, player: p, state, audio: a, voice } = this.g, F = this.frames;
+    const { renderer: r, chunks: c, ahead, loose, player: p, state, audio: a, voice } = this.g, F = this.frames;
     const second = F.filter(([t]) => now - t < 1000).length, worst = F.map(([, d]) => d).sort((x, y) => y - x);
     const size = r.domElement, ctx = a.ctx, ms = (s) => (s === undefined ? '-' : n0(s * 1000));
     return [
       `${second} fps  worst ${worst.slice(0, 3).map(n0).join(' ')} ms  over 50: ${worst.filter((d) => d > 50).length}/${LATELY}s`,
       `script ${n1(this.busy)} ms  scale ${r.getPixelRatio().toFixed(2)} of ${(window.devicePixelRatio || 1).toFixed(2)}  ${size.width}x${size.height}`,
-      `draws ${this.calls}  triangles ${n0(this.triangles / 1000)}k  geo ${r.info.memory.geometries}`,
+      `draws ${this.calls}  triangles ${n0(this.triangles / 1000)}k  geo ${r.info.memory.geometries}  awake ${loose.awake.length} of ${loose.near.length} near`,
       `blocks ${c.map.size + c.cubes.size}  waiting ${c.inflight}+${c.want.length}  sight ${n0(c.horizon)} m  workers ${1 + c.pool.length}${ahead.stage ? `  next: ${ahead.level}${ahead.ready ? ' ready' : ''}` : ''}`,
       `level ${state.level} ${this.g.arch() || ''}  seed ${this.g.seed()}`,
       `x ${n1(p.x)} y ${n1(p.y)} z ${n1(p.z)} yaw ${p.yaw.toFixed(2)}`,

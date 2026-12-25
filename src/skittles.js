@@ -4,9 +4,10 @@
 // only the one that comes back by itself, happenings.js `bowl`, goes all the way).
 // The pins are lit, and seen from the shoes; so they are drawn from as far as anything is. Only what moves costs anything.
 import * as THREE from 'three';
-import { CELL, storeyAt, floorOf, ceilOf } from './genlib.js';
+import { roomAt } from './places.js';
 import { makeDetailMaterial } from './materials.js';
 import { INSTANCE_FLOATS } from './details.js';
+import { moving } from './instances.js';
 
 export const PIN = 3, BOWL = 4;
 const PINS = 400, BALLS = 40, FAR = [112, 30];     // the most of each that are drawn, and how far off: in an alley, and from anywhere else (m)
@@ -20,23 +21,13 @@ function turned(line, n) {
   const curve = new THREE.CatmullRomCurve3(line.map(([x, y]) => new THREE.Vector3(x, y, 0)), false, 'centripetal'), pts = curve.getPoints(n + 3);
   return new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(Math.max(0, p.x), p.y - TALL/2)), n);
 }
-function batch(geo, uniforms, max, o) {
-  const g = new THREE.InstancedBufferGeometry(), data = new Float32Array(max*INSTANCE_FLOATS), buffer = new THREE.InstancedInterleavedBuffer(data, INSTANCE_FLOATS).setUsage(THREE.DynamicDrawUsage);
-  g.setAttribute('position', geo.attributes.position); g.setAttribute('normal', geo.attributes.normal); g.setIndex(geo.index);
-  let at = 0;
-  for (const [k, n] of [['aOrigin', 3], ['aSize', 3], ['aRotation', 4], ['aFinish', 4], ['aLight', 4], ['aIncident', 4]]) { g.setAttribute(k, new THREE.InterleavedBufferAttribute(buffer, n, at)); at += n; }
-  const mesh = new THREE.Mesh(g, makeDetailMaterial(uniforms, { curved: true, ...o }));
-  mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; 
-  g.instanceCount = 0; mesh.visible = false;
-  return { mesh, data, show(n) { g.instanceCount = n; buffer.clearUpdateRanges(); buffer.addUpdateRange(0, n*INSTANCE_FLOATS); buffer.needsUpdate = n > 0; mesh.visible = n > 0; } };
-}
-
 export class Skittles {
   constructor(scene, chunks, uniforms) {
     this.chunks = chunks;
-    this.wood = batch(turned(PROFILE, 11), uniforms, PINS);
-    this.neck = batch(turned([[.0265, .225], [.0275, .236], [.0262, .247], [.0247, .258], [.0258, .272], [.0268, .283]].map(([x, y]) => [x + .0012, y]), 9), uniforms, PINS);
-    this.balls = batch(new THREE.SphereGeometry(.5, 24, 16), uniforms, BALLS, { ball: true });
+    const maple = makeDetailMaterial(uniforms, { curved: true });
+    this.wood = moving(turned(PROFILE, 11), maple, PINS);
+    this.neck = moving(turned([[.0265, .225], [.0275, .236], [.0262, .247], [.0247, .258], [.0258, .272], [.0268, .283]].map(([x, y]) => [x + .0012, y]), 9), maple, PINS);
+    this.balls = moving(new THREE.SphereGeometry(.5, 24, 16), makeDetailMaterial(uniforms, { curved: true, ball: true }), BALLS);
     this.materials = [this.wood, this.balls].map((b) => b.mesh.material);
     scene.add(this.wood.mesh, this.neck.mesh, this.balls.mesh);
     this.pins = []; this.bowls = []; this.extra = []; this.events = [];
@@ -68,15 +59,7 @@ export class Skittles {
     for (const b of [this.wood, this.neck]) if (close) b.mesh.layers.enable(1); else b.mesh.layers.disable(1);
   }
   // the floor, the ceiling and the light at a point
-  at(x, y, z) {
-    const c = this.chunks.cell(Math.floor(x/CELL), Math.floor(z/CELL), y + .3);
-    if (!c) return null;
-    const i = this.chunks.ci;
-    if (c.F[i] > 5000) return null;
-    const k = storeyAt(c, i, y, .1), r = this.room;
-    r.f = floorOf(c, i, k); r.c = ceilOf(c, i, k); r.lit = Math.max(.01, ((k ? c.decks[k - 1] : c).lit?.[i] ?? 60)/255);
-    return r;
-  }
+  at(x, y, z) { const r = roomAt(this.chunks, x, y + .1, z, this.room, 0); if (r) r.lit = Math.max(.01, r.lit); return r; }
   // a ball rolling by itself (happenings.js)
   release(x, y, z, vx, vz) { const t = { kind: BOWL, x, y, z, colour: 3, vx, vy: 0, vz, awake: true, q: [0, 0, 0, 1], l: null }; this.extra.push(t); this.bowls.push(t); this.fresh = true; return t; }
   say(ev) { if (this.clack > 0) return; this.clack = .055; this.events.push(ev); }

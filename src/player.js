@@ -47,6 +47,7 @@ export class Player {
     this.slide = new Slide();       // on a slide (slide.js)
     this.ride = new Ride();         // on a belt (ride.js)
     this.deck = null;               // the floor they stand on moves, as an aircraft's does (boarding.js): { push (m/s2, along z), tilt (rad), jolt }
+    this.bump = { x: 0, z: 0, keep: 1 };   // what walking into something has done to their speed: added, and how much of it is left (loose.js)
     this.near = new Near();         // the faces round them, where there is rock (solid.js)
     this.rocky = false; this.wedge = null;
     this.chunks = chunks;
@@ -267,6 +268,12 @@ export class Player {
     for (let i = 0; i < n; i++) this.advance(dt/n, keys, shake);
   }
   advance(dt, keys, shake) {
+    const b = this.bump;
+    if (b.x || b.z || b.keep < 1) {   // (what they walked into weighs something: loose.js)
+      const v = Math.hypot(b.x, b.z);
+      this.vx = (this.vx + b.x) * b.keep; this.vz = (this.vz + b.z) * b.keep; if (v) this.body.legs.hit(b.x / v, b.z / v, v);
+      b.x = b.z = 0; b.keep = 1;
+    }
     const firstEvent = this.events.length;
     this.body.aim.advance(dt, this);
     if (this.slide.on) {   // it has them until it lets go

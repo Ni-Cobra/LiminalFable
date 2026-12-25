@@ -3,7 +3,7 @@
 import { B, CELL, LAYER, SIDES } from './genlib.js';
 import { frand, hash, makeRng } from './rng.js';
 import { model, BALLS } from './models.js';
-import { rotation, compose, loose } from './props.js';
+import { rotation, compose, loose, GIVES, GIVING, HEAD } from './props.js';
 import { columnHolds, wallSpan, rungs, ladderLow, LADDER } from './holds.js';
 
 const PI = Math.PI, pair = [-1, 1];
@@ -19,8 +19,9 @@ export const INSTANCE_FLOATS = 22;
 // tail of a batch without another draw call or a second copy of the geometry.
 // (`big`, `fair`: the face area, m2, of what is still drawn far away and in the middle distance)
 // `eighth`: (x, y, z) -> 0..7, which part of its cube a thing is in: then each tier is in that order, and
+// `order`: gets where each of them has ended up
 // counts also has where each of the 24 stretches starts (the holds of the gym: instances.js, `close`).
-export function batch(parts, counts, big = .23, fair = .022, eighth = null) {
+export function batch(parts, counts, big = .23, fair = .022, eighth = null, order = null) {
   const n = parts.length / INSTANCE_FLOATS, tier = new Uint8Array(n), E = eighth ? 8 : 1, sizes = new Array(3 * E).fill(0);
   for (let j = 0, i = 0; j < n; j++, i += INSTANCE_FLOATS) {
     const w = parts[i + 3], h = parts[i + 4], d = parts[i + 5];
@@ -35,6 +36,7 @@ export function batch(parts, counts, big = .23, fair = .022, eighth = null) {
   counts.push(eighth ? [n, offsets[2 * E], offsets[E], offsets.slice()] : [n, offsets[2], offsets[1]]);
   for (let j = 0; j < n; j++) {
     const start = offsets[tier[j]]++ * INSTANCE_FLOATS;
+    if (order) order.push(start / INSTANCE_FLOATS);
     for (let k = 0; k < INSTANCE_FLOATS; k++) data[start + k] = parts[j * INSTANCE_FLOATS + k];
   }
   return data;
@@ -87,6 +89,25 @@ export function fitOut(world, reg, bi, bj, lighting) {
       q[0], q[1], q[2], q[3], linear[color >> 16], linear[color >> 8 & 255], linear[color & 255], mat,
       l[0], l[1], l[2], l[3], l[4], l[5], l[6], l[7]);
   };
+  // Something that gives when it is walked into (props.js GIVES): whatever `make` puts there. (x, z, width, depth: the cells it is solid in, if any)
+  const loosened = [], KINDS = [boxes, rods, balls], far = () => KINDS.map((a) => a.length / INSTANCE_FLOATS);
+  const gives = (name, make, at = [px, py, pz, yaw], solid = null) => {
+    const g = GIVES[name], from = far();
+    make();
+    if (!g) return;
+    const to = far(), half = g.half || [solid[4] / 2 - .06, solid[5] / 2 - .06];
+    loosened.push([GIVING.indexOf(name), ...at, half[0], half[1], ...(solid ? solid.slice(0, 4) : [0, 0, 0, 0]), solid ? solid[6] : 0, solid ? solid[7] : 0, from, to]);
+  };
+  // the same for a small thing standing on the floor of its own. False if there is no room for it
+  const standing = (name, w, d, h, u, v, turn, r) => {
+    const X = px + co * u + si * v, Z = pz + co * v - si * u, i = Math.floor(X / CELL) - x0 + (Math.floor(Z / CELL) - z0) * stride, k = spaceAt(i, py);
+    if (Math.abs(spaces[k].F[i] - py) > .01 || wat[i] > py || occupied.has(i) || reg.props.some((p) => X > p.x * CELL - .1 && X < (p.x + p.w) * CELL + .1 && Z > p.z * CELL - .1 && Z < (p.z + p.d) * CELL + .1)) return false;
+    const c = [px, pz, yaw, co, si, light];
+    origin(X, py, Z, yaw + turn, i, k);
+    gives(name, () => model(name, w, d, h, r, emit));
+    [px, pz, yaw, co, si, light] = c;
+    return true;
+  };
   const tube = (x, y, z, radius, length, pitch = 0, turn = 0, color = nickel) =>
     emit(x, y, z, radius * 2, length, radius * 2, color, metal, turn, pitch, true);
 
@@ -118,7 +139,11 @@ export function fitOut(world, reg, bi, bj, lighting) {
           yaw += rng.range(-PI, PI);
           co = Math.cos(yaw); si = Math.sin(yaw);
         }
-        model(p.name, width * CELL, depth * CELL, p.h, rng, part);
+        gives(p.name, () => model(p.name, width * CELL, depth * CELL, p.h, rng, part), [px, py, pz, yaw], [p.x, p.z, p.w, p.d, width * CELL, depth * CELL, p.h, p.floor]);
+        const about = (n, name, w, d, h, far) => { for (; n > 0; n--) { const a = rng.range(-PI, PI); standing(name, w, d, h, far * Math.sin(a) * rng.range(.75, 1.2) * width * CELL / 2, far * Math.cos(a) * rng.range(.75, 1.2) * depth * CELL / 2, rng.range(-PI, PI), rng); } };
+        if (p.name === 'desk' && rng() < .55) standing('basket', .25, .25, .3, rng.pick(pair) * (width * CELL / 2 + .22), rng.range(-.2, .35), 0, rng);
+        if ((p.name === 'copier' && rng() < .6) || (p.name === 'desk' && rng() < .22)) about(rng.int(1, 5), 'sheet', .21, .297, .002, 1.9);
+        if (p.name === 'gateseats' && rng() < .14) { const big = rng() < .3; standing('case', big ? .52 : .46, big ? .31 : .27, big ? .78 : .7, rng.range(-.4, .4) * width * CELL, .72, rng.range(-.6, .6), rng); }
         if (p.name === 'desk' && rng() < .58)
           loose(rng.pick(['phone', 'fan', 'flask']), 'upright', rng, part, -.78, p.h, -.12);
         if (width >= 2 && (p.name === 'table' || p.name === 'counter' || p.name === 'chest') && rng() < .25)
@@ -303,8 +328,8 @@ export function fitOut(world, reg, bi, bj, lighting) {
       origin(X, f, Z, r.range(-PI, PI), i, k);
       if (t < .16 && flat(2, S.F, f)) {   // somebody dropped a whole net of them
         const kind = r.pick(BALLS.slice(0, 4)), D = kind[1];
-        for (let n = r.int(3, 9); n > 0; n--) { const a = r.range(0, 2 * PI), R = Math.sqrt(r()) * .85; emit(R * Math.cos(a), D / 2 - .002, R * Math.sin(a), D, D, D, kind[3], kind[2], r.range(-PI, PI), r.range(-PI, PI), 2); }
-      } else if (t < .72) loose(r.pick(pool), 'upright', r, emit);
+        for (let n = r.int(3, 9); n > 0; n--) { const a = r.range(0, 2 * PI), R = Math.sqrt(r()) * .85, u = R * Math.cos(a), v = R * Math.sin(a); gives(kind[0], () => emit(u, D / 2 - .002, v, D, D, D, kind[3], kind[2], r.range(-PI, PI), r.range(-PI, PI), 2), [px + co * u + si * v, py, pz + co * v - si * u, yaw]); }
+      } else if (t < .72) { const name = r.pick(pool); gives(name, () => loose(name, 'upright', r, emit)); }
       else loose(r.pick(LODGED), 'floor', r, emit, 0, 0, 0, { show: .2 });
       return;
     }
@@ -506,7 +531,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
         loose(r.pick(['files', 'suitcase', 'radio', 'fan', 'phone']), 'wall', r, emit);
       } else if (placement < .78) {
         loose(r.pick(['suitcase', 'radio', 'phone', 'flask', 'fan']), 'floor', r, emit, 0, 0, .21);
-      } else loose('flask', 'upright', r, emit, 0, 0, .102);
+      } else gives('flask', () => loose('flask', 'upright', r, emit, 0, 0, .102), [px + si * .102, py, pz + co * .102, yaw]);
     } else if (interior && clear) rad();
     else if (interior) wallObject(q, h);
   };
@@ -584,7 +609,17 @@ export function fitOut(world, reg, bi, bj, lighting) {
       }
     }
   }
-  const counts = [];
-  return { boxes: batch(boxes, counts), rods: batch(rods, counts), glass: batch(glass, counts), leaves: batch(leaves, counts),
-    holds: batch(holds, counts, .05, .012), balls: batch(balls, counts, .1, .01), counts };
+  const counts = [], order = [[], [], []];
+  const out = { boxes: batch(boxes, counts, .23, .022, null, order[0]), rods: batch(rods, counts, .23, .022, null, order[1]), glass: batch(glass, counts), leaves: batch(leaves, counts),
+    holds: batch(holds, counts, .05, .012), balls: batch(balls, counts, .1, .01, null, order[2]), counts };
+  // What gives: for each HEAD numbers, the last of them how many parts it has; and for each part which batch it is in (0 boxes, 1 rods, 2 balls) and where in it
+  const heads = [], parts = [], from = [out.boxes, out.rods, out.balls];
+  for (const g of loosened) {
+    const b = g.pop(), a = g.pop(), before = parts.length;
+    for (let q = 0; q < 3; q++) for (let j = a[q]; j < b[q]; j++) parts.push(q, order[q][j]);
+    heads.push(...g, (parts.length - before) / 2);
+  }
+  const given = new Float32Array(parts.length / 2 * INSTANCE_FLOATS);   // (and what each looks like: the batches are gone once they are drawn)
+  for (let k = 0; k < parts.length; k += 2) given.set(from[parts[k]].subarray(parts[k + 1] * INSTANCE_FLOATS, (parts[k + 1] + 1) * INSTANCE_FLOATS), k / 2 * INSTANCE_FLOATS);
+  return Object.assign(out, { gives: Float32Array.from(heads), giving: Uint32Array.from(parts), given });
 }

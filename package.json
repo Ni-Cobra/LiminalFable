@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node serve.mjs",
-    "test": "node test/gen.test.mjs && node test/render.test.mjs && node test/footage.test.mjs && node test/water.test.mjs && node test/climb.test.mjs && node test/assist.test.mjs && node test/airport.test.mjs && node test/nav.test.mjs && node --import ./test/lib/three-loader.mjs test/monster.test.mjs",
+    "test": "node test/gen.test.mjs && node test/render.test.mjs && node test/footage.test.mjs && node test/water.test.mjs && node test/climb.test.mjs && node test/assist.test.mjs && node test/airport.test.mjs && node --import ./test/lib/three-loader.mjs test/loose.test.mjs && node test/nav.test.mjs && node --import ./test/lib/three-loader.mjs test/monster.test.mjs",
     "test:quick": "node test/quick.mjs",
     "dist": "rm -rf dist && mkdir dist && cp -r index.html src vendor dist/"
   }

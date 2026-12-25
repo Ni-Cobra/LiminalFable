@@ -14,6 +14,30 @@ const sizes = {
   bench: [1.5, .5, .45], treadmill: [1, 2, 1.3], bike: [.5, 1, 1.15], hurdle: [1, .5, .8], box: [1, 1, .75], press: [2, 1.5, 1.1],
 };
 
+// What gives when somebody walks into it (loose.js), by the name of its model. way: ROLL on castors, TIP over and lie there, SKID along the
+// floor when kicked, SHOVE (it goes as far as it is pushed), BALL, SWAY where it stands. half: half its width and depth (m; else it is as big as its
+// place), high: how high it is, heft: how much of somebody's pace it takes, 0..1. foot: from its middle to the edge it goes over, lie: how
+// far over it lies in the end (rad), round: it rolls then, flat: it only goes over forwards or backwards (side: or to its sides). sound: loose.js
+export const ROLL = 0, TIP = 1, SKID = 2, SHOVE = 3, BALL = 4, SWAY = 5;
+const PI2 = Math.PI / 2;
+const over = (foot, high, o) => ({ way: TIP, half: [foot, foot], foot, high, heft: 0, lie: PI2, round: true, ...o }), slides = (w, d, high, sound, heft = 0) => ({ way: SKID, half: [w, d], high, heft, sound });
+const ball = (R, heft = 0) => ({ way: BALL, half: [R, R], high: 2 * R, heft, sound: 'bounce' });
+export const GIVES = {
+  chair: { way: ROLL, half: [.3, .3], high: .9, heft: .16, sound: 'castor' },
+  rack: { way: ROLL, high: 1.3, heft: .3, sound: 'hangers' }, rollcage: { way: ROLL, high: 1.6, heft: .42, sound: 'cage' }, cart: { way: ROLL, high: 1, heft: .4, sound: 'cage' },
+  case: { way: ROLL, half: [.23, .14], high: .7, heft: .1, sound: 'castor' },
+  cartons: { way: SHOVE, high: .84, heft: .4, sound: 'carton' }, shapes: { way: SHOVE, high: .6, heft: .25, sound: 'foam' },
+  rocker: { way: SWAY, high: .75, heft: 0, sound: 'spring', far: .3, stiff: 90, drag: 1.5 }, ropes: { way: SWAY, high: .95, heft: 0, sound: 'post', far: .07, stiff: 260, drag: 3.2 },
+  basket: over(.13, .3, { sound: 'tin', lie: PI2 + .1 }), cone: over(.115, .32, { sound: 'hollow', lie: PI2 + .27 }), bottle: over(.037, .24, { sound: 'hollow' }), flask: over(.061, .32, { sound: 'tin' }),
+  plate: over(.026, .42, { half: [.026, .2], sound: 'iron', round: false, flat: true, side: true, heft: .2 }),
+  hurdle: over(.2, .8, { half: [.46, .2], sound: 'post', round: false, flat: true, heft: .1 }),
+  bat: slides(.035, .43, .07, 'wood'), racket: slides(.13, .33, .03, 'wood'), shoe: slides(.06, .14, .13, 'shoe'), paddle: slides(.08, .12, .03, 'wood'), skipping: slides(.25, .15, .03, 'shoe'), dumbbell: slides(.07, .15, .15, 'iron', .1), kettlebell: slides(.1, .1, .3, 'iron', .15),
+  sheet: slides(.12, .15, .02, 'paper'),
+  football: ball(.11), basketball: ball(.12), tennis: ball(.033), volleyball: ball(.105), medicine: ball(.15, .15), bowling: ball(.108, .15),
+};
+export const GIVING = Object.keys(GIVES);
+export const HEAD = 14;   // numbers to one of them, as the worker sends it (details.js `gives`)
+
 // Unit quaternion, local pitch followed by yaw.
 export function rotation(yaw, pitch = 0) {
   const s = Math.sin(yaw / 2), c = Math.cos(yaw / 2), t = Math.sin(pitch / 2), u = Math.cos(pitch / 2);
