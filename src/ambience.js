@@ -2,7 +2,7 @@
 // rooms ring, and the pull of the way out (a drone from the pit, a chord out of the pool, a motor from the escalator, a
 // musical box, the tune from the house). One entry a level, by its number; audio.js (`a` here) plays it. Rooms
 // that are somewhere, and not all round, are in roomtone.js.
-import { Mic } from './recording.js';
+import { Mic, filter, glide } from './recording.js';
 
 // The mall's PA, somewhere far above: a slow, soft progression on an electric piano over a pad
 // (F major, with the minor iv where it should resolve), now and then a few notes of a tune. MIDI
@@ -20,14 +20,15 @@ function every(a, what, dt, next) { if ((a.timers[what] -= dt) <= 0) a.timers[wh
 
 // the house (the last level's way out): a warm, steady chord (homeTune plays over it)
 function home(a, A, keep) {
-  const ctx = a.ctx, hp = ctx.createBiquadFilter(); hp.type = 'lowpass'; hp.frequency.value = 1400; hp.connect(A.cue);
+  const ctx = a.ctx, hp = filter(ctx, 'lowpass', 1400); hp.connect(A.cue);
   [130.81, 196, 261.63, 329.63].forEach((f, i) => {
     const g = ctx.createGain(); g.gain.value = 0.07 / (1 + i * 0.35); g.connect(hp);
     keep(a.osc('sine', f, 1, g)); keep(a.osc('sine', f * 1.002 + 0.2, 0.7, g));
     keep(a.osc('sine', 0.05 + i * 0.031, 0.03 / (1 + i * 0.35), g.gain));
   });
 }
-const homeTune = (a, dt, s, A) => every(a, 'home', dt, () => tune(a, A.cue) + 1.5 + Math.random() * 3);
+// (nobody that far off could hear it: then it is not played. The same goes for the musical box)
+const homeTune = (a, dt, s, A, now, loud) => loud > 0 && every(a, 'home', dt, () => tune(a, A.cue) + 1.5 + Math.random() * 3);
 // a drop, somewhere
 function drip(a) {
   const f = 1300 + Math.random() * 1500, p = Math.random() * 1.6 - 0.8, v = 0.01 + Math.random() * 0.028;
@@ -96,7 +97,7 @@ function mnote(a, M, kind, f, t, dur, v) {
   g.gain.setValueAtTime(0.0001, t);
   let end = t + dur;
   if (kind === 'pad') {
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1100; lp.connect(g);
+    const lp = filter(ctx, 'lowpass', 1100); lp.connect(g);
     osc('triangle', f).connect(lp); osc('triangle', f * 1.004).connect(lp);
     g.gain.exponentialRampToValueAtTime(v, t + 1.8); g.gain.setValueAtTime(v, t + dur - 0.4);
     end = t + dur + 1.6; g.gain.exponentialRampToValueAtTime(0.0001, end);
@@ -123,7 +124,7 @@ function mnote(a, M, kind, f, t, dur, v) {
 }
 
 // echo      the reverb of its rooms: length (s), how it falls off, how bright
-// room(h)   how much of it there is under a ceiling h metres up; deep(rooms): how much of the second, longer one (A.deep)
+// room(h)   how much of it there is under a ceiling h metres up; deep(rooms): how much of the second, longer one (A.deep: what `reverb` gave)
 // cue       the way out: from how far it is heard (m), how loud at the most, and how much of that goes to the reverb
 // gap       seconds between two things far off: at least, and up to so much more
 // bed       what is always there (A.cue feeds the way out, out and rs the room and its reverb; keep(source): until the level ends).
@@ -137,7 +138,7 @@ export const SOUND = [
       const { ctx } = a;
       A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
       const hs = ctx.createGain(); hs.gain.value = 0.35; A.hum.connect(hs); hs.connect(rs);
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520; lp.connect(A.hum);
+      const lp = filter(ctx, 'lowpass', 520); lp.connect(A.hum);
       keep(a.osc('sawtooth', 120, 0.035, lp)); keep(a.osc('sawtooth', 120.4, 0.02, lp));
       keep(a.osc('sine', 60, 0.07, A.hum)); keep(a.osc('sine', 180.2, 0.012, A.hum));
       const fizz = keep(a.loop(a.white, 'bandpass', 3400, 1.2, 0.5, ctx.createGain()));
@@ -147,12 +148,11 @@ export const SOUND = [
       keep(a.loop(a.brown, 'lowpass', 150, 0.4, 0.5, out));
       keep(a.loop(a.white, 'bandpass', 2200, 0.3, 0.0035, out));
       // the stairs between the sections: a longer echo than any of the rooms has (update() lets it in)
-      A.deep = ctx.createGain(); A.deep.gain.value = 0; a.send.connect(A.deep);
-      const well = ctx.createConvolver(); well.buffer = a.makeIR(2.9, 1.9, 0.5); A.deep.connect(well); well.connect(A.out);
+      A.deep = a.reverb(2.9, 1.9, 0.5); A.deep.connect(A.out);
       // the pit: a very low chord and air moving somewhere below, coming up in slow throbs
       // (`frame` swells and lets go of A.pulse)
       A.pulse = ctx.createGain(); A.pulse.gain.value = 0.04; A.pulse.connect(A.cue);
-      const cl = ctx.createBiquadFilter(); cl.type = 'lowpass'; cl.frequency.value = 120; cl.connect(A.pulse);
+      const cl = filter(ctx, 'lowpass', 120); cl.connect(A.pulse);
       keep(a.osc('sawtooth', 36.71, 0.5, cl)); keep(a.osc('sawtooth', 36.95, 0.4, cl)); keep(a.osc('sine', 55, 0.35, cl));
       keep(a.osc('sine', 77.8, 0.12, A.pulse));
       const howl = keep(a.loop(a.white, 'bandpass', 230, 7, 0.35, A.pulse));
@@ -195,7 +195,7 @@ export const SOUND = [
     bed(a, A, keep, out, rs) {
       const { ctx } = a;
       // the room tone, as if heard through more tile and more water: low, soft and far off
-      const bed = ctx.createBiquadFilter(); bed.type = 'lowpass'; bed.frequency.value = 650; bed.Q.value = 0.3;
+      const bed = filter(ctx, 'lowpass', 650, 0.3);
       const bg = ctx.createGain(); bg.gain.value = 0.55; bed.connect(bg); bg.connect(out);
       const bs = ctx.createGain(); bs.gain.value = 0.45; bed.connect(bs); bs.connect(rs);
       keep(a.loop(a.brown, 'lowpass', 170, 0.4, 0.15, bed));
@@ -203,7 +203,7 @@ export const SOUND = [
       keep(a.osc('sine', 49, 0.015, bed)); keep(a.osc('sine', 98.3, 0.003, bed));
       // water moving against tile, round a corner or two
       A.water = ctx.createGain(); A.water.gain.value = 0;
-      const wlp = ctx.createBiquadFilter(); wlp.type = 'lowpass'; wlp.frequency.value = 1500; wlp.Q.value = 0.4;
+      const wlp = filter(ctx, 'lowpass', 1500, 0.4);
       const wg = ctx.createGain(); wg.gain.value = 0.55; A.water.connect(wlp); wlp.connect(wg); wg.connect(out);
       const ws = ctx.createGain(); ws.gain.value = 0.5; wlp.connect(ws); ws.connect(rs);
       const mk = (f, q, base, r1, r2) => {
@@ -221,7 +221,7 @@ export const SOUND = [
       P.hiss = keep(a.loop(a.white, 'highpass', 3000, .4, .05, P.out));
       keep(a.osc('sine', .31, .03, P.mid.gain.gain)); keep(a.osc('sine', .77, .02, P.hiss.gain.gain));
       // the light at the bottom of the exit pool: a wide, bright, slowly breathing chord coming up out of the water
-      const hs = ctx.createBiquadFilter(); hs.type = 'lowpass'; hs.frequency.value = 3200; hs.connect(A.cue);
+      const hs = filter(ctx, 'lowpass', 3200); hs.connect(A.cue);
       [146.83, 220, 293.66, 369.99, 440, 659.25, 880].forEach((f, i) => {
         const g = ctx.createGain(); g.gain.value = 0.09 / (1 + i * 0.25); g.connect(hs);
         keep(a.osc('sine', f, 1, g)); keep(a.osc('sine', f * 1.003 + 0.3, 0.8, g));
@@ -261,21 +261,21 @@ export const SOUND = [
       // walls in the shops (`frame` sets both), and a long reverb of its own: it is far off
       const M = (A.music = { t: ctx.currentTime + 4, n: Math.floor(Math.random() * CHORDS.length) });
       M.bus = ctx.createGain(); M.bus.gain.value = 1;
-      const spk = ctx.createBiquadFilter(); spk.type = 'highpass'; spk.frequency.value = 340; spk.Q.value = 0.8;
-      const cone = ctx.createBiquadFilter(); cone.type = 'peaking'; cone.frequency.value = 1400; cone.Q.value = 1.1; cone.gain.value = 6;
-      M.lp = ctx.createBiquadFilter(); M.lp.type = 'lowpass'; M.lp.frequency.value = 900; M.lp.Q.value = 0.6;
+      const spk = filter(ctx, 'highpass', 340, 0.8);
+      const cone = filter(ctx, 'peaking', 1400, 1.1, 6);
+      M.lp = filter(ctx, 'lowpass', 900, 0.6);
       M.out = ctx.createGain(); M.out.gain.value = 0;
       M.bus.connect(spk); spk.connect(cone); cone.connect(M.lp); M.lp.connect(M.out);
       const near = ctx.createGain(); near.gain.value = 0.25; M.out.connect(near); near.connect(out);
-      const hall = ctx.createConvolver(); hall.buffer = a.makeIR(5.5, 1.5, 0.45);
+      const hall = a.reverb(5.5, 1.5, 0.45);
       const far = ctx.createGain(); far.gain.value = 1.1; M.out.connect(hall); hall.connect(far); far.connect(out);
       // (and an atrium has it for everything else: your steps come back from the galleries)
-      A.deep = ctx.createGain(); A.deep.gain.value = 0; a.send.connect(A.deep); A.deep.connect(hall);
+      A.deep = hall;
       // a tape played too often: the pitch wanders, slowly and not quite evenly
       M.wow = ctx.createGain(); M.wow.gain.value = 1;
       keep(a.osc('sine', 0.29, 7, M.wow)); keep(a.osc('sine', 0.067, 13, M.wow));
       // the one escalator still running: motor and belt (`frame` adds the steps passing the comb)
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 190; lp.connect(A.cue);
+      const lp = filter(ctx, 'lowpass', 190); lp.connect(A.cue);
       keep(a.osc('sawtooth', 49.6, 0.42, lp)); keep(a.osc('sawtooth', 99.5, 0.2, lp)); keep(a.osc('sine', 24.8, 0.3, A.cue));
       const belt = keep(a.loop(a.white, 'bandpass', 420, 4, 0.2, A.cue));
       keep(a.osc('sine', 2.33, 60, belt.filter.frequency));
@@ -290,10 +290,10 @@ export const SOUND = [
         return 0.43;
       });
       // the music: clear only out in the hallways; in a shop it comes through the wall; it stops for a chase
-      const m = s.music || 0, calm = Math.max(0, 1 - a.fear * 1.6) * (s.pa ? 0.12 : 1);
-      A.music.out.gain.setTargetAtTime((0.035 + 0.2 * Math.pow(m, 1.3)) * calm, now, s.pa ? 0.15 : 0.9);
-      A.music.lp.frequency.setTargetAtTime(420 + 2700 * Math.pow(m, 1.5), now, 0.7);
-      muzak(a, A.music, now);
+      const m = s.music || 0, calm = a.strain > 1 ? 0 : Math.max(0, 1 - a.fear * 1.6) * (s.pa ? 0.12 : 1);
+      glide(A.music.out.gain, (0.035 + 0.2 * Math.pow(m, 1.3)) * calm, now, s.pa ? 0.15 : 0.9);
+      glide(A.music.lp.frequency, 420 + 2700 * Math.pow(m, 1.5), now, 0.7);
+      if (a.strain < 2) muzak(a, A.music, now);
     },
     event(a, far, r) {
       if (r < 0.31) {         // a shutter moving in its guides
@@ -321,11 +321,11 @@ export const SOUND = [
       keep(a.loop(a.brown, 'lowpass', 210, 0.4, 0.24, hall));
       const draught = keep(a.loop(a.white, 'bandpass', 620, 0.35, 0.0036, hall));
       keep(a.osc('sine', 0.061, 170, draught.filter.frequency));
-      const fan = ctx.createBiquadFilter(); fan.type = 'lowpass'; fan.frequency.value = 160; fan.connect(hall);
+      const fan = filter(ctx, 'lowpass', 160); fan.connect(hall);
       keep(a.osc('triangle', 43.6, 0.02, fan)); keep(a.osc('triangle', 43.93, 0.016, fan));
       // the high-bay lamps: a hard mains hum with an edge to it
       A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 950; lp.connect(A.hum);
+      const lp = filter(ctx, 'lowpass', 950); lp.connect(A.hum);
       keep(a.osc('sawtooth', 100, 0.014, lp)); keep(a.osc('sine', 200.4, 0.008, A.hum)); keep(a.osc('sine', 50, 0.02, A.hum));
       home(a, A, keep);
     },
@@ -382,7 +382,7 @@ export const SOUND = [
       cricket(4350, 15.5, 0.43, 0.6); cricket(4720, 13.2, 0.29, 0.65); cricket(3980, 17, 0.19, 0.9);
       // street lights: a ballast buzz that follows them
       A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
-      const bl = ctx.createBiquadFilter(); bl.type = 'lowpass'; bl.frequency.value = 800; bl.connect(A.hum);
+      const bl = filter(ctx, 'lowpass', 800); bl.connect(A.hum);
       keep(a.osc('sawtooth', 100, 0.016, bl)); keep(a.osc('sine', 50, 0.03, A.hum));
       home(a, A, keep);
     },
@@ -417,14 +417,14 @@ export const SOUND = [
       keep(a.loop(a.brown, 'lowpass', 240, 0.4, 0.2, hall));
       const blow = keep(a.loop(a.white, 'bandpass', 410, 0.6, 0.0052, hall));
       keep(a.osc('sine', 0.083, 60, blow.filter.frequency));
-      const motor = ctx.createBiquadFilter(); motor.type = 'lowpass'; motor.frequency.value = 330; motor.connect(hall);
+      const motor = filter(ctx, 'lowpass', 330); motor.connect(hall);
       keep(a.osc('triangle', 73.4, 0.012, motor)); keep(a.osc('triangle', 74.1, 0.009, motor));
       const whine = keep(a.osc('sine', 587, 0.0009, hall)); keep(a.osc('sine', 0.21, 5, whine.src.frequency));
       A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
       keep(a.osc('sine', 100, 0.017, A.hum)); keep(a.osc('sine', 200.3, 0.005, A.hum));
       // the way out: a musical box, going round somewhere down in a tube of plastic, and the breath of the tube
-      const pipe = ctx.createBiquadFilter(); pipe.type = 'peaking'; pipe.frequency.value = 920; pipe.Q.value = 2.2; pipe.gain.value = 9;
-      const mouth = ctx.createBiquadFilter(); mouth.type = 'lowpass'; mouth.frequency.value = 3400; pipe.connect(mouth); mouth.connect(A.cue);
+      const pipe = filter(ctx, 'peaking', 920, 2.2, 9);
+      const mouth = filter(ctx, 'lowpass', 3400); pipe.connect(mouth); mouth.connect(A.cue);
       const slap = ctx.createDelay(.2), again = ctx.createGain(); slap.delayTime.value = .064; again.gain.value = .46; mouth.connect(slap); slap.connect(again); again.connect(slap); again.connect(A.cue);
       A.box = ctx.createGain(); A.box.gain.value = 1; A.box.connect(pipe);
       const draught = keep(a.loop(a.white, 'bandpass', 178, 9, 0.5, A.cue));
@@ -432,7 +432,7 @@ export const SOUND = [
       keep(a.osc('sine', 89, 0.05, A.cue)); keep(a.osc('sine', 133.7, 0.022, A.cue));
       a.timers.box = 0;
     },
-    frame(a, dt, s, A) { every(a, 'box', dt, () => musicBox(a, A.box) + .5); },
+    frame(a, dt, s, A, now, loud) { if (loud > 0) every(a, 'box', dt, () => musicBox(a, A.box) + .5); },
     event(a, far, r) {
       const p = far();
       if (r < 0.24) {         // balls, a great many, let go of all at once somewhere

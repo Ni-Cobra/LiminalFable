@@ -421,10 +421,6 @@ export function model(name, w, d, h, r, box) {
         box(x, 1.211, 0, .069, .05, .156, tint, FABRIC, a);
         rod(x, 1.257, 0, .012, .084);
       }
-      if (d > .4 && r() < .4) {   // a long mirror on the end of it
-        const s = r.pick(pair), t = Math.min(.56, d - .06);
-        box(s * (w / 2 - .02), .95, 0, t, 1.74, .03, ink, METAL, s * PI / 2); box(s * (w / 2 - .004), .95, 0, t - .04, 1.7, .01, 0, 12, s * PI / 2);
-      }
       break;
     case 'ladder':
       for (const s of pair) for (const t of pair) box(s * .179, .75, t * .1, .04, 1.51, .048, chrome, METAL, 0, -t * .122);
@@ -1097,8 +1093,7 @@ export function model(name, w, d, h, r, box) {
     }
     case 'trough': {   // a basin for washing your hands in, and its taps, at the height of a chair
       box(0, h - .09, 0, w - .02, .18, d - .04, 0xdcdcd4); box(0, h - .005, .02, w - .12, .014, d - .16, 0x8f9896);
-      for (let x = -w / 2 + .25; x < w / 2; x += .5) { rod(x, h + .07, -d / 2 + .09, .02, .15); rod(x, h + .14, -d / 2 + .13, .018, .1, chrome, PI / 2); }
-      box(0, h + .79, -d / 2 + .012, w - .16, .94, .02, 0xa9b2b3, METAL); box(0, h + .79, -d / 2 + .0235, w - .2, .9, .01, 0, 12);   // (a mirror, for once as high as somebody tall)
+      for (let x = -w / 2 + .25; x < w / 2; x += .5) { rod(x, h + .07, -d / 2 + .09, .02, .15); rod(x, h + .14, -d / 2 + .13, .018, .1, chrome, PI / 2); box(x, h + .55, -d / 2 + .012, .32, .4, .012, 0xb9c6c8, METAL); }
       for (const s of pair) box(s * (w / 2 - .2), (h - .18) / 2, 0, .07, h - .18, .1, 0xc9c8bf);
       break;
     }

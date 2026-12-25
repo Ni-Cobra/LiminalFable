@@ -3,7 +3,7 @@ import './lib/three-loader.mjs';
 import { SENSITIVITY } from '../src/aim.js';
 import { LENS } from '../src/handheld.js';
 import { Player } from '../src/player.js';
-import { footfall, SHOE_RATE } from '../src/footsteps.js';
+import { footfall, stepSeconds, SHOE_RATE } from '../src/footsteps.js';
 import { makeRng } from '../src/rng.js';
 const { PerspectiveCamera } = await import('three');
 const { Post } = await import('../src/post.js');
@@ -292,11 +292,11 @@ console.log('OK: key combinations, cornering, standing still, the camcorder cloc
 // Check the generated waveform before panning, microphone EQ and room reverb.
 const random = makeRng(434);
 const textures = {};
-for (const kind of ['carpet', 'lino', 'hard', 'wood', 'metal', 'grass', 'asphalt', 'water']) {
+for (const kind of ['carpet', 'soaked', 'lino', 'hard', 'wet', 'wood', 'metal', 'concrete', 'mat', 'sand', 'grass', 'asphalt', 'water']) {
   let high = 0;
   for (let i = 0; i < 24; i++) {
-    const samples = new Float32Array(SHOE_RATE * .4);
-    footfall(samples, kind, i > 11, i % 2, i > 11 ? 1.6 : 1, random);
+    const samples = new Float32Array(SHOE_RATE * stepSeconds(kind));
+    footfall(samples, kind, i > 11, i % 2, i > 11 ? 1.6 : 1, random, { puddle: i % 3 / 2, room: 2 + i % 9 });
     let energy = 0, tail = 0;
     for (let j = 1; j < samples.length; j++) {
       const v = samples[j];

@@ -5,10 +5,20 @@
 // All of it is heard as the tape kept it: the camcorder's auto level, then the tape and the deck
 // (recording.js). What has a place of its own, a room or something happening in one, is in roomtone.js.
 
-import { footfall, SHOE_RATE } from './footsteps.js';
-import { Tape, Mic, alcStep } from './recording.js';
+import { footfall, stepSeconds, SHOE_RATE } from './footsteps.js';
+import { Tape, Mic, Valve, alcStep, filter, glide, loosen } from './recording.js';
 import { RoomTone } from './roomtone.js';
 import { SOUND } from './ambience.js';
+import { PHONE } from './cores.js';
+
+// The tape keeps nothing over 6 kHz, so nothing is worked out for more than twice that and a bit: half the samples of a sound card
+const RATE = 24000;
+// How long a phone may be late with the sound before it is heard (s), to begin with: more, and a step is heard after the foot is down. If that
+// was not enough it gets twice as much from the next level on, up to the second
+const SLACK = [.045, .16];
+const SOFT = new Set(['carpet', 'soaked', 'mat', 'grass', 'sand']);   // what a knee goes into
+const STRAIN = 3;           // how much can be shed (`strain`)
+const FULL = [110, 60, 34, 20];   // how many sounds that end by themselves there may be at once, by how strained it is
 
 export class GameAudio {
   constructor() {
@@ -20,69 +30,82 @@ export class GameAudio {
     this.panT = 0; this.fear = 0; this.hiss = null;
     this.alc = { g: 1, hold: 0 }; this.paused = false;
     this.rooms = new RoomTone(this); this.hushed = 0;   // (what is somewhere, and not all round)
+    this.flying = 0;        // how many sounds there are that end by themselves
+    this.strain = 0;        // 0..STRAIN: how much is left out because the machine cannot keep up (`shed`)
+    this.clock = { at: 0, was: -1, stuck: 0, tries: 0, bad: 0, base: null, low: 1e9, end: 0, seen: 0, last: -1e9, calm: 0 };   // (`watch`)
+    this.gaps = { n: 0, ms: 0 };   // what has been heard of that
+    this.asked = -1e9; this.slack = SLACK[0]; this.forgiven = 0;
+    if (globalThis.document?.addEventListener) {
+      // Anything can take the sound away: a call, another tab, the screen going dark, a browser that waits to be touched. It comes back with
+      // the first sign of somebody
+      for (const e of ['pointerdown', 'pointerup', 'touchend', 'keydown']) window.addEventListener(e, () => this.wake(true), { capture: true, passive: true });
+      for (const e of ['pageshow', 'focus']) window.addEventListener(e, () => this.wake());
+      document.addEventListener('visibilitychange', () => { if (document.hidden) { if (this.ctx && !this.ended) this.ctx.suspend?.().catch(() => {}); } else this.wake(); });
+    }
   }
-  start() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+  // Is it running, or about to? (Asleep, the time stands still, and whatever was begun would all be heard at once on waking.
+  // One with no latency is an offline one: tests)
+  get awake() { const { ctx } = this; return !!ctx && (ctx.state === 'running' || this.offline || (ctx.state === 'suspended' && performance.now() - this.asked < 1200)); }
+  // (by hand: somebody touched something, and then a browser lets it)
+  wake(byHand = false) {
+    const { ctx } = this;
+    if (!ctx || !this.wanted || ctx.state === 'running' || this.offline || globalThis.document?.hidden) return;
+    if (ctx.state === 'closed') { this.rebuild(); return; }
+    if (byHand && performance.now() - this.asked > 1200) this.asked = performance.now();
+    ctx.resume().catch(() => {});
+  }
+  // The tape is played: from here on it is meant to be heard
+  start() { this.wanted = true; this.build(); this.wake(true); }
+  // All of it, ready before anybody has touched anything (main.js, once there is a level): making it takes a moment, and the first tap
+  // should not have to wait for that
+  build() {
+    if (this.ctx) return;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    const ctx = (this.ctx = new AC());
+    let ctx = null;
+    for (const o of [{ sampleRate: RATE, latencyHint: PHONE ? this.slack : 'balanced' }, undefined]) { try { ctx = new AC(o); break; } catch (e) { /* not at that rate, then */ } }
+    if (!ctx) return;
+    this.ctx = ctx; this.flying = 0; this.offline = !!globalThis.OfflineAudioContext && ctx instanceof OfflineAudioContext;
+    ctx.addEventListener?.('statechange', () => { this.clock.base = null; if (this.ctx === ctx && ctx.state !== 'running') this.wake(); });
     this.master = ctx.createGain(); this.master.gain.value = 0;
-    this.muffle = ctx.createBiquadFilter(); this.muffle.type = 'lowpass'; this.muffle.frequency.value = 20000;
+    this.muffle = filter(ctx, 'lowpass', 20000);
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = 0.01; comp.release.value = 0.3;
     // The little electret in the case. Retain enough bass for the
     // distant exit cues and stereo direction even on a narrow recording.
-    const low = ctx.createBiquadFilter(); low.type = 'highpass'; low.frequency.value = 36; low.Q.value = -3;
-    const presence = ctx.createBiquadFilter(); presence.type = 'peaking'; presence.frequency.value = 2750;
-    presence.Q.value = .8; presence.gain.value = 2.4;
-    const top = ctx.createBiquadFilter(); top.type = 'lowpass'; top.frequency.value = 9700; top.Q.value = -3;
+    const low = filter(ctx, 'highpass', 36, -3);
+    const presence = filter(ctx, 'peaking', 2750, .8, 2.4);
+    const top = filter(ctx, 'lowpass', 9700, -3);
     const preamp = ctx.createWaveShaper();
     preamp.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i - 512) / 400) / 1.28);
     // the camcorder's auto level rides this gain from what the mic hears (record())
     this.mic = ctx.createGain();
     this.master.connect(low).connect(presence).connect(top).connect(this.mic).connect(preamp).connect(this.muffle);
-    this.ear = ctx.createAnalyser(); this.ear.fftSize = 2048; this.earBuf = new Float32Array(2048);
+    this.ear = ctx.createAnalyser(); this.ear.fftSize = ctx.sampleRate > 30000 ? 2048 : 1024; this.earBuf = new Float32Array(this.ear.fftSize);
     top.connect(this.ear);
+    this.makeNoise();
     // and everything goes onto the tape, and comes back off it
-    this.tape = new Tape(ctx);
+    this.tape = new Tape(ctx, this.white);
     this.muffle.connect(comp); comp.connect(this.tape.input); this.tape.output.connect(ctx.destination);
     // the deck's own buttons, in the room with you: not on the tape, so not muted by its pause
     this.deckOut = ctx.createGain(); this.deckOut.gain.value = 0.6; this.deckOut.connect(ctx.destination);
     // your own body (under water): close, dull, and not behind the water the way the rest is
     this.body = ctx.createGain();
-    const blp = ctx.createBiquadFilter(); blp.type = 'lowpass'; blp.frequency.value = 1400; blp.Q.value = 0.5;
+    const blp = filter(ctx, 'lowpass', 1400, 0.5);
     this.bodyOut = ctx.createGain(); this.bodyOut.gain.value = 0.9;
     this.body.connect(blp); blp.connect(this.bodyOut); this.bodyOut.connect(comp);
     this.dry = ctx.createGain(); this.dry.connect(this.master);
     this.send = ctx.createGain();
-    this.conv = ctx.createConvolver();
+    this.conv = ctx.createGain(); this.echo = true;   // (the room: setLevel)
     this.wet = ctx.createGain(); this.wet.gain.value = 0.3;
     this.send.connect(this.conv); this.conv.connect(this.wet); this.wet.connect(this.master);
-    const sr = ctx.sampleRate;
-    this.white = ctx.createBuffer(1, sr * 3, sr);
-    this.brown = ctx.createBuffer(1, sr * 5, sr);
-    const w = this.white.getChannelData(0), b = this.brown.getChannelData(0);
-    for (let i = 0; i < w.length; i++) w[i] = Math.random() * 2 - 1;
-    let acc = 0;
-    for (let i = 0; i < b.length; i++) { acc = (acc + 0.02 * (Math.random() * 2 - 1)) / 1.02; b[i] = acc * 3.5; }
-    // pink (equal energy per octave): breath has body, where white noise is only hiss
-    this.pink = ctx.createBuffer(1, sr * 3, sr);
-    const pk = this.pink.getChannelData(0);
-    let p0 = 0, p1 = 0, p2 = 0, ppeak = 1e-6;
-    for (let i = 0; i < pk.length; i++) {
-      const r = Math.random() * 2 - 1;
-      p0 = 0.99765 * p0 + r * 0.099046; p1 = 0.963 * p1 + r * 0.2965164; p2 = 0.57 * p2 + r * 1.0526913;
-      pk[i] = p0 + p1 + p2 + r * 0.1848; ppeak = Math.max(ppeak, Math.abs(pk[i]));
-    }
-    for (let i = 0; i < pk.length; i++) pk[i] /= ppeak;
     // the operator's breath goes in here: dull (it reaches the mic round the side of the case, from
     // a mouth not quite in front of it), with the boom of a mic held that close
     this.lungs = ctx.createGain();
-    const lhp = ctx.createBiquadFilter(); lhp.type = 'highpass'; lhp.frequency.value = 80; lhp.Q.value = 0.5;
-    const dull = ctx.createBiquadFilter(); dull.type = 'lowpass'; dull.frequency.value = 1300; dull.Q.value = 0.5;
-    const boom = ctx.createBiquadFilter(); boom.type = 'lowshelf'; boom.frequency.value = 250; boom.gain.value = 4;
+    const lhp = filter(ctx, 'highpass', 80, 0.5);
+    const dull = filter(ctx, 'lowpass', 1300, 0.5);
+    const boom = filter(ctx, 'lowshelf', 250, 1, 4);
     this.lungs.connect(lhp).connect(dull).connect(boom).connect(this.master);
-    this.ir = SOUND.map((l) => this.makeIR(...l.echo));
     // always-there layers
     // Close, dry sounds. They go through the recording chain, never
     // through the room reverb. The transport runs even at a standstill.
@@ -93,38 +116,74 @@ export class GameAudio {
     this.sleeve = this.loop(this.white, 'bandpass', 1200, .65, 0, this.master);
     this.breathing = this.loop(this.white, 'bandpass', 800, 1, 0, this.master);
     this.gripT = 0;
-    this.wind = this.loop(this.white, 'bandpass', 500, 0.7, 0, this.master);
-    this.rumble = this.loop(this.brown, 'lowpass', 320, 0.5, 0, this.master);
-    this.scrape = this.loop(this.white, 'bandpass', 400, 0.8, 0, this.master);
-    this.barrel = this.loop(this.brown, 'bandpass', 150, 2.2, 0, this.master);
-    this.rattle = this.loop(this.white, 'bandpass', 1150, 1.6, 0, this.master);
-    this.master.gain.setTargetAtTime(0.9, ctx.currentTime, 0.8);
+    // (and these are only there while there is something of them to hear)
+    this.wind = this.sometimes(this.white, 'bandpass', 500, 0.7);
+    this.rumble = this.sometimes(this.brown, 'lowpass', 320, 0.5);
+    this.scrape = this.sometimes(this.white, 'bandpass', 400, 0.8);
+    this.barrel = this.sometimes(this.brown, 'bandpass', 150, 2.2);
+    this.rattle = this.sometimes(this.white, 'bandpass', 1150, 1.6);
+    this.master.gain.setTargetAtTime(this.paused ? 0.12 : 0.9, ctx.currentTime, 0.2);
     if (this.pending !== null) this.setLevel(this.pending);
+    if (!this.wanted && !this.offline) ctx.suspend().catch(() => {});   // (not before the tape plays, whatever the browser would allow)
   }
-  // one channel: the room reaches one mic (two decorrelated channels would lose 3 dB in the mono mix)
-  makeIR(len, pow, bright) {
-    const ctx = this.ctx, sr = ctx.sampleRate, n = Math.floor(len * sr);
-    const buf = ctx.createBuffer(1, n, sr);
-    const d = buf.getChannelData(0);
-    let lp = 0;
+  // White, brown and pink. They are what they are at 48 kHz, whatever this runs at: made at that rate and halved, so that there is as much of them
+  // in every band as there always was
+  makeNoise() {
+    const { ctx } = this, sr = ctx.sampleRate, k = Math.max(1, Math.round(48000 / sr)), made = (seconds, next) => {
+      const buf = ctx.createBuffer(1, sr * seconds, sr), d = buf.getChannelData(0);
+      let peak = 1e-6;
+      for (let i = 0; i < d.length; i++) { let v = 0; for (let j = 0; j < k; j++) v += next(); d[i] = v / k; peak = Math.max(peak, Math.abs(d[i])); }
+      return { buf, d, peak };
+    };
+    this.white = made(4, () => Math.random() * 2 - 1).buf;
+    let acc = 0;
+    this.brown = made(5, () => { acc = (acc + 0.02 * (Math.random() * 2 - 1)) / 1.02; return acc * 3.5; }).buf;
+    // pink (equal energy per octave): breath has body, where white noise is only hiss
+    let p0 = 0, p1 = 0, p2 = 0;
+    const pink = made(3, () => {
+      const r = Math.random() * 2 - 1;
+      p0 = 0.99765 * p0 + r * 0.099046; p1 = 0.963 * p1 + r * 0.2965164; p2 = 0.57 * p2 + r * 1.0526913;
+      return p0 + p1 + p2 + r * 0.1848;
+    });
+    for (let i = 0; i < pink.d.length; i++) pink.d[i] /= pink.peak;
+    this.pink = pink.buf;
+  }
+  // one channel: the room reaches one mic (two decorrelated channels would lose 3 dB in the mono mix). As loud as the one there would be
+  // at 48 kHz, which a ConvolverNode asked to `normalize` one at half that would not make it
+  reverb(len, pow, bright) {
+    const { ctx } = this, sr = ctx.sampleRate, half = Math.max(1, Math.round(48000 / sr)), n = Math.floor(len * sr);
+    const buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0);
+    let lp = 0, sum = 0, fade = 1, step = 0;
     for (let i = 0; i < n; i++) {
       const t = i / n;
+      if ((i & 63) === 0) { fade = Math.pow(1 - t, pow); step = (Math.pow(Math.max(0, 1 - (i + 64) / n), pow) - fade) / 64; }
       const k = bright * (1 - t * 0.85) + 0.03;        // tail gets darker
-      lp += ((Math.random() * 2 - 1) - lp) * k;
-      d[i] = lp * Math.pow(1 - t, pow) * (i < 300 ? i / 300 : 1);
+      let v = 0;
+      for (let j = 0; j < half; j++) { lp += ((Math.random() * 2 - 1) - lp) * k; const o = lp * fade * Math.min(1, (i * half + j) / 300); sum += o * o; v += o; }
+      d[i] = v / half; fade += step;
     }
-    return buf;
+    const conv = ctx.createConvolver(); conv.normalize = false;
+    const scale = Math.pow(10, -58 / 20) * 44100 / sr / Math.sqrt(sum / (n * half));   // (as `normalize` has it: Web Audio, ConvolverNode)
+    for (let i = 0; i < n; i++) d[i] *= scale;
+    conv.buffer = buf;
+    return conv;
   }
   // looping noise through a filter into a gain; returns handles
   loop(buf, type, f, q, gain, dest) {
     const ctx = this.ctx;
     const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
     src.loopStart = 0; src.playbackRate.value = 0.9 + Math.random() * 0.2;
-    const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+    const fl = filter(ctx, type, f, q);
     const g = ctx.createGain(); g.gain.value = gain;
     src.connect(fl); fl.connect(g); g.connect(dest);
     src.start(ctx.currentTime, Math.random() * 2);
     return { src, filter: fl, gain: g };
+  }
+  // ... that is silent most of the time (`set` its valve)
+  sometimes(buf, type, f, q, dest = this.master) {
+    const h = this.loop(buf, type, f, q, 0, dest);
+    h.gain.disconnect(); h.valve = new Valve(h.gain, dest);
+    return h;
   }
   // a buffer that goes round for ever (roomtone.js `wheel`)
   wheelLoop(data, rate, gain, dest) {
@@ -142,16 +201,24 @@ export class GameAudio {
   setLevel(level) {
     this.pending = level;
     if (!this.ctx) return;
+    if (PHONE && this.gaps.n - this.forgiven > 3 && this.slack < SLACK[1]) { this.slack *= 2; this.forgiven = this.gaps.n; this.clock.rebuilt = undefined; this.rebuild(); return; }
     this.quietHands();
     const ctx = this.ctx, now = ctx.currentTime;
     if (this.amb) {
       const old = this.amb;
-      old.out.gain.setTargetAtTime(0, now, 0.4);
-      setTimeout(() => { for (const s of old.srcs) { try { s.stop(); } catch (e) { /* already stopped */ } } old.out.disconnect(); if (old.deep) this.send.disconnect(old.deep); }, 2500);
+      old.out.gain.setTargetAtTime(0, now, 0.4); old.bedSend.gain.setTargetAtTime(0, now, 0.4);
+      setTimeout(() => {
+        for (const s of old.srcs) { try { s.stop(); } catch (e) { /* already stopped */ } }
+        for (const n of [old.out, old.bedSend, old.cueSend]) n.disconnect();
+        if (old.deepIn && ctx === this.ctx) this.send.disconnect(old.deepIn);
+      }, 2500);
     }
     this.level = level;
-    this.conv.buffer = this.ir[level];
-    const top = ctx.createGain(); top.gain.value = 0; top.gain.setTargetAtTime(1, now + 0.3, 1.2);
+    // (another room every time: a convolver given another buffer would click)
+    if (this.echo) this.send.disconnect(this.conv);
+    this.conv.disconnect(); this.conv = this.reverb(...SOUND[level].echo); this.conv.connect(this.wet); this.echo = false;
+    this.strain = Math.max(0, this.strain - 1); this.shed();
+    const top = ctx.createGain(); top.gain.value = 0; top.gain.setTargetAtTime(1, now, this.wasOn ? 0.6 : 0.25); this.wasOn = true;
     top.connect(this.dry);
     // everything the building does by itself goes through one gain, and what it sends to the reverb through
     // another: they stop when it does (happenings.js `still`). The way out does not
@@ -163,14 +230,84 @@ export class GameAudio {
     // exit cue bus, heard through the mic from wherever the exit is (update() aims it)
     A.cue = ctx.createGain(); A.cue.gain.value = 0;
     A.cueMic = new Mic(ctx);
-    A.cue.connect(A.cueMic.input); A.cueMic.output.connect(top);
-    const cueSend = ctx.createGain(); cueSend.gain.value = SOUND[level].cue.send; A.cueMic.output.connect(cueSend); cueSend.connect(this.send);
+    A.cueOn = new Valve(A.cue, A.cueMic.input); A.cueOn.hold = 9; A.cueMic.output.connect(top);   // (too far away to hear it, there is none)
+    const cueSend = (A.cueSend = ctx.createGain()); cueSend.gain.value = SOUND[level].cue.send; A.cueMic.output.connect(cueSend); cueSend.connect(this.send);
     // failing tube buzz
     A.buzz = ctx.createGain(); A.buzz.gain.value = 0;
-    const bz = ctx.createBiquadFilter(); bz.type = 'bandpass'; bz.frequency.value = 2100; bz.Q.value = 2.5;
-    keep(this.osc('square', 120, 1, bz)); bz.connect(A.buzz); A.buzz.connect(out);
+    const bz = filter(ctx, 'bandpass', 2100, 2.5);
+    keep(this.osc('square', 120, 1, bz)); bz.connect(A.buzz); A.buzzOn = new Valve(A.buzz, out);
 
     SOUND[level].bed(this, A, keep, out, rs);
+    // (what else is seldom heard: an echo longer than the room's, let in by `deep`, and water falling)
+    if (A.deep) { A.deepIn = ctx.createGain(); A.deepIn.gain.value = 0; this.send.connect(A.deepIn); A.deepOn = new Valve(A.deepIn, A.deep); }
+    if (A.pour) { A.pour.out.disconnect(A.pour.mic.input); A.pour.on = new Valve(A.pour.out, A.pour.mic.input); }
+  }
+  // ------------------------------------------------------------------ a machine that cannot keep up
+  // What is left out goes by how little it is missed: first the second echoes and half of whatever comes by the dozen
+  // (strain 1), then what happens far off, the rooms with a sound of their own and the music (2), then the echo of the room (3). Never the
+  // footsteps, the body, the creature or the way out: those ask for nobody's leave (`once`: vital).
+  shed() {
+    if (!this.ctx) return;
+    const on = this.strain < STRAIN;
+    if (on === this.echo) return;
+    this.echo = on;
+    if (on) this.send.connect(this.conv); else this.send.disconnect(this.conv);
+  }
+  // May there be one more? (vital: whatever happens)
+  room(o) { return this.awake && (o.vital || o.dest || this.flying < FULL[this.strain]); }
+  // A sound that ends by itself: when it has, all of it is taken apart
+  once(src, ...nodes) {
+    this.flying++;
+    const { ctx } = this;
+    src.onended = () => { if (ctx === this.ctx) this.flying--; for (const n of [src, ...nodes]) n.disconnect(); };
+  }
+  // these can go, once it is `at` (looked at every frame: a phone put away has no timers)
+  after(at, ...nodes) { (this.spent ||= []).push([at, nodes]); }
+  sweep(now) { if (this.spent?.length) this.spent = this.spent.filter(([at, nodes]) => { if (at > now) return true; for (const n of nodes) n.disconnect(); return false; }); }
+  // Every frame, even with nothing on the screen but the card at the end of a tape: is the sound still there?
+  watch() {
+    const { ctx, clock: c } = this;
+    if (!ctx || this.offline || !this.wanted || globalThis.document?.hidden) { c.base = null; c.stuck = 0; return; }
+    const at = performance.now(), dt = Math.min(1, (at - c.at) / 1000), t = ctx.currentTime;
+    c.at = at;
+    if (ctx.state !== 'running') { c.base = null; if ((c.stuck += dt) > 1) { c.stuck = 0; this.wake(); } return; }
+    // a clock that stands still in one that says it runs: the device went away under it. Ask twice, then start again from nothing
+    if (t === c.was) {
+      if ((c.stuck += dt) > 1.2) { c.stuck = 0; c.base = null; if (++c.tries > 2) this.rebuild(); else ctx.suspend().then(() => ctx.resume()).catch(() => {}); }
+      return;
+    }
+    if (t - c.was > 0 && c.stuck > 0) c.stuck = 0;
+    c.was = t;
+    // Gaps. The browser counts them, if it is a new one; else the clock is held against the one on the wall: it falls behind by what was not played
+    const st = ctx.playbackStats || ctx.playoutStats, before = this.gaps.n;
+    if (st && (st.underrunEvents ?? st.fallbackFramesEvents) !== undefined) {
+      const n = st.underrunEvents ?? st.fallbackFramesEvents, s = st.underrunDuration ?? st.fallbackFramesDuration;
+      if (c.seen === ctx) this.gaps.n += Math.max(0, n - c.n), this.gaps.ms += 1000 * Math.max(0, s - c.s);
+      c.seen = ctx; c.n = n; c.s = s;
+    } else {
+      c.low = Math.min(c.low, at / 1000 - t);
+      if (at > c.end) {   // (the least it was behind, twice a second: a busy frame only ever adds to it)
+        if (c.base !== null && c.low - c.base > .03) { this.gaps.n++; this.gaps.ms += 1000 * (c.low - c.base); }
+        c.base = c.end ? (c.base === null ? c.low : c.low > c.base ? c.low : c.base + .2 * (c.low - c.base)) : null;
+        c.low = 1e9; c.end = at + 500;
+      }
+    }
+    // more than one in ten seconds: leave something out; two minutes without any, and it may come back
+    if (this.gaps.n > before) {
+      if (at - c.last < 10000 && at - (c.shedAt || 0) > 4000 && this.strain < STRAIN) { this.strain++; c.shedAt = at; this.shed(); }
+      c.last = at;
+    } else if (this.strain && at - Math.max(c.last, c.shedAt || 0) > 120000) { this.strain--; c.shedAt = at; this.shed(); }
+  }
+  // Everything thrown away and made again: the device is gone, or something in it has gone out of its mind and stays there
+  rebuild() {
+    const old = this.ctx, c = this.clock;
+    if (performance.now() - (c.rebuilt || -1e9) < 8000) return;
+    c.rebuilt = performance.now(); c.again = (c.again || 0) + 1; c.tries = c.bad = c.stuck = 0; c.base = null; c.was = -1;
+    this.ctx = null; this.amb = null; this.hiss = null; this.wasOn = false; this.rooms.clear();
+    try { old?.close?.().catch(() => {}); } catch (e) { /* it was */ }
+    this.build(); this.wake();
+    if (this.ctx && this.paused) this.tape.pause(true);
+    if (this.ctx && (this.dead || this.ended)) this.master.gain.value = 0, loosen(this.master.gain, 0);
   }
   // ------------------------------------------------------------------ one-shots
   // Where a one-shot comes from, as the mic hears it: o.front (the cosine off the lens) and o.off
@@ -182,30 +319,34 @@ export class GameAudio {
     else m.aim((Math.random() < 0.5 ? -1 : 1) * Math.sqrt(1 - pan * pan), Math.min(1, Math.abs(pan) * 1.5));
     const d = ctx.createGain(); d.gain.value = o.dry ?? 1; m.output.connect(d); d.connect(this.dry);
     const s = ctx.createGain(); s.gain.value = o.send ?? 0.3; m.output.connect(s); s.connect(this.send);
+    m.input.rest = [m.output, d, s];   // (what goes with it, for `once`)
     return m.input;
   }
   burst(o) {
-    if (!this.ctx) return;
+    if (!this.ctx || !this.room(o)) return;
     const ctx = this.ctx, t = ctx.currentTime + (o.delay || 0);
     const src = ctx.createBufferSource(); src.buffer = o.brown ? this.brown : this.white; src.loop = true;
     src.playbackRate.value = o.rate || 1;
-    const f = ctx.createBiquadFilter(); f.type = o.type || 'lowpass'; f.frequency.setValueAtTime(o.f, t); f.Q.value = o.q || 0.7;
+    const f = filter(ctx, o.type || 'lowpass', o.f, o.q || 0.7); f.frequency.setValueAtTime(o.f, t);
     if (o.f2) f.frequency.exponentialRampToValueAtTime(o.f2, t + o.a + o.d);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.peak), t + o.a);
     g.gain.exponentialRampToValueAtTime(0.0001, t + o.a + o.d);
-    src.connect(f); f.connect(g); g.connect(o.dest || this.out(o));
+    const to = o.dest || this.out(o);
+    src.connect(f); f.connect(g); g.connect(to);
+    this.once(src, f, g, ...(o.dest ? [] : [to, ...to.rest]));
     src.start(t, Math.random() * 2); src.stop(t + o.a + o.d + 0.05);
   }
   // noise that stays as loud as it is for `d` seconds
   held(o) {
+    if (!this.ctx || !this.awake) return;
     const ctx = this.ctx, t = ctx.currentTime + (o.delay || 0), src = ctx.createBufferSource(); src.buffer = this.white; src.loop = true;
-    const f = ctx.createBiquadFilter(); f.type = o.type; f.frequency.value = o.f; f.Q.value = o.q || .7;
+    const f = filter(ctx, o.type, o.f, o.q || .7);
     const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(o.peak, t + .02); g.gain.setValueAtTime(o.peak, t + o.d); g.gain.linearRampToValueAtTime(0, t + o.d + .01);
-    src.connect(f).connect(g).connect(o.dest); src.start(t); src.stop(t + o.d + .05);
+    src.connect(f).connect(g).connect(o.dest); this.once(src, f, g); src.start(t); src.stop(t + o.d + .05);
   }
   tone(o) {
-    if (!this.ctx) return;
+    if (!this.ctx || !this.room(o)) return;
     const ctx = this.ctx, t = ctx.currentTime + (o.delay || 0);
     const src = ctx.createOscillator(); src.type = o.type || 'sine';
     src.frequency.setValueAtTime(o.f, t);
@@ -215,14 +356,18 @@ export class GameAudio {
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.peak), t + o.a);
     g.gain.exponentialRampToValueAtTime(0.0001, t + o.a + o.d);
     let head = g;
-    if (o.lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.lp; g.connect(f); head = f; }
-    src.connect(g); head.connect(o.dest || this.out(o));
+    if (o.lp) { const f = filter(ctx, 'lowpass', o.lp); g.connect(f); head = f; }
+    const to = o.dest || this.out(o);
+    src.connect(g); head.connect(to);
+    this.once(src, g, head, ...(o.dest ? [] : [to, ...to.rest]));
     src.start(t); src.stop(t + o.a + o.d + 0.05);
   }
   // Do not leave a rub or a breath hanging when simulation stops.
   quietHands() {
     if (!this.ctx) return;
-    for (const h of [this.rub, this.sleeve, this.breathing, this.scrape, this.barrel, this.rattle]) h.gain.gain.setTargetAtTime(0, this.ctx.currentTime, .05);
+    const now = this.ctx.currentTime;
+    for (const h of [this.rub, this.sleeve, this.breathing]) glide(h.gain.gain, 0, now, .05);
+    for (const h of [this.scrape, this.barrel, this.rattle]) h.valve.set(0, now, .05);
     this.gripT = 0;
   }
   handling(dt, rig, player) {
@@ -231,19 +376,19 @@ export class GameAudio {
     const now = this.ctx.currentTime;
     const { turn, brake, gait, effort, impact } = rig;
     const pull = Math.min(1, rig.rub + .48 * turn + .38 * brake);
-    this.rub.gain.gain.setTargetAtTime(.052 * pull, now, .045);
-    this.rub.filter.frequency.setTargetAtTime(92 + 72 * pull, now, .07);
+    glide(this.rub.gain.gain, .052 * pull, now, .045);
+    glide(this.rub.filter.frequency, 92 + 72 * pull, now, .07);
     // (and falling, the air tears at the sleeves and the mic)
     const fall = player.grounded || player.swimming ? 0 : Math.max(0, Math.min(1, (-player.vy - 4) / 18));
-    this.sleeve.gain.gain.setTargetAtTime(.011 * pull + .002 * gait + .05 * fall, now, .074);
-    this.sleeve.filter.frequency.setTargetAtTime(800 + 900 * pull + 500 * fall, now, .1);
+    glide(this.sleeve.gain.gain, .011 * pull + .002 * gait + .05 * fall, now, .074);
+    glide(this.sleeve.filter.frequency, 800 + 900 * pull + 500 * fall, now, .1);
 
     // Air past the mic after a run. Move with the operator's chest.
     // In the pool the player's own breath and dive events take over; in a chase, the panting.
     const air = Math.sin(rig.breath);
     const exertion = player.swimming || player.under ? 0 : effort * effort * Math.max(0, 1 - 2.5 * this.fear);
-    this.breathing.gain.gain.setTargetAtTime(.025 * exertion * air * air, now, .06);
-    this.breathing.filter.frequency.setTargetAtTime(air < 0 ? 1360 : 640, now, .09);
+    glide(this.breathing.gain.gain, .025 * exertion * air * air, now, .06);
+    glide(this.breathing.filter.frequency, air < 0 ? 1360 : 640, now, .09);
 
     // Sometimes the strap or plastic shell shifts as the wrist catches
     // the camera. Trigger on the impulse, not every frame of a pan.
@@ -257,32 +402,36 @@ export class GameAudio {
       if (Math.random() < .38) this.burst({ dest: this.master, f: 2300, q: 2, a: .001, d: .028, peak: .035 * v, delay: .064 });
     }
   }
-  step(kind, run, left, depth, force = 1) {
-    if (!this.ctx) return;
-    const pan = left ? -.115 : .115;
+  // o: { puddle, room } (footsteps.js)
+  step(kind, run, left, depth, force = 1, o = {}) {
+    if (!this.awake) return;
+    const { ctx } = this, pan = left ? -.115 : .115;
     const deep = kind === 'water' ? Math.min(1, depth / .8) : 0;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.ctx.createBuffer(1, SHOE_RATE * .4, SHOE_RATE);
-    const send = footfall(src.buffer.getChannelData(0), kind, run, left, force * (1 - .88 * deep));
-    src.connect(this.out({ pan, dry: 1, send }));
+    const src = ctx.createBufferSource();
+    src.buffer = ctx.createBuffer(1, SHOE_RATE * stepSeconds(kind, o.room), SHOE_RATE);
+    const send = footfall(src.buffer.getChannelData(0), kind, run, left, force * (1 - .88 * deep), Math.random, o);
+    const to = this.out({ pan, dry: 1, send });
+    src.connect(to); this.once(src, to, ...to.rest);
     src.start();
     if (kind === 'water') {
       // The tile disappears under the splash as the water deepens.
-      const v = force * (.58 + .42 * deep);
-      this.burst({ type: 'bandpass', f: 500 + Math.random() * 700, f2: 1500 + Math.random() * 900, q: .8, a: .012, d: .22 + deep * .2, peak: .16 * v, pan, send: .7 });
-      this.burst({ type: 'highpass', f: 2600, q: .5, a: .02, d: .14, peak: .035 * v, pan: -pan, send: .6, delay: .04 });
-      this.tone({ f: 190 + Math.random() * 90, f2: 90, a: .008, d: .12, peak: .07 * v * (.4 + deep), pan, send: .4 });
+      const v = force * (.58 + .42 * deep), vital = true;
+      this.burst({ vital, type: 'bandpass', f: 500 + Math.random() * 700, f2: 1500 + Math.random() * 900, q: .8, a: .012, d: .22 + deep * .2, peak: .16 * v, pan, send: .7 });
+      this.burst({ vital, type: 'highpass', f: 2600, q: .5, a: .02, d: .14, peak: .035 * v, pan: -pan, send: .6, delay: .04 });
+      this.tone({ vital, f: 190 + Math.random() * 90, f2: 90, a: .008, d: .12, peak: .07 * v * (.4 + deep), pan, send: .4 });
     }
   }
-  land(v, kind) {
+  land(v, kind, o = {}) {
     const k = Math.min(1, v / 14);
-    this.step(kind, true, false, 0, .7 + 1.25 * k);
-    this.tone({ f: 70, f2: 34, a: .004, d: .35, peak: .38 * k, send: .6 });
+    this.step(kind, true, false, 0, .7 + 1.25 * k, o);
+    this.tone({ vital: true, f: 70, f2: 34, a: .004, d: .35, peak: .38 * k, send: .6 });
+    // (both feet, and all the water there was under them)
+    if (kind === 'wet') this.burst({ vital: true, type: 'bandpass', f: 1500, f2: 2700, q: .6, a: .006, d: .12 + .3 * k, peak: (.05 + .16 * k) * (1 + (o.puddle || 0)), send: .9 });
     // a real drop: the knees and then both hands go down, everything they carry with them, and the breath
     // is knocked out of them
     const h = Math.min(1, (v - 5.5) / 11);
     if (h <= 0) return;
-    const soft = kind === 'carpet' || kind === 'mat' || kind === 'grass';
+    const soft = SOFT.has(kind);
     this.tone({ f: 52, f2: 27, a: .004, d: .3 + .35 * h, peak: .3 * h, send: .8, delay: .012 });
     for (const pan of [-.2, .2]) this.burst({ type: 'bandpass', f: soft ? 420 : 1100 + 300 * Math.random(), f2: soft ? 200 : 520, q: .8, a: .003, d: .07, peak: (soft ? .1 : .13) * h, pan, send: .5, delay: .08 + .05 * Math.random() });
     this.burst({ dest: this.master, type: 'bandpass', f: 620, f2: 1300, q: .8, a: .02, d: .16 + .14 * h, peak: .05 * h, delay: .03 });
@@ -354,7 +503,7 @@ export class GameAudio {
   // Somebody bends down to it where it lies: cloth, a knee on the floor (kind: surfaceKind) beside
   // the mic, and fingers finding the case. Snatched up, there is no knee.
   crouch(kind, calm) {
-    const soft = kind === 'carpet' || kind === 'mat' || kind === 'grass';
+    const soft = SOFT.has(kind);
     this.burst({ type: 'bandpass', f: 720, f2: 1250, q: .8, a: .1, d: .3, peak: calm ? .05 : .085, dry: .9, send: .2 });
     if (calm) {
       this.burst({ brown: true, f: soft ? 170 : 300, f2: 80, a: .008, d: .17, peak: .2, delay: .2, send: .25 });
@@ -478,10 +627,15 @@ export class GameAudio {
   }
   // ------------------------------------------------------------------ balls and slides (pit.js, slide.js, toys.js)
   // one hollow ball against something
+  some(n) { return Math.round(n / (1 + this.strain)); }   // (of many small things, as many as there may be)
   tock(v, delay = 0, pan = Math.random() * 1.2 - .6) {
     const f = 560 + Math.random() * 620;
-    this.tone({ type: 'triangle', f, f2: f * .82, a: .001, d: .035 + Math.random() * .03, peak: .02 * v, pan, send: .5, lp: 2600, delay });
-    this.burst({ type: 'bandpass', f: 1700 + Math.random() * 1500, q: 1.6, a: .001, d: .014, peak: .022 * v, pan, send: .35, delay });
+    // (they come by the dozen: both parts of it go through one mic, and there is no filter for the little there would be over the note)
+    if (!this.ctx || !this.room({})) return;
+    const dest = this.out({ pan, send: .45 }), { currentTime: t } = this.ctx;
+    this.tone({ type: 'triangle', f, f2: f * .82, a: .001, d: .035 + Math.random() * .03, peak: .018 * v, dest, delay });
+    this.burst({ type: 'bandpass', f: 1700 + Math.random() * 1500, q: 1.6, a: .001, d: .014, peak: .022 * v, dest, delay });
+    this.after(t + delay + .2, dest, ...dest.rest);
   }
   squeak(v) {   // rubber along rubber
     const f = 420 + Math.random() * 260;
@@ -493,20 +647,20 @@ export class GameAudio {
     const k = Math.min(1, v / 11);
     this.burst({ brown: true, f: 420, f2: 130, a: .01, d: .4, peak: .5 * k + .08, send: .4 });
     this.burst({ type: 'bandpass', f: 1500, f2: 760, q: .7, a: .012, d: .42 + .5 * k, peak: .16 * k + .05, send: .5 });
-    for (let i = 0, n = 16 + Math.round(46 * k); i < n; i++) this.tock((.4 + .9 * Math.random()) * (.5 + .6 * k), .02 + (.5 + 1.5 * k) * Math.random() ** 1.7);
+    for (let i = 0, n = this.some(16 + 46 * k); i < n; i++) this.tock((.4 + .9 * Math.random()) * (.5 + .6 * k), .02 + (.5 + 1.5 * k) * Math.random() ** 1.7);
   }
   bottom(v) {   // the floor of the pit, through a metre of them
     this.burst({ brown: true, f: 210, f2: 80, a: .01, d: .26, peak: Math.min(.3, .06 * v), send: .3 });
   }
   heave(v, left) {
     this.burst({ type: 'bandpass', f: 1050, f2: 1450, q: 1, a: .07, d: .24, peak: .06 * v, pan: left ? -.2 : .2, send: .25 });
-    for (let i = 0; i < 9; i++) this.tock(.3 + .4 * Math.random(), .4 * Math.random());
+    for (let i = 0; i < this.some(9); i++) this.tock(.3 + .4 * Math.random(), .4 * Math.random());
     this.breath(true);
   }
   ballsOut() {
     this.burst({ type: 'bandpass', f: 700, f2: 1200, q: .8, a: .14, d: .5, peak: .05, send: .3 });
     this.burst({ brown: true, f: 240, f2: 110, a: .03, d: .3, peak: .14, delay: .35, send: .3 });
-    for (let i = 0; i < 12; i++) this.tock(.3 + .4 * Math.random(), .1 + .9 * Math.random());
+    for (let i = 0; i < this.some(12); i++) this.tock(.3 + .4 * Math.random(), .1 + .9 * Math.random());
   }
   slideIn(tube) {
     this.burst({ brown: true, f: 330, f2: 120, a: .008, d: .2, peak: .26, send: tube ? .9 : .4 });
@@ -544,18 +698,18 @@ export class GameAudio {
   event() { SOUND[this.level].event(this, () => Math.random() * 1.8 - 0.9, Math.random()); }
   // ------------------------------------------------------------------ per-frame
   update(dt, s) {
-    if (!this.ctx || !this.amb || this.ended || this.dead) return;
+    if (!this.amb || !this.awake || this.ended || this.dead) return;
     const ctx = this.ctx, now = ctx.currentTime, A = this.amb;
-    const set = (p, v, tc = 0.25) => p.setTargetAtTime(v, now, tc);
+    const set = (p, v, tc = 0.25) => glide(p, v, now, tc);
     // exit cue: louder as you approach it, and full and clear when the camera faces it (the mic
     // points where the lens does); close to it, it is all round you
     const level = SOUND[this.level], { cue } = level;
-    const cv = Math.max(0, 1 - s.exitDist / cue.far), cg = cv * cv * cue.loud;
+    const cv = Math.max(0, 1 - (s.exitDist ?? 1e9) / cue.far), cg = cv * cv * cue.loud;
     const near = Math.min(1, s.exitDist / 4);
-    set(A.cue.gain, cg, 0.4);
+    A.cueOn.set(cg, now, 0.4); this.sweep(now);
     // the rooms that have a sound of their own, and what is happening in them
-    this.rooms.update(dt, s.rooms, s.what);
-    if (A.deep) set(A.deep.gain, level.deep(s.rooms), 0.6);
+    this.rooms.update(dt, this.strain > 1 ? null : s.rooms, s.what);
+    if (A.deepOn) A.deepOn.set(this.strain ? 0 : level.deep(s.rooms), now, 0.6);
     const hush = s.hush || 0;
     if (hush !== this.hushed) {
       this.hushed = hush;
@@ -567,14 +721,14 @@ export class GameAudio {
     if (A.water) set(A.water.gain, 0.05 + 0.4 * s.waterNear + (s.swim ? 0.2 : 0), 0.6);   // in it, it laps round you
     if (A.pour) {
       const p = s.pour, v = p ? p.v : 0;
-      set(A.pour.out.gain, .34 * v, .5);
+      A.pour.on.set(.34 * v, now, .5);
       if (p) {
         A.pour.mic.aim(p.front, Math.min(1, p.d / 4), now, .15);
         set(A.pour.low.filter.frequency, 190 + 420 / (1 + p.h), .4);   // (the further it falls, the deeper)
         set(A.pour.hiss.gain.gain, .015 + .06 * Math.max(0, 1 - p.d / 11), .4);   // (and only close to is there any top to it)
       }
     }
-    set(A.buzz.gain, s.flickNear * (s.flick > 0.5 ? 0.012 : 0.0), 0.01);
+    A.buzzOn.set(s.flickNear * (s.flick > 0.5 ? 0.012 : 0.0), now, 0.01);
     if (s.flickNear > 0.05 && (s.flick > 0.5) !== (this.flickWas > 0.5)) this.tick(s.flickNear);
     this.flickWas = s.flick;
     // under water everything is muffled (a little, with your ears at the surface as you swim)
@@ -582,18 +736,18 @@ export class GameAudio {
     set(this.muffle.frequency, s.under ? 380 : s.swim ? 7000 : s.buried ? 700 + 19300 * (1 - s.buried) ** 3 : 20000, s.under || s.buried ? 0.08 : 0.015);
     // the seat of your trousers on plastic: a roar in a tube, a hiss in the open; balls shoved aside as you wade
     const ride = Math.min(1, (s.slide || 0) / 7);
-    set(this.scrape.gain.gain, ride * ride * (s.tube ? .3 : .16) + (s.brake ? .05 : 0), .06);
+    this.scrape.valve.set(ride * ride * (s.tube ? .3 : .16) + (s.brake ? .05 : 0), now, .06);
     set(this.scrape.filter.frequency, (s.tube ? 230 : 640) + 520 * ride + (s.brake ? 500 : 0), .08);
-    set(this.barrel.gain.gain, s.tube ? .34 * ride : 0, .08);
+    this.barrel.valve.set(s.tube ? .34 * ride : 0, now, .08);
     set(this.barrel.filter.frequency, 120 + 90 * ride, .1);
-    set(this.rattle.gain.gain, Math.min(.05, .05 * (s.wade || 0)), .09);
-    set(this.rumble.gain.gain, s.under ? 0.5 : 0, 0.15);
+    this.rattle.valve.set(Math.min(.05, .05 * (s.wade || 0)), now, .09);
+    this.rumble.valve.set(s.under ? 0.5 : 0, now, 0.15);
     const fs = Math.max(0, s.fall - 5) / 25;
-    set(this.wind.gain.gain, Math.min(1, fs * fs) * 0.5, 0.2);
+    this.wind.valve.set(Math.min(1, fs * fs) * 0.5, now, 0.2);
     set(this.wind.filter.frequency, 380 + s.fall * 40, 0.2);
     set(this.wet.gain, level.room(s.roomH), 1.0);
     if (!s.held) this.nextEvent -= dt;   // (nothing far off while something is happening)
-    if (this.nextEvent <= 0) { this.event(); this.nextEvent = level.gap[0] + Math.random() * level.gap[1]; }
+    if (this.nextEvent <= 0) { if (this.strain < 2) this.event(); this.nextEvent = level.gap[0] + Math.random() * level.gap[1]; }
     level.frame(this, dt, s, A, now, cg, near);
   }
   // ------------------------------------------------------------------ your breath, in a chase
@@ -606,7 +760,7 @@ export class GameAudio {
   pant(dt, level, near, effort, air) {
     this.fear += (level - this.fear) * Math.min(1, dt * (level > this.fear ? 3 : 0.12));
     const L = this.fear;
-    if (!this.ctx || this.dead || this.ended || this.paused || !air || L < 0.04) { this.panT = Math.min(this.panT, 0.3); return; }
+    if (!this.awake || this.dead || this.ended || this.paused || !air || L < 0.04) { this.panT = Math.min(this.panT, 0.3); return; }
     if ((this.panT -= dt) > 0) return;
     const ex = Math.min(1.2, effort);
     // breaths a second: about 0.5 as it settles, 1.3 flat out with the thing close behind
@@ -669,7 +823,7 @@ export class GameAudio {
   // (o.formants: [f, q, gain]), which move by o.glide over it, with o.body of it straight through,
   // shaped by o.curve to o.peak, into `lungs`.
   huff(o) {
-    if (!this.ctx) return;
+    if (!this.awake) return;
     const ctx = this.ctx, t = ctx.currentTime + (o.delay || 0), end = t + o.len;
     const src = ctx.createBufferSource(); src.buffer = this.pink; src.loop = true;
     const env = ctx.createGain(); env.gain.value = 0;
@@ -688,12 +842,13 @@ export class GameAudio {
     const vg = ctx.createGain(); vg.gain.value = o.voice ? o.voice.amount : 0;
     if (voice) voice.connect(vg);
     for (const [f, q, g] of o.formants) {
-      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q;
+      const bp = filter(ctx, 'bandpass', f, q);
       bp.frequency.setValueAtTime(f, t); bp.frequency.linearRampToValueAtTime(f * o.glide, end);
       const gg = ctx.createGain(); gg.gain.value = g;
       src.connect(bp); if (voice) vg.connect(bp);
       bp.connect(gg); gg.connect(env);
     }
+    this.once(src, env);
     src.start(t, Math.random() * 2); src.stop(end + 0.05);
     for (const n of [voice, wob]) if (n) { n.start(t); n.stop(end + 0.05); }
   }
@@ -708,7 +863,7 @@ export class GameAudio {
       p.linearRampToValueAtTime(0, now + 0.012);
     }
     const src = ctx.createBufferSource(); src.buffer = this.white; src.loop = true;
-    const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 1800;
+    const f = filter(ctx, 'highpass', 1800);
     const g = ctx.createGain(); g.gain.value = 0;
     g.gain.setValueAtTime(0.05, now + 0.012); g.gain.exponentialRampToValueAtTime(0.004, now + 0.5);
     src.connect(f); f.connect(g); g.connect(this.tape.input); src.start(now);
@@ -724,7 +879,7 @@ export class GameAudio {
     this.master.gain.setTargetAtTime(0.9, now + 0.4, 0.8);
     this.bodyOut.gain.cancelScheduledValues(now);
     this.bodyOut.gain.setTargetAtTime(0.9, now + 0.4, 0.8);
-    this.muffle.frequency.setTargetAtTime(20000, now, 0.1);
+    glide(this.muffle.frequency, 20000, now, 0.1);
   }
   // a button on the deck pressed (PLAY, PAUSE, or one it refuses): the plastic key, then the
   // mechanism behind it. Heard however the tape is doing
@@ -752,8 +907,8 @@ export class GameAudio {
     this.quietHands();
     this.ended = true;
     const now = this.ctx.currentTime;
-    this.muffle.frequency.setTargetAtTime(20000, now, 0.1);
-    if (this.amb) { this.amb.cue.gain.setTargetAtTime(0.5, now, 1.5); this.amb.cueMic.aim(1, 0, now, 1); }
+    glide(this.muffle.frequency, 20000, now, 0.1);
+    if (this.amb) { this.amb.cueOn.set(0.5, now, 1.5); this.amb.cueMic.aim(1, 0, now, 1); }
     this.master.gain.setTargetAtTime(0, now + 5, 3.5);
     this.bodyOut.gain.setTargetAtTime(0, now, 0.5);
     this.tape.fade(now + 5, 3.5);
@@ -763,7 +918,7 @@ export class GameAudio {
   // while the camcorder is recording its auto level listens to the mic and rides the gain. It holds
   // while paused, caught or finished, or the silence would wind it all the way up.
   record(dt, slip, chase = 0, lost = 0) {
-    if (!this.ctx) return;
+    if (!this.awake) return;
     this.tape.update(dt, slip, chase, lost);
     if (this.paused || this.dead || this.ended || dt <= 0) return;
     const b = this.earBuf;
@@ -771,6 +926,9 @@ export class GameAudio {
     let sum = 0;
     for (let i = 0; i < b.length; i++) sum += b[i] * b[i];
     this.heard = Math.sqrt(sum / b.length);   // RMS at the mic
-    this.mic.gain.setTargetAtTime(alcStep(this.alc, this.heard, dt), this.ctx.currentTime, 0.015);
+    // (a filter or the compressor that has once had to do with no number at all never gives another sound: everything new)
+    if (!Number.isFinite(this.heard)) { if (++this.clock.bad > 5) this.rebuild(); return; }
+    this.clock.bad = 0;
+    glide(this.mic.gain, alcStep(this.alc, this.heard, dt), this.ctx.currentTime, 0.015);
   }
 }

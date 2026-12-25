@@ -186,8 +186,6 @@ block its own stretch; the block a slide begins in sends the line along (`slides
 
 `toys` is a list of loose things (x, y, z, kind, colour): balls that got out, balloons against the ceiling or on the floor. `toys.js` keeps and moves them on the main thread.
 
-`panes` are the mirrors (`PANE_FLOATS` each: the middle, width, height, which way it faces, the light on it): parts of material `GLASS`, from a model or from `looking` in details.js. `chunks.js` draws them, `reflection.js` fills them.
-
 Kinds 3 and 4 of `toys` are the pins and balls of the bowling alleys: `skittles.js` has those.
 
 `places` is a list of what could make a sound (kind, x, y, z, yaw; places.js), found among the pieces of furniture, the shut doors and the parts the block is drawn from.

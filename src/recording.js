@@ -13,6 +13,35 @@
 // again and again. None of it touches the simulation; Math.random is fine here.
 import { clamp } from './kinematics.js';
 
+// ---- what the audio thread is spared (a phone has little of it to give: docs/camcorder.md, The cost of the sound)
+// A filter works out its shape once in 128 samples and not at every one of them, however it is moved.
+export function filter(ctx, type, f, q = 1, db = 0) {
+  const b = ctx.createBiquadFilter();
+  for (const p of [b.frequency, b.Q, b.gain, b.detune]) { try { p.automationRate = 'k-rate'; } catch (e) { /* as it was, then */ } }
+  b.type = type; b.frequency.value = Math.min(f, b.frequency.maxValue); b.Q.value = q; b.gain.value = db;
+  return b;
+}
+// Towards v, if it is not on its way there already. (Whoever else schedules on that parameter calls `loosen`)
+export function glide(p, v, now, tc) {
+  if (!Number.isFinite(v)) return;
+  if (p.goal !== undefined && Math.abs(v - p.goal) <= 1e-5 + .004 * Math.abs(p.goal)) return;
+  p.goal = v; p.setTargetAtTime(Math.min(v, p.maxValue), now, tc);   // (Chrome complains of a filter over the top of what there is)
+}
+export function loosen(p, now) { p.goal = undefined; p.cancelScheduledValues(now); }
+// A gain with something behind it that is mostly silent: when it has been shut for a moment it is taken off, and nothing behind it costs
+// anything. (So nothing that ends by itself may be started behind one that is not `open`: it would never end)
+export class Valve {
+  constructor(node, ...to) { this.node = node; this.to = to; this.open = false; this.until = 0; this.hold = .1; }   // (hold: how long it stays on, s)
+  set(v, now, tc) {
+    if (v > 1e-5) {
+      if (!this.open) { this.open = true; for (const t of this.to) this.node.connect(t); }
+      this.until = now + 7 * tc + this.hold;
+    } else if (!this.open) return;
+    else if (now > this.until) { this.open = false; for (const t of this.to) this.node.disconnect(t); this.node.gain.cancelScheduledValues(0); this.node.gain.goal = undefined; this.node.gain.value = 0; return; }
+    glide(this.node.gain, v, now, tc);
+  }
+}
+
 // The mic points where the lens does. There is no left and right on a mono tape: a sound in front
 // of the camera comes through full and bright, one to the side duller and quieter, one behind
 // dull and far down. You find a sound the way the operator would, by sweeping the camera until it
@@ -33,14 +62,14 @@ export function pickup(front, off = 1) {
 export class Mic {
   constructor(ctx) {
     this.input = ctx.createGain(); this.input.gain.value = MIC.trim;
-    this.output = ctx.createBiquadFilter(); this.output.type = 'highshelf'; this.output.frequency.value = MIC.f; this.output.gain.value = 0;
+    this.output = filter(ctx, 'highshelf', MIC.f);
     this.input.connect(this.output);
   }
   // tc 0: at once (a one-shot); cancel: drop what was scheduled first
   aim(front, off, now = 0, tc = 0, cancel = false) {
     const { gain, shelf } = pickup(front, off), g = this.input.gain, s = this.output.gain;
-    if (cancel) { g.cancelScheduledValues(now); s.cancelScheduledValues(now); }
-    if (tc > 0) { g.setTargetAtTime(gain * MIC.trim, now, tc); s.setTargetAtTime(shelf, now, tc); }
+    if (cancel) { loosen(g, now); loosen(s, now); }
+    if (tc > 0) { glide(g, gain * MIC.trim, now, tc); glide(s, shelf, now, tc); }
     else { g.value = gain * MIC.trim; s.value = shelf; }
   }
 }
@@ -62,6 +91,7 @@ export const ALC = {
 
 // One step of it, pure so the tests can drive it. st: { g, hold }, env: RMS at the mic.
 export function alcStep(st, env, dt) {
+  if (!(env >= 0)) return st.g;   // (nothing that can be heard)
   const raw = Math.pow(ALC.ref / Math.max(env, 1e-5), ALC.ratio), want = clamp(raw, ALC.min, ALC.max);
   if (raw <= st.g) st.hold = ALC.hold;   // held from the last time it was too loud, as a peak hold is
   if (want < st.g) {
@@ -109,10 +139,11 @@ export function cutStep(st, dt, fear, lost = 0, random = Math.random) {
 }
 
 export class Tape {
-  constructor(ctx) {
+  // noise: white, a few seconds of it (audio.js)
+  constructor(ctx, noise) {
     this.ctx = ctx;
     const gain = (v) => { const g = ctx.createGain(); g.gain.value = v; return g; };
-    const filter = (type, f, q, db = 0) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = db; return b; };
+    const eq = (...a) => filter(ctx, ...a);
     // one channel from here on: the tape is mono (the speakers get the same on both sides)
     this.input = gain(1);
     this.input.channelCount = 1; this.input.channelCountMode = 'explicit'; this.input.channelInterpretation = 'speakers';
@@ -130,10 +161,10 @@ export class Tape {
     this.wander(3, 0.006, DECK.scrape);
     // the replay head and its electronics: hiss joins here, after the transport
     this.mix = gain(1);
-    const hp = filter('highpass', DECK.low, -3), bump = filter('peaking', DECK.bump, 1.1, DECK.bumpDb);
-    const honk = filter('peaking', DECK.honk, 0.9, DECK.honkDb);
-    const lp1 = filter('lowpass', DECK.top, -3), lp2 = filter('lowpass', DECK.top2, -3);
-    this.loss = filter('lowpass', 18000, -3);   // closes during a dropout or a tracking slip
+    const hp = eq('highpass', DECK.low, -3), bump = eq('peaking', DECK.bump, 1.1, DECK.bumpDb);
+    const honk = eq('peaking', DECK.honk, 0.9, DECK.honkDb);
+    const lp1 = eq('lowpass', DECK.top, -3), lp2 = eq('lowpass', DECK.top2, -3);
+    this.loss = eq('lowpass', 18000, -3);   // closes during a dropout or a tracking slip
     this.drop = gain(1);                        // and so does the level
     // what the camcorder recorded; in a chase it cuts out (the tape runs on: hiss and hum)
     this.gate = gain(1);
@@ -147,8 +178,8 @@ export class Tape {
       const g = gain(DECK.hum * v); o.connect(g); g.connect(this.floor); o.start();
     }
     // hiss: broadband, the replay EQ gives it its shape; it flickers a little with head contact
-    const src = ctx.createBufferSource(); src.buffer = this.noise(); src.loop = true; src.start();
-    const hf = filter('highpass', 1300, -3);
+    const src = ctx.createBufferSource(); src.buffer = noise; src.loop = true; src.start();
+    const hf = eq('highpass', 1300, -3);
     this.hiss = gain(DECK.hiss);
     src.connect(hf).connect(this.hiss).connect(this.floor);
     this.wander(29, 0.4, DECK.hiss * 0.18, this.hiss.gain);
@@ -164,11 +195,15 @@ export class Tape {
     const buf = ctx.createBuffer(1, n, rate), d = buf.getChannelData(0);
     const p = Array.from({ length: k }, () => Math.random() * 2 - 1);
     let peak = 1e-6;
-    for (let i = 0; i < n; i++) {
+    for (let i = 0, was = -1, c1 = 0, c2 = 0, c3 = 0, c0 = 0; i < n; i++) {
       const t = i / n * k, j = Math.floor(t), f = t - j;
-      const [p0, p1, p2, p3] = [-1, 0, 1, 2].map((o) => p[(j + o + k) % k]);
-      d[i] = 0.5 * (2 * p1 + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (3 * p1 - p0 - 3 * p2 + p3) * f * f * f);
-      peak = Math.max(peak, Math.abs(d[i]));
+      if (j !== was) {
+        was = j;
+        const p0 = p[(j - 1 + k) % k], p1 = p[j % k], p2 = p[(j + 1) % k], p3 = p[(j + 2) % k];
+        c0 = p1; c1 = 0.5 * (p2 - p0); c2 = 0.5 * (2 * p0 - 5 * p1 + 4 * p2 - p3); c3 = 0.5 * (3 * p1 - p0 - 3 * p2 + p3);
+      }
+      const v = (d[i] = c0 + f * (c1 + f * (c2 + f * c3)));
+      if (v > peak) peak = v; else if (-v > peak) peak = -v;
     }
     for (let i = 0; i < n; i++) d[i] /= peak;
     const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
@@ -180,11 +215,6 @@ export class Tape {
     const o = this.ctx.createOscillator(); o.frequency.value = f * (0.97 + Math.random() * 0.06);
     const g = this.ctx.createGain(); g.gain.value = amp;
     o.connect(g); g.connect(this.transport.delayTime); o.start();
-  }
-  noise() {
-    const ctx = this.ctx, buf = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    return buf;
   }
   // Per frame. slip: how hard the picture's tracking is slipping (0..1, post.slip). Stretched tape
   // under the head: the pitch sags and comes back, the top goes, the level dips and flickers.
@@ -201,8 +231,8 @@ export class Tape {
     }
     this.slip += (slip - this.slip) * Math.min(1, dt * 6);
     const s = this.slip;
-    this.transport.delayTime.setTargetAtTime(DECK.delay + 0.0018 * s, now, 0.18);
-    this.flutter.gain.setTargetAtTime(DECK.flutter * (1 + 4 * s), now, 0.1);
+    glide(this.transport.delayTime, DECK.delay + 0.0018 * s, now, 0.18);
+    glide(this.flutter.gain, DECK.flutter * (1 + 4 * s), now, 0.1);
     this.nextDrop -= dt;
     if (s > 0.02) {
       this.slipping = true;

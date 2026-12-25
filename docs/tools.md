@@ -50,8 +50,11 @@ shown anywhere. On a touch screen the fast-forward mark at the top right goes to
 URL params: `?seed=N` fixes the world (and every "next footage" after a death; without it each
 tape is a new world), `?level=0..5` picks the level by its number (5 is the playground, played between 2 and 3; 4 is the estate, which the game itself no longer leads to), `?monster=0` keeps the creature away,
 `?debug=1` plays without pointer lock and is meant for automation: the operator is on their feet at once, unless
-`&opening=first` (or `next`, `upright`, `side`, `dropped`, `carried`) asks for a beginning of a tape (`src/opening.js`). `window.__game` exposes
-`state, player, handheld, chunks, audio, keys, touch, logic, monster, voice, TUNE, body, camera, renderer, scene, post, water, ballpit, toys,
+`&opening=first` (or `next`, `upright`, `side`, `dropped`, `carried`) asks for a beginning of a tape (`src/opening.js`). `?stats=1` shows small figures in the bottom right corner, made for a screenshot of a phone with no computer beside it
+(`src/stats.js`, loaded only then): frames in the last second and the worst of the last ten, script time a frame, render scale and size, draw calls and triangles of all passes, blocks there and waiting,
+level, zone, seed and position, and the sound: state and rate of the context, latency (own + device, ms), gaps heard, how much is being left out (`shed`, 0 to 3), how often it was made again, sources (always there + one-shots), the rooms
+and the creature's voice if they are on. `window.__game` exposes
+`state, player, handheld, chunks, audio, keys, touch, logic, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys,
 canvas, osd, lamp, ahead, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), finish(), summon(dist, behind),
 pause(), restart()`. `summon` puts the creature in front of (or behind) the player; it still has
 to be looked at before it chases.

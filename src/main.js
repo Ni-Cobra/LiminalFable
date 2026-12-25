@@ -14,7 +14,6 @@ import { Monster, TUNE } from './monster.js';
 import { MonsterVoice } from './voice.js';
 import { DevTools } from './devtools.js';
 import { LENS } from './handheld.js';
-import { Body } from './body.js';
 import { BallPit } from './ballpit.js';
 import { Toys } from './toys.js';
 import { Skittles } from './skittles.js';
@@ -24,11 +23,13 @@ import { Lamp, LAMP, brightness } from './lamp.js';
 import { GRAVITY } from './jump.js';
 import { Happenings } from './happenings.js';
 import { listen } from './places.js';
+import { puddle } from './footsteps.js';
 
 const params = new URLSearchParams(location.search);
 const newSeed = () => (Math.random() * 0x7fffffff) | 0;
 let SEED = params.has('seed') ? +params.get('seed') | 0 : newSeed();
 const DEBUG = params.has('debug');
+let stats = null;   // figures in the corner (stats.js), only with ?stats=1
 let dev = null;   // debug tools (devtools.js), only when the server runs with --debug
 const START = Math.max(0, Math.min(LEVELS.length - 1, +(params.get('level') || 0) | 0));
 
@@ -59,9 +60,6 @@ post.display.uniforms.tOsd.value = osd.deck.texture;
 const player = new Player(chunks, Math.random()*100);
 post.glass = player.glass;
 const handheld = player.body;
-const body = new Body(scene, chunks, worldMat.uniforms);   // what the picture shows of them
-post.reflection.before = () => { body.shared.uEye.value = 0; body.mirrored(post.reflection.glass, worldMat.uniforms.uLamp.value, worldMat.uniforms.uLampDir.value); };
-post.reflection.after = () => { body.shared.uEye.value = 1; };
 const audio = new GameAudio();
 const monster = new Monster(scene, chunks, worldMat.uniforms);
 monster.enabled = params.get('monster') !== '0';
@@ -237,7 +235,7 @@ async function loadLevel(level, view = null, tape = null, way = null) {
   exitCache.clear();
   audio.setLevel(level);
   voice.hush(); monster.reset(level); player.boost = 1; lamp.reset(); happenings.reset(SEED, level);
-  player.spawn(start); body.dress(SEED); body.hide();
+  player.spawn(start);
   // (a start inside somewhere faces its way out; and whoever comes on foot, or out of a slide, comes out of the dark facing the room, not the wall)
   if (view) { if (!start.face && (start.falling || !way)) player.yaw = view.yaw; player.pitch = view.pitch; }
   if (DEBUG && params.has('pitch')) player.pitch = +params.get('pitch');
@@ -418,17 +416,19 @@ function surfaceKind(surface = player.surface, depth = player.waterDepth) {
   if (depth > 0.03) return 'water';
   return SURFACES[state.level].underfoot[surface] || 'hard';
 }
+// ... and what there is about the place where it comes down (footsteps.js)
+const around = (ev) => ({ room: sense.roomH, puddle: puddle(ev.x ?? player.x, ev.z ?? player.z, sense.waterNear) });
 
 // What the player's body does (its `events`), as it is heard
 const HEARD = {
-  step: (ev) => audio.step(surfaceKind(ev.surface, ev.depth), ev.run, ev.left, ev.depth, ev.force),
-  jump: (ev) => audio.step(surfaceKind(), ev.run, true, player.waterDepth, .72),
+  step: (ev) => audio.step(surfaceKind(ev.surface, ev.depth), ev.run, ev.left, ev.depth, ev.force, around(ev)),
+  jump: (ev) => audio.step(surfaceKind(), ev.run, true, player.waterDepth, .72, around(ev)),
   setDown: () => audio.setDown(),
   pickUp: (ev) => audio.pickUp(ev),
   crouch: (ev) => audio.crouch(surfaceKind(), ev.calm),
   sigh: () => audio.sigh(),
   kick: () => audio.kick(),
-  land: (ev) => { const kind = surfaceKind(); audio.land(kind === 'water' ? ev.v * 0.35 : ev.v, kind); },
+  land: (ev) => { const kind = surfaceKind(); audio.land(kind === 'water' ? ev.v * 0.35 : ev.v, kind, around(ev)); },
   splash: (ev) => audio.splash(ev.v),
   swimIn: (ev) => audio.slipIn(ev.v),
   stroke: (ev) => audio.stroke(ev.v, ev.left),
@@ -673,8 +673,8 @@ function updateFear(dt, playing) {
 }
 function updateSound(dt, ex, playing) {
   if (audio.ctx && logic && !state.loading) {
-    const { e } = ex, source = rel(e.x, e.z);
-    const depth = LEVELS[state.level].exit.deep ? Math.max(0, e.base - player.y) : 0;   // (down the pit, down to the light)
+    const { e } = ex, source = e ? rel(e.x, e.z) : { front: 0 };   // (there can be none for a long way round)
+    const depth = e && LEVELS[state.level].exit.deep ? Math.max(0, e.base - player.y) : 0;   // (down the pit, down to the light)
     audio.update(dt, heard = {
       exitDist: Math.max(0, ex.d - depth * 0.5),
       exitFront: source.front,
@@ -711,6 +711,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const raw = (now - last) / 1000, dt = Math.min(0.05, raw);
   last = now;
+  audio.watch();
   if (state.mode === 'dead') {
     drawSnow(now); prepare();
     if (!state.loading) chunks.update(player.x, player.z, FAR[1], player.y);
@@ -731,7 +732,6 @@ function frame(now) {
   // Sight tests and reflections use the pose we are about to draw.
   camera.updateMatrixWorld();
   updateLamp(dt, playing);
-  if (playing) body.update(dt, player, camera, lamp.glow, !dev?.noclip);
 
   // (neither happens while a level is changing, and both wait while a debugger flies about)
   const live = playing && logic && !dev?.noclip, quiet = state.switching || state.arriving || state.fade > .3 || ex.fade > 0 || player.frozen;
@@ -778,13 +778,14 @@ function frame(now) {
   post.render(scene, camera, tsec, dev?.clean ? dev.preview : null);
   audio.record(dt, post.slip, post.fear, post.lost);
   if (dev && logic && !state.loading) dev.render(exitsAround());
+  stats?.frame(now);
 }
 
 // ---------------------------------------------------------------- boot
 // Every shader there is, compiled now and not when the first ball, leaf or leg comes into view.
 {
   const all = new THREE.Scene(), one = new THREE.PlaneGeometry();
-  for (const m of [worldMat, waterMat, ...chunks.instances.materials, chunks.ballMat(0), chunks.fallMat, chunks.glassMat]) all.add(new THREE.Mesh(one, m));
+  for (const m of [worldMat, waterMat, ...chunks.instances.materials, chunks.ballMat(0), chunks.fallMat]) all.add(new THREE.Mesh(one, m));
   renderer.setRenderTarget(ahead.target);
   renderer.compile(all, camera); renderer.compile(scene, camera);
   renderer.setRenderTarget(null);
@@ -793,7 +794,9 @@ loadLevel(START, null, beginning('first')).then(() => {
   state.mode = 'menu';
   state.fadeTo = 0; state.fadeRate = 0.5;
   if (DEBUG) { state.mode = 'play'; state.fade = 0; osd.say('PLAY'); }
+  setTimeout(() => { audio.build(); voice.ensure(); }, 50);   // (while they read the deck's page: the sound is there with the first tap)
 });
+if (params.get('stats') === '1') import('./stats.js').then(({ Stats }) => { stats = new Stats({ renderer, chunks, ahead, player, state, audio, voice, seed: () => SEED, arch: () => chunks.get(chunks.pbi, chunks.pbj)?.zone?.arch }); });
 requestAnimationFrame(frame);
 
 // debug / test hook: jump to the nearest standable spot around a world position
@@ -815,7 +818,7 @@ function tp(x, z, yaw, pitch = 0, y = player.y) {
 }
 if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, post, state, nextLevel, prevLevel, loadLevel, tp, seed: () => SEED });
 window.__game = {
-  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, body, camera, renderer, scene, post, water, ballpit, toys, skittles, canvas, osd, lamp, ahead, happenings,
+  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, skittles, canvas, osd, lamp, ahead, happenings,
   get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,
   // put the thing `dist` metres ahead of (or behind) the player; it still has to be looked at
   summon: (dist, behind) => monster.summon({ player, camera }, dist, behind),

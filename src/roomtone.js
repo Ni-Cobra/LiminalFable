@@ -3,7 +3,7 @@
 // draught in a stairwell, the gym on the other side of a wall (which of them are near: places.js), and the telephone, the
 // shower, the lights of a hall going out (happenings.js). All of it goes through a Mic of its own, so it is found by
 // turning the camera; behind a wall it is dull and small.
-import { Mic } from './recording.js';
+import { Mic, filter, glide } from './recording.js';
 
 const R = (a, b) => a + (b - a) * Math.random();
 const TAU = 2 * Math.PI;
@@ -34,7 +34,7 @@ export const VOICES = {
   // the cold cupboards behind the counters: two compressors, and a tray on top of one of them. Each goes off by itself, with a shudder, and comes on again
   cooler(a, to, keep) {
     const ctx = a.ctx, both = [[49.3, 1], [58.1, .7]].map(([f, k]) => {
-      const g = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 330; g.gain.value = k; lp.connect(g); g.connect(to);
+      const g = ctx.createGain(), lp = filter(ctx, 'lowpass', 330); g.gain.value = k; lp.connect(g); g.connect(to);
       keep(a.osc('sawtooth', f, .2, lp)); keep(a.osc('sawtooth', f * 2.007, .13, lp)); keep(a.osc('triangle', f * 5.02, .06, lp));
       return { g, k, on: true, t: R(12, 45) };
     });
@@ -95,14 +95,14 @@ export const VOICES = {
     keep(a.osc('sine', 412, .006, to));   // (the pipe sings)
   },
   treadmill(a, to, keep) {
-    const lp = a.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520; lp.connect(to);
+    const lp = filter(a.ctx, 'lowpass', 520); lp.connect(to);
     const all = [keep(a.osc('sawtooth', 93, .13, lp)), keep(a.osc('sawtooth', 187.4, .06, lp)), keep(a.osc('triangle', 611, .025, lp))], f = [93, 187.4, 611];
     const belt = keep(a.wheelLoop(wheel(24000, 1.31, [[.1, 1, [[128, .03, 1], [340, .014, .8], [980, .005, .5]]], [.74, .3, [[210, .02, 1], [1300, .004, .5]]]]), 24000, .34, to));
     const rub = keep(a.loop(a.white, 'bandpass', 860, .7, .05, to));
     return { tick(dt, s) { const now = a.ctx.currentTime, v = .12 + .88 * (s.speed ?? 1); all.forEach((o, i) => o.src.frequency.setTargetAtTime(f[i] * v, now, .1)); belt.src.playbackRate.setTargetAtTime(v, now, .1); rub.filter.frequency.setTargetAtTime(300 + 560 * v, now, .1); } };
   },
   ballast(a, to, keep) {
-    const bz = a.ctx.createBiquadFilter(); bz.type = 'bandpass'; bz.frequency.value = 1900; bz.Q.value = 2; bz.connect(to);
+    const bz = filter(a.ctx, 'bandpass', 1900, 2); bz.connect(to);
     keep(a.osc('square', 120, .5, bz)); keep(a.osc('sawtooth', 120.3, .06, to));
   },
 };
@@ -120,7 +120,7 @@ export class RoomTone {
   voice(kind) {
     const { a } = this, ctx = a.ctx, A = a.amb, s = { srcs: [], quiet: 0 };
     s.out = ctx.createGain(); s.gain = ctx.createGain(); s.gain.gain.value = 0;
-    s.wall = ctx.createBiquadFilter(); s.wall.type = 'lowpass'; s.wall.frequency.value = 900; s.wall.Q.value = .4;
+    s.wall = filter(ctx, 'lowpass', 900, .4);
     s.mic = new Mic(ctx);
     s.out.connect(s.gain).connect(s.wall).connect(s.mic.input);
     s.mic.output.connect(A.bed);
@@ -141,8 +141,8 @@ export class RoomTone {
     const play = (kind, q, v, tc, dull) => {
       const s = this.on[kind] || (v > .001 ? this.voice(kind) : null);
       if (!s) return;
-      s.gain.gain.setTargetAtTime(v * LEVEL[kind] * (q.open ? 1 : .5), now, tc);
-      s.wall.frequency.setTargetAtTime(q.open ? 9000 : dull + 900 * Math.max(0, 1 - q.d / 12), now, .3);
+      glide(s.gain.gain, v * LEVEL[kind] * (q.open ? 1 : .5), now, tc);
+      glide(s.wall.frequency, q.open ? 9000 : dull + 900 * Math.max(0, 1 - q.d / 12), now, .3);
       s.mic.aim(q.front, Math.min(1, q.d / 4), now, .12);
       s.speed = q.speed; s.wanted = true;
       s.does?.tick(dt, s);
@@ -151,7 +151,7 @@ export class RoomTone {
     if (what) play(what.kind, what, what.v / (1 + (what.d / REACH[what.kind]) ** 1.5), what.kind === 'bell' ? (what.v ? .006 : .05) : what.kind === 'ballast' ? .008 : .12, 1700);
     for (const kind in this.on) {
       const s = this.on[kind];
-      if (!s.wanted) { s.gain.gain.setTargetAtTime(0, now, .25); if ((s.quiet += dt) > 3) this.drop(kind); } else s.quiet = 0;
+      if (!s.wanted) { glide(s.gain.gain, 0, now, .25); if ((s.quiet += dt) > 3) this.drop(kind); } else s.quiet = 0;
       s.wanted = false;
     }
   }
@@ -181,7 +181,7 @@ export class RoomTone {
         a.tone({ ...o, f: 78, f2: 43, a: .004, d: .3, peak: .3, delay: at + 1.45 });
       }
     } else if (ev.type === 'chime') { // out of a ceiling speaker
-      const spk = a.ctx.createBiquadFilter(), hp = a.ctx.createBiquadFilter(); spk.type = 'peaking'; spk.frequency.value = 1500; spk.gain.value = 7; hp.type = 'highpass'; hp.frequency.value = 380;
+      const spk = filter(a.ctx, 'peaking', 1500, 1, 7), hp = filter(a.ctx, 'highpass', 380);
       spk.connect(hp).connect(a.out({ front, off: .5, dry: .8, send: 1.1 }));
       const q = { dest: spk };
       [783.99, 659.25, 523.25].forEach((f, i) => { a.tone({ ...q, f, a: .008, d: 1.8, peak: .085, delay: .3 + i * .62 }); a.tone({ ...q, f: f * 2.01, a: .006, d: .8, peak: .018, delay: .3 + i * .62 }); });

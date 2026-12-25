@@ -7,8 +7,9 @@
 // it is one thing after another by one worker, and nothing new while a block of the level being played is missing.
 import * as THREE from 'three';
 import { Paints } from './paints.js';
+import { workers } from './cores.js';
 
-const CREW = Math.max(1, Math.min(4, (globalThis.navigator?.hardwareConcurrency || 4) - 1));
+const CREW = workers(1, 3);
 
 export class Ahead {
   constructor(renderer, chunks) {

@@ -58,7 +58,6 @@ const flat = (o, n) => add(o, n, -dot(o, n));   // the part of o that lies in th
 const limb = (hand, side) => ({
   hand, side, at: vec(), from: vec(), to: vec(), n: vec(), set: false, moving: false, t: 0, time: 1, lift: 0,
   grip: 0, id: 0, tgrip: 0, tid: 0, kind: 0, age: 9, again: 0, away: 0, wait: 0, ru: 0, rv: 0,
-  h: 0, d: 0,   // (the hold it is on: half its height, and how far out of the wall its middle is; for body.js)
 });
 
 export class Climber {
@@ -327,8 +326,7 @@ export class Climber {
     if (!to) { l.set = false; l.moving = false; l.away = l.hand ? .12 : .2; return; }
     set(l.from, l.at.x, l.at.y, l.at.z); set(l.to, to.x, to.y, to.z); set(l.n, ...to.n);
     add(l.to, l.n, (to.d || 0) * .6);
-    l.tgrip = to.grip; l.tid = to.id; l.kind = to.kind; l.d = (to.d || 0) * .6;
-    l.h = hold ? .5 * Math.hypot(to.h * Math.cos(to.roll || 0), Math.min(to.w, .2) * Math.sin(to.roll || 0)) : 0;
+    l.tgrip = to.grip; l.tid = to.id; l.kind = to.kind;
     l.ru = l.side * r.u + (this.rand(4) - .5) * .06; l.rv = r.v + (this.rand(5) - .5) * .06;
     const span = Math.hypot(l.to.x - l.from.x, l.to.y - l.from.y, l.to.z - l.from.z);
     l.time = (r.time + r.per * span) * (.82 + .42 * this.rand(6)) * (to.grip < .5 ? 1.12 : 1) * (1 + .3 * unit((span - .6) / .5)) / pace;

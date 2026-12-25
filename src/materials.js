@@ -503,45 +503,6 @@ export function makeWaterMaterial() {
   });
 }
 
-// The mirrors on walls (details.js `panes`). The one that is alive (reflection.js) has the room in it; in all the others, and from far
-// away, there is nothing but the light of the place, dull and greenish, and the damp that has got in behind the silver.
-export function makeGlassMaterial(world) {
-  return new THREE.ShaderMaterial({
-    uniforms: { ...world, uMirror: { value: null }, uPlane: { value: new THREE.Vector4() }, uPx: { value: new THREE.Vector2() } },
-    vertexShader: /* glsl */ `
-      attribute vec3 aFace; attribute vec4 aLight, aPane; varying vec3 vW, vFace; varying vec4 vLight, vPane;
-      void main(){ vW = position; vFace = aFace; vLight = aLight; vPane = aPane; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uFogCol, uFlickCol; uniform float uFogDen, uFlick; uniform vec4 uPanic, uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
-      uniform sampler2D uMirror; uniform vec4 uPlane; uniform vec2 uPx;
-      varying vec3 vW, vFace; varying vec4 vLight, vPane;
-      ${COMMON}
-      ${DARK}
-      ${FARFOG}
-      ${LAMPLIGHT}
-      void main(){
-        vec3 V = cameraPosition - vW; float dist = length(V); V /= max(dist, .001);
-        vec3 light = (vLight.rgb + uFlickCol * vLight.a * uFlick) * power(vW);
-        if (uPanic.x > 0.) light *= mix(1., mix(.22, 1., smoothstep(uPanic.w - .06, uPanic.w + .06, vn(vW.xz * .05 + uPanic.yz))), uPanic.x);
-        float shut = uDark.w > 0. ? dark(vW, true) : 1.; light *= shut;
-        vec2 q = vPane.xy, rim = .5 * vPane.zw - abs(q);
-        float cloud = vn(q * 5. + vW.xz) * .6 + vn(q * 17. + vW.zx) * .4, edge = min(rim.x, rim.y);
-        vec3 col = light * vec3(.3, .33, .31) * (.62 + .3 * cloud + .25 * V.y);
-        if (uPlane.w > 0. && dot(vFace.xz, uPlane.xy) > .999 && abs(dot(vW.xz, uPlane.xy) - uPlane.z) < .02) {
-          vec2 at = gl_FragCoord.xy * uPx; at.x = 1. - at.x;
-          at += .0011 * vec2(vn(q * 2.3 + 4.) - .5, vn(q * 2.9) - .5);   // (it was never quite flat)
-          col = mix(col, texture2D(uMirror, at).rgb * vec3(.84, .9, .87) + light * .012, uPlane.w);
-        }
-        col += light * .045 * smoothstep(.45, .85, cloud) * smoothstep(.8, .2, vn(q * 1.3 + 7.));   // wiped, some time ago
-        col = mix(col, light * vec3(.05, .045, .04), smoothstep(.05, .0, edge + .05 * (cloud - .35)) * .85);   // black at the edges
-        col += lamp(vW, vFace) * (.008 + .024 * cloud);
-        vec3 haze = uFogCol * (.04 + .75 * min(1.3, dot(light, vec3(.3, .5, .2))));
-        col = mix(haze, col, exp(-pow(dist * uFogDen, 2.)));
-        gl_FragColor = vec4(mix(col, uFarCol, farFog(dist)), 1.);
-      }`,
-  });
-}
-
 export function applyLook(level, world, water, tex) {
   const k = LOOK[level];
   const u = world.uniforms;

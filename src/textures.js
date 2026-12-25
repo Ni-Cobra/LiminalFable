@@ -573,27 +573,27 @@ export const SURFACES = [
     scale: [0.75, 0.75, 1, 1, 1, 0.5, 1, 1, 1, 0.5, 0.6],
     rough: [.95,.96,.78,.82,.91,.84,.48,.41,.53,.9,.51],
     polished: mask([7]),   // lino
-    underfoot: { 0: 'carpet', 1: 'carpet', 7: 'lino', 10: 'carpet' } },
+    underfoot: { 0: 'carpet', 1: 'carpet', 7: 'lino', 10: 'soaked' } },
   { paint: baths, relief: .57,
     scale: [1, 1, 1, 1, 0.5, 0.5, 1, 1, 1, 0.5, 0.5],
     rough: [.28,.23,.22,.23,.84,.79,.19,.28,.8,.9,.39],
     polished: mask([0, 1, 2, 3, 6, 7]),   // tile
-    underfoot: {} },
+    underfoot: { 0: 'wet', 1: 'wet', 2: 'wet', 3: 'wet', 6: 'wet', 7: 'wet' } },
   { paint: mall,
     scale: [0.5, 0.5, 1, 1, 1, 0.5, 0.8, 0.5, 1, 0.5, 2, 1, 0.8, 1, 1, 1, 1, 1, 1, 1, 1, 0.5, 0.5, 1],
     rough: [.28,.23,.46,.39,.84,.78,.98,.85,.39,.93,.35,.9,.51,.27,.39,.9,.32,.4,.36,.38],
     polished: mask([0, 1, 3, 14, 19, 20]),   // terrazzo, slabs, vinyl, wood, checker and quarry tile
-    underfoot: { 3: 'lino', 6: 'carpet', 14: 'wood', 10: 'metal', 13: 'metal' } },
+    underfoot: { 3: 'lino', 6: 'carpet', 14: 'wood', 7: 'concrete', 10: 'metal', 13: 'metal' } },
   { paint: sports,
     scale: [1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 1, 0.5, 0.5, 1, 0.5, 0.5, 1, 1, 1, 1, 0.5, 0.5, 0.75, 1, 0.5, 1],
     rough: [.9,.95,.26,.97,.8,.83,.62,.93,.42,.9,.75,.62,.47,.72,.27,.9,.78,.5,.36,.8,.95,.76,.88,.86],
     polished: mask([2, 14, 18]),   // boards, wet room tile, corridor vinyl
-    underfoot: { 0: 'rubber', 1: 'grass', 2: 'wood', 3: 'sand', 7: 'rubber', 12: 'mat', 13: 'wood', 18: 'lino', 20: 'carpet', 23: 'rubber' } },
+    underfoot: { 0: 'rubber', 1: 'grass', 2: 'wood', 3: 'sand', 7: 'rubber', 12: 'mat', 13: 'wood', 17: 'metal', 18: 'lino', 20: 'carpet', 22: 'concrete', 23: 'rubber' } },
   { paint: estate,
     scale: [1, 1, 1, 1, 0.5, 0.5, 1, 0.5, 1, 0.5, 0.5, 0.25, 0.5, 0.6, 1, 1, 1, 1, 1, 1, 0.5, 1, 1, 0.5],
     rough: [.78,.81,.62,.85,.82,.79,.69,.97,.45,.86,.75,.9,.97,.96,.78,.9,.78,.45,.51,.41,.76,.32,.43,.88],
     polished: mask([0, 1, 14, 16, 19, 21, 22]),   // streets, paving and hard floors
-    underfoot: { 0: 'asphalt', 14: 'asphalt', 16: 'asphalt', 7: 'grass', 12: 'grass', 13: 'carpet', 19: 'wood', 22: 'lino' } },
+    underfoot: { 0: 'asphalt', 14: 'asphalt', 16: 'asphalt', 7: 'grass', 12: 'grass', 13: 'carpet', 19: 'wood', 22: 'lino', 23: 'concrete' } },
   { paint: playground,
     scale: [0.5, 0.25, 0.8, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 0.5, 1, 0.25, 1, 0.25, 1, 1, 1, 0.5, 1, 0.33, 0.5, 0.5, 1, 0.5],
     rough: [.86,.97,.46,.47,.47,.83,.47,.47,.5,.9,.6,.78,.93,.58,.3,.9,.85,.47,.27,.36,.62,.8,.97,.9],

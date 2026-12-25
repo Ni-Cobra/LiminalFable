@@ -39,7 +39,8 @@ Read this before changing anything; most "obvious improvements" violate one of t
    and ice you slid on were built once, and taken out again for this. A bowling alley may stay, as long as nobody can bowl.)
    Falls and climbs between levels fade through black or white on the tape. There is exactly one creature (see
    [docs/creature.md](docs/creature.md)); it is never explained, never shown on a HUD, and being caught simply ends the
-   footage (the next tape starts on the level it stopped on). The camera is held by someone: mouse and keys are wishes passed to a simulated body,
+   footage (the next tape starts on the level it stopped on). The operator is never shown: no hands, feet, shadow or reflection, and no mirrors. A body that is a little wrong
+   breaks what a body that is only heard and felt holds up. The camera is held by someone: mouse and keys are wishes passed to a simulated body,
    never the camera itself, and what you see is a camcorder's tape, never a clean render (see
    [docs/camcorder.md](docs/camcorder.md)).
 3. **Never author a level by hand.** Everything derives from `(seed, coordinates)` through hashes.
@@ -140,7 +141,7 @@ Two warnings that matter more than anything in the docs:
   `opening.js` how a tape begins,
   `pit.js` the body in balls, `slide.js` the body on a slide,
   `doorway.js` the feet finding a door, `handheld.js` the body holding the camera, `lamp.js` the
-  light on it, `kinematics.js` their joints; `body.js` what the picture shows of them, `figure.js` / `sculpt.js` the shapes of that.
+  light on it, `kinematics.js` their joints.
 - **Balls**: `heap.js` where every one lies and the ones that move, `balls.js` how they are drawn, `ballpit.js` the pit you
   are in, `toys.js` the loose ones and the balloons; `skittles.js` the pins and balls of the bowling alleys.
 - **The creature**: `monster.js` (all its numbers in `TUNE`), `voice.js`.
@@ -152,7 +153,7 @@ Two warnings that matter more than anything in the docs:
   `roomtone.js` the rooms and happenings that are heard from somewhere; `recording.js` the camcorder's auto level, the tape and the deck it all plays back through.
 - **Glue**: `main.js` boot, input, pause, levels, exits, fades, chase effects, death; `touch.js`
   touch screens (the deck's arrows and fast-forward, drags and taps, turned into the same wishes);
-  `devtools.js` debug tools only.
+  `devtools.js` debug tools and `stats.js` the figures of `?stats=1`, neither part of the game; `cores.js` how many workers a phone can spare.
 - **Tests** (`test/`): walkability per zone, meshes, the operator and the tape, climbing, doors and the lamp, routes, simulated
   encounters. See [docs/code-map.md](docs/code-map.md) for what each checks.
 

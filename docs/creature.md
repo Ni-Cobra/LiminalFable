@@ -6,7 +6,7 @@ the world does around it. Its fairness rules are design principle 8 in
 
 One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at the top of that file.
 
-It has no reflection: no floor, water or mirror on a wall shows it (layer 1, `reflection.js`).
+It has no reflection: neither floor nor water shows it (layer 1, `reflection.js`).
 
 - **Arrival** (`state: pending → stalk`): 30–40 s into a level (25 s more on level 0), then again
   75–135 s after each chase, and 1–6 s after it left unseen, so a room ahead may hold it at any
