@@ -5,12 +5,12 @@ import { availableParallelism } from 'node:os';
 
 const JOBS = [
   ['gen', 3, '3', 1234], ['monster', 1, '3'], ['render'], ['monster', 1, '0,1,2'], ['monster', 1, '5'], ['monster', 2, '6'], ['nav', 1], ['climb', 25, 1234, 1],
-  ['gen', 4, '0,1,2,5', 1234], ['gen', 5, '6', 1234], ['airport', '1234,7', .5], ['loose', 1234, 2], ['assist'], ['footage'], ['water'], ['seen'],
+  ['gen', 4, '0,1,2,5', 1234], ['gen', 5, '6', 1234], ['airport', '1234,7', .5], ['play', 6, 1234, '--near', '--touch'], ['loose', 1234, 2], ['assist'], ['footage'], ['water'], ['seen'],
 ];
 const start = Date.now(), failed = [];
 const run = ([name, ...args]) => new Promise(done => {
   const t = Date.now(), loader = name === 'monster' || name === 'loose' ? ['--import', './test/lib/three-loader.mjs'] : [];
-  const p = spawn(process.execPath, [...loader, `test/${name}.test.mjs`, ...args.map(String)], { cwd: new URL('..', import.meta.url) });
+  const p = spawn(process.execPath, [...loader, `test/${name}${name === 'play' ? '' : '.test'}.mjs`, ...args.map(String)], { cwd: new URL('..', import.meta.url) });
   let out = '';
   p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d);
   p.on('close', code => {

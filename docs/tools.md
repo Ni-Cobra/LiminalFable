@@ -30,7 +30,26 @@ node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels] [pl
 VERBOSE=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 4 0  # ... one line per encounter
 BAKED=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 32 0,1 meet   # how long until somebody exploring meets the creature, how far off, how near the middle of the picture (BAKED: with the real light, which it chooses its places by)
 node --import ./test/lib/three-loader.mjs test/bench.mjs [levels] [seeds]      # how long the world takes to come (not a test)
+node test/play.mjs [levels] [seeds] [options]           # plays the game, src/main.js and all, without a screen: how far it gets and what goes wrong (not in `npm test`)
 ```
+
+### Playing it through
+
+`test/play.mjs` plays the game: `src/main.js` itself runs in Node, in a browser that is not one (`test/lib/browser.mjs`: the DOM, WebGL, Web Audio and workers, as far as
+the game asks), and somebody who knows the way (`test/lib/pilot.mjs`: routes from nav.js) walks it from the first tape to "thank you for playing" with nothing but
+key presses and mouse travel, or arrows, drags and taps. Six levels take 7 minutes of tape and 3 to 6 minutes here; levels asked for by number are each played by themselves.
+
+```
+node test/play.mjs all 1234,7 --jobs=2         # the whole game on two seeds; `--touch`: with a phone
+node test/play.mjs all 1234 --near             # put down fifteen metres before every way out (in the sports centre, one of another floor): does every one end, and the next level begin? (a minute; `test:quick` does level 6)
+node test/play.mjs 0,1,2,5,6 11,12 --mischief  # pauses, a hidden page, a turned phone, standing still, the creature, wrong turns
+node test/play.mjs 1,5,6 301 --lost --wander=15   # a quarter of an hour one way, off the path again and again: is there a way on from everywhere, and what grows?
+```
+
+The other options are at the top of the file (`--ff`, `--kill`, `--noworkers`, `--sound=blocked`, `--loops=5`, `--latency=400`, `--v`, `NODES=1`). It fails on anything thrown, on
+anything caught by `aside` (main.js), on a number that is not one reaching the shaders or the sound, on what Web Audio would refuse, on a picture that stays black, a level that never comes, a body in a wall or out of the world, and if
+they do not get out in time. "no further at ..." only says that this player had trouble there and found another way; the same place on every run is worth a look (in the gym it is mostly them).
+What it cannot tell: how anything looks or sounds, what the GPU does, and how fast a real browser is. The clock is the page's own and waits for the workers, so a run can be repeated.
 
 `test/bench.mjs` runs the game's own `Chunks` with its workers as threads of Node, without a screen: the time until a level
 can be entered and until all of it is there, processor time, what each arrival and each `update` cost the main thread, and how near
@@ -57,10 +76,10 @@ tape is a new world), `?level=0..6` picks the level by its number (5 is the play
 `&opening=first` (or `next`, `upright`, `side`, `dropped`, `carried`) asks for a beginning of a tape (`src/opening.js`). `?stats=1` shows small figures in the bottom right corner, made for a screenshot of a phone with no computer beside it
 (`src/stats.js`, loaded only then): frames in the last second and the worst of the last ten, script time a frame, the size of the scene and of the screen, the pace (ms from one picture to the next, the rate of the screen, which step of `SCALES`, when it tries the next one up: pace.js), what the GPU spends on each pass
 (where the browser says), draw calls and triangles of all passes, how many loose things are awake (and near), what most of the triangles are (`m.`: in a mirror), blocks seen of those there, and waiting,
-level, zone, seed and position, and the sound: state and rate of the context, latency (own + device, ms), gaps heard, how much is being left out (`shed`, 0 to 3), how often it was made again, sources (always there + one-shots), the rooms
+level, zone, seed and position, what was left out because it went wrong (`BROKEN`: `aside` in main.js), and the sound: state and rate of the context, latency (own + device, ms), gaps heard, how much is being left out (`shed`, 0 to 3), how often it was made again, sources (always there + one-shots), the rooms
 and the creature's voice if they are on. `window.__game` exposes
 `state, player, handheld, chunks, audio, keys, touch, logic, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, loose, cargo, boarding,
-canvas, osd, lamp, ahead, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), finish(), summon(dist, behind),
+canvas, osd, lamp, ahead, broken, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), finish(), summon(dist, behind),
 pause(), restart()`. `summon` puts the creature in front of (or behind) the player; it still has
 to be looked at before it chases.
 
@@ -78,6 +97,9 @@ Headless visual checks work with Playwright's Chromium and software GL
 fps), so allow long waits. To look at a far place: set `player.x/z`, wait for chunks to load,
 then call `tp()` (it returns false while chunks are missing). Do not leave the player inside
 solid matter between those steps for long — collision will slide it away.
+
+To see what a phone does that takes its GPU away: `const x = __game.renderer.getContext().getExtension('WEBGL_lose_context'); x.loseContext(); setTimeout(() => x.restoreContext(), 1500)`. The page begins again, paused, on
+the same tape where they stood (`cutOff` in main.js).
 
 **Never let headless Chromium take pointer lock.** It leaks around 100 MB a second once it has the
 mouse (even on a blank page) and has taken a WSL machine down. `?debug=1` never requests it;

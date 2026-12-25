@@ -115,6 +115,7 @@ node serve.mjs            # http://localhost:5173 (ES modules + worker need http
 node serve.mjs --debug    # ... with the debug tools (M x-ray, C noclip, V clean view, ←/→ level)
 npm test                  # generator, meshes, operator / tape / footsteps, jumps / water, climbing, doors / lamp, routes, encounter fairness
 npm run test:quick        # the same on small samples, for everyday use
+node test/play.mjs        # plays the whole game through without a screen, main.js and all (docs/tools.md)
 npm run dist              # copies the game into dist/
 ```
 

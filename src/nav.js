@@ -20,7 +20,7 @@
 import { CELL, SWIM, CLIMB, SWIM_SPEED, SINK, ballPace, STOREYS, BODY, STEP_UP, newStances, stances, sameSpaces, climbTop, openTo, floorOf, ceilOf } from './genlib.js';
 import { pipesAt, swept } from './pipes.js';
 
-const WS = 256, WN = WS * WS, NODES = WN * STOREYS;   // the search window, in cells (128 m square)
+const WIDE = 256;                      // the search window, in cells (128 m square)
 const UP = STEP_UP + 1e-3;
 const CLIMBING = 3.4;                  // climbing half a metre of wall takes as long as walking this many cells
 const IN_BALLS = ballPace(SINK);
@@ -32,6 +32,7 @@ export const MOVES = [[1, 0, 1, 1], [-1, 0, 1, 0], [0, 1, 1, 3], [0, -1, 1, 2], 
 export class Nav {
   constructor(cells, opts = {}) {
     this.src = cells; this.J = 0;
+    const WS = this.wide = opts.wide || WIDE, WN = WS * WS, NODES = WN * STOREYS;
     this.fly = !!opts.fly; this.climbs = !!opts.climb; this.limit = opts.limit || 90000;   // (places looked at before it gives up)
     this.spot = [0, 0, 0, null];
     this.known = this.tiers = false;
@@ -60,19 +61,19 @@ export class Nav {
   // forget what was known about the cells (they stream in and out) and centre the window
   recentre(x, z) {
     this.sync(); this.known = false;
-    this.ox = Math.round(x / CELL / 32) * 32 - WS / 2; this.oz = Math.round(z / CELL / 32) * 32 - WS / 2;
+    this.ox = Math.round(x / CELL / 32) * 32 - this.wide / 2; this.oz = Math.round(z / CELL / 32) * 32 - this.wide / 2;
     this.stamp++;
     this.state = 'idle';
   }
   // re-centre on (x, z) if it is getting near the edge of the window (never mid-search)
   keep(x, z) {
     if (this.state === 'busy') return;
-    if (Math.abs(x / CELL - this.ox - WS / 2) > 48 || Math.abs(z / CELL - this.oz - WS / 2) > 48) this.recentre(x, z);
+    if (Math.abs(x / CELL - this.ox - this.wide / 2) > 48 || Math.abs(z / CELL - this.oz - this.wide / 2) > 48) this.recentre(x, z);
   }
   // how many places are there to stand on footprint (x, z) (window cells)? fills their nodes
   places(x, z) {
-    if (x < 0 || z < 0 || x >= WS - 1 || z >= WS - 1) return 0;
-    const p = x + z * WS;
+    if (x < 0 || z < 0 || x >= this.wide - 1 || z >= this.wide - 1) return 0;
+    const p = x + z * this.wide;
     if (this.vs[p] === this.stamp) return this.count[p];
     this.vs[p] = this.stamp; this.count[p] = 0;
     const S = this.S, cs = this.cells;
@@ -113,7 +114,7 @@ export class Nav {
   gym(p, y) {
     const r = this.src.rock;
     if (!r) return false;
-    const bi = Math.floor((this.ox + p % WS + 1) / 48), bj = Math.floor((this.oz + ((p / WS) | 0) + 1) / 48), L = r.floorAt(y), k = this.spot;
+    const bi = Math.floor((this.ox + p % this.wide + 1) / 48), bj = Math.floor((this.oz + ((p / this.wide) | 0) + 1) / 48), L = r.floorAt(y), k = this.spot;
     if (k[0] !== bi || k[1] !== bj || k[2] !== L || k[3] === null) this.spot = [bi, bj, L, r.box(bi, bj, L) || 0];
     const b = this.spot[3];
     return !b || y < b[0] * 3 || y >= b[1] * 3;
@@ -128,7 +129,7 @@ export class Nav {
       return Math.min(this.head[a], this.head[b]) - Math.max(from, to) >= BODY ? 2 : 0;
     if (dist === 2 && to > (this.swim[a] ? this.out[a] : from + UP)) {   // (a ladder may stand in the water)
       if (this.head[a] < to + BODY) return 0;
-      const p = (a / STOREYS) | 0, top = climbTop(this.cells, this.ox + (p % WS), this.oz + ((p / WS) | 0), this.spaces[a], from, side);
+      const p = (a / STOREYS) | 0, top = climbTop(this.cells, this.ox + (p % this.wide), this.oz + ((p / this.wide) | 0), this.spaces[a], from, side);
       return top !== null && Math.abs(top - to) <= UP ? 2 : 0;
     }
     if (!sameSpaces(this.spaces[a], this.spaces[b], dx, dz)) return 0;       // never change storey inside a cell
@@ -143,7 +144,7 @@ export class Nav {
     const x0 = Math.round(fx), z0 = Math.round(fz);
     let best = -1, bd = 1e9;
     for (let dz = -reach; dz <= reach; dz++) for (let dx = -reach; dx <= reach; dx++) for (let l = 0, n = this.places(x0 + dx, z0 + dz); l < n; l++) {
-      const x = x0 + dx, z = z0 + dz, id = (x + z * WS) * STOREYS + l;
+      const x = x0 + dx, z = z0 + dz, id = (x + z * this.wide) * STOREYS + l;
       // walking: how far the floor is from wy; flying: how far wy is from the band
       const dy = !this.fly ? Math.abs(this.stand[id] - wy) : wy < this.stand[id] ? this.stand[id] - wy : wy > this.head[id] ? wy - this.head[id] : 0;
       if (dy > maxDy) continue;
@@ -152,18 +153,18 @@ export class Nav {
     }
     return best;
   }
-  wx(id) { return (this.ox + (((id / STOREYS) | 0) % WS) + 1) * CELL; }
-  wz(id) { return (this.oz + ((id / STOREYS / WS) | 0) + 1) * CELL; }
+  wx(id) { return (this.ox + (((id / STOREYS) | 0) % this.wide) + 1) * CELL; }
+  wz(id) { return (this.oz + ((id / STOREYS / this.wide) | 0) + 1) * CELL; }
 
   // ---- A* (weighted, time-sliced): begin(), then step(budget) until it stops returning 'busy'
   begin(sx, sy, sz, tx, ty, tz) {
     const mx = (sx + tx) / 2, mz = (sz + tz) / 2;
-    if (Math.abs(mx / CELL - this.ox - WS / 2) > 40 || Math.abs(mz / CELL - this.oz - WS / 2) > 40) this.recentre(mx, mz);
+    if (Math.abs(mx / CELL - this.ox - this.wide / 2) > 40 || Math.abs(mz / CELL - this.oz - this.wide / 2) > 40) this.recentre(mx, mz);
     else this.stamp++;
     const s = this.nodeAt(sx, sy, sz), t = this.nodeAt(tx, ty, tz);
     this.path = null;
     if (s < 0 || t < 0) { this.state = 'fail'; return this.state; }
-    this.goal = t; this.gx = ((t / STOREYS) | 0) % WS; this.gz = (t / STOREYS / WS) | 0;
+    this.goal = t; this.gx = ((t / STOREYS) | 0) % this.wide; this.gz = (t / STOREYS / this.wide) | 0;
     this.hn = 0; this.spent = 0;
     this.gs[s] = this.stamp; this.g[s] = 0; this.from[s] = -1; this.closed[s] = 0;
     this.f[s] = this.h(s);
@@ -173,7 +174,7 @@ export class Nav {
   }
   // where in its band something flying keeps, about (monster.js `hover`)
   height(id) { return this.stand[id] + Math.min(2.9, (this.head[id] - this.stand[id]) / 2); }
-  h(id) { const p = (id / STOREYS) | 0; return (Math.abs((p % WS) - this.gx) + Math.abs(((p / WS) | 0) - this.gz)) * 1.25; }
+  h(id) { const p = (id / STOREYS) | 0; return (Math.abs((p % this.wide) - this.gx) + Math.abs(((p / this.wide) | 0) - this.gz)) * 1.25; }
   push(id) {
     const hp = this.heap, f = this.f;
     let i = this.hn++;
@@ -203,11 +204,11 @@ export class Nav {
       if (this.closed[a]) continue;
       this.closed[a] = 1;
       if (a === this.goal) { this.finish(); return this.state; }
-      const p = (a / STOREYS) | 0, ax = p % WS, az = (p / WS) | 0;
+      const p = (a / STOREYS) | 0, ax = p % this.wide, az = (p / this.wide) | 0;
       for (let m = 0, nm = this.fly ? 4 : 8; m < nm; m++) {
         const dist = MOVES[m][2], bx = ax + MOVES[m][0], bz = az + MOVES[m][1];
         for (let l = 0, n = this.places(bx, bz); l < n; l++) {
-          const b = (bx + bz * WS) * STOREYS + l;
+          const b = (bx + bz * this.wide) * STOREYS + l;
           if (this.gs[b] === st && this.closed[b]) continue;
           const how = this.edge(a, b, m);
           if (!how) continue;
@@ -251,7 +252,7 @@ export class Nav {
   at(x, z, y) {
     let s = null;
     for (let l = 0, n = this.places(x, z); l < n; l++) {
-      const id = (x + z * WS) * STOREYS + l, v = this.stand[id];
+      const id = (x + z * this.wide) * STOREYS + l, v = this.stand[id];
       if (Math.abs(v - y) <= UP && (s === null || Math.abs(v - y) < Math.abs(s - y))) { s = v; this.room = this.head[id] - v; }
     }
     return s;
