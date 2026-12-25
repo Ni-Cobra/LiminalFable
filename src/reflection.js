@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CELL, NOWATER, storeyAt, floorOf, ceilOf, finishOf } from './genlib.js';
 import { LEVELS } from './worldgen.js';
 import { SURFACES } from './textures.js';
+import { light } from './post.js';
 
 const MIN_HITS = 12;   // ~1.5% of the view for a secondary patch of dry tile
 
@@ -12,9 +13,7 @@ export class Reflection {
     this.chunks = chunks;
     this.camera = new THREE.PerspectiveCamera();
     this.camera.layers.set(1);
-    this.targets = Array.from({ length: 4 }, () => new THREE.WebGLRenderTarget(4, 4, {
-      type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
-    }));
+    this.targets = null;   // (made when first needed: post.js `light` has to ask the renderer)
     this.plane = new THREE.Plane();
     this.clip = new THREE.Vector4();
     this.q = new THREE.Vector4();
@@ -89,12 +88,14 @@ export class Reflection {
       }
     }
     const heights = [...hits.keys()].sort((a, b) => hits.get(b) - hits.get(a))
-      .filter((h, i) => !i || hits.get(h) >= MIN_HITS || recent.has(h)).slice(0, this.targets.length);
+      .filter((h, i) => !i || hits.get(h) >= MIN_HITS || recent.has(h)).slice(0, 4);
     for (const h of heights) if (hits.get(h) >= MIN_HITS) recent.set(h, 0);
     return heights;
   }
 
-  render(renderer, scene, camera, width, height) {
+  // off: no mirrors at all
+  render(renderer, scene, camera, width, height, off = false) {
+    this.targets ||= Array.from({ length: 4 }, () => new THREE.WebGLRenderTarget(4, 4, { ...light(renderer), generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }));
     const world = this.chunks.worldMat.uniforms;
     const planes = world.uPlanes.value, maps = world.uMirrors.value;
     world.uMirrorPx.value.set(1 / width, 1 / height);
@@ -102,7 +103,9 @@ export class Reflection {
     // mirrors together, including clearing slots no longer in view.
     maps.fill(null);
     planes.setScalar(NOWATER);
+    if (off || scene?.background) return;   // (what has a background of its own has nothing of the world in it: wreck.js)
     const heights = this.surfaces(camera);
+    if (heights.length) this.chunks.coarse?.(true);
     for (let i = 0; i < heights.length; i++) {
       const h = heights[i], target = this.targets[i];
       if (camera.position.y <= h + .015 || !this.reflect(camera, h)) {
@@ -114,6 +117,7 @@ export class Reflection {
       renderer.setRenderTarget(target);
       renderer.render(scene, this.camera);
     }
+    if (heights.length) this.chunks.coarse?.(false);
     for (let i = 0; i < heights.length; i++) if (heights[i] !== NOWATER) {
       planes.setComponent(i, heights[i]);
       maps[i] = this.targets[i].texture;

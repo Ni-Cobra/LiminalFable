@@ -24,6 +24,7 @@ node test/water.test.mjs                                # takeoff, landing, plun
 node test/climb.test.mjs [n] [seeds] [minutes]          # climbing: made-up shapes, n real walls per seed, minutes of random keys in the gym per seed
 node test/airport.test.mjs [seeds] [minutes]            # the airport: the body on its belts, its way out, the announcer
 node --import ./test/lib/three-loader.mjs test/loose.test.mjs [seed] [n] [levels]   # walking into things: n of every kind that gives
+node test/seen.test.mjs [views]                         # nothing that can be seen is left out of what is drawn; the pace on made-up devices
 node test/assist.test.mjs                               # finding doors, the camcorder's lamp, the happenings, the fast-forward mark
 node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels] [players]   # simulated encounters (players: only these, e.g. flee; 60 3 flee is a sample to trust, 5 minutes)
 VERBOSE=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 4 0  # ... one line per encounter
@@ -54,7 +55,8 @@ URL params: `?seed=N` fixes the world (and every "next footage" after a death; w
 tape is a new world), `?level=0..6` picks the level by its number (5 is the playground and 6 the airport, played after 3; 4 is the estate, which the game itself no longer leads to), `?monster=0` keeps the creature away,
 `?debug=1` plays without pointer lock and is meant for automation: the operator is on their feet at once, unless
 `&opening=first` (or `next`, `upright`, `side`, `dropped`, `carried`) asks for a beginning of a tape (`src/opening.js`). `?stats=1` shows small figures in the bottom right corner, made for a screenshot of a phone with no computer beside it
-(`src/stats.js`, loaded only then): frames in the last second and the worst of the last ten, script time a frame, render scale and size, draw calls and triangles of all passes, how many loose things are awake (and near), blocks there and waiting,
+(`src/stats.js`, loaded only then): frames in the last second and the worst of the last ten, script time a frame, the size of the scene and of the screen, the pace (ms from one picture to the next, the rate of the screen, which step of `SCALES`, when it tries the next one up: pace.js), what the GPU spends on each pass
+(where the browser says), draw calls and triangles of all passes, how many loose things are awake (and near), what most of the triangles are (`m.`: in a mirror), blocks seen of those there, and waiting,
 level, zone, seed and position, and the sound: state and rate of the context, latency (own + device, ms), gaps heard, how much is being left out (`shed`, 0 to 3), how often it was made again, sources (always there + one-shots), the rooms
 and the creature's voice if they are on. `window.__game` exposes
 `state, player, handheld, chunks, audio, keys, touch, logic, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, loose, cargo, boarding,
@@ -63,6 +65,11 @@ pause(), restart()`. `summon` puts the creature in front of (or behind) the play
 to be looked at before it chases.
 
 To see the end without waiting for it: `boarding.update(1 / 30, nearestExit().e, player, chunks)` in a loop takes the aircraft on to any second of it (`boarding.t`), once the player stands in the cabin (`nearestExit().e` has `aisle` and `aboard`).
+
+**Finding out what costs what on a phone**, by the address alone. `?off=` leaves parts of the picture out, any of them with commas between: `mirror` (reflections), `props` (everything but walls, floors, water and balls), `shade` (the walls'
+long shader: only their light is left), `scene` (all of it: what remains is the cost of the camcorder), `bloom` (its blur), `contact` (contact shading), `tape` (the colours go wrong), `msaa`, and `hide` (draws what is behind walls as well, as it once was).
+`?lines=400` fixes how many lines the scene is drawn at, `?fps=30` how many pictures a second; both stop the pace from changing anything by itself. Take a screenshot with `?stats=1&level=3&seed=1234` standing at the start, then the same with one thing off.
+If `off=shade` or `lines=288` helps a lot, it is the pixels; if `off=props` does, the corners; if `off=mirror` does, everything drawn twice; if nothing does, look at `script`. What works is remembered in `localStorage` (`liminal-fable-pace`).
 
 `happenings.force('row')` (any name in `happens` in worldgen.js) makes that happening take place as soon as there is somewhere for it near the player.
 

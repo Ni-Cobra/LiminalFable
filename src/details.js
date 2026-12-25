@@ -18,22 +18,23 @@ export const INSTANCE_FLOATS = 22;
 // Put the largest silhouettes first. At a distance the renderer can drop the
 // tail of a batch without another draw call or a second copy of the geometry.
 // (`big`, `fair`: the face area, m2, of what is still drawn far away and in the middle distance)
-// `eighth`: (x, y, z) -> 0..7, which part of its cube a thing is in: then each tier is in that order, and
+// `part`: (x, y, z) -> 0..PARTS - 1, which part of its cube a thing is in (the holds of the gym): then each tier is in that order, and
 // `order`: gets where each of them has ended up
-// counts also has where each of the 24 stretches starts (the holds of the gym: instances.js, `close`).
-export function batch(parts, counts, big = .23, fair = .022, eighth = null, order = null) {
-  const n = parts.length / INSTANCE_FLOATS, tier = new Uint8Array(n), E = eighth ? 8 : 1, sizes = new Array(3 * E).fill(0);
+// counts also has where each of the stretches starts (instances.js, `close`).
+export const ACROSS = 4, PARTS = ACROSS ** 3;   // the gym's cubes, for its holds: pieces of 6 m
+export function batch(parts, counts, big = .23, fair = .022, part = null, order = null) {
+  const n = parts.length / INSTANCE_FLOATS, tier = new Uint8Array(n), E = part ? PARTS : 1, sizes = new Array(3 * E).fill(0);
   for (let j = 0, i = 0; j < n; j++, i += INSTANCE_FLOATS) {
     const w = parts[i + 3], h = parts[i + 4], d = parts[i + 5];
     const area = w * h + h * d + d * w;
     // Keep thin legs, stanchions and suspension rods under the silhouettes.
-    const support = !eighth && w >= .02 && h > 1.4 * w && (h > .3 || (w === d && h >= .12));
-    tier[j] = (area > big || parts[i + 13] === 6 || support ? 0 : area > fair ? 1 : 2) * E + (eighth ? eighth(parts[i], parts[i + 1], parts[i + 2]) : 0);
+    const support = !part && w >= .02 && h > 1.4 * w && (h > .3 || (w === d && h >= .12));
+    tier[j] = (area > big || parts[i + 13] === 6 || support ? 0 : area > fair ? 1 : 2) * E + (part ? part(parts[i], parts[i + 1], parts[i + 2]) : 0);
     sizes[tier[j]]++;
   }
   const data = new Float32Array(parts.length), offsets = [0];
   for (const s of sizes) offsets.push(offsets.at(-1) + s);
-  counts.push(eighth ? [n, offsets[2 * E], offsets[E], offsets.slice()] : [n, offsets[2], offsets[1]]);
+  counts.push(part ? [n, offsets[2 * E], offsets[E], offsets.slice()] : [n, offsets[2], offsets[1]]);
   for (let j = 0; j < n; j++) {
     const start = offsets[tier[j]]++ * INSTANCE_FLOATS;
     if (order) order.push(start / INSTANCE_FLOATS);

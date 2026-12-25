@@ -52,7 +52,7 @@ export class Ahead {
     }
     s.crew = hurry ? CREW : 1;
     const go = hurry || calm, here = this.start && s.readyAround(this.start.x, this.start.z, 1);
-    if (this.start && go && (hurry || !here || this.paints?.done)) { s.radius = here ? 2 : 1; s.update(this.start.x, this.start.z, Infinity, this.start.y); }
+    if (this.start && go && (hurry || !here || this.paints?.done)) { s.radius = here ? 2 : 1; s.update(this.start.x, this.start.z, this.start.y); }
     if (go && (hurry || here)) {
       if (!this.paints) this.paints = new Paints(this.renderer, this.level);
       else this.paints.paint(hurry ? Math.min(2, CREW) : 1);

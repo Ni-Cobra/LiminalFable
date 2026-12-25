@@ -28,6 +28,8 @@ import { GRAVITY } from './jump.js';
 import { Happenings } from './happenings.js';
 import { listen } from './places.js';
 import { puddle } from './footsteps.js';
+import { Pace } from './pace.js';
+import { PHONE } from './cores.js';
 
 const params = new URLSearchParams(location.search);
 const newSeed = () => (Math.random() * 0x7fffffff) | 0;
@@ -42,18 +44,23 @@ const endEl = document.getElementById('end');
 const deadEl = document.getElementById('dead'), tapeEl = document.getElementById('tape'), tcEl = document.getElementById('tc');
 const nextEl = document.getElementById('next'), snowEl = document.getElementById('snow');
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, powerPreference: 'high-performance' });
 renderer.getContext().getExtension('EXT_conservative_depth');   // (balls.js oneBall)
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(LENS.fov, LENS.aspect, 0.06, 260);
 camera.rotation.order = 'YXZ';
 const post = new Post(renderer);
-const worldMat = makeWorldMaterial(), waterMat = makeWaterMaterial(worldMat.uniforms);
+// what keeps it even on a device that cannot do all of it (pace.js); and, to find out what costs what there, parts of the picture left out (docs/tools.md)
+const pace = new Pace({ phone: PHONE, store: DEBUG ? null : { getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) }, lines: +params.get('lines') || 0, fps: +params.get('fps') || 0 });
+const off = new Set((params.get('off') || '').split(',').filter(Boolean));
+for (const k of off) post.off.add(k);
+const worldMat = makeWorldMaterial(off.has('shade')), waterMat = makeWaterMaterial(worldMat.uniforms);
 const chunks = new Chunks(scene, worldMat, waterMat);
 chunks.haze = new AirLight(worldMat.uniforms);
 const ahead = new Ahead(renderer, chunks);   // the level that comes next
 post.reflection = new Reflection(chunks);
+if (off.has('msaa')) post.rtScene.samples = 0;
+chunks.bare = off.has('props');
 const water = new Water(scene, chunks);
 const ballpit = new BallPit(scene, chunks, worldMat.uniforms), toys = new Toys(scene, chunks, worldMat.uniforms);   // (the playground's: they do nothing elsewhere)
 const skittles = new Skittles(scene, chunks, worldMat.uniforms);   // (the sports centre's bowling alleys)
@@ -106,9 +113,12 @@ function resize() {
   const W = window.innerWidth, H = window.innerHeight;
   const w = Math.max(2, Math.round(Math.min(W, H * LENS.aspect))), h = Math.max(2, Math.round(Math.min(H, W / LENS.aspect)));
   Object.assign(canvas.style, { left: `${(W - w) >> 1}px`, top: `${(H - h) >> 1}px`, width: `${w}px`, height: `${h}px` });
+  // (a phone's screen shows more dots than the tape has lines: no use drawing them)
+  renderer.setPixelRatio(pace.ratio(h, window.devicePixelRatio || 1));
   renderer.setSize(w, h, false);
   const v = renderer.getDrawingBufferSize(new THREE.Vector2());
-  post.setSize(v.x, v.y);
+  pace.high = v.y;
+  post.setScale(pace.scale); post.setSize(v.x, v.y);
   camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize);
@@ -256,7 +266,7 @@ async function loadLevel(level, view = null, tape = null, way = null) {
   if (player.opening) handheld.view(camera);   // (the picture behind the deck's page, before PLAY)
   post.cut();
   state.loading = false;
-  chunks.update(player.x, player.z, FAR[1], player.y);
+  chunks.update(player.x, player.z, player.y);
   sight(1e9);
 }
 // (?x=, ?z=, ?y=, ?yaw=: the first tape begins there)
@@ -547,21 +557,6 @@ function drawSnow(now) {
   snow.ctx.putImageData(snow.img, 0, 0);
 }
 
-// keep it fluid on weaker GPUs: step the render resolution down if frames run long
-const perf = { acc: 0, n: 0, ratio: renderer.getPixelRatio(), calm: 0 };
-function adapt(dt) {
-  if (state.loading || document.hidden) { perf.acc = 0; perf.n = 0; return; }
-  perf.acc += dt; perf.n++;
-  if (perf.acc < 2.5) return;
-  const avg = perf.acc / perf.n;
-  perf.acc = 0; perf.n = 0;
-  if (avg > 1 / 40 && perf.ratio > 0.6) {
-    perf.ratio = Math.max(0.6, perf.ratio * 0.8);
-    renderer.setPixelRatio(perf.ratio);
-    resize();
-  }
-}
-
 // ---------------------------------------------------------------- frame
 let last = performance.now();
 const SOON = 80, LATER = 120;   // how near a way out the next level is made ready, and how far from any it is let go of (m)
@@ -764,20 +759,21 @@ function updateDeck(raw, still) {
 
 function frame(now) {
   requestAnimationFrame(frame);
-  const raw = (now - last) / 1000, dt = Math.min(0.05, raw);
+  if (!pace.due(now) && !DEBUG) return;   // (a screen that shows 120 pictures a second gets 60, evenly)
+  const began = performance.now(), raw = (now - last) / 1000, dt = Math.min(0.05, raw);
   last = now;
   audio.watch();
   if (state.mode === 'dead') {
     drawSnow(now); prepare();
-    if (!state.loading) chunks.update(player.x, player.z, worldMat.uniforms.uFar.value.y, player.y);
+    if (!state.loading) chunks.update(player.x, player.z, player.y);
     return;
   }
-  if (!DEBUG) adapt(raw);
+  if (!DEBUG && pace.step(state.loading || state.switching || document.hidden, state.mode === 'play')) post.setScale(pace.scale);
   state.time += dt;
 
   const playing = !state.loading && state.mode === 'play';
   if (playing) play(dt);
-  if (!state.loading) chunks.update(player.x, player.z, dev?.noclip ? Infinity : worldMat.uniforms.uFar.value.y, player.y);
+  if (!state.loading) chunks.update(player.x, player.z, player.y);
 
   const ex = wayOut();
   prepare();
@@ -831,9 +827,12 @@ function frame(now) {
   updateDeck(raw, still);
   post.paused = still;
   post.stir = playing && player.opening ? player.opening.stir : 0;
+  // (inside a slide there is a wall all round, and the way on goes through it)
+  if (!state.loading && !boarding.scene) chunks.look(camera, dev?.noclip ? Infinity : worldMat.uniforms.uFar.value.y, !dev?.noclip && !player.slide.on && !off.has('hide'));
   post.render(boarding.scene || scene, camera, tsec, dev?.clean ? dev.preview : null);
   audio.record(dt, post.slip, post.fear, post.lost);
   if (dev && logic && !state.loading) dev.render(exitsAround());
+  pace.spent(performance.now() - began);
   stats?.frame(now);
 }
 
@@ -852,7 +851,7 @@ loadLevel(START, null, beginning('first')).then(() => {
   if (DEBUG) { state.mode = 'play'; state.fade = 0; osd.say('PLAY'); }
   setTimeout(() => { audio.build(); voice.ensure(); }, 50);   // (while they read the deck's page: the sound is there with the first tap)
 });
-if (params.get('stats') === '1') import('./stats.js').then(({ Stats }) => { stats = new Stats({ renderer, chunks, loose, ahead, player, state, audio, voice, seed: () => SEED, arch: () => chunks.get(chunks.pbi, chunks.pbj)?.zone?.arch }); });
+if (params.get('stats') === '1') import('./stats.js').then(({ Stats }) => { stats = new Stats({ renderer, post, pace, chunks, loose, ahead, player, state, audio, voice, seed: () => SEED, arch: () => chunks.get(chunks.pbi, chunks.pbj)?.zone?.arch }); });
 requestAnimationFrame(frame);
 
 // debug / test hook: jump to the nearest standable spot around a world position

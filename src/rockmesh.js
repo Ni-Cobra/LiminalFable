@@ -9,7 +9,7 @@
 import { B, CELL } from './genlib.js';
 import { S, N, SIDE, Cache, keyOf } from './rock.js';
 import { faceHolds, tangents } from './holds.js';
-import { batch } from './details.js';
+import { batch, ACROSS } from './details.js';
 import { loose, compose, rotation } from './props.js';
 import { BALLS } from './models.js';
 import { hash, frand, makeRng, vnoise } from './rng.js';
@@ -59,6 +59,9 @@ class Around {
     return true;
   }
 }
+
+// which of the pieces of cube (I, J, K) a point is in
+export const partOf = (I, J, K) => { const p = (v, n) => Math.max(0, Math.min(ACROSS - 1, Math.floor((v / SIDE - n) * ACROSS))); return (x, y, z) => p(x, I) + (p(y, J) + p(z, K) * ACROSS) * ACROSS; };
 
 export class RockMesher {
   constructor(world) { this.world = world; this.rock = world.rock; this.lampsOf = new Cache(4000); this.grids = new Cache(1500); this.arounds = new Cache(60); }
@@ -326,7 +329,7 @@ export class RockMesher {
     const out = {
       type: 'rock', I, J, K, pos: Float32Array.from(pos), light: Float32Array.from(light), direction: Int8Array.from(dir), info: Float32Array.from(info),
       index: nv < 65536 ? Uint16Array.from(idx) : Uint32Array.from(idx),
-      boxes: batch(boxes, tiers), rods: batch(rods, tiers), glass: batch([], tiers), leaves: batch([], tiers), holds: batch(holds, tiers, .085, .04, (x, y, z) => (x >= (I + .5) * SIDE ? 1 : 0) + (y >= (J + .5) * SIDE ? 2 : 0) + (z >= (K + .5) * SIDE ? 4 : 0)), balls: batch(balls, tiers, .1, .01), counts: tiers,
+      boxes: batch(boxes, tiers), rods: batch(rods, tiers), glass: batch([], tiers), leaves: batch([], tiers), holds: batch(holds, tiers, .085, .04, partOf(I, J, K)), balls: batch(balls, tiers, .1, .01), counts: tiers,
       values: V.slice(), spanCount: counts, spans: Float32Array.from(spans), glow: Uint8Array.from(glow), lights,
     };
     out.transfer = Object.values(out).filter((a) => ArrayBuffer.isView(a)).map((a) => a.buffer);

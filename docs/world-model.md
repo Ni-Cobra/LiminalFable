@@ -233,7 +233,7 @@ the rooms and 2.4 in the gym on average, from half a one to six. One tile of eve
 going straight up, about two reaches in three end on a real hold. Thinner than that and the hands are mostly palms on bare wall, which looks wrong.
 None is ever on a floor, landing or slope you can stand on, none hangs over the edge of its face, and slabs up to 52°, which look like floor from above, have none either: palms and shoes do for them. `fitOut` draws them (`bolt`) where the walls' `hold` bits are set, as one instanced
 batch whose vertex shader picks the shape from a data texture (`holdDie`, `uShapes`), coarser further off. Balls are another batch. In the gym `faceHolds` does the same for a flat face at any angle, and each hold has its full shape
-within 8 m (`CLOSE` in materials.js), then 44 triangles, then 12.
+within 3.5 m (`CLOSE` in materials.js), then 40 triangles, then 12, then a pyramid of 4.
 Archetypes record painted lines as strokes in `marks` (`stroke`, `arc`, `scribble` in arch-sports.js); the mesher lays each just over the floor
 and leaves out any that would hang over an edge.
 
@@ -305,8 +305,26 @@ more with its floor 0.2 m down and the level 5 cm under the edge, right up to it
 - **How far they see must not jump** (`sight` in main.js). It is the least of what the level allows (`Chunks.sight`: 110 m, in the sports centre 84) and of how far everything is
   there (`horizon`), and it follows that slowly. In the sports centre things used to be asked for only as they came into sight, so on a slow machine the end
   of the fade sprang 25 m back and forth all the way across a stadium. What is asked for must reach well past what is seen (94 m there): keep that margin. Blocks wholly past what they see (plus 2 m for the lens) are not drawn
-  (`Chunks.update`, except in noclip). A reflected ray is never shorter than the direct one, so
+  (`Chunks.look`, except in noclip). A reflected ray is never shorter than the direct one, so
   reflections lose nothing by this.
+
+## What is drawn, and how finely
+
+A phone draws all of this at 60 pictures a second. That works because of three things; anything new has to go along with them.
+
+- **What is behind a wall is not drawn** (`Seen` in seen.js, asked by `Chunks.look` once a frame, when the lens is where it will be). In plan, the picture is a wedge
+  of directions. It goes out from the eye row of cells after row of cells, and every solid cell (`solid`: no space in it from top to bottom, chunkgen.js) takes what
+  it hides out of it. Every block that anything of the wedge gets to is drawn. That is exact and not sampled, so nothing is ever missing for a moment, and it takes less than 0.1 ms in a maze and
+  0.3 ms in the halls of the airport. Mirrors lie flat, so it goes for what is seen in them too. Three to six blocks are drawn where the lens points at 25.
+  Heights are left out of it: a cell with any space in it is taken to be open. So **whatever is drawn inside solid cells must be reported**: slides and belts do (`pierce` in chunkgen.js).
+  Props belong to the block under their centre, and how far they hang over its edges goes with it (`reach`). A new kind of mesh in a block needs one or the other if it leaves its cells.
+- In the gym (rock.js) about 600 rays a frame go through the lattice, each frame a little beside the ones before, and what one gets to is drawn for the next 24 frames.
+  A cube of the lattice stops a ray if there is no air at any of its corners. Out of a doorway go rays that fill what can be seen through it; in at one goes a wedge as wide as it is.
+- **What is far is simpler** (`Chunks.show`). On the tape a pixel is 1.7 mm wide for every metre something is away, and nothing is made simpler before what it loses is about that big.
+  Boxes lose their chamfer (9 mm) at 7 m, and are then only the three sides that face the lens (`far` in `makeDetailMaterial`): 12 corners for 24, 6 triangles for 44. Rods have 28, 12 or 7 sides, holds four shapes.
+  The smallest things are left out altogether beyond 40 and 66 m (`batch` in details.js sorts them by size). In a mirror everything has its simplest shape (`Chunks.coarse`).
+
+`test/seen.test.mjs` checks the first. To see for yourself, `?off=hide` draws everything there is.
 
 ## Wear and trim
 

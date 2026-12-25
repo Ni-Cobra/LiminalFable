@@ -327,8 +327,9 @@ jambs early, and one escape turned into a catch.
 
 The picture goes through the chain in the order a real tape would get it:
 
-1. **Scene** into a half-float target with 4× MSAA and a depth texture.
-2. **Bloom**: a bright pass and a separable blur at quarter resolution.
+1. **Scene** into a floating-point target of 4 bytes a pixel (`light` in post.js: R11F_G11F_B10F) with 4× MSAA and a depth texture. How fine it is goes by what the device manages (`setScale`, pace.js), on a phone never more
+   than the tape's 576 lines; everything after step 4 is always the same size.
+2. **Bloom**: a bright pass and a separable blur at quarter resolution, and one row with the brightness of each column in it, for the smear of the CCD.
 3. **Contact shading** from depth at half resolution.
 4. **Meter** (`METER`, a 2×1 ping-pong target): exposure, white balance and the autofocus.
 5. **Camera** (`final`, rendered at 576 lines, 768 samples wide):

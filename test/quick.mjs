@@ -5,7 +5,7 @@ import { availableParallelism } from 'node:os';
 
 const JOBS = [
   ['gen', 3, '3', 1234], ['monster', 1, '3'], ['render'], ['monster', 1, '0,1,2'], ['monster', 1, '5'], ['monster', 2, '6'], ['nav', 1], ['climb', 25, 1234, 1],
-  ['gen', 4, '0,1,2,5', 1234], ['gen', 5, '6', 1234], ['airport', '1234,7', .5], ['loose', 1234, 2], ['assist'], ['footage'], ['water'],
+  ['gen', 4, '0,1,2,5', 1234], ['gen', 5, '6', 1234], ['airport', '1234,7', .5], ['loose', 1234, 2], ['assist'], ['footage'], ['water'], ['seen'],
 ];
 const start = Date.now(), failed = [];
 const run = ([name, ...args]) => new Promise(done => {

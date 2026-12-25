@@ -233,14 +233,15 @@ export class Tape {
     const s = this.slip;
     glide(this.transport.delayTime, DECK.delay + 0.0018 * s, now, 0.18);
     glide(this.flutter.gain, DECK.flutter * (1 + 4 * s), now, 0.1);
+    const top = Math.min(18000, this.loss.frequency.maxValue);   // (at the rate the game sounds at there is nothing over 12 kHz, and Chrome complains of a filter up there)
     this.nextDrop -= dt;
     if (s > 0.02) {
       this.slipping = true;
-      this.loss.frequency.setTargetAtTime(18000 * Math.pow(0.15, s), now, 0.06);
+      this.loss.frequency.setTargetAtTime(Math.min(top, 18000 * Math.pow(0.15, s)), now, 0.06);
       this.drop.gain.setTargetAtTime(1 - 0.4 * s * Math.random(), now, 0.03);
     } else if (this.slipping) {   // it has passed
       this.slipping = false;
-      this.loss.frequency.setTargetAtTime(18000, now, 0.06);
+      this.loss.frequency.setTargetAtTime(top, now, 0.06);
       this.drop.gain.setTargetAtTime(1, now, 0.05);
     } else if (this.nextDrop <= 0) {
       // a speck of missing oxide: a short hole in the sound, dull and quiet
@@ -248,7 +249,7 @@ export class Tape {
       this.drop.gain.setTargetAtTime(depth, now, 0.006);
       this.drop.gain.setTargetAtTime(1, now + len, 0.02);
       this.loss.frequency.setTargetAtTime(1800 + Math.random() * 2500, now, 0.008);
-      this.loss.frequency.setTargetAtTime(18000, now + len, 0.03);
+      this.loss.frequency.setTargetAtTime(top, now + len, 0.03);
       this.nextDrop = DECK.drops[0] + Math.random() * (DECK.drops[1] - DECK.drops[0]);
     }
   }

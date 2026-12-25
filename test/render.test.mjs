@@ -2,9 +2,9 @@
 // block boundary must leave a continuous floor but keep its full collision hull.
 import assert from 'node:assert/strict';
 import { World, LEVELS, B, CELL } from '../src/worldgen.js';
-import { RockMesher } from '../src/rockmesh.js';
+import { RockMesher, partOf } from '../src/rockmesh.js';
 import { buildChunk } from '../src/chunkgen.js';
-import { INSTANCE_FLOATS } from '../src/details.js';
+import { INSTANCE_FLOATS, PARTS } from '../src/details.js';
 import { loose, rotation, compose } from '../src/props.js';
 import { makeRng } from '../src/rng.js';
 import { ROOMS } from '../src/mall-rooms.js';
@@ -19,11 +19,11 @@ const { instanceFactory } = await import('../src/instances.js');
 const { sculpt, triangles, KINDS } = await import('../src/holds.js');
 const { Vector3, Sphere, Quaternion, Euler, PerspectiveCamera } = await import('three');
 const mesh = instanceFactory({})(new Float32Array(INSTANCE_FLOATS), 0, new Sphere(), [1, 1, 1]);
-const { attributes, index } = mesh.geometry;
+const { attributes, index } = mesh.geometry, [[, whole], [from, far]] = mesh.geometry.userData.ranges;
 const corner = i => new Vector3().fromBufferAttribute(attributes.position, i).multiplyScalar(.9)
   .addScaledVector(new Vector3().fromBufferAttribute(attributes.normal, i), .05);
 const edges = new Set();
-for (let i = 0; i < index.count; i += 3) {
+for (let i = 0; i < whole; i += 3) {
   const [a, b, c] = index.array.subarray(i, i + 3);
   const normal = corner(b).sub(corner(a)).cross(corner(c).sub(corner(a)));
   assert.ok(normal.dot(corner(a)) > 0, 'inward or empty bevel ' + [a, b, c]);
@@ -34,6 +34,9 @@ for (let i = 0; i < index.count; i += 3) {
 }
 assert.equal(edges.size, 44 * 3);
 for (const edge of edges) assert.ok(edges.has(edge.split('/').reverse().join('/')), 'open edge ' + edge);
+// (and from further off three whole sides of the plain box, the ones facing +x, +y and +z: the shader turns them to the lens)
+assert.equal(far, 18); assert.equal(from + far, index.count);
+for (let i = from; i < from + far; i++) { const p = new Vector3().fromBufferAttribute(attributes.position, index.array[i]), n = new Vector3().fromBufferAttribute(attributes.normal, index.array[i]); assert.equal(p.dot(n), .5); }
 
 // The climbing holds (holds.js): seven shapes, near and far, each one surface facing out of the
 // wall with no gap in it but the rim, which is behind the wall's face.
@@ -226,12 +229,12 @@ function checkCube(world, mesher, I, J, K, repeat) {
     assert.ok(front === -3 || front > world.rock.value(p.x - n.x, p.y - n.y, p.z - n.z), id + ' face turned away');
   }
   const [all, mid, far, starts] = c.counts[4];
-  assert.equal(all * INSTANCE_FLOATS, c.holds.length); assert.ok(all >= mid && mid >= far && starts.length === 25);
-  assert.equal(starts[0], 0); assert.equal(starts[8], far); assert.equal(starts[16], mid); assert.equal(starts[24], all);
+  assert.equal(all * INSTANCE_FLOATS, c.holds.length); assert.ok(all >= mid && mid >= far && starts.length === 3 * PARTS + 1);
+  assert.equal(starts[0], 0); assert.equal(starts[PARTS], far); assert.equal(starts[2 * PARTS], mid); assert.equal(starts[3 * PARTS], all);
   let stray = 0;
-  for (let k = 0; k < 24; k++) for (let i = starts[k]; i < starts[k + 1]; i++) {
+  for (let k = 0; k < 3 * PARTS; k++) for (let i = starts[k]; i < starts[k + 1]; i++) {
     const [x, y, z] = c.holds.subarray(i * INSTANCE_FLOATS, i * INSTANCE_FLOATS + 3);
-    assert.equal((x >= (I + .5) * SIDE ? 1 : 0) + (y >= (J + .5) * SIDE ? 2 : 0) + (z >= (K + .5) * SIDE ? 4 : 0), k % 8, id + ' hold in the wrong eighth');
+    assert.equal(partOf(I, J, K)(x, y, z), k % PARTS, id + ' hold in the wrong piece');
     // (where the gym meets the box round a room the value jumps: there has to be something solid within a foot, and air; but for a few in the
     // cracks where two faces run together: up to 1.2% of a cube, over a handful of worlds)
     const near = [[0, 0, 0], [.35, 0, 0], [-.35, 0, 0], [0, .35, 0], [0, -.35, 0], [0, 0, .35], [0, 0, -.35]].map(([a, b, d]) => world.rock.value(x + a, y + b, z + d));

@@ -1,5 +1,7 @@
 // Small hand-rolled post chain: HDR scene -> bloom (bright pass + separable blur at 1/4 res)
 // -> contact shading, camera exposure and shutter -> tape -> display.
+// On a phone what a pass costs is mostly what it moves to memory and back: so what holds light is packed into 4 bytes a pixel (`light`), what nobody
+// reads again is never written out (`forget`), and the scene is no finer than the pace of the device allows (`setScale`, pace.js).
 import * as THREE from 'three';
 import { METER, PICKUP, RECORD } from './tape.js';
 import { WIDTH as GLASS_W, HEIGHT as GLASS_H } from './lens-water.js';
@@ -16,6 +18,9 @@ export const BREAK = {
   snow: [0.06, 0.35],     // nothing on the tape but snow (the sound cuts out with it)
   mono: [0.2, 1.2],       // the colour gone
 };
+// The format of everything that holds light (scene, bloom, mirrors): 11, 11 and 10 bits, floating. Finer than the noise of the pickup, and half of what
+// half floats would take. Where it cannot be drawn into, half floats it is.
+export const light = (renderer) => (renderer.extensions?.has('EXT_color_buffer_float') ? { type: THREE.HalfFloatType, format: THREE.RGBFormat, internalFormat: 'R11F_G11F_B10F' } : { type: THREE.HalfFloatType });
 const R = ([a, b]) => a + Math.random() * (b - a);
 const sign = () => (Math.random() < 0.5 ? -1 : 1);
 
@@ -27,10 +32,14 @@ export class Post {
     this.quad.frustumCulled = false;
     this.scene = new THREE.Scene();
     this.scene.add(this.quad);
-    const opt = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
-    this.rtScene = new THREE.WebGLRenderTarget(4, 4, { ...opt, depthBuffer: true, depthTexture: new THREE.DepthTexture(4, 4), samples: 4 });
-    this.rtA = new THREE.WebGLRenderTarget(4, 4, opt);
-    this.rtB = new THREE.WebGLRenderTarget(4, 4, opt);
+    this.off = new Set();   // passes left out, to find out what each costs (?off=, docs/tools.md)
+    this.mark = null;       // told the name of every pass as it begins (stats.js)
+    this.scale = 1;
+    const hdr = light(renderer), opt = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
+    this.rtScene = new THREE.WebGLRenderTarget(4, 4, { ...opt, ...hdr, depthBuffer: true, depthTexture: new THREE.DepthTexture(4, 4), samples: 4 });
+    this.rtA = new THREE.WebGLRenderTarget(4, 4, { ...opt, ...hdr });
+    this.rtB = new THREE.WebGLRenderTarget(4, 4, { ...opt, ...hdr });
+    this.rtSmear = new THREE.WebGLRenderTarget(4, 1, { ...opt, ...hdr });   // (one row: how bright each column of the picture is)
     this.bright = new THREE.ShaderMaterial({
       uniforms: { tMap: { value: null }, uPx: { value: new THREE.Vector2() } },
       vertexShader: VS, depthTest: false, depthWrite: false,
@@ -57,6 +66,19 @@ export class Post {
           c += (texture2D(tMap, vUv + uDir * 3.294).rgb + texture2D(tMap, vUv - uDir * 3.294).rgb) * 0.0945;
           c += (texture2D(tMap, vUv + uDir * 5.176).rgb + texture2D(tMap, vUv - uDir * 5.176).rgb) * 0.0104;
           gl_FragColor = vec4(c, 1.0);
+        }`,
+    });
+    // A CCD drains a very bright light down its column: a pale streak
+    // through the picture, above and below it.
+    this.smear = new THREE.ShaderMaterial({
+      uniforms: { tMap: { value: this.rtA.texture } },
+      vertexShader: VS, depthTest: false, depthWrite: false,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tMap; varying vec2 vUv;
+        void main(){
+          vec3 s = vec3(0.);
+          for (int i = 0; i < 16; i++) s += max(texture2D(tMap, vec2(vUv.x, (float(i) + .5) / 16.)).rgb - 1.1, 0.);
+          gl_FragColor = vec4(s * vec3(.9, .85, 1.) * .016, 1.);
         }`,
     });
     this.rtContact = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, format: THREE.RedFormat });
@@ -124,7 +146,7 @@ export class Post {
         tMeter: { value: null }, uSample: { value: new THREE.Vector2() },
         uPrevious: { value: new THREE.Matrix4() }, uShutter: { value: 0 }, uField: { value: 0 },
         tOcclusion: { value: this.rtContact.texture },
-        tMap: { value: null }, tBloom: { value: null }, uTime: { value: 0 }, uExposure: { value: 1 },
+        tMap: { value: null }, tBloom: { value: null }, tSmear: { value: this.rtSmear.texture }, uTime: { value: 0 }, uExposure: { value: 1 },
         uNoise: { value: 0.033 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uBloom: { value: 0.6 },
         uWet: { value: 0 }, uWash: { value: 0 }, uUnder: { value: 0 }, uUnderCol: { value: new THREE.Vector3(0.35, 0.8, 0.85) },
         tGlass: { value: glass }, uSheet: { value: 0 }, uDropSeed: { value: 0 }, uMist: { value: 0 },
@@ -135,7 +157,7 @@ export class Post {
       },
       vertexShader: VS, depthTest: false, depthWrite: false,
       fragmentShader: /* glsl */ `
-        uniform sampler2D tMap; uniform sampler2D tBloom; uniform float uTime; uniform float uExposure;
+        uniform sampler2D tMap, tBloom, tSmear; uniform float uTime; uniform float uExposure;
         uniform vec3 uTint; uniform float uBloom; uniform float uUnder; uniform vec3 uUnderCol; uniform vec2 uFear;
         uniform highp sampler2D tDepth;
         uniform sampler2D tMeter;
@@ -182,13 +204,6 @@ export class Post {
             c += texture2D(tMap, uv + sweep * (k - .5) + aperture * sqrt(k) * vec2(cos(a), sin(a))).rgb;
           }
           return c / 12.;
-        }
-        // A CCD drains a very bright light down its column: a pale streak
-        // through the picture, above and below it.
-        vec3 smear(vec2 uv) {
-          vec3 s = vec3(0.);
-          for (int i = 0; i < 16; i++) s += max(texture2D(tBloom, vec2(uv.x, (float(i) + .5) / 16.)).rgb - 1.1, 0.);
-          return s * vec3(.9, .85, 1.) * .016;
         }
         // The thickness and local slope of the film determine how far
         // the rays bend. This happens before the clock goes on the tape.
@@ -269,7 +284,7 @@ export class Post {
           }
           vec3 b = texture2D(tBloom, uv).rgb;
           c *= contact(uv);
-          c += b * uBloom + smear(uv);
+          c += b * uBloom + texture2D(tSmear, vec2(uv.x, .5)).rgb;
           if (wet.w > 0.) {
             vec3 haze = .5*(texture2D(tBloom,uv*.86+.07).rgb+b);
             c = mix(c,c*.68+vec3(.043,.051,.054)+haze*.7,wet.w);
@@ -420,20 +435,36 @@ export class Post {
     if (Math.random() < .12 && b.mono.t <= 0) start(b.mono, BREAK.mono, 1);
     return Math.random() < .5 ? sign() * Math.round(R([2, 8])) : 0;
   }
-  setSize(w, h) {
-    this.cut();
+  // w, h: the size of the screen the tape is played on (pixels)
+  setSize(w, h) { this.full = [w, h]; this.resize(); }
+  // how fine the scene is, of that. The tape after it always has its 576 lines, and nothing is cut
+  setScale(k) { if (k !== this.scale) { this.scale = k; if (this.full) this.resize(); } }
+  resize() {
+    let [w, h] = this.full;
     // The tape has a fixed bandwidth even on a high-DPI screen.
     const width = Math.max(2, Math.min(2560, Math.round(576 * w / Math.max(1, h))));
+    if (width !== this.signal.width || this.signal.height !== 576) this.cut();
     this.signal.setSize(width, 576);
     this.lastSignal.setSize(width, 576);
     this.tape.setSize(width, 576);
     this.final.uniforms.uSample.value.set(1 / width, 1 / 576);
+    w = Math.max(4, Math.round(w * this.scale)); h = Math.max(4, Math.round(h * this.scale));
     this.rtScene.setSize(w, h);
     this.rtContact.setSize(Math.ceil(w/2), Math.ceil(h/2));
     const bw = Math.max(2, w >> 2), bh = Math.max(2, h >> 2);
-    this.rtA.setSize(bw, bh); this.rtB.setSize(bw, bh);
+    this.rtA.setSize(bw, bh); this.rtB.setSize(bw, bh); this.rtSmear.setSize(bw, 1);
     this.bright.uniforms.uPx.value.set(1 / w, 1 / h);
     this.bw = bw; this.bh = bh;
+  }
+  // What a target had besides what is wanted of it (its depth, or its samples once they are one) need not go to memory
+  forget(target) {
+    const { r } = this, gl = r.getContext?.(), p = r.properties?.get(target);
+    if (!gl?.invalidateFramebuffer || !p?.__webglFramebuffer) return;
+    const many = p.__webglMultisampledFramebuffer;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, many || p.__webglFramebuffer);
+    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, many ? [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT] : [gl.DEPTH_ATTACHMENT]);
+    r.setRenderTarget(null);
+    r.state.bindFramebuffer(gl.READ_FRAMEBUFFER, null); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
   }
   pass(mat, target) {
     this.quad.material = mat;
@@ -441,24 +472,29 @@ export class Post {
     this.r.render(this.scene, this.cam);
   }
   render(scene, camera, time, preview = null) {
-    const r = this.r;
-    this.reflection?.render(r, scene, camera, this.rtScene.width, this.rtScene.height);
+    const r = this.r, { off } = this, mark = (name) => this.mark?.(name);
+    mark('mirror');
+    this.reflection?.render(r, scene, camera, this.rtScene.width, this.rtScene.height, off.has('mirror'));
+    mark('scene');
     r.setRenderTarget(this.rtScene);
-    r.render(scene, camera);
+    if (off.has('scene')) r.clear(); else r.render(scene, camera);
+    this.forget(this.rtScene);
     if (preview) {
       this.slip = this.lost = 0;
       this.pass(preview, null);
       return;
     }
+    mark('bloom');
     this.bright.uniforms.tMap.value = this.rtScene.texture;
     this.pass(this.bright, this.rtA);
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 2 && !off.has('bloom'); i++) {
       const s = 1 + i * 1.6;
       this.blur.uniforms.tMap.value = this.rtA.texture; this.blur.uniforms.uDir.value.set(s / this.bw, 0);
       this.pass(this.blur, this.rtB);
       this.blur.uniforms.tMap.value = this.rtB.texture; this.blur.uniforms.uDir.value.set(0, s / this.bh);
       this.pass(this.blur, this.rtA);
     }
+    this.pass(this.smear, this.rtSmear);
     const u = this.final.uniforms;
     if (u.uWet.value > 0.) {
       const texture = u.tGlass.value;
@@ -470,12 +506,15 @@ export class Post {
     }
     const a = camera.projectionMatrix.elements;
     this.occlusion.uniforms.uView.value.set(1/a[0], 1/a[5], camera.near * camera.far / (camera.far-camera.near), camera.far / (camera.far-camera.near));
-    this.pass(this.occlusion, this.rtContact);
+    mark('contact');
+    if (!off.has('contact')) this.pass(this.occlusion, this.rtContact);
+    else if (!off.has('.contact')) { off.add('.contact'); const was = r.getClearColor(new THREE.Color()); r.setRenderTarget(this.rtContact); r.setClearColor(0xffffff, 1); r.clear(); r.setClearColor(was, 1); }
     u.tMap.value = this.rtScene.texture; u.tBloom.value = this.rtA.texture; u.uTime.value = time;
     const dt = this.lastTime == null ? 0 : time - this.lastTime;
     this.lastTime = time;
     const m = this.measure.uniforms;
     m.tLast.value = dt ? this.lastMeter.texture : null; m.uDt.value = dt; m.uTime.value = time; m.uStir.value = this.stir;
+    mark('meter');
     this.pass(this.measure, this.meter);
     u.tMeter.value = this.meter.texture;
     [this.meter, this.lastMeter] = [this.lastMeter, this.meter];
@@ -485,11 +524,16 @@ export class Post {
     u.uField.value = Math.floor(time * 50);
     u.tField.value = dt > 0 ? this.lastSignal.texture : null;
     u.uMemory.value = dt > 0 ? Math.exp(-dt*30) : 0;
+    mark('camera');
     this.pass(this.final, this.signal);
     this.record.uniforms.tSignal.value = this.signal.texture;
     this.faults(Math.max(0, dt));
     [this.signal, this.lastSignal] = [this.lastSignal, this.signal];
-    this.pass(this.record, this.tape);
+    mark('tape');
+    if (!off.has('tape')) this.pass(this.record, this.tape);
+    mark('deck');
+    this.display.uniforms.tMap.value = off.has('tape') ? this.lastSignal.texture : this.tape.texture;
     this.pass(this.display, null);
+    mark(null);
   }
 }

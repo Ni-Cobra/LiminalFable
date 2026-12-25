@@ -329,8 +329,8 @@ export class GameAudio {
     const ctx = this.ctx, t = ctx.currentTime + (o.delay || 0);
     const src = ctx.createBufferSource(); src.buffer = o.brown ? this.brown : this.white; src.loop = true;
     src.playbackRate.value = o.rate || 1;
-    const f = filter(ctx, o.type || 'lowpass', o.f, o.q || 0.7); f.frequency.setValueAtTime(o.f, t);
-    if (o.f2) f.frequency.exponentialRampToValueAtTime(o.f2, t + o.a + o.d);
+    const f = filter(ctx, o.type || 'lowpass', o.f, o.q || 0.7), most = f.frequency.maxValue; f.frequency.setValueAtTime(Math.min(most, o.f), t);
+    if (o.f2) f.frequency.exponentialRampToValueAtTime(Math.min(most, o.f2), t + o.a + o.d);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.peak), t + o.a);
     g.gain.exponentialRampToValueAtTime(0.0001, t + o.a + o.d);

@@ -362,9 +362,14 @@ export function buildChunk(world, bi, bj) {
     while (k + 1 < NL && LF[k + 1][i] < 5000 && LF[k + 1][i] <= y) k++;
     return LF[k][i] > 5000 ? [0, 0, 0, 0] : fin[k].map((l) => l[q]);
   };
+  // Which cells there is nothing to be seen in or through (seen.js): solid from top to bottom, and nothing of a slide or a belt goes through them
+  const solid = new Uint8Array(B * B);
+  for (let z = 0; z < B; z++) for (let x = 0; x < B; x++) solid[x + z * B] = F[x + PAD + (z + PAD) * RW] > 5000 ? 1 : 0;
+  const pierce = (p) => { for (const q of p) { const x = Math.floor(q[0] / CELL) - bi * B, z = Math.floor(q[2] / CELL) - bj * B; for (let b = Math.max(0, z - 1); b <= Math.min(B - 1, z + 1); b++) for (let a = Math.max(0, x - 1); a <= Math.min(B - 1, x + 1); a++) solid[a + b * B] = 0; } };
   const belts = home.belts.filter((b) => crosses(b, bi, bj));
   if (belts.length) {
     const [lo, hi] = meshBelts(belts, bi, bj, lamp, (p, uv, l, layer, w) => {
+      pierce(p);
       for (let k = 0; k < 4; k++) vert(p[k][0], p[k][1], p[k][2], l[k][0], l[k][1], l[k][2], l[k][3], uv[k][0], uv[k][1]);
       face(layer * 4 + 3, w);
     });
@@ -372,6 +377,7 @@ export function buildChunk(world, bi, bj) {
   }
   if (home.slides.length) {
     const [lo, hi] = meshSlides(home.slides, bi, bj, lamp, (p, uv, l, layer, facing) => {
+      pierce(p);
       for (let k = 0; k < 4; k++) {
         vert(p[k][0], p[k][1], p[k][2], l[k][0], l[k][1], l[k][2], l[k][3], uv[k][0], uv[k][1]);
         for (let j = 0; j < 3; j++) direction.a[direction.n - 3 + j] = Math.round(127 * facing[k][j]);   // (which way it faces, in place of where the light is from)
@@ -416,14 +422,28 @@ export function buildChunk(world, bi, bj) {
     ...spaces[0], wat: crop(wat), decks: top ? spaces.slice(1) : null, lights: lg,
     belts: belts.map(({ plinth, ...b }) => b), flaps: home.flaps.filter((f) => inBlock(f.x, f.z)), shut: reg.shut ? crop(reg.shut) : null,
     bal: bal ? crop(bal) : null, bpos: bpos.done(), blight: blig.done(), bindex: bidx.done(), bcell,
+    solid, reach: overhang([boxes, rods, glass, leaves, holds, balls], wx0, wz0),
     falls: Float32Array.from(falls), places: placesOf(reg, bi, bj, boxes, INSTANCE_FLOATS), toys: Float32Array.from(toys), slides: home.slides.filter((s) => inBlock(s.pts[0], s.pts[2])),
     yMin: Math.max(yMin, -200), yMax,
     zone: { arch: zd.arch, H: home.H, base: zd.base, big: zd.bw * zd.bh, flood: zd.flood, mix: zd.mix || 0 },
   };
-  out.transfer = [gives.buffer, giving.buffer, given.buffer, holds.buffer, balls.buffer, leaves.buffer, glass.buffer, out.direction.buffer, boxes.buffer, rods.buffer, out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, out.wat.buffer, lg.buffer];
+  out.transfer = [gives.buffer, giving.buffer, given.buffer, holds.buffer, balls.buffer, leaves.buffer, glass.buffer, out.direction.buffer, boxes.buffer, rods.buffer, out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, out.wat.buffer, lg.buffer, solid.buffer];
   out.transfer.push(out.bpos.buffer, out.blight.buffer, out.bindex.buffer, out.toys.buffer, out.falls.buffer, out.places.buffer);
   if (reg.shut) out.transfer.push(out.shut.buffer);
   if (bal) out.transfer.push(out.bal.buffer, bcell.buffer);
   for (const d of spaces) for (const a of Object.values(d)) if (a) out.transfer.push(a.buffer);
   return out;
+}
+
+// how far what stands in a block at (X, Z) reaches over its west, east, north and south edge (m); null: nowhere
+function overhang(batches, X, Z) {
+  const S = B * CELL, R = [0, 0, 0, 0];
+  for (const a of batches) for (let i = 0; i < a.length; i += INSTANCE_FLOATS) {
+    const x = a[i] - X, z = a[i + 2] - Z, w = a[i + 3] / 2, h = a[i + 4] / 2, d = a[i + 5] / 2, r = Math.hypot(w, h, d);
+    if (x > r && z > r && x < S - r && z < S - r) continue;
+    const [p, q, s, t] = a.subarray(i + 6, i + 10);
+    const u = Math.abs(1 - 2 * (q * q + s * s)) * w + Math.abs(2 * (p * q - s * t)) * h + Math.abs(2 * (p * s + q * t)) * d, v = Math.abs(2 * (p * s - q * t)) * w + Math.abs(2 * (q * s + p * t)) * h + Math.abs(1 - 2 * (p * p + q * q)) * d;
+    R[0] = Math.max(R[0], u - x); R[1] = Math.max(R[1], x + u - S); R[2] = Math.max(R[2], v - z); R[3] = Math.max(R[3], z + v - S);
+  }
+  return R.some((r) => r > .03) ? R : null;
 }

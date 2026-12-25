@@ -96,7 +96,7 @@ This file is the overview. The technical detail lives in `docs/`:
 | --- | --- |
 | [docs/tools.md](docs/tools.md) | Running and testing anything: every test command and its options, the debug tools (`--debug`), URL params, `window.__game`, headless visual checks, Sculta. |
 | [docs/code-map.md](docs/code-map.md) | Any file: one row per file in `src/` and `test/`, saying what it owns. |
-| [docs/world-model.md](docs/world-model.md) | The generator: cells and their F/C intervals, storeys, blocks, zones, portals, keep, exits, open and planned levels, per-cell data, water, lighting and distance, wear and trim. |
+| [docs/world-model.md](docs/world-model.md) | The generator, and what is drawn of it: cells and their F/C intervals, storeys, blocks, zones, portals, keep, exits, open and planned levels, per-cell data, water, lighting and distance, wear and trim. |
 | [docs/levels.md](docs/levels.md) | A level: what each of them is, which generator rules it bends, its exit, and the hooks in `LEVELS`. |
 | [docs/walkability.md](docs/walkability.md) | Anything a player can walk on, jump across, climb or swim in. Covers the footprint model, steps, climbing walls, jumping, swimming and climbing out. |
 | [docs/creature.md](docs/creature.md) | The creature (`monster.js`, `voice.js`, `TUNE`): arrival, lurking, sight, chase, camping, the catch, darkness, legs. |
@@ -139,7 +139,7 @@ Two warnings that matter more than anything in the docs:
   plan (`belts.js` / `beltmesh.js` the airport's belts, `airport-sky.js` its roof and its night, `sections.js` the heights of the baths and what joins them, `arch-estate.js`: a sixth level, kept but not played), `stairs.js` the sections level 0 stands on and the staircases between them, `slidemesh.js` the slides, `threshold.js` the finish inside doorways, `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `bake.js` the light, `chunkgen.js`
   the mesh, `worker.js` the shell around them.
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,
-  `ahead.js` has the next level ready before you get there, `paints.js` puts its surfaces on the GPU, `instances.js` draws the props, `nav.js` finds routes on foot and through the air,
+  `seen.js` what of it is not behind a wall, `ahead.js` has the next level ready before you get there, `paints.js` puts its surfaces on the GPU, `instances.js` draws the props, `nav.js` finds routes on foot and through the air,
   `pipes.js` makes the slides solid to the creature.
 - **The operator**: `player.js` the walker and swimmer, `jump.js` the takeoff, `solid.js` the exact faces round them, `climb.js` the climber, `legs.js` the biped, `aim.js` the gaze,
   `opening.js` how a tape begins,
@@ -160,7 +160,7 @@ Two warnings that matter more than anything in the docs:
   `roomtone.js` the rooms and happenings that are heard from somewhere; `recording.js` the camcorder's auto level, the tape and the deck it all plays back through.
 - **Glue**: `main.js` boot, input, pause, levels, exits, fades, chase effects, death; `touch.js`
   touch screens (the deck's arrows and fast-forward, drags and taps, turned into the same wishes);
-  `devtools.js` debug tools and `stats.js` the figures of `?stats=1`, neither part of the game; `cores.js` how many workers a phone can spare.
+  `devtools.js` debug tools and `stats.js` the figures of `?stats=1`, neither part of the game; `cores.js` how many workers a phone can spare, `pace.js` how many pictures a second and how fine.
 - **Tests** (`test/`): walkability per zone, meshes, the operator and the tape, climbing, doors and the lamp, routes, simulated
   encounters. See [docs/code-map.md](docs/code-map.md) for what each checks.
 

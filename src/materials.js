@@ -184,8 +184,9 @@ float caustic(vec2 p, float t){
 }
 `;
 
-export function makeWorldMaterial() {
-  return new THREE.ShaderMaterial({
+// (plain: nothing but the light, to find out what the rest of it costs: ?off=shade)
+export function makeWorldMaterial(plain = false) {
+  const m = new THREE.ShaderMaterial({
     uniforms: {
       uTex: { value: null }, uSurface: { value: null }, uLevel: { value: 0 }, uPolished: { value: SURFACES[0].polished },
       uScale: { value: scales(0).map((s) => new THREE.Vector2(s, s)) },
@@ -403,6 +404,8 @@ export function makeWorldMaterial() {
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
+  if (plain) m.fragmentShader = 'varying vec4 vLight; void main(){ gl_FragColor = vec4(.4 * (vLight.rgb + vLight.a), 1.); }';
+  return m;
 }
 
 // (uniforms: the world's own, all of them: it is in the same air)
@@ -521,12 +524,12 @@ export function applyLook(level, world, tex) {
 
 // Instanced assemblies share the bake, blackouts, creature and fog with the architecture.
 // `holds`: the shapes of the climbing holds (instances.js), which take the place of the vertices; `split`: only those
-// further from the lens than CLOSE (1), or only those nearer (-1).
-export const CLOSE = 8;   // (m)
-export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, holds, ball, split = 0 }) {
+// further from the lens than CLOSE (1), or only those nearer (-1). `far`: boxes with no chamfer and only the three sides that face the lens.
+export const CLOSE = 3.5;   // (m)
+export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, holds, ball, split = 0, far = false }) {
   return new THREE.ShaderMaterial({
     uniforms: holds ? { ...uniforms, uShapes: { value: holds } } : uniforms,
-    transparent: glass, depthWrite: !glass, side: leaf || holds ? THREE.DoubleSide : THREE.FrontSide,
+    transparent: glass, depthWrite: !glass, side: leaf || holds || far ? THREE.DoubleSide : THREE.FrontSide,
     polygonOffset: glass, polygonOffsetFactor: -1, polygonOffsetUnits: -2,   // (paint lies on its floor)
     vertexShader: /* glsl */ `
       attribute vec3 aOrigin, aSize;
@@ -545,7 +548,14 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
         vec3 at = texelFetch(uShapes, ivec2(gl_VertexID, kind), 0).xyz, facing = texelFetch(uShapes, ivec2(gl_VertexID, kind + 1), 0).xyz;
         vP = at * s; vLocal = at;
         vW = aOrigin + rotatePart(vP);
-        vN = rotatePart(normalize(facing / s));` : `
+        vN = rotatePart(normalize(facing / s));` : far ? `
+        vec3 eye = cameraPosition - aOrigin, t = 2. * cross(eye, aRotation.xyz);   // (as the box sees it)
+        eye += aRotation.w * t + cross(t, aRotation.xyz);
+        vec3 facing = step(0., eye) * 2. - 1.;
+        vP = position * facing * s;
+        vLocal = position * facing * 2.;
+        vW = aOrigin + rotatePart(vP);
+        vN = rotatePart(floor(aFinish.a + .5) == 3. ? normal * facing + .26 * vLocal : normal * facing);` : `
         float bevel = ${curved ? '0.0' : 'min(floor(aFinish.a + .5) == 3. ? .042 : .009, min(s.x, min(s.y, s.z)) * .19)'};
         vP = position * (s - 2.0 * bevel) + normal * bevel;
         vLocal = vP * (2. / s);
@@ -569,7 +579,7 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
         vec3 V = cameraPosition - vW;
         float dist = length(V);
         V /= max(.001, dist);
-        vec3 N = normalize(vN) * (gl_FrontFacing ? 1. : -1.);
+        vec3 N = normalize(vN)${far ? '' : ' * (gl_FrontFacing ? 1. : -1.)'};
         vec3 light = (vLight.rgb + uFlickCol * vLight.a * uFlick);
         float left = power(vW);
         if (uDark.w > 0.) left *= dark(vW, true);

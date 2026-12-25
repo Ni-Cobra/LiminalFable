@@ -269,11 +269,11 @@ export function sculpt() {
   return { pos, norm, id };
 }
 
-// the surface as triangles, every `skip`-th ring and point (1: all of them; 2: from far away)
-export function triangles(skip = 1) {
+// the surface as triangles, every `skip`-th ring and point (1: all of them; 2: from far away). flat: nothing between its point and the wall
+export function triangles(skip = 1, flat = false) {
   const out = [], id = (r, s) => (r ? 1 + (r - 1) * SEGS + s % SEGS : 0);
   const rings = [0];
-  for (let r = skip; r < RINGS; r += skip) rings.push(r);
+  for (let r = skip; r < RINGS && !flat; r += skip) rings.push(r);
   rings.push(RINGS);
   for (let k = 1; k < rings.length; k++) for (let s = 0; s < SEGS; s += skip) {
     const a = rings[k - 1], b = rings[k];

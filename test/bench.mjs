@@ -44,7 +44,7 @@ for (const level of levels) for (const seed of seeds) {
   await new Promise((done) => {
     const iv = setInterval(() => {
       const t = performance.now();
-      chunks.update(start.x, start.z, 110, start.y);
+      chunks.update(start.x, start.z, start.y);
       frames++; busy = Math.max(busy, performance.now() - t);
       if (!enter && chunks.readyAround(start.x, start.z, 1)) enter = performance.now() - t0;
       if (enter && !chunks.inflight && !chunks.want?.length) { clearInterval(iv); done(); }
@@ -60,7 +60,7 @@ for (const level of levels) for (const seed of seeds) {
   await new Promise((done) => {
     const iv = setInterval(() => {
       const t = performance.now(), x = Math.min(RUN, (t - t2) / 1000 * SPEED);
-      chunks.update(start.x + x, start.z, 110, start.y);
+      chunks.update(start.x + x, start.z, start.y);
       const ms = performance.now() - t;
       busy = Math.max(busy, ms); if (ms > 4) late++;
       edge = Math.min(edge, chunks.horizon);

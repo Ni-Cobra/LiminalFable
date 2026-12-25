@@ -15,8 +15,10 @@ import { fallGeometry, fallMaterial } from './falls.js';
 import { B, CELL, World } from './worldgen.js';
 import { FLOOR, FLOOR_LOW } from './genlib.js';
 import { S, SIDE } from './rock.js';
+import { ACROSS, PARTS } from './details.js';
 import { Air } from './air.js';
 import { workers } from './cores.js';
+import { Seen } from './seen.js';
 
 // once a buffer is on the GPU, the main-thread copy is never read again (collision and the
 // creature use the cell arrays, not the meshes): let it go, so each block is held once, not twice
@@ -30,6 +32,7 @@ const SOON = 12;    // ... but once you are this near to being on one of them (m
 const SIGHT = 84;   // how far there is anything to be seen there (elsewhere FAR). What is asked for is asked for well before it comes into sight:
                     // where the two are the same, as they once were, the far end of a stadium came and went with every few steps
 const KEEP = 14;    // what is this much further away than that is let go of
+const PLAIN = 7;    // from how far off a box has no chamfer (m)
 const WORKERS = workers(2, 2);
 const AHEAD = 2;    // things asked of each worker at a time
 let runs = 0;       // how many loadings of a level there have been
@@ -43,6 +46,7 @@ export class Chunks {
     this.fallMat = kin ? kin.fallMat : fallMaterial(waterMat.uniforms);
     this.radius = RADIUS; this.deep = DEEP; this.others = OTHERS; this.crew = 0;   // (how far things are asked for, and of how many workers: 0, as many as the level is worth)
     this.haze = null;       // the light of the air round the player (haze.js: only of the level they are on)
+    this.bare = false; this.warm = []; this.seen = new Seen(); this.drawn = 0;   // (what is not behind a wall, and how many blocks and cubes that is)
     this.near = null;       // where somebody wants to know what is drawn (instances.js)
     this.level = -1; this.seed = 0; this.run = 0;   // (run: which loading of a level this is. An answer to what an earlier one asked is no use)
     this.world = null; this.start = null;
@@ -99,7 +103,7 @@ export class Chunks {
   setLevel(level, seed) {
     this.begin(level, seed);
     const start = (this.start = this.world.findStart());
-    this.update(start.x, start.z, Infinity, start.y);
+    this.update(start.x, start.z, start.y);
     return start;
   }
   begin(level, seed) {
@@ -163,7 +167,7 @@ export class Chunks {
   drop(c) {
     this.haze?.remove(c); c.gone = true;
     if (c.details) for (const mesh of c.details) { this.scene.remove(mesh); mesh.geometry.dispose(); }
-    if (c.eighths) for (const e of c.eighths) if (e) for (const m of e) { this.scene.remove(m); m.geometry.dispose(); }
+    if (c.pieces) for (const e of c.pieces) if (e) for (const m of e) { this.scene.remove(m); m.geometry.dispose(); }
     if (c.mesh) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); }
     if (c.water) { this.scene.remove(c.water); c.water.geometry.dispose(); }
     if (c.pit) { this.scene.remove(c.pit); c.pit.geometry.dispose(); }
@@ -225,6 +229,7 @@ export class Chunks {
       c.sheets.matrixAutoUpdate = false; c.sheets.renderOrder = 2.2; c.sheets.layers.enable(1);
       this.scene.add(c.sheets);
     }
+    c.solid = m.solid; c.reach = m.reach;   // cells that hide what is behind them, and how far its things reach over its edges (seen.js)
     c.falls = m.falls;   // water going over an edge (falls.js)
     c.places = m.places;   // what in it could make a sound (places.js)
     if (m.bindex.length) {
@@ -249,20 +254,14 @@ export class Chunks {
     this.haze?.add(c);
   }
   // request what is missing (nearest first), drop what is far
-  update(x, z, viewLimit = Infinity, y = 0) {
+  update(x, z, y = 0) {
     const side = B * CELL;
     const pbi = Math.floor(x / side), pbj = Math.floor(z / side);
     this.pbi = pbi; this.pbj = pbj;
     if (this.level < 0) return;
     if (this.pool.length + 1 !== this.hands) this.staff();
-    if (this.rock) { this.stream(x, y, z, viewLimit); return; }
+    if (this.rock) { this.stream(x, y, z); return; }
     for (const [k, c] of this.map) {
-      if (c.details) {
-        const dx = Math.abs((c.bi + .5) * side - x), dz = Math.abs((c.bj + .5) * side - z);
-        // Both the eye and its reflections see only the clear colour beyond
-        // the far fade. Keep a margin for the lens moving around the operator.
-        this.show(c, Math.hypot(Math.max(0, dx - side / 2), Math.max(0, dz - side / 2)), Math.hypot(dx, dz), viewLimit);
-      }
       if (Math.max(Math.abs(c.bi - pbi), Math.abs(c.bj - pbj)) > this.radius + 1) { this.drop(c); this.map.delete(k); if (!c.F) this.inflight = Math.max(0, this.inflight - 1); }
     }
     const want = [], most = this.pool.length ? AHEAD * (this.pool.length + 1) : 3;
@@ -292,40 +291,96 @@ export class Chunks {
     }
     this._lc = null; this._lbi = NaN;
   }
-  // what of a block is drawn, `near` metres from it (`far`: from its middle)
-  show(c, near, far, viewLimit) {
-    c.mesh.visible = near <= viewLimit + 2;
-    if (c.water) c.water.visible = c.mesh.visible;
-    if (c.pit) c.pit.visible = c.mesh.visible;
-    if (c.sheets) c.sheets.visible = c.mesh.visible;
-    const tier = far < 40 ? 0 : far < 66 ? 1 : 2;
-    for (const mesh of c.details) {
-      const g = mesh.geometry;
-      g.instanceCount = g.userData.counts[tier];
-      // (there are thousands of holds, full round only close to: src/instances.js)
-      if (g.userData.round) g.setDrawRange(...g.userData.ranges[near < 5 ? 0 : far < 40 ? 1 : 2]);
-      else if (mesh.userData.close) {
-        g.instanceCount = g.userData.counts[far < 34 ? 0 : far < 52 ? 1 : 2];
-        g.setDrawRange(...g.userData.ranges[near < 10 ? 1 : 2]);
-        this.close(c, mesh, near < CLOSE + 3);
-      } else if (g.userData.ranges) {
-        g.instanceCount = g.userData.counts[far < 28 ? 0 : far < 52 ? 1 : 2];
-        g.setDrawRange(...g.userData.ranges[far < 17 ? 0 : far < 28 ? 1 : 2]);
-      }
-      mesh.visible = c.mesh.visible && far < 124 && g.instanceCount > 0;
+  // What of all this is drawn, now that the lens is where it will be for this picture: what is near enough (`limit` m), and not behind a wall (seen.js;
+  // hidden: false draws that too), and how finely. Once a frame, last of all.
+  look(camera, limit = Infinity, hidden = true) {
+    if (this.level < 0) return;
+    for (const m of this.warm) { m.geometry.setDrawRange(...m.userData.warm); m.frustumCulled = true; m.visible = false; m.userData.warm = null; }
+    this.warm.length = 0;
+    const { x, y, z } = camera.position, all = !(hidden && this.seen.look(this, camera, Math.min(limit, this.sight + 2)));
+    this.drawn = 0; this.eye = camera.position;
+    const show = (c, X, Y, Z, y0, y1) => {
+      if (!c.details) return;
+      const near = Chunks.off(x, y, z, X, Z, y0, y1), on = near <= limit + 2 && (all || this.seen.is(c));
+      if (on) this.drawn++;
+      this.show(c, near, Math.hypot((X + .5) * SIDE - x, this.rock ? Y - y : 0, (Z + .5) * SIDE - z), on);
+    };
+    if (this.rock) {
+      for (const c of this.map.values()) show(c, c.bi, (c.y0 + c.y1) / 2, c.bj, c.y0, c.y1);
+      for (const c of this.cubes.values()) show(c, c.I, (c.J + .5) * SIDE, c.K, c.J * SIDE, c.J * SIDE + SIDE);
+    } else for (const c of this.map.values()) show(c, c.bi, 0, c.bj, -1e9, 1e9);
+    this.ready();
+  }
+  // What nobody has seen yet is not on the GPU either, and a whole block would have to go there in the one frame in which somebody comes round the corner. So a
+  // little of it goes every frame: it is drawn, one triangle, where it is: behind something, or it would not be hidden
+  ready() {
+    let room = 700000;   // (bytes)
+    const send = (m) => {
+      if (!m || m.userData.sent || room <= 0) return;
+      m.userData.sent = true;
+      if (m.visible) return;
+      const g = m.geometry; let size = g.index?.array?.byteLength || 0;
+      for (const a of new Set(Object.values(g.attributes).map((a) => a.data || a))) size += a.array?.byteLength || 0;
+      room -= size;
+      m.userData.warm = [g.drawRange.start, g.drawRange.count]; g.setDrawRange(0, 3); if (g.isInstancedBufferGeometry) g.instanceCount = 1;
+      m.visible = true; m.frustumCulled = false; this.warm.push(m);
+    };
+    for (const map of [this.map, this.cubes]) for (const c of map.values()) if (c.details && !c.sent) {
+      for (const m of [c.mesh, c.water, c.pit, c.sheets, ...c.details]) send(m);
+      if (room <= 0) return;
+      c.sent = true;
     }
   }
-  // the full round holds of a cube of the gym, in those eighths of it that are near (instances.js)
+  // what of a block is drawn, `near` metres from it (`far`: from its middle), if it is (`on`). A pixel of the tape is 1.7 mm wide for every metre
+  // something is away: nothing here goes to a simpler shape before what it loses is about one of those.
+  show(c, near, far, on) {
+    c.mesh.visible = on;
+    if (c.water) c.water.visible = on;
+    if (c.pit) c.pit.visible = on;
+    if (c.sheets) c.sheets.visible = on;
+    if (!on) { for (const mesh of c.details) mesh.visible = false; if (c.pieces) for (const e of c.pieces) if (e) for (const m of e) m.visible = false; return; }
+    for (const mesh of c.details) {
+      const g = mesh.geometry, { counts, ranges, round } = g.userData, { kind } = mesh.userData;
+      let tier = far < 40 ? 0 : far < 66 ? 1 : 2;
+      if (kind === 0) {   // (boxes: chamfered at arm's length, plain from there on)
+        const plain = near > PLAIN;
+        mesh.material = plain ? this.instances.plain : this.instances.materials[0];
+        g.setDrawRange(...ranges[plain ? 1 : 0]);
+      } else if (round) g.setDrawRange(...ranges[near < 2.5 ? 0 : near < 14 ? 1 : 2]);
+      else if (mesh.userData.close) {   // (there are thousands of holds, full round only close to: src/instances.js)
+        tier = far < 34 ? 0 : far < 52 ? 1 : 2;
+        g.setDrawRange(...ranges[near < 5 ? 1 : near < 22 ? 2 : 3]);
+        this.close(c, mesh, near < CLOSE + .2);
+      } else if (kind === 4) { tier = far < 28 ? 0 : far < 52 ? 1 : 2; g.setDrawRange(...ranges[far < 17 ? 0 : far < 28 ? 1 : 2]); }
+      g.instanceCount = counts[tier]; g.userData.tier = tier;
+      mesh.visible = far < 124 && g.instanceCount > 0 && !this.bare;
+    }
+  }
+  // For what is mirrored in a floor or in water, which is small, soft and half hidden by what it lies on: the simplest shape of everything, and
+  // nothing that would be a few pixels. on: false puts it all back
+  coarse(on) {
+    for (const map of [this.map, this.cubes]) for (const c of map.values()) if (c.mesh?.visible) for (const mesh of c.details) {
+      if (!mesh.visible || mesh.userData.warm) continue;
+      const g = mesh.geometry, u = mesh.userData, r = g.userData.ranges, { counts, tier } = g.userData;
+      if (on) {
+        u.fine = [mesh.material, g.drawRange.start, g.drawRange.count];
+        if (u.kind === 0) mesh.material = this.instances.plain;
+        if (r && u.kind !== 2) g.setDrawRange(...(u.kind === 0 ? r[1] : g.drawRange.start > r[2][0] ? r[3] : r[2]));
+        g.instanceCount = counts[Math.min(2, tier + 1)];
+      } else { mesh.material = u.fine[0]; g.setDrawRange(u.fine[1], u.fine[2]); g.instanceCount = counts[tier]; }
+    }
+  }
+  // the full round holds of a cube of the gym, in those pieces of it that are near (instances.js)
   close(c, mesh, near) {
-    const E = c.eighths;
+    const E = c.pieces;
     if (!near) { if (E) for (const e of E) if (e) for (const m of e) m.visible = false; return; }
-    const o = c.eighths || (c.eighths = new Array(8).fill(null)), h = SIDE / 2;
-    for (let e = 0; e < 8; e++) {
-      const x = c.I * SIDE + (e & 1) * h, y = c.J * SIDE + (e >> 1 & 1) * h, z = c.K * SIDE + (e >> 2) * h;
-      const d = Math.hypot(Math.max(0, x - this.x, this.x - x - h), Math.max(0, y - this.y - 1, this.y + 1 - y - h), Math.max(0, z - this.z, this.z - z - h));
-      const on = d < CLOSE + 1;
+    const o = c.pieces || (c.pieces = new Array(PARTS).fill(null)), h = SIDE / ACROSS;
+    for (let e = 0; e < PARTS; e++) {
+      const x = c.I * SIDE + (e % ACROSS) * h, y = c.J * SIDE + (Math.floor(e / ACROSS) % ACROSS) * h, z = c.K * SIDE + Math.floor(e / ACROSS ** 2) * h;
+      const d = Math.hypot(Math.max(0, x - this.eye.x, this.eye.x - x - h), Math.max(0, y - this.eye.y, this.eye.y - y - h), Math.max(0, z - this.eye.z, this.eye.z - z - h));
+      const on = d < CLOSE + .2;   // (how far a hold sticks out)
       if (on && !o[e]) { o[e] = mesh.userData.close(e); for (const m of o[e]) this.scene.add(m); }
-      if (o[e]) for (const m of o[e]) m.visible = on && c.mesh.visible;
+      if (o[e]) for (const m of o[e]) m.visible = on;
     }
   }
   // ---- the same for a level of rock: cubes of gym all round, and the rooms of every floor that is near
@@ -334,12 +389,10 @@ export class Chunks {
   static off(x, y, z, bi, bj, y0, y1) {
     return Math.hypot(Math.max(0, bi * SIDE - x, x - (bi + 1) * SIDE), Math.max(0, y0 - y, y - y1), Math.max(0, bj * SIDE - z, z - (bj + 1) * SIDE));
   }
-  stream(x, y, z, viewLimit) {
+  stream(x, y, z) {
     this.x = x; this.y = y; this.z = z;
     this.floor = this.rock.floorAt(y + .9);
     this.air.at(y + .9);
-    for (const c of this.map.values()) if (c.details) this.show(c, Chunks.off(x, y, z, c.bi, c.bj, c.y0, c.y1), Math.hypot((c.bi + .5) * SIDE - x, (c.y0 + c.y1) / 2 - y, (c.bj + .5) * SIDE - z), viewLimit);
-    for (const c of this.cubes.values()) if (c.details) this.show(c, Chunks.off(x, y, z, c.I, c.K, c.J * SIDE, c.J * SIDE + SIDE), Math.hypot((c.I + .5) * SIDE - x, (c.J + .5) * SIDE - y, (c.K + .5) * SIDE - z), viewLimit);
     // (what there should be changes slowly: look again only after a while)
     this.edge();
     const s = this.at || (this.at = [1e9, 0, 0]);
