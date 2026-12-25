@@ -9,6 +9,7 @@ import { SWIM, NOWATER } from '../src/genlib.js';
 import './lib/three-loader.mjs';
 const { Water, Waves } = await import('../src/water.js');
 const { makeWaterMaterial, makeWorldMaterial } = await import('../src/materials.js');
+const materials = () => { const worldMat = makeWorldMaterial(); return { worldMat, waterMat: makeWaterMaterial(worldMat.uniforms) }; };
 const { Scene, PerspectiveCamera } = await import('three');
 
 const tile = (f, w = NOWATER, c = 4) => ({ F: [f], C: [c], wat: [w], fm: [1] });
@@ -310,7 +311,7 @@ for (const wet of [false,true]) {
 {
   const wake = fps => {
     const p = player(() => water,0,-.05-SWIM);
-    const fx = new Water(new Scene(), { ...p.chunks, worldMat: makeWorldMaterial(), waterMat: makeWaterMaterial() });
+    const fx = new Water(new Scene(), { ...p.chunks, ...materials() });
     p.swimming = true; p.waterLevel = -.05; p.vz = -4; p.speed = 4;
     for (let i = 1; i <= fps/2; i++) {
       p.z = -4*i/fps;
@@ -327,7 +328,7 @@ for (const wet of [false,true]) {
 // droplets and the wave patch, even when the new pool is at the same height.
 {
   const p = player(() => water,0,3,true);
-  const chunks = { ...p.chunks, worldMat: makeWorldMaterial(), waterMat: makeWaterMaterial() };
+  const chunks = { ...p.chunks, ...materials() };
   const fx = new Water(new Scene(), chunks);
   for (let i = 0; i < 50; i++) {
     p.update(.02, { Space: true });
@@ -350,7 +351,7 @@ for (const wet of [false,true]) {
 // leading hand. A final kick still sends a wave back after set-down.
 {
   const p = player((x,z) => z < 0 ? floor : water, 6, -.05-SWIM);
-  const chunks = { ...p.chunks, worldMat: makeWorldMaterial(), waterMat: makeWaterMaterial() };
+  const chunks = { ...p.chunks, ...materials() };
   const fx = new Water(new Scene(), chunks), w = fx.waves;
   const n = Math.sqrt(w.height.length);
   const sample = (a,x,z) => a[Math.floor((z-w.gz*.5)*n/12)*n + Math.floor((x-w.gx*.5)*n/12)];

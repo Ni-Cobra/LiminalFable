@@ -3,7 +3,8 @@
 // under it. The generator says where (`falls`, sections.js), the mesher which stretches of that there are and how
 // they are lit (chunkgen.js), and this draws them. They stop nobody: you go through them.
 import * as THREE from 'three';
-import { COMMON, DARK, FARFOG, LAMPLIGHT, NFEET, CIRCUIT } from './materials.js';
+import { COMMON, DARK, LAMPLIGHT, NFEET } from './materials.js';
+import { HAZE } from './haze.js';
 
 // one sheet, as the mesher sends it: x, z (m, the end of its sill), ax (1: it runs along x), width, the way out
 // (nx, nz), the heights it begins and ends at, spout (1: out of a slot), light (r, g, b)
@@ -43,10 +44,9 @@ export function fallGeometry(f) {
 }
 
 export function fallMaterial(water) {   // (the uniforms of the water: fog, lamp, the time)
-  const { uFogCol, uFogDen, uTime, uWaterTint, uDark, uDarkR, uFeet, uFarCol, uFar, uLamp, uLampDir } = water;
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
-    uniforms: { uFogCol, uFogDen, uTime, uWaterTint, uDark, uDarkR, uFeet, uFarCol, uFar, uLamp, uLampDir, ...CIRCUIT },
+    uniforms: water,
     vertexShader: /* glsl */ `
       attribute vec4 aFlow; attribute vec3 aLight;
       varying vec4 vF; varying vec3 vLight, vW, vV;
@@ -56,17 +56,18 @@ export function fallMaterial(water) {   // (the uniforms of the water: fog, lamp
       }`,
     fragmentShader: /* glsl */ `
       precision highp float;
-      uniform vec3 uFogCol, uWaterTint; uniform float uFogDen, uTime;
+      uniform vec3 uWaterTint; uniform float uTime; uniform vec4 uPanic;
       uniform vec4 uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
       varying vec4 vF; varying vec3 vLight, vW, vV;
       ${COMMON}
       ${DARK}
-      ${FARFOG}
+      ${HAZE}
       ${LAMPLIGHT}
       void main(){
         float dist = length(vV);
-        vec3 lit = vLight * power(vW) + .5 * lamp(vW, vV / max(dist, .001));
-        if (uDark.w > 0.) lit *= dark(vW, true);
+        float left = power(vW), gloom = 1.;
+        if (uDark.w > 0.) gloom = dark(vW, true);
+        vec3 lit = (vLight * left + .5 * lamp(vW, vV / max(dist, .001))) * gloom;
         vec3 col; float alpha;
         float seed = dot(floor(vW.xz * .25), vec2(3.7, 9.1));
         if (vF.w > 0.) {
@@ -99,10 +100,7 @@ export function fallMaterial(water) {   // (the uniforms of the water: fog, lamp
           alpha = .92 * smoothstep(.22, .7, white);
           col = lit * vec3(.74, .94, 1.) * (.5 + .6 * boil);
         }
-        float lum = dot(lit, vec3(.3, .5, .2)), f = 1. - exp(-pow(dist * uFogDen, 2.));
-        col = mix(col, uFogCol * (.04 + min(lum, 1.3) * .75), f);
-        col = mix(col, uFarCol, farFog(dist));
-        gl_FragColor = vec4(col, alpha * smoothstep(.05, .3, dist));
+        gl_FragColor = vec4(inHaze(col, vW, dist, left * gloom), alpha * smoothstep(.05, .3, dist));
       }`,
   });
 }

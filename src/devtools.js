@@ -113,9 +113,10 @@ export class DevTools {
   }
 
   // world uniforms: no fog at all while flying
-  fog(worldMat, waterMat, FAR) {
+  fog(u, FAR) {
     const far = this.noclip ? [1e5, 2e5] : FAR;
-    for (const m of [worldMat, waterMat]) { if (this.noclip) m.uniforms.uFogDen.value = 0; m.uniforms.uFar.value.set(far[0], far[1]); }
+    if (this.noclip) u.uFogDen.value = 0;
+    u.uFar.value.set(far[0], far[1]);
   }
 
   render(exitList) {

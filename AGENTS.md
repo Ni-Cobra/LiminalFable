@@ -151,7 +151,7 @@ Two warnings that matter more than anything in the docs:
   are in, `toys.js` the loose ones and the balloons; `skittles.js` the pins and balls of the bowling alleys.
 - **The creature**: `monster.js` (all its numbers in `TUNE`), `voice.js`.
 - **What happens by itself**, now and then: `happenings.js`; `places.js` what in the world could make a sound.
-- **The picture**: `materials.js` shaders and per-level look, `textures.js` the painted layers,
+- **The picture**: `materials.js` shaders and per-level look, `haze.js` the one haze everything drawn is seen through, `textures.js` the painted layers,
   `water.js` waves and spray, `falls.js` water going over an edge, `lens-water.js` drops and condensation, `reflection.js`,
   `post.js` and `tape.js` the camcorder and the tape, `osd.js` the words on it.
 - **Sound**: `ambience.js` what each level sounds like, music; `audio.js` microphone and body; `footsteps.js` one buffer per step;

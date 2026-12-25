@@ -8,6 +8,7 @@ import { Water } from './water.js';
 import { FALL_FLOATS, landing } from './falls.js';
 import { Reflection } from './reflection.js';
 import { Chunks } from './chunks.js';
+import { AirLight } from './haze.js';
 import { Player } from './player.js';
 import { GameAudio } from './audio.js';
 import { Monster, TUNE } from './monster.js';
@@ -47,8 +48,9 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(LENS.fov, LENS.aspect, 0.06, 260);
 camera.rotation.order = 'YXZ';
 const post = new Post(renderer);
-const worldMat = makeWorldMaterial(), waterMat = makeWaterMaterial();
+const worldMat = makeWorldMaterial(), waterMat = makeWaterMaterial(worldMat.uniforms);
 const chunks = new Chunks(scene, worldMat, waterMat);
+chunks.haze = new AirLight(worldMat.uniforms);
 const ahead = new Ahead(renderer, chunks);   // the level that comes next
 post.reflection = new Reflection(chunks);
 const water = new Water(scene, chunks);
@@ -229,7 +231,7 @@ async function loadLevel(level, view = null, tape = null, way = null) {
   const got = ahead.take(), { start } = got;
   water.reset();
   state.level = level;
-  applyLook(level, worldMat, waterMat, got.paints);
+  applyLook(level, worldMat, got.paints);
   if (paints !== got.paints) { paints?.dispose(); paints = got.paints; }   // there is no going back
   const k = LOOK[level], u = post.final.uniforms;
   u.uExposure.value = k.exposure; u.uNoise.value = k.noise; u.uTint.value.set(...k.tint); u.uBloom.value = k.bloom;
@@ -252,6 +254,7 @@ async function loadLevel(level, view = null, tape = null, way = null) {
   post.cut();
   state.loading = false;
   chunks.update(player.x, player.z, FAR[1], player.y);
+  sight(1e9);
 }
 // (?x=, ?z=, ?y=, ?yaw=: the first tape begins there)
 function place(start) {
@@ -297,23 +300,23 @@ function nearestExit() {
 // where the nearest ones are, and how far down into the white the eye is (the water turns white
 // around you as you sink into it)
 function updateWhite(dt, e) {
-  const wu = worldMat.uniforms, au = waterMat.uniforms, near = [];
+  const wu = worldMat.uniforms, near = [];
   if (LEVELS[state.level].exit.light && !state.loading) {
     for (const x of exitCache.values()) if (x && x.L === floorAt(player.y) && Math.hypot(x.x - player.x, x.z - player.z) < 160) near.push(x);
     near.sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z));
   }
   for (let k = 0; k < NGLOW; k++) {
     const x = near[k];
-    for (const u of [wu, au]) if (x) u.uGlow.value[k].set(x.x, x.z, x.floor, x.half); else u.uGlow.value[k].set(0, 0, 0, 0);
+    if (x) wu.uGlow.value[k].set(x.x, x.z, x.floor, x.half); else wu.uGlow.value[k].set(0, 0, 0, 0);
   }
-  if (near.length) wu.uGlowD.value = au.uGlowD.value = near[0].y - near[0].floor;
+  if (near.length) wu.uGlowD.value = near[0].y - near[0].floor;
   let want = 0;
   if (near.length && e && player.under && Math.abs(player.x - e.x) < e.half && Math.abs(player.z - e.z) < e.half) {
     const q = Math.max(0, Math.min(1, (e.y - player.eyeY()) / (e.y - e.floor)));
     want = Math.min(1, q * 1.7);
   }
   white.milk += (want - white.milk) * Math.min(1, dt * 5);
-  wu.uMilk.value = au.uMilk.value = post.final.uniforms.uMilk.value = white.milk;
+  wu.uMilk.value = post.final.uniforms.uMilk.value = white.milk;
 }
 
 // The camcorder's own light: on by itself in the dark. Deep water is dark however bright the pool
@@ -330,8 +333,6 @@ function updateLamp(dt, playing) {
   const up = beam.up.set(0, .07, 0).applyQuaternion(camera.quaternion);
   u.uLamp.value.set(p.x + up.x, p.y + up.y, p.z + up.z, LAMP.power*lamp.glow);
   camera.getWorldDirection(u.uLampDir.value);
-  waterMat.uniforms.uLamp.value.copy(u.uLamp.value);
-  waterMat.uniforms.uLampDir.value.copy(u.uLampDir.value);
 }
 
 // every known exit within two regions, nearest first (for the debug tools)
@@ -641,32 +642,43 @@ function holdCamera(dt, playing) {
   }
 }
 // The haze there is where they are: on a level with an underground (`below` in LOOK) another one down there
-const mixed = { fogCol: [0, 0, 0], clear: [0, 0, 0], fogDen: 0 }, deepClear = new THREE.Color();
+const mixed = { fogCol: [0, 0, 0], clear: [0, 0, 0], fogDen: 0 }, deepClear = new THREE.Color(), ends = new THREE.Vector3();
 const sunk = (b) => { const t = Math.max(0, Math.min(1, (player.y - b.y0) / (b.y1 - b.y0))); return t * t * (3 - 2 * t); };
-function air(look) {
+function air(look, dt) {
   const b = look.below;
+  if (look.vast && !state.loading) {
+    const l = chunks.haze.far(dt, chunks, player.x, player.eyeY(), player.z);
+    if (l === null) ends.set(...look.clear); else ends.set(...look.fogCol).multiplyScalar((.012 + .46 * l ** 1.6) * (1 - .27 * monster.panic));
+    const to = worldMat.uniforms.uFarCol.value; to.lerp(ends, Math.min(1, 2 * dt)); renderer.setClearColor(deepClear.setRGB(to.x, to.y, to.z), 1);
+  }
   if (!b || state.loading) return look;
   const k = sunk(b);
   for (let i = 0; i < 3; i++) { mixed.fogCol[i] = look.fogCol[i] + (b.fogCol[i] - look.fogCol[i]) * k; mixed.clear[i] = look.clear[i] + (b.clear[i] - look.clear[i]) * k; }
   mixed.fogDen = look.fogDen + (b.fogDen - look.fogDen) * k;
-  worldMat.uniforms.uFarCol.value.set(...mixed.clear); waterMat.uniforms.uFarCol.value.set(...mixed.clear); renderer.setClearColor(deepClear.setRGB(...mixed.clear), 1);
+  worldMat.uniforms.uFarCol.value.set(...mixed.clear); renderer.setClearColor(deepClear.setRGB(...mixed.clear), 1);
   return mixed;
 }
+// They see as far as the level allows, or as everything is there. That second can move by tens of metres at once, back and forth
+// (another floor of the sports centre is wanted from further off once they are near it); how far they see never does
+function sight(dt) {
+  const range = worldMat.uniforms.uFar.value, there = Math.min(chunks.sight, Math.max(2, chunks.horizon - 1)), off = there - range.y;
+  const far = range.y + (off < 0 ? off * Math.min(1, 1.2 * dt) : Math.min(range.y < 60 ? 24 * dt : (3 + .25 * off) * dt, off));
+  range.set(FAR[0] * far / FAR[1], far);
+}
+const tint = new THREE.Vector3();
 // what they look through: haze or water, how far there is a world, and what is on the lens
 function updateAir(dt) {
-  const under = player.under && !state.loading, look = air(LOOK[state.level]);
-  const fd = under ? 0.16 : look.fogDen;
-  worldMat.uniforms.uFogDen.value += (fd - worldMat.uniforms.uFogDen.value) * Math.min(1, dt * 10);
-  waterMat.uniforms.uFogDen.value = worldMat.uniforms.uFogDen.value;
+  const under = player.under && !state.loading, look = air(LOOK[state.level], dt);
+  const u = worldMat.uniforms, k = Math.min(1, dt * 10);
+  u.uFogDen.value += ((under ? 0.16 : look.fogDen) - u.uFogDen.value) * k;
   // under water the murk is lit from above: the deeper you are, the darker it is
   const murk = under ? Math.exp(-Math.max(0, player.waterLevel - player.eyeY() - 2) * 0.13) : 1;
-  const fc = under ? [0.12 * murk, 0.5 * murk, 0.55 * murk] : look.fogCol;
-  worldMat.uniforms.uFogCol.value.set(...fc); waterMat.uniforms.uFogCol.value.set(...fc);
-  const range = worldMat.uniforms.uFar.value;
-  const far = Math.min(FAR[1], Math.max(2, chunks.horizon - 1), Math.max(32, range.y + 44 * dt));
-  range.set(FAR[0] * far / FAR[1], far);
-  waterMat.uniforms.uFar.value.copy(range);
-  if (dev && dev.noclip) dev.fog(worldMat, waterMat, FAR);
+  // (colour and thickness go over together: neither is ever seen with the other's)
+  if (under) tint.set(0.12 * murk, 0.5 * murk, 0.55 * murk); else tint.set(...look.fogCol);
+  u.uFogCol.value.lerp(tint, k);
+  sight(dt);
+  if (dev && dev.noclip) dev.fog(u, FAR);
+  chunks.haze.flush(renderer);
   const pu = post.final.uniforms;
   pu.uWet.value = under ? 0 : player.lensWet;
   pu.uWash.value = water.wash;
@@ -698,8 +710,7 @@ function updateFear(dt, playing) {
   // the darkness the thing carries (it outlasts the body for a moment)
   const dk = worldMat.uniforms.uDark.value, a = monster.aura;
   dk.set(monster.auraPos.x, monster.auraPos.y, monster.auraPos.z, a);
-  waterMat.uniforms.uDark.value.copy(dk);
-  worldMat.uniforms.uDarkR.value = waterMat.uniforms.uDarkR.value = TUNE.aura;
+  worldMat.uniforms.uDarkR.value = TUNE.aura;
   const ft = worldMat.uniforms.uFeet.value;
   for (let k = 0; k < ft.length; k++) ft[k].copy(monster.legs[k].foot);
 }
@@ -714,7 +725,7 @@ function updateSound(dt, ex, playing) {
       rooms: sense.rooms && Object.fromEntries(Object.entries(sense.rooms).map(([k, q]) => [k, placed(q)])),
       what: happenings.sound && placed(happenings.sound, clear(happenings.sound.x, happenings.sound.y, happenings.sound.z)),
       chase: monster.chasing, below: LOOK[state.level].below ? sunk(LOOK[state.level].below) : 0,
-      board: e.cells ? { in: Math.max(0, Math.min(1, player.y > -2 && Math.abs(player.x - e.aisle) < 5 ? (player.z - e.z) / 18 : 0)), on: boarding.on, power: boarding.power, roll: boarding.roll } : null,
+      board: e?.cells ? { in: Math.max(0, Math.min(1, player.y > -2 && Math.abs(player.x - e.aisle) < 5 ? (player.z - e.z) / 18 : 0)), on: boarding.on, power: boarding.power, roll: boarding.roll } : null,
       hush: monster.staring ? 1 : happenings.hush, pa: happenings.pa, held: !!happenings.on,
       under: player.under, swim: player.swimming, buried: ballpit.dark, slide: player.slide.on ? player.slide.v : 0, tube: player.slide.tube, brake: player.slide.braking, wade: player.pit.depth > .1 ? player.pit.depth * player.speed : 0, fall: player.grounded || player.slide.on ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
     });
@@ -748,7 +759,7 @@ function frame(now) {
   audio.watch();
   if (state.mode === 'dead') {
     drawSnow(now); prepare();
-    if (!state.loading) chunks.update(player.x, player.z, FAR[1], player.y);
+    if (!state.loading) chunks.update(player.x, player.z, worldMat.uniforms.uFar.value.y, player.y);
     return;
   }
   if (!DEBUG) adapt(raw);
@@ -756,7 +767,7 @@ function frame(now) {
 
   const playing = !state.loading && state.mode === 'play';
   if (playing) play(dt);
-  if (!state.loading) chunks.update(player.x, player.z, dev?.noclip ? Infinity : FAR[1], player.y);
+  if (!state.loading) chunks.update(player.x, player.z, dev?.noclip ? Infinity : worldMat.uniforms.uFar.value.y, player.y);
 
   const ex = wayOut();
   prepare();
@@ -794,7 +805,7 @@ function frame(now) {
   if (sense.timer <= 0 && !state.loading) { sense.timer = 0.2; updateSense(); }
   updateFlicker(dt);
   const tsec = state.time;
-  worldMat.uniforms.uTime.value = tsec; waterMat.uniforms.uTime.value = tsec;
+  worldMat.uniforms.uTime.value = tsec;
   worldMat.uniforms.uFlick.value = flick.v;
   updateAir(dt);
   updateFear(dt, playing);

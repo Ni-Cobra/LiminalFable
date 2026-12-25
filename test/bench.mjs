@@ -32,8 +32,9 @@ const RUN = 72, SPEED = 5;   // (m, m/s)
 const levels = (process.argv[2] || '0,1,2,3').split(',').map(Number), seeds = (process.argv[3] || '1234').split(',').map(Number);
 const bytes = (m) => Object.values(m).reduce((n, a) => n + (ArrayBuffer.isView(a) ? a.byteLength : 0), 0);
 
+const world = makeWorldMaterial();
 for (const level of levels) for (const seed of seeds) {
-  const chunks = new Chunks(new THREE.Scene(), makeWorldMaterial(), makeWaterMaterial());
+  const chunks = new Chunks(new THREE.Scene(), world, makeWaterMaterial(world.uniforms));
   const took = [], onMsg = chunks.onMsg;
   let size = 0;
   chunks.onMsg = function (m) { const t = performance.now(); onMsg.call(this, m); took.push(performance.now() - t); size += bytes(m); };

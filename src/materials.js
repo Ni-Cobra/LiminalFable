@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { SURFACES, scales, NL } from './textures.js';
 import { AIRPORT } from './airport-sky.js';
+import { HAZE } from './haze.js';
 
 // sky: colour the SKY layer glows with by itself (black = it is an ordinary lit surface);
 // horizon: what that sky fades to with distance
+// vast: there are halls too big to see across: far away it goes the colour of the haze there, as bright as that is, and not `clear` (main.js `air`)
 export const LOOK = [
   { // carpet level
     fogCol: [0.5, 0.44, 0.26], fogDen: 0.0156, clear: [0.05, 0.043, 0.026],
@@ -26,7 +28,7 @@ export const LOOK = [
   { // the sports centre
     fogCol: [0.6, 0.64, 0.68], fogDen: 0.0105, clear: [0.055, 0.06, 0.068],
     flickCol: [0.95, 1.0, 1.05], baseboard: 0, baseCol: [0, 0, 0],
-    waterTint: [0.2, 0.6, 0.66], exposure: 1.03, noise: 0.029, tint: [0.99, 1.0, 1.01], bloom: 0.5,
+    waterTint: [0.2, 0.6, 0.66], exposure: 1.03, noise: 0.029, tint: [0.99, 1.0, 1.01], bloom: 0.5, vast: 1,
     sky: [0, 0, 0], horizon: [0, 0, 0],
   },
   { // the estate
@@ -55,11 +57,7 @@ export const LOOK = [
 // world reaches at least 120 m along an axis; past FAR[1] nothing is drawn but that colour, and its
 // edge (blocks still arriving, the void beyond) is never seen.
 export const FAR = [66, 110];
-export const FARFOG = /* glsl */ `
-uniform vec3 uFarCol; uniform vec2 uFar;
-float farFog(float dist){ return smoothstep(uFar.x, uFar.y, dist); }
-`;
-const farUniforms = () => ({ uFarCol: { value: new THREE.Vector3() }, uFar: { value: new THREE.Vector2(...FAR) } });
+const farUniforms = () => ({ uAir: { value: null }, uAirPer: { value: new THREE.Vector3() }, uFarCol: { value: new THREE.Vector3() }, uFar: { value: new THREE.Vector2(...FAR) } });
 
 // The darkness the thing carries: a soft-edged ball around its body, and a smaller one where
 // each foot holds on. 1 = untouched, down to almost nothing.
@@ -90,7 +88,7 @@ export const CIRCUIT = { uOutBox: { value: new THREE.Vector4() }, uOutRun: { val
 // that pool): the water itself goes white around you.
 export const NGLOW = 2;
 const GLOW = /* glsl */ `
-uniform vec4 uGlow[${NGLOW}]; uniform float uGlowD; uniform vec3 uGlowCol; uniform float uMilk;
+uniform vec4 uGlow[${NGLOW}]; uniform float uGlowD; uniform vec3 uGlowCol;
 float glowIn(vec3 p, float pad){
   for (int i = 0; i < ${NGLOW}; i++) {
     vec4 q = uGlow[i];
@@ -215,13 +213,13 @@ export function makeWorldMaterial() {
     fragmentShader: /* glsl */ `
       precision highp float; precision highp sampler2DArray;
       uniform sampler2DArray uTex, uSurface; uniform int uLevel, uPolished; varying vec3 vIncident; uniform vec2 uScale[${NL}]; uniform vec3 uSky; uniform vec3 uHorizon;
-      uniform vec3 uFogCol; uniform float uFogDen; uniform float uFlick; uniform vec3 uFlickCol;
+      uniform float uFlick; uniform vec3 uFlickCol;
       uniform float uBase; uniform vec3 uBaseCol; uniform vec3 uWaterTint; uniform float uTime; uniform vec4 uPanic;
       uniform vec4 uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
       varying vec4 vLight; varying vec4 vInfo; varying vec3 vW; varying vec3 vV;
       ${COMMON}
       ${DARK}
-      ${FARFOG}
+      ${HAZE}
       ${GLOW}
       ${LAMPLIGHT}
       ${MIRROR}
@@ -329,12 +327,14 @@ export function makeWorldMaterial() {
         }
         float wallish = face ? 0. : step(0.5, axis);
         if (wallish > 0.5 && uBase > 0.5 && li != 8 && vInfo.y < 0.1) alb = uBaseCol * (0.8 + 0.4 * g);
-        vec3 light = (vLight.rgb + uFlickCol * vLight.a * uFlick) * power(vW);
+        vec3 light = (vLight.rgb + uFlickCol * vLight.a * uFlick);
+        float left = power(vW);
+        if (uDark.w > 0.0) left *= dark(vW, true);
+        light *= left;
         if (uPanic.x > 0.0) {   // something is after you: whole stretches of the lighting drop out and come back
           float cut = smoothstep(uPanic.w - 0.06, uPanic.w + 0.06, vn(vW.xz * 0.05 + uPanic.yz));
           light *= mix(1.0, mix(0.22, 1.0, cut), uPanic.x);
         }
-        if (uDark.w > 0.0) light *= dark(vW, true);
         // deep under water the light from above gives out, a little more every metre past the
         // first few (a lamp down there still glows, dimmed by the water it shines through)
         if (wdep > 2.5) light *= exp(-(wdep - 2.5) * (li == 15 ? 0.035 : 0.2));
@@ -346,13 +346,14 @@ export function makeWorldMaterial() {
         float lum = dot(light, vec3(0.3, 0.5, 0.2));
         vec3 beam = lamp(vW, normal);
         if (uDark.w > 0.0) beam *= dark(vW, true);
-        vec3 fogc = uFogCol * (0.036 + min(lum, 1.3) * .65);
+        vec4 fog = haze(vW, dist, left);
+        vec3 room = uFogCol * (0.036 + min(lum, 1.3) * .65);   // (what a polished thing has round it to mirror)
         vec3 col = alb * light * ao;
         if (sky) {
           float wash = vn(uv * .072 + vn(uv * .25) * .24);
           col = alb * uSky * (.57 + .66 * wash);
-          fogc = uHorizon;
-          if (uLevel == 6) col = roof(cameraPosition, normalize(-vV), uHorizon, uPanic);
+          if (uLevel != 6) fog.rgb = uHorizon;
+          else col = roof(cameraPosition, normalize(-vV), uHorizon, uPanic);
         } else if (uLevel == 6 && li == 18 && axis > .5) {
           col = pane(vW, V, N, light, uHorizon, uPanic, uTime);
         } else if (li != 15) {
@@ -371,7 +372,7 @@ export function makeWorldMaterial() {
           col += beam * (alb * mix(1., ao, .5) + .3 * glare);
           float sheen = pow(1. - roughness, 2.);
           col += light * (.012 + .22 * sheen) * spec * strength * ao;
-          col += fogc * (.035 + .26 * sheen) * fresnel * ao;
+          col += room * (.035 + .26 * sheen) * fresnel * ao;
           int slot = mirrorAt(vW.y - (uLevel == 1 ? .05 : 0.));
           if (slot >= 0 && N.y > .5 && vInfo.w < vW.y && (uPolished & (1 << li)) != 0) {
             bool street = uLevel == 4 && (li == 0 || li == 1 || li == 14 || li == 16);
@@ -394,28 +395,20 @@ export function makeWorldMaterial() {
           col *= mix(vec3(1.0), uWaterTint, 1.0 - exp(-dep * 1.6));
           col += col * caustic(cp, uTime) * exp(-dep * 0.5) * 0.9;
         }
-        fogc = mix(fogc, uGlowCol * 0.25, uMilk);
-        float f = 1.0 - exp(-pow(dist * uFogDen, 2.0));
-        col = mix(col, fogc, f);
+        col = mix(col, fog.rgb, fog.a);
         // the bottom of the way out is nothing but light, and it shines through the water
         float gw = glow(vW);
-        if (gw > 0.0) col = mix(col, uGlowCol, gw * (1.0 - 0.5 * f));
+        if (gw > 0.0) col = mix(col, uGlowCol, gw * (1.0 - 0.5 * fog.a));
         col = mix(col, uFarCol, farFog(dist));
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
 }
 
-export function makeWaterMaterial() {
+// (uniforms: the world's own, all of them: it is in the same air)
+export function makeWaterMaterial(uniforms) {
   return new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    uniforms: {
-      uFogCol: { value: new THREE.Vector3() }, uFogDen: { value: 0.03 }, uTime: { value: 0 },
-      uWaterTint: { value: new THREE.Vector3() },
-      uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
-      uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
-      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(), ...waveUniforms(), ...lampUniforms(), ...CIRCUIT,
-    },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms,
     vertexShader: /* glsl */ `
       attribute vec3 aLight;
       varying vec3 vLight; varying vec3 vW; varying vec3 vV;
@@ -432,12 +425,12 @@ export function makeWaterMaterial() {
       }`,
     fragmentShader: /* glsl */ `
       precision highp float;
-      uniform vec3 uFogCol; uniform float uFogDen; uniform float uTime; uniform vec3 uWaterTint;
+      uniform float uTime; uniform vec3 uWaterTint; uniform vec4 uPanic;
       uniform vec4 uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
       varying vec3 vLight; varying vec3 vW; varying vec3 vV;
       ${COMMON}
       ${DARK}
-      ${FARFOG}
+      ${HAZE}
       ${GLOW}
       ${LAMPLIGHT}
       ${MIRROR}
@@ -456,11 +449,9 @@ export function makeWaterMaterial() {
         vec3 n = normalize(vec3(-slope.x,1.,-slope.y));
         float ndv = min(1., abs(dot(n, V)));
         float fres = 0.04 + 0.96 * pow(1.0 - ndv, 4.0);
-        vec3 lit = vLight * power(vW);
-        lit += .6 * lamp(vW, n);
-        if (uDark.w > 0.0) lit *= dark(vW, false);
-        float lum = dot(lit, vec3(0.3, 0.5, 0.2));
-        vec3 fogc = uFogCol * (0.04 + min(lum, 1.3) * 0.75);
+        float left = power(vW), gloom = 1.;
+        if (uDark.w > 0.0) gloom = dark(vW, true);
+        vec3 lit = (vLight * left + .6 * lamp(vW, n)) * gloom;
         // what the surface mirrors: the bright ceiling, broken up by the ripples
         vec3 R = reflect(-V, n);
         float sparkle = pow(max(0.0, R.y), 24.0) * (0.5 + vn(vW.xz * 9.0 + uTime) );
@@ -509,16 +500,12 @@ export function makeWaterMaterial() {
           col = mix(col, uGlowCol * (V.y < 0.0 ? 0.5 : 0.16) * sh, V.y < 0.0 ? 0.6 : 0.3);
           alpha = V.y < 0.0 ? alpha : min(alpha, 0.45);
         }
-        fogc = mix(fogc, uGlowCol * 0.25, uMilk);
-        float f = 1.0 - exp(-pow(dist * uFogDen, 2.0));
-        col = mix(col, fogc, f);
-        col = mix(col, uFarCol, farFog(dist));
-        gl_FragColor = vec4(col, alpha);
+        gl_FragColor = vec4(inHaze(col, vW, dist, left * gloom), alpha);
       }`,
   });
 }
 
-export function applyLook(level, world, water, tex) {
+export function applyLook(level, world, tex) {
   const k = LOOK[level];
   const u = world.uniforms;
   u.uTex.value = tex.color; u.uSurface.value = tex.surface; u.uLevel.value = level;
@@ -530,9 +517,6 @@ export function applyLook(level, world, water, tex) {
   u.uWaterTint.value.set(...k.waterTint);
   u.uSky.value.set(...k.sky); u.uHorizon.value.set(...k.horizon);
   u.uFarCol.value.set(...k.clear);   // far away it all goes the colour of the background
-  const w = water.uniforms;
-  w.uFogCol.value.set(...k.fogCol); w.uFogDen.value = k.fogDen; w.uWaterTint.value.set(...k.waterTint);
-  w.uFarCol.value.set(...k.clear);
 }
 
 // Instanced assemblies share the bake, blackouts, creature and fog with the architecture.
@@ -573,22 +557,24 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
         ${split ? `if (distance(cameraPosition, aOrigin) ${split > 0 ? '<' : '>='} ${CLOSE.toFixed(1)}) gl_Position = vec4(2., 2., 2., 1.);` : ''}
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 uFogCol, uFlickCol; uniform float uFogDen, uFlick, uTime, uBoards;
+      uniform vec3 uFlickCol; uniform float uFlick, uTime, uBoards;
       uniform vec4 uPanic, uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
       varying vec3 vW, vN, vP, vLocal;
       varying vec4 vFinish, vLight, vIncident, vSize;
       ${COMMON}
       ${DARK}
-      ${FARFOG}
+      ${HAZE}
       ${LAMPLIGHT}
       void main(){
         vec3 V = cameraPosition - vW;
         float dist = length(V);
         V /= max(.001, dist);
         vec3 N = normalize(vN) * (gl_FrontFacing ? 1. : -1.);
-        vec3 light = (vLight.rgb + uFlickCol * vLight.a * uFlick) * power(vW);
+        vec3 light = (vLight.rgb + uFlickCol * vLight.a * uFlick);
+        float left = power(vW);
+        if (uDark.w > 0.) left *= dark(vW, true);
+        light *= left;
         if (uPanic.x > 0.) light *= mix(1.,mix(.22,1.,smoothstep(uPanic.w-.06,uPanic.w+.06,vn(vW.xz*.05+uPanic.yz))),uPanic.x);
-        if(uDark.w > 0.) light *= dark(vW, true);
         float mat = floor(vFinish.w + .5);
         // (a long thing has more light at one end than at the other: see "graded" in details.js)
         light *= 1. + (vFinish.w - mat) / .45 * (vSize.y >= max(vSize.x, vSize.z) ? vLocal.y : vSize.z > vSize.x ? vLocal.z : vLocal.x);
@@ -713,9 +699,7 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
           col = light * vFinish.rgb * .8 + beam * vFinish.rgb;
           alpha = mix(cord, .12, smoothstep(.25,.7,max(wide.x,wide.y))) * .9;
         }` : ''}
-        vec3 haze = uFogCol * (.04 + .75 * min(1.3, dot(light,vec3(.3,.5,.2))));
-        col = mix(haze, col, exp(-pow(dist*uFogDen,2.)));
-        gl_FragColor = vec4(mix(col, uFarCol, farFog(dist)), alpha);
+        gl_FragColor = vec4(inHaze(col, vW, dist, left), alpha);
       }`,
   });
 }

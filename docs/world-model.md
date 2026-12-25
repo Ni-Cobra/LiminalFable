@@ -60,10 +60,10 @@ are boxes taken out of it (`rock.box(bi, bj, L)`), open only at their doorways (
   the whole of it between one floor and the next, or cut off a doorway. So each 2×2 group on each floor is gone through once (cubes 2L − 1 to 2L + 1), and
   the one in twelve or so where that fails gets a narrow bent way cut through it last of all. A gym one block wide would be nothing but landings: the plan never makes one.
 - A face is level enough to walk on (`WALK_NY`) or it can be climbed (`held`). There is no third kind.
-- `rockmesh.js` lights and meshes it by cubes of 24 m, which `chunks.js` streams in all three directions: cubes within 88 m, the rooms of other floors
-  within 60 m, dropped 14 m further out.
+- `rockmesh.js` lights and meshes it by cubes of 24 m, which `chunks.js` streams in all three directions: cubes within 94 m, the rooms of other floors
+  within 72 m (of one they are nearly on, as far as of their own), dropped 14 m further out.
 - Every cube asks for the light, the lamps and the values two or three cubes round it, so nearly all the time goes into what neighbours share. The
-  caches (`Cache` in rock.js) must hold all that everything within 88 m needs at once: smaller ones still give the right answer, many times slower.
+  caches (`Cache` in rock.js) must hold all that everything within 94 m needs at once: smaller ones still give the right answer, many times slower.
 - `air.js` gives the open air of the gym and the rooms as cells with many spaces (up to `STOREYS`, 12), to the nearest half metre, for the creature and its
   routes. For the faces themselves ask `rock.js`.
 
@@ -275,11 +275,21 @@ more with its floor 0.2 m down and the level 5 cm under the edge, right up to it
   the plinths of desks, chairs and planters as they are. `blockers` raises a desk's monitor cell and
   a planter's foliage, and lowers a chair to its seat. The darkening at the foot of a plinth is
   strongest on the side away from the lamps.
-- Distance: on top of each level's own fog, everything (world, water, the creature) fades into
+- **The haze is one function** (`HAZE` in haze.js), and everything that is drawn uses it: `inHaze(col, p, dist, left)`. How thick it is goes by the distance
+  alone (`fogDen`), how bright by the light in the *air* there and on the way there, never by the light on the surface: a lamp, the wall beside it, a prop and
+  the water go to the same colour at the same place. That light is `AirLight`: one number for every 4 m of air, out of the `lit` the blocks bring, in a
+  small 3D texture that repeats (two lookups a pixel; one block of 6 x 6 of them is uploaded when a block arrives or goes, nothing otherwise).
+  A dark room at the end of a bright hall stays dark that way. `left` is what a dead circuit or the creature leaves of the light at p. The water has the uniforms
+  of the world, all of them. A new material must end in `inHaze`, and never work out a haze of its own.
+- Distance: on top of that, everything (world, water, the creature) fades into
   the level's background colour `LOOK[n].clear` between `FAR` (66 and 110 m, materials.js), short
   of the 120 m the streamed blocks always reach, so the edge of the loaded world is never seen.
   Keep `clear` a dim version of the level's haze (about a tenth of it), not black, or a long
-  view ends in a hole. Blocks wholly past `FAR[1]` (plus 2 m for the lens) are not drawn
+  view ends in a hole. A level with halls too big to see across (`vast` in `LOOK`: the stadiums) goes to the haze itself there, as bright as the
+  air out there is (`AirLight.far` looks for it all round, a direction a frame), or a stadium has a dark band between its roof and its field.
+- **How far they see must not jump** (`sight` in main.js). It is the least of what the level allows (`Chunks.sight`: 110 m, in the sports centre 84) and of how far everything is
+  there (`horizon`), and it follows that slowly. In the sports centre things used to be asked for only as they came into sight, so on a slow machine the end
+  of the fade sprang 25 m back and forth all the way across a stadium. What is asked for must reach well past what is seen (94 m there): keep that margin. Blocks wholly past what they see (plus 2 m for the lens) are not drawn
   (`Chunks.update`, except in noclip). A reflected ray is never shorter than the direct one, so
   reflections lose nothing by this.
 

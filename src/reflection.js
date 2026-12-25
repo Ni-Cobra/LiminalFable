@@ -95,11 +95,9 @@ export class Reflection {
   }
 
   render(renderer, scene, camera, width, height) {
-    const world = this.chunks.worldMat.uniforms, water = this.chunks.waterMat.uniforms;
+    const world = this.chunks.worldMat.uniforms;
     const planes = world.uPlanes.value, maps = world.uMirrors.value;
-    water.uPlanes.value = planes;
-    water.uMirrors.value = maps;
-    water.uMirrorPx.value = world.uMirrorPx.value.set(1 / width, 1 / height);
+    world.uMirrorPx.value.set(1 / width, 1 / height);
     // Never sample a render target while drawing to it. Publish all the
     // mirrors together, including clearing slots no longer in view.
     maps.fill(null);

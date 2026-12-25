@@ -216,10 +216,8 @@ export class Water {
     this.texture = new THREE.DataTexture(this.waves.pixels,N,N);
     this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter;
     this.patch = new THREE.Vector4();
-    for (const mat of [chunks.waterMat,chunks.worldMat]) {
-      mat.uniforms.uWaves.value = this.texture;
-      mat.uniforms.uPatch.value = this.patch;
-    }
+    const u = chunks.worldMat.uniforms;   // (the water's own as well)
+    u.uWaves.value = this.texture; u.uPatch.value = this.patch;
     this.reset();
   }
   reset() {

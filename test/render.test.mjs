@@ -329,7 +329,7 @@ function mirrors(level) {
   const cells = new Cells(new World(level, 1234));
   cells.level = level;
   cells.worldMat = makeWorldMaterial();
-  cells.waterMat = makeWaterMaterial();
+  cells.waterMat = makeWaterMaterial(cells.worldMat.uniforms);
   const reflection = new Reflection(cells);
   const u = cells.worldMat.uniforms, water = cells.waterMat.uniforms;
   const renderer = {

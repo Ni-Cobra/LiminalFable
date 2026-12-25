@@ -3,7 +3,8 @@
 // again in GLSL. The ones round the body are drawn one by one instead (ballpit.js), each a square with a ball
 // traced in it, and the sheet leaves those out (`uNear`).
 import * as THREE from 'three';
-import { COMMON, DARK, FARFOG, LAMPLIGHT, NFEET } from './materials.js';
+import { COMMON, DARK, LAMPLIGHT, NFEET } from './materials.js';
+import { HAZE } from './haze.js';
 import { PX, PZ, PY, RB, TOP } from './heap.js';
 
 // what is in each mix (sRGB; a zone has one, `mix` in worldgen.js): all sorts; blue and white; nothing but red; sugar; white; whatever was left
@@ -24,16 +25,18 @@ export const uNear = { value: new THREE.Vector4(0, 0, 0, -1e4) };
 
 const f = (v) => v.toFixed(4);
 const SHADE = /* glsl */ `
-uniform vec3 uFogCol, uFlickCol; uniform float uFogDen, uFlick;
+uniform vec3 uFlickCol; uniform float uFlick;
 uniform vec4 uPanic, uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
 ${COMMON}
 ${DARK}
-${FARFOG}
+${HAZE}
 ${LAMPLIGHT}
-vec3 lit(vec4 l, vec3 p){
-  vec3 light = (l.rgb + uFlickCol * l.a * uFlick) * power(p);
+// (left: what is left of the light there, for the haze)
+vec3 lit(vec4 l, vec3 p, out float left){
+  left = power(p);
+  if (uDark.w > 0.) left *= dark(p, true);
+  vec3 light = (l.rgb + uFlickCol * l.a * uFlick) * left;
   if (uPanic.x > 0.) light *= mix(1., mix(.22, 1., smoothstep(uPanic.w-.06, uPanic.w+.06, vn(p.xz*.05+uPanic.yz))), uPanic.x);
-  if (uDark.w > 0.) light *= dark(p, true);
   return light;
 }
 // one ball: hollow plastic, blown in two halves, handled by a great many people. shut: how much is packed round it
@@ -49,11 +52,6 @@ vec3 plastic(vec3 n, vec3 v, vec3 p, vec3 c, vec3 light, vec3 axis, float shut){
   vec3 beam = lamp(p, n);
   if (uDark.w > 0.) beam *= dark(p, true);
   return col + beam * (c * mix(shut, 1., .6) * (.72 + .28 * seam) + .35 * pow(max(dot(n, v), 0.), 60.));
-}
-vec3 far(vec3 col, vec3 light, float dist){
-  vec3 haze = uFogCol * (.036 + .65 * min(1.3, dot(light, vec3(.3,.5,.2))));
-  col = mix(haze, col, exp(-pow(dist * uFogDen, 2.)));
-  return mix(col, uFarCol, farFog(dist));
 }
 vec3 axisOf(uint h){ return normalize(vec3(float(h & 63u) - 31.5, float((h >> 6) & 63u) - 31.5, float((h >> 12) & 63u) - 31.5)); }
 `;
@@ -103,7 +101,7 @@ export function ballMaterials(uniforms) {
       void main(){
         vec3 d = vW - cameraPosition;
         float dist = length(d); d /= dist;
-        vec3 light = lit(vLight, vW), v = -d, n, at, col;
+        float left; vec3 light = lit(vLight, vW, left), v = -d, n, at, col;
         uint who; bool mine = false;
         // Too far to tell one from another, the whole of it is one colour with patches in it.
         float px = dist * .0018, blur = smoothstep(.012, .05, px / max(.1, -d.y * .8 + .2));
@@ -129,7 +127,7 @@ export function ballMaterials(uniforms) {
           }
           col = mix(col, field, blur);
         }
-        gl_FragColor = vec4(far(col, light, dist), 1.);
+        gl_FragColor = vec4(inHaze(col, vW, dist, left), 1.);
       }`,
   }));
 }
@@ -183,10 +181,10 @@ export function oneBall(uniforms) {
         if (disc < 0.) discard;
         float t = -m - sqrt(disc);
         if (t < .02) discard;
-        vec3 p = cameraPosition + d * t, n = (p - vC) / ${f(RB)}, light = lit(vLight, p);
+        float left; vec3 p = cameraPosition + d * t, n = (p - vC) / ${f(RB)}, light = lit(vLight, p, left);
         vec4 c = projectionMatrix * viewMatrix * vec4(p, 1.);
         gl_FragDepth = .5 + .5 * c.z / c.w;
-        gl_FragColor = vec4(far(plastic(n, -d, p, vTint.rgb, light, vAxis, vTint.a), light, t), 1.);
+        gl_FragColor = vec4(inHaze(plastic(n, -d, p, vTint.rgb, light, vAxis, vTint.a), p, t, left), 1.);
       }`,
   });
 }

@@ -9,7 +9,7 @@
 // takes over all that it has.
 import * as THREE from 'three';
 import { instanceFactory } from './instances.js';
-import { CLOSE } from './materials.js';
+import { CLOSE, FAR } from './materials.js';
 import { ballMaterials } from './balls.js';
 import { fallGeometry, fallMaterial } from './falls.js';
 import { B, CELL, World } from './worldgen.js';
@@ -24,8 +24,11 @@ function release() { this.array = null; }
 const attr = (a, n) => new THREE.BufferAttribute(a, n).onUpload(release);
 
 const RADIUS = 5;   // blocks streamed in around yours: the world reaches at least 120 m along an axis
-const DEEP = 88;    // ... but on a level of rock this far (m), up and down as well
-const OTHERS = 60;  // ... and the rooms of the floors you are not on this far: they show through their doorways
+const DEEP = 94;    // ... but on a level of rock this far (m), up and down as well
+const OTHERS = 72;  // ... and the rooms of the floors you are not on this far: they show through their doorways
+const SOON = 12;    // ... but once you are this near to being on one of them (m), as far as of your own
+const SIGHT = 84;   // how far there is anything to be seen there (elsewhere FAR). What is asked for is asked for well before it comes into sight:
+                    // where the two are the same, as they once were, the far end of a stadium came and went with every few steps
 const KEEP = 14;    // what is this much further away than that is let go of
 const WORKERS = workers(2, 2);
 const AHEAD = 2;    // things asked of each worker at a time
@@ -39,6 +42,7 @@ export class Chunks {
     this.ballMat = kin ? kin.ballMat : ballMaterials(worldMat.uniforms);
     this.fallMat = kin ? kin.fallMat : fallMaterial(waterMat.uniforms);
     this.radius = RADIUS; this.deep = DEEP; this.others = OTHERS; this.crew = 0;   // (how far things are asked for, and of how many workers: 0, as many as the level is worth)
+    this.haze = null;       // the light of the air round the player (haze.js: only of the level they are on)
     this.near = null;       // where somebody wants to know what is drawn (instances.js)
     this.level = -1; this.seed = 0; this.run = 0;   // (run: which loading of a level this is. An answer to what an earlier one asked is no use)
     this.world = null; this.start = null;
@@ -145,6 +149,7 @@ export class Chunks {
     }
     for (const w of [this.worker, ...this.pool]) if (w) this.own(w);
     this.air = this.airOf();
+    this.haze?.begin(this.rock, [...this.map.values(), ...this.cubes.values()].filter((c) => c.F || c.in));
     this.at = null;
     this.staff();
   }
@@ -156,6 +161,7 @@ export class Chunks {
     this.map.clear(); this.cubes.clear(); this.rock = null; this.air = this; this.scan = true; this.want = []; this.gaps = []; this.inflight = 0; this.horizon = 0; this._lc = null; this._lbi = NaN;
   }
   drop(c) {
+    this.haze?.remove(c);
     if (c.details) for (const mesh of c.details) { this.scene.remove(mesh); mesh.geometry.dispose(); }
     if (c.eighths) for (const e of c.eighths) if (e) for (const m of e) { this.scene.remove(m); m.geometry.dispose(); }
     if (c.mesh) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); }
@@ -174,6 +180,7 @@ export class Chunks {
     if (rock) {
       this.rock.know(m.I, m.J, m.K, m.values);
       Object.assign(c, { in: true, spanCount: m.spanCount, spans: m.spans, glow: m.glow, lights: m.lights || [] });
+      this.haze?.add(c);
       this.air.forget(m.I, m.K); this._lc = null; this._lbi = NaN;
       if (m.empty || !m.pos.length) return;
     }
@@ -238,6 +245,7 @@ export class Chunks {
     c.lit = m.lit; c.hold = m.hold;   // baked brightness per cell, and the walls with holds on them
     c.decks = m.decks;   // the storeys above, where there are any: { F, C, fm, lit, hold } each (genlib.js)
     if (this.rock) this.air.forget(m.bi, m.bj);
+    this.haze?.add(c);
   }
   // request what is missing (nearest first), drop what is far
   update(x, z, viewLimit = Infinity, y = 0) {
@@ -336,20 +344,21 @@ export class Chunks {
     const s = this.at || (this.at = [1e9, 0, 0]);
     if (!this.scan && Math.max(Math.abs(s[0] - x), Math.abs(s[1] - y), Math.abs(s[2] - z)) < 1) return;
     this.scan = false; this.at = [x, y, z];
-    const limit = (c) => (c.L === this.floor ? this.deep : this.others);
+    const reach = (L) => (y > L * FLOOR + FLOOR_LOW - SOON && y < (L + 1) * FLOOR + FLOOR_LOW + SOON ? this.deep : this.others), limit = (c) => reach(c.L);
     for (const [k, c] of this.map) if (Chunks.off(x, y, z, c.bi, c.bj, c.y0, c.y1) > limit(c) + KEEP) { this.map.delete(k); this.drop(c); this.air.forget(c.bi, c.bj); }
     for (const [k, c] of this.cubes) if (Chunks.off(x, y, z, c.I, c.K, c.J * SIDE, c.J * SIDE + SIDE) > this.deep + KEEP) { this.cubes.delete(k); this.drop(c); this.air.forget(c.I, c.K); }
-    const gaps = [], n = Math.ceil(this.deep / SIDE), I = Math.floor(x / SIDE), J = Math.floor(y / SIDE), K = Math.floor(z / SIDE);
+    const gaps = [], n = Math.ceil(this.deep / SIDE), I = Math.floor(x / SIDE), J = Math.floor(y / SIDE), K = Math.floor(z / SIDE), room = this.rock.box(I, K, this.floor), inside = room && y > room[0] * S - 1 && y < room[1] * S;
     for (let k = K - n; k <= K + n; k++) for (let i = I - n; i <= I + n; i++) {
       for (let j = J - n; j <= J + n; j++) {
         const d = Chunks.off(x, y, z, i, k, j * SIDE, j * SIDE + SIDE);
         if (d > this.deep) continue;
         const key = i + ',' + j + ',' + k, c = this.cubes.get(key);
-        if (!c?.in) gaps.push([d, key, { type: 'rock', I: i, J: j, K: k }]);
+        // (in a room, what is well over or under it can wait: it is seen through a doorway or not at all)
+        if (!c?.in) gaps.push([inside && (j * SIDE > y + 20 || (j + 1) * SIDE < y - 8) ? d + 14 : d, key, { type: 'rock', I: i, J: j, K: k }]);
       }
       for (let L = Math.floor((y - this.deep - FLOOR_LOW) / FLOOR); L <= Math.floor((y + this.deep - FLOOR_LOW) / FLOOR); L++) {
         const b = this.rock.box(i, k, L), d = b ? Chunks.off(x, y, z, i, k, b[0] * S, b[1] * S) : 1e9;
-        if (d > (L === this.floor ? this.deep : this.others)) continue;
+        if (d > reach(L)) continue;
         const key = i + ',' + k + ',' + L, c = this.map.get(key);
         if (!c?.F) gaps.push([d, key, { type: 'chunk', bi: i, bj: k, L, y0: b[0] * S, y1: b[1] * S }]);
       }
@@ -367,6 +376,8 @@ export class Chunks {
     for (let g; (g = gaps[gaps.length - 1]); gaps.pop()) { const c = this.asked(g[1], g[2]); if (!c?.in && !c?.F) break; }
     this.horizon = gaps.length ? gaps[gaps.length - 1][0] : this.deep;
   }
+  // how far they may see (m)
+  get sight() { return this.rock ? SIGHT : FAR[1]; }
   // give every worker something to do, nearest first
   ask() {
     while (this.want.length) {
