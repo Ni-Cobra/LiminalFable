@@ -89,6 +89,10 @@ It has no reflection: neither floor nor water shows it (layer 1, `reflection.js`
   them it sees nothing of you and you nothing of it. Lie still there for 0.7 s (`hush`) and it has lost you: it feels its way (2.2 m/s) to where it
   last heard you, circles over the place for 7–12 s (`sniff`) and is gone. Move, or work your way up, and it knows again, and has you if it is there.
 - **Slides are solid** to it (`pipes.js`): it goes over, under or round the tubes and chutes, puts its feet down on them, and is hidden by them.
+- **Belts** (the airport): one that carries you towards it slows it by as much (`ride.vx`), so running the wrong way along a walkway costs you nothing; one that carries you away is yours alone.
+  It cannot see through the rubber strips a belt goes in by, nor follow through the hole, nor take hold of you in there: it makes for where you went in, and learns where you are when you stand up. It does not turn up while you lie on one, and if you come within
+  9 m of it unseen it has gone, as anywhere: so what is on the other side of the strips is never it.
+- **It does not come aboard**: none turns up within 30 m of the gate, and when the door of the aircraft shuts a chase is over.
 - **Frames**: routes there count going up and down as well as across (`tiers` in nav.js), or it would lose everybody by coming over the top.
 - **Slides**: it cannot take hold of somebody on one, and does not follow down it: it makes for the last place you stood, and learns where you are when you land.
 - **Caught** (within 1.5 m across, no more than 1.8 m above or below your chest, nothing between,

@@ -671,6 +671,36 @@ export class GameAudio {
     this.tone({ f: 132 + Math.random() * 14, f2: 92, a: .002, d: .1, peak: .11 * k, send: .7 });
     this.burst({ type: 'bandpass', f: 520, q: 1.3, a: .002, d: .045, peak: .08 * k, send: .6 });
   }
+  // ------------------------------------------------------------------ the way out of the airport (boarding.js)
+  // a long steel box, moving a little on its wheels
+  creak(v) {
+    const f = 210 + 260 * Math.random();
+    this.tone({ vital: true, type: 'sawtooth', f, f2: f * (1.1 + .5 * Math.random()), a: .08, d: .3 + .5 * Math.random(), peak: .012 * v, lp: 1300, pan: 1.4 * Math.random() - .7, send: 1, wow: 30 });
+    this.tone({ vital: true, f: 58, f2: 44, a: .02, d: .9, peak: .12 * v, send: .9 });
+  }
+  boarded(ev) {
+    if (ev.type === 'shut') this.burst({ vital: true, brown: true, type: 'bandpass', f: 260, f2: 420, q: .8, a: .3, d: .6, peak: .2, send: .4 });
+    else if (ev.type === 'latch') { this.tone({ vital: true, f: 88, f2: 42, a: .002, d: .5, peak: .4, send: .5 }); this.burst({ vital: true, type: 'bandpass', f: 900, q: 1.2, a: .001, d: .09, peak: .12, send: .4 }); this.tone({ vital: true, f: 61, f2: 50, a: .003, d: .3, peak: .2, delay: .32, send: .3 }); }
+    else if (ev.type === 'ding') { this.tone({ vital: true, f: 587.3, a: .004, d: 1.5, peak: .07, send: .25 }); this.tone({ vital: true, f: 1174.7, a: .003, d: .7, peak: .014, send: .25 }); }
+    else if (ev.type === 'relay') this.burst({ vital: true, type: 'bandpass', f: 2100, q: 2, a: .001, d: .02, peak: .06 });
+    else if (ev.type === 'joint') for (const at of [0, .11]) { this.tone({ vital: true, f: 70, f2: 38, a: .003, d: .16, peak: .22 * ev.v, delay: at }); this.burst({ vital: true, type: 'bandpass', f: 700, q: 1, a: .002, d: .05, peak: .03 * ev.v, delay: at }); }   // (and everything in the lockers)
+  }
+  // ------------------------------------------------------------------ belts (ride.js, cargo.js)
+  // the ground starting to go, or stopping: shoes that slide a little, and a thump on what is under the rubber
+  onBelt(v, on, walk) {
+    this.burst({ type: 'bandpass', f: walk ? 1500 : 620, q: .9, a: .004, d: .12, peak: .05 * Math.min(1.4, v), send: .3 });
+    this.tone({ f: walk ? 164 : 92, f2: 60, a: .003, d: .16, peak: (on ? .12 : .06) * Math.min(1.4, v), send: .4 });
+  }
+  lieDown() {
+    this.burst({ brown: true, f: 280, f2: 110, a: .05, d: .35, peak: .26, send: .3 });
+    this.tone({ f: 84, f2: 52, a: .004, d: .22, peak: .16, delay: .3, send: .4 });
+    this.burst({ type: 'bandpass', f: 900, f2: 500, q: .7, a: .08, d: .3, peak: .03, delay: .12, send: .3 });
+  }
+  getUp() { this.burst({ type: 'bandpass', f: 640, f2: 950, q: .8, a: .12, d: .32, peak: .035, send: .3 }); this.tone({ f: 88, f2: 60, a: .004, d: .15, peak: .1, delay: .28, send: .4 }); }
+  // strips of rubber dragging over somebody, one after another
+  flaps() {
+    for (let i = 0, t = 0; i < 7; i++, t += .03 + .07 * Math.random()) { this.burst({ brown: true, type: 'bandpass', f: 330 + 200 * Math.random(), q: .8, a: .01, d: .12, peak: .2 * (.6 + .5 * Math.random()), delay: t, send: .25 }); this.burst({ type: 'bandpass', f: 1500 + 600 * Math.random(), q: 1.4, a: .004, d: .05, peak: .025, delay: t + .02, send: .2 }); }
+  }
   slideOut(v) { this.burst({ type: 'bandpass', f: 900, f2: 380, q: .7, a: .01, d: .25, peak: .03 * Math.min(2, v / 3), send: .5 }); }
   // ------------------------------------------------------------------ under water: your own body
   // the water closing over your head (v: how fast you went in)

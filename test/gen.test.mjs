@@ -11,6 +11,7 @@
 import { World, LEVELS, B, STEP, PIT_DEPTH, NOWATER } from '../src/worldgen.js';
 import { SWIM, CLIMB, STOREYS, STEP_UP, JUMP_UP, BODY as EYE, SIDES, FLOOR, FLOOR_LOW, newStances, stances, sameSpaces, climbTop, holdOf } from '../src/genlib.js';
 import { junction } from '../src/sections.js';
+import { under, onBelt } from '../src/belts.js';
 import { Player } from '../src/player.js';
 import { Cells } from './lib/cells.mjs';
 import { checkRock } from './lib/rock.mjs';
@@ -80,6 +81,7 @@ function analyze(world, zd) {
   // manage, or be carried to)
   const edge = (a, b, dx, dz, dist, side, generous) => {
     if (!valid[a] || !valid[b]) return false;
+    if (runs && !generous && against(a, b, dx, dz)) return false;
     if (dist === 2 && side >= 0 && stand[b] > stand[a] + UP && head[a] >= stand[b] + EYE) {
       const p = (a / STOREYS) | 0, top = climbTop(cells, p % W, (p / W) | 0, at[a], stand[a], side);
       if (top !== null && Math.abs(top - stand[b]) <= UP) return true;
@@ -99,6 +101,13 @@ function analyze(world, zd) {
     cells.cell((p % W) + (k & 1), ((p / W) | 0) + (k >> 1));
     return (holdOf(reg, cells.ci, (at[a] >> (k * 4)) & 15) >> s) & 1;
   };
+  // Belts that run: no way may depend on going against one. The way each goes in every cell it covers (they are at most two deep)
+  const runs = reg.belts?.some((b) => b.v) ? new Map() : null;
+  if (runs) for (const b of reg.belts) if (b.v) under(b, (gx, gz, y) => { const x = gx - d.gx0 + M, z = gz - d.gz0 + M; if (x < 0 || z < 0 || x >= W || z >= D) return; const q = onBelt(b, (gx + .5) / 2, (gz + .5) / 2, y, .5, {}), i = x + z * W; if (!runs.has(i)) runs.set(i, []); runs.get(i).push({ b, y, tx: q.tx, tz: q.tz }); });
+  // (a footprint is on one if any of its cells is)
+  const rides = new Map(), riding = (a) => { if (!rides.has(a)) rides.set(a, rider(a)); return rides.get(a); };
+  const rider = (a) => { const p = (a / STOREYS) | 0; for (const o of [0, 1, W, W + 1]) for (const q of runs.get(p + o) || []) if (Math.abs(q.y - stand[a]) < .3) return q; return null; };
+  const against = (a, b, dx, dz) => { const p = riding(a), q = p && riding(b); return !!q && q.b === p.b && dx * p.tx + dz * p.tz < -.5; };
   const moves = [];
   for (const s of [1, 2]) SIDES.forEach(([dx, dz], k) => moves.push([dx * s, dz * s, s, k]));
   const gmoves = moves.concat([[1, 1, 2, -1], [1, -1, 2, -1], [-1, 1, 2, -1], [-1, -1, 2, -1]]);
@@ -135,7 +144,7 @@ function analyze(world, zd) {
   }
   A.forEach((a, k) => { if (a < 0) errs.push(`anchor ${k} (side ${anchors[k].p.side}) invalid`); });
   AU.forEach((a, k) => { if (!valid[a] || stand[a] < zd.base + 2) errs.push(`upper anchor ${k} (side ${upper[k].p.side}) invalid`); });
-  if (!A.length) errs.push('no portal on the ground');
+  if (!A.length) return { errs: d.ports.length || d.F.some((f) => f < 5000) ? [...errs, 'no portal on the ground'] : errs, reg, W, D, M };   // (a block that is all solid is no place, and has no way in)
   // Slides: no way through (they only go down), but where they begin must be a place that can be reached, and
   // wherever they throw a body is one it may be in
   const ridden = () => {
@@ -152,14 +161,14 @@ function analyze(world, zd) {
   if (errs.length) return { errs, reg, W, D, M };
   // (a fall that has no ladder: a way in from above and no way out)
   const inOnly = (k) => anchors[k].p.j?.one && anchors[k].p.lower, root = A[anchors.findIndex((_, k) => !inOnly(k))];
-  const R = bfs([root], moves, false, false), Bk = bfs([root], moves, false, true), rides = ridden(), G = bfs(A.concat(AU, rides.ends), gmoves, true, false), Out = bfs([root], moves, true, true);
+  const R = bfs([root], moves, false, false), Bk = bfs([root], moves, false, true), thrown = ridden(), G = bfs(A.concat(AU, thrown.ends), gmoves, true, false), Out = bfs([root], moves, true, true);
   A.forEach((a, k) => { if ((!R[a] && !inOnly(k)) || !Bk[a]) errs.push(`portal ${k} (side ${anchors[k].p.side}, ${anchors[k].p.kind}) not connected fwd=${R[a]} back=${Bk[a]}`); });
   AU.forEach((a, k) => {
     const p = upper[k].p, face = p.side === 0 || p.side === 2 ? 1 : 0;   // which face of the line this zone is on
     if (!Bk[a]) errs.push(`upper portal ${k} (side ${p.side}, ${p.kind}) has no way down`);
     if ((p.from === undefined || p.from < 0 || p.from === face) && !R[a]) errs.push(`upper portal ${k} (side ${p.side}, ${p.kind}) cannot be reached from below`);
   });
-  rides.mouths.forEach((m, k) => { if (!m.some((a) => R[a])) errs.push(`the mouth of slide ${k} cannot be reached`); });
+  thrown.mouths.forEach((m, k) => { if (!m.some((a) => R[a])) errs.push(`the mouth of slide ${k} cannot be reached`); });
   let traps = 0, first = null;
   const trap = new Uint8Array(N);
   // (where there are platforms all over the place someone will jump from one to another: there

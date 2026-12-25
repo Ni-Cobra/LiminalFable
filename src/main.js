@@ -17,6 +17,8 @@ import { LENS } from './handheld.js';
 import { BallPit } from './ballpit.js';
 import { Toys } from './toys.js';
 import { Skittles } from './skittles.js';
+import { Cargo } from './cargo.js';
+import { Boarding } from './boarding.js';
 import { Osd } from './osd.js';
 import { Touch } from './touch.js';
 import { Lamp, LAMP, brightness } from './lamp.js';
@@ -52,6 +54,8 @@ post.reflection = new Reflection(chunks);
 const water = new Water(scene, chunks);
 const ballpit = new BallPit(scene, chunks, worldMat.uniforms), toys = new Toys(scene, chunks, worldMat.uniforms);   // (the playground's: they do nothing elsewhere)
 const skittles = new Skittles(scene, chunks, worldMat.uniforms);   // (the sports centre's bowling alleys)
+const cargo = new Cargo(scene, chunks, worldMat.uniforms);   // what the belts of the airport carry
+const boarding = new Boarding(scene, new THREE.MeshBasicMaterial({ color: new THREE.Color(.115, .114, .109) }));   // and its way out
 // the camcorder's clock in the picture, and the deck's words over it
 const osd = new Osd();
 osd.seed(SEED);
@@ -234,7 +238,7 @@ async function loadLevel(level, view = null, tape = null, way = null) {
   chunks.holdSeed = logic.seed;   // (the holds on a wall are where the mesher put them: holds.js)
   exitCache.clear();
   audio.setLevel(level);
-  voice.hush(); monster.reset(level); player.boost = 1; lamp.reset(); happenings.reset(SEED, level);
+  boarding.reset(); voice.hush(); monster.reset(level); player.boost = 1; lamp.reset(); happenings.reset(SEED, level);
   player.spawn(start);
   // (a start inside somewhere faces its way out; and whoever comes on foot, or out of a slide, comes out of the dark facing the room, not the wall)
   if (view) { if (!start.face && (start.falling || !way)) player.yaw = view.yaw; player.pitch = view.pitch; }
@@ -353,7 +357,7 @@ function updateHappenings(dt, exitDist, quiet) {
   h.update(dt, {
     chunks, p, eye: camera.position, yaw: p.yaw, clear, toys, skittles, water, exitDist, music: sense.music, hum: sense.lightAmt,
     chase: monster.chasing || monster.state === 'spot' || monster.panic > .05, free: monster.state === 'none',
-    calm: !quiet && p.grounded && !p.swimming && !p.climber.on && !p.pit.under && !p.slide.on && !p.opening,
+    calm: !quiet && p.grounded && !p.swimming && !p.climber.on && !p.pit.under && !p.slide.on && !p.ride.on && !p.opening,
   });
   if (h.name !== was && h.on) { try { localStorage.setItem('liminal-fable-lately', JSON.stringify(h.memory)); } catch (e) { /* private window */ } }
   for (const ev of h.events) heardAt(ev);
@@ -454,6 +458,10 @@ const HEARD = {
   slideOut: (ev) => audio.slideOut(ev.v),
   dive: (ev) => audio.dive(ev.v),
   bubbles: (ev) => audio.bubbles(ev.n, ev.deep),
+  belt: (ev) => audio.onBelt(ev.v, ev.on, ev.walk),
+  lieDown: () => audio.lieDown(),
+  getUp: () => audio.getUp(),
+  flaps: () => audio.flaps(),
 };
 
 function finish() {
@@ -568,15 +576,26 @@ function play(dt) {
   } else {
     // (on a touch screen: the arrows, running, jumps taken by themselves, but none over a gap by a way out)
     const input = touch.on ? touch.input(player, keys, state.exitD < 30) : keys;
-    player.update(dt, input, monster.threat ** 2 * .011 + fear.jolt ** 2 * .09);
+    player.update(dt, input, monster.threat ** 2 * .011 + fear.jolt ** 2 * .09 + .05 * boarding.shake);
   }
   keys.jumpPressed = false;
   water.update(dt, player, (.12 + sense.lightAmt + .3*lamp.glow) * (1 - .85*monster.panic));
   toys.update(dt, player);
   skittles.update(dt, player);
   for (const ev of skittles.events) heardAt(ev);
+  cargo.update(dt, state.time, player);
+  if (LEVELS[state.level].exit.boards) board(dt);
   for (const ev of toys.events) if (ev.type === 'tock') audio.tock(ev.v); else audio.squeak(ev.v);
   for (const ev of player.events) HEARD[ev.type]?.(ev);
+}
+// aboard (boarding.js): what happens there reaches the body, the sound and the light
+function board(dt) {
+  const b = boarding;
+  b.update(dt, nearestExit().e, player, chunks);
+  for (const ev of b.events) { audio.boarded(ev); if (ev.type === 'joint' && player.deck) player.deck.jolt += .3 * ev.v; }
+  if (!b.on) { player.deck = null; return; }
+  const d = player.deck || (player.deck = { push: 0, tilt: 0, jolt: 0 });
+  d.push = 11 * b.tilt; d.tilt = b.tilt;
 }
 // Every exit is a place you go through; the screen fades with how far through you are, then you are somewhere else.
 // Returns the nearest (e), how far it is (d), and that fade.
@@ -584,7 +603,7 @@ function wayOut() {
   if (!logic || state.loading) return { e: null, d: 1e9, fade: 0 };
   let ex = nearestExit();
   state.exitD = ex.d;
-  const pr = onFloor(floorAt(player.y)).exitProgress(ex.e, player.x, player.y, player.z);
+  const pr = boarding.on ? { fade: 0, white: false, done: boarding.done } : onFloor(floorAt(player.y)).exitProgress(ex.e, player.x, player.y, player.z);
   if (!state.arriving && state.mode !== 'ending') state.white = pr.white ? 1 : 0;
   const to = nextLevel(state.level);
   if (to !== null && state.mode === 'play' && !state.switching) {   // on the way out? then have the next one ready
@@ -620,9 +639,21 @@ function holdCamera(dt, playing) {
     audio.handling(dt, handheld, player);
   }
 }
+// The haze there is where they are: on a level with an underground (`below` in LOOK) another one down there
+const mixed = { fogCol: [0, 0, 0], clear: [0, 0, 0], fogDen: 0 }, deepClear = new THREE.Color();
+const sunk = (b) => { const t = Math.max(0, Math.min(1, (player.y - b.y0) / (b.y1 - b.y0))); return t * t * (3 - 2 * t); };
+function air(look) {
+  const b = look.below;
+  if (!b || state.loading) return look;
+  const k = sunk(b);
+  for (let i = 0; i < 3; i++) { mixed.fogCol[i] = look.fogCol[i] + (b.fogCol[i] - look.fogCol[i]) * k; mixed.clear[i] = look.clear[i] + (b.clear[i] - look.clear[i]) * k; }
+  mixed.fogDen = look.fogDen + (b.fogDen - look.fogDen) * k;
+  worldMat.uniforms.uFarCol.value.set(...mixed.clear); waterMat.uniforms.uFarCol.value.set(...mixed.clear); renderer.setClearColor(deepClear.setRGB(...mixed.clear), 1);
+  return mixed;
+}
 // what they look through: haze or water, how far there is a world, and what is on the lens
 function updateAir(dt) {
-  const look = LOOK[state.level], under = player.under && !state.loading;
+  const under = player.under && !state.loading, look = air(LOOK[state.level]);
   const fd = under ? 0.16 : look.fogDen;
   worldMat.uniforms.uFogDen.value += (fd - worldMat.uniforms.uFogDen.value) * Math.min(1, dt * 10);
   waterMat.uniforms.uFogDen.value = worldMat.uniforms.uFogDen.value;
@@ -681,6 +712,8 @@ function updateSound(dt, ex, playing) {
       lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear, pour: sense.pour ? { v: sense.pour.v, h: sense.pour.h, d: sense.pour.d, front: rel(sense.pour.x, sense.pour.z).front } : null, music: sense.music,
       rooms: sense.rooms && Object.fromEntries(Object.entries(sense.rooms).map(([k, q]) => [k, placed(q)])),
       what: happenings.sound && placed(happenings.sound, clear(happenings.sound.x, happenings.sound.y, happenings.sound.z)),
+      chase: monster.chasing, below: LOOK[state.level].below ? sunk(LOOK[state.level].below) : 0,
+      board: e.cells ? { in: Math.max(0, Math.min(1, player.y > -2 && Math.abs(player.x - e.aisle) < 5 ? (player.z - e.z) / 18 : 0)), on: boarding.on, power: boarding.power, roll: boarding.roll } : null,
       hush: happenings.hush, pa: happenings.pa, held: !!happenings.on,
       under: player.under, swim: player.swimming, buried: ballpit.dark, slide: player.slide.on ? player.slide.v : 0, tube: player.slide.tube, brake: player.slide.braking, wade: player.pit.depth > .1 ? player.pit.depth * player.speed : 0, fall: player.grounded || player.slide.on ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
     });
@@ -734,14 +767,15 @@ function frame(now) {
   updateLamp(dt, playing);
 
   // (neither happens while a level is changing, and both wait while a debugger flies about)
-  const live = playing && logic && !dev?.noclip, quiet = state.switching || state.arriving || state.fade > .3 || ex.fade > 0 || player.frozen;
+  const live = playing && logic && !dev?.noclip, quiet = state.switching || state.arriving || state.fade > .3 || ex.fade > 0 || player.frozen || boarding.on;
   if (live) updateHappenings(dt, ex.d, quiet);
-  CIRCUIT.uOutBox.value.set(...happenings.out.box); CIRCUIT.uOutRun.value.set(...happenings.out.run); CIRCUIT.uOutAir.value.set(...happenings.out.air);
+  CIRCUIT.uOutBox.value.set(...happenings.out.box); CIRCUIT.uOutRun.value.set(...happenings.out.run); CIRCUIT.uOutAir.value.set(...happenings.out.air); CIRCUIT.uBoards.value = happenings.flutter;
+  if (boarding.on) { const z = player.z; CIRCUIT.uOutBox.value.set(player.x - 9, z - 50, player.x + 9, z + 50); CIRCUIT.uOutRun.value.set(1, 0, -1e5, 1e5); CIRCUIT.uOutAir.value.set(-1, 4, 2, boarding.dim); }   // (the cabin lights go down)
 
   // the thing does not turn up beside the way out
   if (live) {
     // (it can only be seen as far as you can see: not far, under water)
-    monster.update(dt, { player, camera, quiet, noSpawn: ex.d < 30 || happenings.hold, fogDen: Math.max(LOOK[state.level].fogDen, worldMat.uniforms.uFogDen.value) });
+    monster.update(dt, { player, camera, quiet, noSpawn: ex.d < 30 || boarding.on || happenings.hold, fogDen: Math.max(LOOK[state.level].fogDen, worldMat.uniforms.uFogDen.value) });
     monsterEvents();
     if (!monster.chasing && state.loose && state.mode === 'play') {
       // the chase is over, and the mouse is still free: the pause that was refused happens now
@@ -818,7 +852,7 @@ function tp(x, z, yaw, pitch = 0, y = player.y) {
 }
 if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, post, state, nextLevel, prevLevel, loadLevel, tp, seed: () => SEED });
 window.__game = {
-  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, skittles, canvas, osd, lamp, ahead, happenings,
+  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, skittles, cargo, boarding, canvas, osd, lamp, ahead, happenings,
   get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,
   // put the thing `dist` metres ahead of (or behind) the player; it still has to be looked at
   summon: (dist, behind) => monster.summon({ player, camera }, dist, behind),

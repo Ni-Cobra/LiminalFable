@@ -6,9 +6,9 @@ import { B, CELL, storeyAt, floorOf, ceilOf } from './genlib.js';
 import { unit } from './kinematics.js';
 
 export const PLACE_FLOATS = 5;   // kind, x, y, z, yaw (m; y: where the sound comes out)
-export const KIND = { phone: 0, shower: 1, treadmill: 2, screen: 3, counter: 4, dock: 5, fountain: 6, rocker: 7, door: 8 };
+export const KIND = { phone: 0, shower: 1, treadmill: 2, screen: 3, counter: 4, dock: 5, fountain: 6, rocker: 7, door: 8, board: 9 };
 // the pieces of furniture that are one (setpieces.js), and how high up the sound comes out of them
-const PIECES = { shower: ['shower', 2.1], treadmill: ['treadmill', .3], screen: ['screen', 1], servery: ['counter', .6], dockedge: ['dock', 1], fountain: ['fountain', 1], rocker: ['rocker', .3] };
+const PIECES = { shower: ['shower', 2.1], treadmill: ['treadmill', .3], screen: ['screen', 1], servery: ['counter', .6], dockedge: ['dock', 1], fountain: ['fountain', 1], rocker: ['rocker', .3], flapboard: ['board', 3] };
 // A telephone is found by its foot (`phone` in models.js): whatever stood it there, on a desk, on a shelf or half in a wall
 const FOOT = [.227, .048, .209];
 const near = (a, b) => Math.abs(a - b) < 1e-4;
@@ -96,6 +96,15 @@ export function stairwell(chunks, p, out, put, clear) {
   }
   const v = unit((hi - lo - 1.6) / 2.4) * unit(n / 9);
   if (v > .02) out.shaft = { x: p.x + sx / n * CELL, y: p.y + (hi > -lo ? hi : lo), z: p.z + sz / n * CELL, v, d: Math.hypot(sx, sz) / n * CELL, open: 1 };
+}
+// a belt that is running: the nearest stretch of one
+export function machinery(chunks, p, out, put) {
+  let best = null;
+  const bi = Math.floor(p.x / (B * CELL)), bj = Math.floor(p.z / (B * CELL));
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) for (const b of chunks.get(bi + i, bj + j)?.belts || []) if (b.v) {
+    for (let k = 0, P = b.pts; k < P.length; k += 6) { const d = Math.hypot(P[k] - p.x, P[k + 2] - p.z, 1.6 * (P[k + 1] - p.y)); if (!best || d < best.d) best = { x: P[k], y: P[k + 1], z: P[k + 2], d, walk: b.walk }; }
+  }
+  if (best) put(best.walk ? 'walkway' : 'belt', best, best.walk ? 16 : 26);
 }
 // the climbing gym, from the rooms beside it
 export function gymNextDoor(chunks, p, out, put) {

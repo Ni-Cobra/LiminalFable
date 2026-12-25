@@ -67,7 +67,9 @@ export class Reflection {
     }
     if (this.level < 0) return [];   // (nothing there yet)
     // All the mall's shop floors and concourses share one continuous slab.
-    if (LEVELS[this.level].slab) return [0];
+    // (or one above another, too far apart to be seen at once: the one they stand on)
+    const { slab } = LEVELS[this.level];
+    if (slab) return [slab === true ? 0 : slab.find((h) => camera.position.y > h) ?? slab.at(-1)];
     hits.clear();
     // Stagger the samples in both directions. Straight rows can miss a
     // whole run of water at a shallow angle, e.g. beyond the next weir.

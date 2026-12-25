@@ -45,7 +45,7 @@ export class Happenings {
   }
   // over at once, whatever it was, and the lights back on
   stop() {
-    this.on = null; this.name = ''; this.sound = null; this.hush = 0; this.pa = 0; this.hold = false;
+    this.on = null; this.name = ''; this.sound = null; this.hush = 0; this.pa = 0; this.hold = false; this.flutter = 0;
     this.out.air[3] = 0; this.events.length = 0;
   }
   // (for debugging: this kind, as soon as there is a place for it)
@@ -212,11 +212,41 @@ export class Happenings {
   }
   // ---- The public address: the chime, somebody opens the microphone, and that is all
   chime(env) {
-    if (!(env.music > .4)) return null;
+    if (!(env.music > .4) && !LEVELS[this.level].pa) return null;
     const [l] = this.lamps(env, 18, (x, y, z) => Math.hypot(x - env.p.x, z - env.p.z) > 4);
     if (!l) return null;
     let t = 0, said = false;
     return (dt) => { this.pa = 1; if (!said) { said = true; this.say('chime', l.x, l.y, l.z); } return (t += dt) > 10.5; };
+  }
+  // ---- A case on wheels, pulled over the joints of a stone floor by somebody in no hurry, somewhere past a wall. It goes by, and stops
+  wheels(env) {
+    const { p, chunks } = env, a = this.r() * 6.283, out = (x, z) => { const q = roomAt(chunks, x, p.y + .4, z); return q && Math.abs(q.f - p.y) < 1 && !env.clear(x, p.y + .3, z) && !env.clear(x, p.y + 1.5, z); };
+    // (from there to there, all of it out of sight; what there is between is none of anybody's business)
+    for (let k = 0; k < 10; k++) {
+      const b = a + k * .628, d = this.r.range(12, 20), x0 = p.x + Math.sin(b) * d, z0 = p.z + Math.cos(b) * d, way = b + Math.PI / 2 + this.r.range(-.4, .4), L = this.r.range(9, 14);
+      const x1 = x0 + Math.sin(way) * L, z1 = z0 + Math.cos(way) * L;
+      if (!out(x0, z0) || !out((x0 + x1) / 2, (z0 + z1) / 2) || !out(x1, z1)) continue;
+      const s = this.sound = { kind: 'wheels', x: x0, y: p.y + .1, z: z0, v: 0, speed: 1 }, T = L / 1.05;
+      let t = 0, off = 0;
+      return (dt, env) => {
+        t += dt;
+        const u = Math.min(1, t / T);
+        s.x = x0 + (x1 - x0) * u; s.z = z0 + (z1 - z0) * u;
+        if (!off && (u === 1 || env.clear(s.x, p.y + .3, s.z) || env.clear(s.x, p.y + 1.5, s.z))) { off = t; this.say('stand', s.x, s.y, s.z); }
+        s.v = off ? 0 : Math.min(1, t / 1.5);
+        return off && t > off + 2;
+      };
+    }
+    return null;
+  }
+  // ---- Every board turns over at once, all of its leaves, for some seconds; and then they are as blank as before
+  boards(env) {
+    let q = null;
+    each(env.chunks, env.p, KIND.board, 24, (x, y, z, yaw, d) => { if (d > 4 && (!q || d < q.d) && env.clear(x, y, z)) q = { x, y, z, d }; });
+    if (!q) return null;
+    const s = this.sound = { kind: 'leaves', x: q.x, y: q.y, z: q.z, v: 1 }, T = this.r.range(5, 8);
+    let t = 0;
+    return (dt) => { t += dt; this.flutter = t < T ? 1 : Math.max(0, 1 - (t - T) / 1.2); s.v = this.flutter; if (t > T + 2) this.flutter = 0; return t > T + 2; };
   }
   // ---- Water running in the showers, until somebody comes to look
   shower(env) {

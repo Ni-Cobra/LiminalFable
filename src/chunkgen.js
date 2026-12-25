@@ -7,6 +7,8 @@ import { bake, PAD, BM, RW, T0, TW } from './bake.js';
 import { fitOut, INSTANCE_FLOATS } from './details.js';
 import { placesOf } from './places.js';
 import { meshSlides } from './slidemesh.js';
+import { meshBelts } from './beltmesh.js';
+import { crosses } from './belts.js';
 import { hash } from './rng.js';
 
 // A list of numbers that grows. The mesher's own are kept from one block to the next (`BUFS`), and only
@@ -42,6 +44,11 @@ export function buildChunk(world, bi, bj) {
   const { fin, moment, spill } = bake(world, reg, lights, all);   // (the light, per storey: bake.js)
   // Keep the original plinths for collisions. Render real furniture in their place.
   const collision = all.map((d) => ({ F: d.F.slice(), fm: d.fm.slice() }));
+  // (belts are drawn by themselves: the floor goes on under them)
+  for (const b of reg.belts) for (let k = 0, q = b.plinth; k < q.length; k += 5) {
+    const x = q[k] - x0, z = q[k + 1] - z0, i = x + z * RW;
+    if (x >= 0 && z >= 0 && x < RW && z < RW && Math.abs(F[i] - q[k + 2]) < .001) { F[i] = q[k + 3]; reg.fm[i] = q[k + 4]; }
+  }
   const lighting = (i, k, floor = LF[k][i]) => {
     const q = i % RW - T0 + (Math.floor(i / RW) - T0) * TW;
     const m = moment[k], u = q * 4, weight = m[u + 3] + .002;
@@ -347,15 +354,23 @@ export function buildChunk(world, bi, bj) {
     }
   }
 
-  // ---------------- slides
+  // ---------------- slides and belts
   const inBlock = (x, z) => x >= wx0 && x < wx0 + B * CELL && z >= wz0 && z < wz0 + B * CELL;
+  const lamp = (x, y, z) => {
+    const gx = Math.floor(x / CELL) - x0, gz = Math.floor(z / CELL) - z0, i = gx + gz * RW, q = gx - T0 + (gz - T0) * TW;
+    let k = 0;
+    while (k + 1 < NL && LF[k + 1][i] < 5000 && LF[k + 1][i] <= y) k++;
+    return LF[k][i] > 5000 ? [0, 0, 0, 0] : fin[k].map((l) => l[q]);
+  };
+  const belts = home.belts.filter((b) => crosses(b, bi, bj));
+  if (belts.length) {
+    const [lo, hi] = meshBelts(belts, bi, bj, lamp, (p, uv, l, layer, w) => {
+      for (let k = 0; k < 4; k++) vert(p[k][0], p[k][1], p[k][2], l[k][0], l[k][1], l[k][2], l[k][3], uv[k][0], uv[k][1]);
+      face(layer * 4 + 3, w);
+    });
+    yMin = Math.min(yMin, lo); yMax = Math.max(yMax, hi);
+  }
   if (home.slides.length) {
-    const lamp = (x, y, z) => {
-      const gx = Math.floor(x / CELL) - x0, gz = Math.floor(z / CELL) - z0, i = gx + gz * RW, q = gx - T0 + (gz - T0) * TW;
-      let k = 0;
-      while (k + 1 < NL && LF[k + 1][i] < 5000 && LF[k + 1][i] <= y) k++;
-      return LF[k][i] > 5000 ? [0, 0, 0, 0] : fin[k].map((l) => l[q]);
-    };
     const [lo, hi] = meshSlides(home.slides, bi, bj, lamp, (p, uv, l, layer, facing) => {
       for (let k = 0; k < 4; k++) {
         vert(p[k][0], p[k][1], p[k][2], l[k][0], l[k][1], l[k][2], l[k][3], uv[k][0], uv[k][1]);
@@ -399,6 +414,7 @@ export function buildChunk(world, bi, bj) {
     index: nv < 65536 ? new Uint16Array(idx.a.subarray(0, idx.n)) : idx.done(),
     wpos: wpos.done(), wlight: wlig.done(), windex: widx.done(),
     ...spaces[0], wat: crop(wat), decks: top ? spaces.slice(1) : null, lights: lg,
+    belts: belts.map(({ plinth, ...b }) => b), flaps: home.flaps.filter((f) => inBlock(f.x, f.z)), shut: reg.shut ? crop(reg.shut) : null,
     bal: bal ? crop(bal) : null, bpos: bpos.done(), blight: blig.done(), bindex: bidx.done(), bcell,
     falls: Float32Array.from(falls), places: placesOf(reg, bi, bj, boxes, INSTANCE_FLOATS), toys: Float32Array.from(toys), slides: home.slides.filter((s) => inBlock(s.pts[0], s.pts[2])),
     yMin: Math.max(yMin, -200), yMax,
@@ -406,6 +422,7 @@ export function buildChunk(world, bi, bj) {
   };
   out.transfer = [holds.buffer, balls.buffer, leaves.buffer, glass.buffer, out.direction.buffer, boxes.buffer, rods.buffer, out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, out.wat.buffer, lg.buffer];
   out.transfer.push(out.bpos.buffer, out.blight.buffer, out.bindex.buffer, out.toys.buffer, out.falls.buffer, out.places.buffer);
+  if (reg.shut) out.transfer.push(out.shut.buffer);
   if (bal) out.transfer.push(out.bal.buffer, bcell.buffer);
   for (const d of spaces) for (const a of Object.values(d)) if (a) out.transfer.push(a.buffer);
   return out;

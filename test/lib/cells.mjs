@@ -1,6 +1,7 @@
 // The cell lookup Chunks gives the game, straight from the generator (no meshing, no worker).
 import { B } from '../../src/worldgen.js';
 import { Air, spansOf } from '../../src/air.js';
+import { crosses } from '../../src/belts.js';
 import { SIDE } from '../../src/rock.js';
 
 export class Cells {
@@ -23,6 +24,7 @@ export class Cells {
       c = { F: r.F, C: r.C, wat: r.wat, fm: r.fm, hold: r.hold, decks: r.decks, bal: r.bal, zone: { base: w.zoneAt(bi, bj).base } };
       const side = B / 2, at = (s) => Math.floor(s.pts[0] / side) === bi && Math.floor(s.pts[2] / side) === bj;
       c.slides = w.getData(w.zoneAt(bi, bj)).slides.filter(at);
+      if (r.shut) { const d = w.getData(w.zoneAt(bi, bj)); c.shut = r.shut; c.belts = d.belts.filter((b) => crosses(b, bi, bj)); c.flaps = d.flaps; }
       this.map.set(key, c);
     }
     return c;

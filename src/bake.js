@@ -77,7 +77,7 @@ export function bake(world, reg, lights, all) {
         // far above it
         const ty = !k && cfg.water && wat[i] > f ? Math.max(f, wat[i] - 2.5) + 0.3 : f + 0.3;
         let E;
-        if (l.omni) E = l.pow / (dm2 + (cfg.water ? (l.y - ty) * (l.y - ty) : 0) + 2.5);
+        if (l.omni) E = l.pow / (dm2 + (cfg.water || l.high ? (l.y - ty) * (l.y - ty) : 0) + 2.5);
         else {
           const h = Math.max(.8, l.y - f), hh = h * h, r2 = dm2 + hh;
           // A soft central lobe inside the broad spill from the diffuser.

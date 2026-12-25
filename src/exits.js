@@ -3,6 +3,7 @@
 //   spot(h)                   where in its block it is, in cells, out of a hash (default: a side `dir` to face)
 //   place(world, bi, bj, base)  the same in world metres, as much of it as `through` needs: x, z, and y, where it is heard
 //   through(e, x, y, z)       how far through it a body is: the screen fades with it, to white or black, then the level ends
+//   boards                    going through it is not a matter of where they are (`through` never says so) but of what happens there: boarding.js
 //   deep                      going down it brings you no further from the sound of it
 //   light                     its bottom is pure light (materials.js uGlow): `floor` is how high that is, `half` half its width
 import { B, CELL, STEP } from './genlib.js';
@@ -12,6 +13,7 @@ import { escalatorHead } from './arch-mall.js';
 import { FINAL_HOUSE } from './arch-sports.js';
 import { CHUTE } from './arch-play.js';
 import { ESTATE } from './arch-estate.js';
+import { craftAt } from './arch-terminal.js';
 
 export const NONE = { fade: 0, white: false, done: false };
 const metres = (b, v) => (b * B + v) * CELL;
@@ -65,6 +67,14 @@ export const SLIDE = {
     const p = unit((depth - from) / (to - from));
     return { fade: Math.pow(p, 1.3), white: false, done: p >= 1 };
   },
+};
+// a jet bridge that turns into the inside of an aircraft. Going down it is not what ends the level: they are aboard, the door is shut behind
+// them, and it leaves (`boards`: boarding.js has what happens, and says when it is over). It is heard from its gate
+export const AIRCRAFT = {
+  boards: true,
+  spot: side,
+  place(world, bi, bj, base) { return { y: base + 1.4, ...craftAt(world, bi, bj) }; },
+  through: () => NONE,
 };
 // the lit room of a house (`plan`), which stands `ground` over the zone's base
 const house = (plan, ground) => ({

@@ -1,7 +1,7 @@
 # Agent guide — Liminal Fable
 
-A short first-person liminal-space game in three.js. Five endless procedural levels (carpet
-offices, tiled baths, a shopping mall, an indoor playground, a sports centre); each hides a rare exit, about 140 m from
+A short first-person liminal-space game in three.js. Six endless procedural levels (carpet
+offices, tiled baths, a shopping mall, an indoor playground, an airport, a sports centre); each hides a rare exit, about 140 m from
 where you start, and something with twelve legs hunts you on the way. No assets:
 geometry, textures, lighting and audio are all generated at runtime.
 No build step, no dependencies beyond the vendored `vendor/three.module.min.js` (r170).
@@ -19,7 +19,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    The player is guided by light and sound alone (the pit sits in a dead-lit room and throbs;
    a pool in a dead hall is white at the bottom and a chord rises out of it; at the end of a hallway the escalator is the one thing still
    running, down into black; in a dead hall of the playground a slide is lit from inside and goes down through the floor, a musical box playing
-   in it; in the middle of a dark stadium stands a house with every light on, and the tune is coming from it).
+   in it; in a dim corner of a bright airport one gate is open, with a rush of air in it; in the middle of a dark stadium stands a house with every light on, and the tune is coming from it).
 2. **Nothing video-gamey.** Exits are places, not objects: a hole in the carpet, a pool with
    light at the bottom. No glowing collectibles, inventory or health. On foot Space loads a small
    jump, and in front of a wall with climbing holds it takes hold of it, for exactly as long as it is held (let go of
@@ -28,13 +28,14 @@ Read this before changing anything; most "obvious improvements" violate one of t
    the surface. To climb out, the operator sets the camcorder down on the edge and picks it up
    again. You can keep holding Space as you walk away. There is no time limit underwater.
    Balls hold you too, waist deep; a fall takes you under them, where they lock, and you heave yourself up again with Space or by walking
-   (`pit.js`). A slide takes you when you walk into it and lets go of you at its end (`slide.js`).
+   (`pit.js`). A slide takes you when you walk into it and lets go of you at its end (`slide.js`). A belt takes you along as you stand,
+   and where it goes through a wall you lie down on it (`ride.js`).
    The body has weight, so the operator finds doors by themselves: headed for the wall right beside
    an opening, the feet take them through it (`doorway.js`; the view is never touched). The
    camcorder has a light on it that comes on by itself in the dark (`lamp.js`): no key, no battery.
    On a touch screen (`touch.js`) the same body runs by default, jumps gaps by itself,
    climbs a wall you walk into and hangs on while your finger is on the arrows, and swims up while you move.
-   **No room is an activity or a minigame.** What moves the player (balls, slides, ladders, falls) is never there to be played with, and gives
+   **No room is an activity or a minigame.** What moves the player (balls, slides, belts, ladders, falls) is never there to be played with, and gives
    no power that a tired person with a camcorder would not have: it is there because the building is like that. (Trampolines that threw you
    and ice you slid on were built once, and taken out again for this. A bowling alley may stay, as long as nobody can bowl.)
    Falls and climbs between levels fade through black or white on the tape. There is exactly one creature (see
@@ -53,7 +54,8 @@ Read this before changing anything; most "obvious improvements" violate one of t
    out of solid as corridors, rings and long halls, with no doors and most of the water over
    your head, in flat sections at different heights joined by stairs, ladders and falls into water; the mall lays out its own hallways (which never meet) and packs everything else
    with shops, with an atrium, a cinema or a loading bay somewhere behind them; in the playground down is easy and up is work: padded cells up to four floors high, and floors that just end over
-   deep balls, and slides, none of which lead back; the sports centre is built upwards: its rooms are floors set 48 m apart into an endless
+   deep balls, and slides, none of which lead back; the airport is islands of one vast bright hall, under a roof and in a night that are only drawn,
+   joined from below by a dead underground line, and by baggage belts that go one way through the walls; the sports centre is built upwards: its rooms are floors set 48 m apart into an endless
    climbing gym, a volume of flat faces at any angle, and the only way from floor to floor is to climb.
    A new level should bend the generator's rules, not re-skin the old ones.
 5. **Mundane materials, wrong proportions.** Liminal means familiar finishes (carpet, wallpaper,
@@ -93,7 +95,7 @@ This file is the overview. The technical detail lives in `docs/`:
 | [docs/tools.md](docs/tools.md) | Running and testing anything: every test command and its options, the debug tools (`--debug`), URL params, `window.__game`, headless visual checks, Sculta. |
 | [docs/code-map.md](docs/code-map.md) | Any file: one row per file in `src/` and `test/`, saying what it owns. |
 | [docs/world-model.md](docs/world-model.md) | The generator: cells and their F/C intervals, storeys, blocks, zones, portals, keep, exits, open and planned levels, per-cell data, water, lighting and distance, wear and trim. |
-| [docs/levels.md](docs/levels.md) | A level: what each of the four is, which generator rules it bends, its exit, and the hooks in `LEVELS`. |
+| [docs/levels.md](docs/levels.md) | A level: what each of them is, which generator rules it bends, its exit, and the hooks in `LEVELS`. |
 | [docs/walkability.md](docs/walkability.md) | Anything a player can walk on, jump across, climb or swim in. Covers the footprint model, steps, climbing walls, jumping, swimming and climbing out. |
 | [docs/creature.md](docs/creature.md) | The creature (`monster.js`, `voice.js`, `TUNE`): arrival, lurking, sight, chase, camping, the catch, darkness, legs. |
 | [docs/camcorder.md](docs/camcorder.md) | The operator and the picture (`aim`, `legs`, `handheld`, `post`, `tape`, `osd`): the rules first, then the numbers and where to tune them. |
@@ -131,17 +133,18 @@ Two warnings that matter more than anything in the docs:
 
 - **Generator** (pure, no three.js or DOM; runs in a worker and in Node): `rng.js` hashes,
   `genlib.js` shared pieces and the swimming rule, `worldgen.js` what each level is and their order, zones, portals and
-  the start, `exits.js` the ways out, `arch-carpet.js` / `arch-baths.js` / `arch-mall.js` (`mall-rooms.js`: its big rooms) / `arch-play.js` / `arch-sports.js` each level's own archetypes and
-  plan (`sections.js` the heights of the baths and what joins them, `arch-estate.js`: a sixth level, kept but not played), `stairs.js` the sections level 0 stands on and the staircases between them, `slidemesh.js` the slides, `threshold.js` the finish inside doorways, `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `bake.js` the light, `chunkgen.js`
+  the start, `exits.js` the ways out, `arch-carpet.js` / `arch-baths.js` / `arch-mall.js` (`mall-rooms.js`: its big rooms) / `arch-play.js` / `arch-terminal.js` / `arch-sports.js` each level's own archetypes and
+  plan (`belts.js` / `beltmesh.js` the airport's belts, `airport-sky.js` its roof and its night, `sections.js` the heights of the baths and what joins them, `arch-estate.js`: a sixth level, kept but not played), `stairs.js` the sections level 0 stands on and the staircases between them, `slidemesh.js` the slides, `threshold.js` the finish inside doorways, `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `bake.js` the light, `chunkgen.js`
   the mesh, `worker.js` the shell around them.
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,
   `ahead.js` has the next level ready before you get there, `paints.js` puts its surfaces on the GPU, `instances.js` draws the props, `nav.js` finds routes on foot and through the air,
   `pipes.js` makes the slides solid to the creature.
 - **The operator**: `player.js` the walker and swimmer, `jump.js` the takeoff, `solid.js` the exact faces round them, `climb.js` the climber, `legs.js` the biped, `aim.js` the gaze,
   `opening.js` how a tape begins,
-  `pit.js` the body in balls, `slide.js` the body on a slide,
+  `pit.js` the body in balls, `slide.js` the body on a slide, `ride.js` on a belt,
   `doorway.js` the feet finding a door, `handheld.js` the body holding the camera, `lamp.js` the
   light on it, `kinematics.js` their joints.
+- **The airport's own**: `cargo.js` what lies on the belts, `boarding.js` the way out, `pa.js` the announcer.
 - **Balls**: `heap.js` where every one lies and the ones that move, `balls.js` how they are drawn, `ballpit.js` the pit you
   are in, `toys.js` the loose ones and the balloons; `skittles.js` the pins and balls of the bowling alleys.
 - **The creature**: `monster.js` (all its numbers in `TUNE`), `voice.js`.
@@ -163,10 +166,10 @@ a ceiling (and on levels with storeys more such spaces above; the sports centre 
 zone edges get portals; all of it a pure function, so neighbours agree without generating each
 other. Details in [docs/world-model.md](docs/world-model.md).
 
-The levels, by number (the order they are played in is `ORDER` in worldgen.js: 0, 1, 2, 5, 3): 0 carpet offices, on flat sections at different heights joined by staircases (exit: a pit), 1 tiled baths (a pool with light at the bottom),
+The levels, by number (the order they are played in is `ORDER` in worldgen.js: 0, 1, 2, 5, 6, 3): 0 carpet offices, on flat sections at different heights joined by staircases (exit: a pit), 1 tiled baths (a pool with light at the bottom),
 2 a shopping mall (an escalator down into black), 3 a sports centre (a house with every light on in
-the middle of a dark stadium; the last level). 4, a housing estate at night, is kept but not played (`?level=4`). 5 a playground, played between the mall and
-the sports centre (a slide lit from inside that goes down through the floor). See [docs/levels.md](docs/levels.md).
+the middle of a dark stadium; the last level). 4, a housing estate at night, is kept but not played (`?level=4`). 5 a playground, played after the mall (a slide lit from inside that goes down through the floor), and 6 an airport at night, played after
+that and before the sports centre (a jet bridge that turns into the inside of an aircraft, which then leaves). See [docs/levels.md](docs/levels.md).
 
 ## Conventions and pitfalls
 

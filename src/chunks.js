@@ -231,6 +231,7 @@ export class Chunks {
       this.scene.add(c.pit);
       c.blight = m.blight; c.bcell = m.bcell;
     }
+    c.belts = m.belts; c.flaps = m.flaps; c.shut = m.shut;   // belts that come over this block (all of each), rubber strips, and the cells behind those
     c.bal = m.bal; c.slides = m.slides; c.toys = m.toys;   // balls (how high in each cell), slides that begin here, loose things
     this._lc = null; this._lbi = NaN;
     c.F = m.F; c.C = m.C; c.wat = m.wat; c.fm = m.fm; c.lights = m.lights; c.zone = m.zone;

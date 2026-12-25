@@ -550,6 +550,81 @@ return mul([.93, .93, .93], (seam < .012 ? .42 : seam < .03 ? 1.05 : 1) * (.95 +
   L[22] = carpet([.075, .078, .1], 651);
   L[23] = plaster([.05, .05, .055], 655, .4);
 }
+// cold, hard and wiped every night; and what is under it, which is not
+function terminal(L) {
+  L[0] = (() => {   // polished stone, slabs of a metre with hardly a joint (2 m to the picture)
+    const chips = terrazzo([.6, .615, .62], [[.3, .32, .34], [.78, .79, .79], [.42, .42, .4], [.2, .21, .23]], 701), q = S / 2;
+    return (x, y) => { const u = x % q, v = y % q, e = Math.min(u, q - 1 - u, v, q - 1 - v); return e < 1 ? [.24, .25, .26] : mul(chips(3 + (x % (S - 6)), 3 + (y % (S - 6))), .95 + .07 * rnd(Math.floor(x / q), Math.floor(y / q), 702)); };
+  })();
+  const pile = carpet([.13, .17, .23], 705), other = carpet([.26, .16, .13], 706);
+  L[1] = (x, y) => { const k = Math.floor(x / 32), h = rnd(k, Math.floor(y / 128 + rnd(k, 0, 707)) % 4, 708), c = pile(x, y); return h > .82 ? mul(c, 2.1) : h < .16 ? mul(c, .55) : c; };   // blue, with dashes in it, so that it never looks dirty
+  L[21] = (x, y) => { const c = other(x, y), t = ((x + y) % 64 + 64) % 64; return t < 5 ? mul(c, 1.7) : t > 34 && t < 38 ? mul(c, .5) : c; };
+  L[2] = (x, y) => {   // white metal panels, a metre by two, a dark joint between them
+    const u = Math.min(x, S - 1 - x), v = Math.min(y % (S / 2), S / 2 - 1 - y % (S / 2)), e = Math.min(u, v);
+    return mul([.74, .755, .755], (e < 2 ? .22 : e < 4 ? 1.06 : 1) * (.965 + .05 * fbm(x, y, 3, 711) + .02 * rnd(x, y, 712)));
+  };
+  L[4] = (x, y) => {   // a ceiling of long white blades with the dark between them
+    const q = S / 5, f = (y % q) / q;
+    return f < .2 ? [.03, .032, .035] : mul([.72, .73, .73], (f < .27 ? .7 : f > .95 ? .8 : 1) * (.95 + .06 * tn(x, y, 3, 60, 721)));
+  };
+  L[5] = plaster([.62, .635, .64], 723, .1);
+  L[6] = (x, y) => {   // belt: black rubber, ribbed across every few centimetres, scuffed pale along the middle, a seam once in a metre
+    const rib = y % 16, grey = Math.max(0, tn(x, y, 7, 3, 731) - .5) * .7, seam = Math.abs(((x * .35 + y) % S) - 256) < 2.4;
+    const c = mul([.052, .054, .058], (rib < 2 ? 1.9 : rib < 4 ? .5 : 1) * (.8 + .4 * rnd(x, y, 732)));
+    return seam ? [.17, .17, .165] : mix(c, [.2, .2, .19], grey * (.4 + .6 * rnd(x >> 1, y >> 2, 733)));
+  };
+  L[7] = (x, y) => {   // the pallets of a walkway: grooves along it, a joint every 40 cm, yellow at their edges
+    const v = y % (S / 2.5 | 0), g = (x >> 2) & 1, u = x % (S / 1.5 | 0);
+    if (v < 3) return [.03, .03, .032];
+    if (v < 9 && u > 6) return mul([.6, .43, .06], g ? .9 : .4);
+    return mul([.3, .31, .325], (g ? 1.1 : .36) * (.88 + .2 * rnd(x >> 2, y >> 3, 736)));
+  };
+  L[8] = door([.3, .32, .33], [.42, .45, .46], 741);
+  L[9] = plaster([.02, .021, .024], 743, .5);
+  L[10] = (x, y) => mul([.48, .495, .505], .9 + .09 * tn(x, y, 3, 170, 745) + .06 * tn(x, y, 2, 47, 746) + .07 * fbm(x, y, 3, 747) - (tn(x, y, 40, 5, 748) > .9 ? .12 : 0));
+  L[3] = (x, y) => {   // what rails lie on: stones the size of a fist, black with oil
+    const q = S / 40, cx = Math.floor(x / q), cy = Math.floor(y / q); let d = 99, h = 0;
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const i = (cx + a + 40) % 40, k = (cy + b + 40) % 40, e = Math.hypot(x - (cx + a + .2 + .6 * rnd(i, k, 715)) * q, y - (cy + b + .2 + .6 * rnd(i, k, 716)) * q); if (e < d) { d = e; h = rnd(i, k, 717); } }
+    return mul([.2, .19, .175], (.35 + .8 * h) * (1.15 - .085 * d) * (.8 + .4 * fbm(x, y, 5, 718)));
+  };
+  L[11] = () => [.8, .8, .8];   // (never seen: airport-sky.js)
+  L[12] = (x, y) => mul([.82, .82, .795], (Math.min(x, S - 1 - x) < 1.5 ? .6 : 1) * (.97 + .03 * fbm(x, y, 4, 751) + .02 * rnd(x, y, 752)));   // moulded white plastic, a joint every metre
+  const tile = tiles(12, [.6, .61, .56], [.26, .26, .24], .09, 755);
+  L[13] = (x, y) => { const c = tile(x, y), v = y / S; return mul(v > .5 && v < .583 && !c[3] ? [.1, .2, .26] : c, .72 + .4 * fbm(x, y, 4, 756)); };   // the underground's: cream, a line of blue, a century of hands
+  L[14] = (x, y) => {   // the wall of a jet bridge: pressed steel, painted, a rib every quarter of a metre
+    const q = S / 4, f = (x % q) / q, k = f < .1 ? .62 : f < .2 ? 1.12 : f > .5 && f < .56 ? .82 : 1;
+    return mul([.55, .57, .575], k * (.92 + .1 * fbm(x, y, 4, 761) + .03 * rnd(x, y, 762)) * (tn(x, y, 30, 2, 763) > .86 ? .86 : 1));
+  };
+  L[16] = (x, y) => {   // rubber with round studs, dark grey
+    const q = S / 16, d = Math.hypot(x % q - q / 2, y % q - q / 2) / q;
+    return mul([.135, .14, .15], (d < .27 ? 1.35 : d < .33 ? .6 : 1) * (.85 + .2 * rnd(x, y, 765) + .2 * fbm(x, y, 5, 766)));
+  };
+  L[17] = (x, y) => {   // inside a carriage (2 m to the picture, from its floor): grey to the knee, windows with nothing in them
+    const v = y / S * 2, u = x / S * 2 % 1, wear = .93 + .1 * fbm(x, y, 4, 771);
+    if (v < .06) return [.05, .05, .055];
+    if (v > .86 && v < 1.62 && u > .06 && u < .94) return (v < .9 || v > 1.58 || u < .09 || u > .91) ? [.2, .2, .2] : mul([.022, .026, .032], .8 + .7 * tn(x, y, 3, 5, 772));
+    return mul(v < .42 ? [.3, .31, .31] : [.6, .58, .49], wear);
+  };
+  L[18] = plaster([.03, .034, .042], 773, .3);   // (nor this)
+  L[19] = (x, y) => {   // outside of one (4 m to the picture; its floor is at the foot of it): a band of black windows, a band of colour gone chalky
+    const v = y / S * 4, u = x / S * 4 % 1, soot = .8 + .25 * fbm(x, y, 5, 774) - (tn(x, y, 60, 2, 775) > .8 ? .1 : 0);
+    if (v > 3) return mul([.075, .075, .08], soot);   // (the skirt under it)
+    if (v > .92 && v < 1.72 && u > .08 && u < .92) return (v < .96 || v > 1.68 || u < .11 || u > .89) ? [.09, .09, .095] : mul([.02, .024, .03], .8 + .7 * tn(x, y, 5, 4, 776));
+    return mul(v < .62 && v > .18 ? [.3, .1, .075] : v > 1.95 ? [.36, .37, .37] : [.5, .5, .47], soot * (Math.min(x, S - 1 - x) < 2 ? .5 : 1));
+  };
+  L[20] = plaster([.2, .2, .195], 777, .34);
+  L[22] = (x, y) => {   // the side of a cabin (2 m to the picture, from its floor): a window to every metre, every blind right down
+    const v = y / S * 2, u = Math.abs(x / S * 2 % 1 - .5), a = Math.max(0, u - .055), b = Math.max(0, Math.abs(v - 1.12) - .11), d = Math.hypot(a, b), k = .97 + .03 * fbm(x, y, 4, 778);
+    if (v < .28) return mul([.3, .32, .36], k * (.9 + .1 * rnd(x, y, 779)));
+    if (d < .085) return mul([.66, .655, .62], k * (v < 1.0 ? (v < .965 ? .8 : .93) : 1));
+    if (d < .115) return mul([.4, .4, .385], 1 - (.115 - d) * 9);
+    return mul([.79, .785, .755], k * (d < .13 ? .9 : 1) * (x % (S / 2) < 1.2 ? .8 : 1));
+  };
+  L[23] = (x, y) => {   // the wall of a tunnel (4 m to the picture): rings of concrete, and what is fixed along it, black with dust
+    const v = y / S * 4, ring = x % (S / 4), at = [.9, 1.05, 1.16, 2.3, 2.42], line = at.some((h) => Math.abs(v - h) < .022), under = at.some((h) => v < h && v > h - .09);
+    return mul(line ? [.09, .09, .09] : [.215, .21, .2], (ring < 2.4 ? .45 : 1) * (under ? .6 : 1) * (.62 + .5 * fbm(x, y, 5, 781) + .12 * rnd(x, y, 782)) * (tn(x, y, 20, 2, 783) > .8 ? .75 : 1));
+  };
+}
 // a luminous ceiling panel, on every level (tubes: you see the lamps in it)
 const panel = (tubes) => (x, y) => {
   const a = x % 256, b = y % 256;
@@ -599,6 +674,11 @@ export const SURFACES = [
     rough: [.86,.97,.46,.47,.47,.83,.47,.47,.5,.9,.6,.78,.93,.58,.3,.9,.85,.47,.27,.36,.62,.8,.97,.9],
     polished: mask([2, 18]),   // lino, washroom tile
     underfoot: { 0: 'mat', 1: 'carpet', 2: 'lino', 3: 'mat', 4: 'mat', 6: 'mat', 7: 'mat', 17: 'mat', 20: 'wood', 22: 'carpet', 23: 'rubber' } },
+  { paint: terminal, tubes: true,
+    scale: [0.5, 0.5, 0.5, 0.5, 1, 0.5, 1, 1, 1, 0.5, 1, 0.5, 1, 0.5, 1, 1, 1, 0.5, 0.5, 0.25, 0.5, 0.5, 0.5, 0.25],
+    rough: [.17,.97,.42,.97,.7,.84,.72,.42,.45,.9,.33,.8,.5,.4,.5,.9,.78,.5,.3,.46,.92,.97,.5,.93],
+    polished: mask([0]),   // the stone
+    underfoot: { 1: 'carpet', 21: 'carpet', 3: 'asphalt', 20: 'concrete', 6: 'rubber', 7: 'metal', 10: 'metal', 16: 'hollow' } },
 ];
 // (a uniform array has to have them all)
 export const scales = (level) => Array.from({ length: NL }, (_, l) => SURFACES[level].scale[l] ?? 1);

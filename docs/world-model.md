@@ -190,6 +190,26 @@ Kinds 3 and 4 of `toys` are the pins and balls of the bowling alleys: `skittles.
 
 `places` is a list of what could make a sound (kind, x, y, z, yaw; places.js), found among the pieces of furniture, the shut doors and the parts the block is drawn from.
 
+## Belts
+
+A level with `belts` has things that run (`belts.js`): moving walkways, baggage belts, carousels. A zone's `belts` are lines of points `DS` (0.25 m) apart along the middle of a
+surface, with half a width, a speed (`v`, never negative: turn the line round instead), and `loop`. `belt(c, way, v, o)` in arch-terminal.js makes one through corners it rounds itself; `lay`, last of all (`post`), puts
+it on the cells: it raises those under it (`plinth`: the mesher draws the floor as it was and the belt by itself), or hangs a deck where there is room to walk beneath (`BED`), and where there is a wall or a
+box in the way it cuts a hole `MOUTH` (1 m) high, with strips of rubber (`flaps`) at both ends and `shut` in the cells behind them (nothing sees through those). A walkway lies flush, between rails.
+
+- A belt that goes from one zone into the next is two belts whose ends meet: both zones work out where from the same pure function. `g0` is how far along the whole line a belt begins, so that a case on it goes on into the next.
+- It is a step high (`HIGH`) and slower than a walk, so it is never in the way; lying in a hole somebody can shove themselves along faster than any of them runs. **No way through may depend on going against one**, nor on going
+  with one: a portal is never a belt. `gen.test.mjs` checks both, and that nothing stops one up.
+- Nothing about it moves but the picture on it: how fast a face runs is in `aInfo.w` (`RUNS`, beltmesh.js), and the shader runs its texture past. What lies on it (`every`, `kind`) is worked out from the clock alone (`cargo.js`), and pushes past you.
+- Each block brings all belts that come over it, whole (`c.belts`): `onBelt` finds where on one somebody is.
+
+## A roof that is not there
+
+The halls of the airport end in a lid 16 m up of the layer SKY and walls of the layer NIGHT, and the world shader draws neither: `roof` and `pane` (airport-sky.js) follow the eye's ray through them to planes further off
+(the skin and the trusses of a roof, an apron, three ranks of aircraft) and draw what is there, with the size, the parallax and the haze it would have. Lines are smoothed by how wide a pixel is at that distance, never by derivatives, which jump
+at the edges of a pattern. To add something outside, give it a distance from the glass and work out where the ray is there. The light of such a hall is `ghost` lamps marked `high` (they fall off with their height, so there are no pools of it on the floor).
+A level may have another haze below (`below` in `LOOK`; `air` in main.js).
+
 ## Climbing holds and painted lines
 
 `holds.js` decides, tile by tile (0.5 m), what is bolted to a climbing wall: routes of one colour that wander up it, mostly of one

@@ -101,17 +101,46 @@ export const VOICES = {
     const rub = keep(a.loop(a.white, 'bandpass', 860, .7, .05, to));
     return { tick(dt, s) { const now = a.ctx.currentTime, v = .12 + .88 * (s.speed ?? 1); all.forEach((o, i) => o.src.frequency.setTargetAtTime(f[i] * v, now, .1)); belt.src.playbackRate.setTargetAtTime(v, now, .1); rub.filter.frequency.setTargetAtTime(300 + 560 * v, now, .1); } };
   },
+  // a baggage belt: rubber over rollers, a motor under it somewhere, and the seam coming round
+  belt(a, to, keep) {
+    const hits = []; for (let k = 0; k < 26; k++) hits.push([k / 13, R(.5, 1), [[96, .02, 1], [R(180, 240), .012, .6], [R(700, 1100), .004, .25]]]);
+    hits.push([.31, 2.6, [[74, .05, 1], [310, .02, .5]]], [.37, 1.6, [[88, .04, 1], [420, .012, .5]]]);
+    keep(a.wheelLoop(wheel(24000, 2, hits), 24000, .2, to));
+    keep(a.loop(a.brown, 'lowpass', 210, .5, .75, to)); keep(a.loop(a.white, 'bandpass', 640, .7, .022, to));
+    const lp = filter(a.ctx, 'lowpass', 420); lp.connect(to);
+    keep(a.osc('sawtooth', 49.6, .09, lp)); keep(a.osc('triangle', 148.9, .05, lp));
+    let t = R(2, 8);
+    return { tick(dt, s) { if ((t -= dt) <= 0) { t = R(5, 17); const f = R(1900, 2700); a.tone({ dest: s.out, type: 'triangle', f, f2: f * R(.9, 1.15), a: .05, d: R(.12, .5), peak: .012, lp: 3200 }); } } };   // (a roller that wants oil)
+  },
+  // a moving walkway: a hum, the pallets going under the comb, a handrail that drags
+  walkway(a, to, keep) {
+    const hits = []; for (let k = 0; k < 8; k++) hits.push([k / 4 + R(0, .01), 1, [[1250, .003, .5], [530, .007, .7], [165, .012, .8]]]);
+    keep(a.wheelLoop(wheel(24000, 2, hits), 24000, .11, to));
+    keep(a.loop(a.brown, 'bandpass', 150, .6, .6, to)); keep(a.osc('triangle', 97.6, .05, to)); keep(a.osc('sine', 195.6, .025, to));
+    const rub = keep(a.loop(a.white, 'bandpass', 900, 1.2, .012, to)); keep(a.osc('sine', .31, .007, rub.gain.gain));
+  },
+  // four small hard wheels over a joint in the stone every metre, in pairs
+  wheels(a, to, keep) {
+    const hits = []; for (let k = 0; k < 4; k++) for (const [d, g] of [[0, 1], [.025, .7], [.36, .9], [.385, .6]]) hits.push([k * .95 + .1 + d, g * R(.8, 1), [[410, .012, 1], [1130, .006, .6], [2300, .003, .3]]]);
+    keep(a.wheelLoop(wheel(24000, 3.8, hits), 24000, .22, to));
+    keep(a.loop(a.brown, 'bandpass', 520, .8, .7, to)); keep(a.loop(a.white, 'bandpass', 1700, .9, .03, to));
+  },
+  // a few hundred leaves of thin plastic turning over
+  leaves(a, to, keep) {
+    const hits = []; for (let k = 0; k < 150; k++) hits.push([R(0, 1.9), R(.2, 1), [[R(1500, 3900), .0022, 1], [R(500, 900), .004, .5]]]);
+    keep(a.wheelLoop(wheel(24000, 1.93, hits), 24000, .13, to));
+  },
   ballast(a, to, keep) {
     const bz = filter(a.ctx, 'bandpass', 1900, 2); bz.connect(to);
     keep(a.osc('square', 120, .5, bz)); keep(a.osc('sawtooth', 120.3, .06, to));
   },
 };
 // how loud each is with the camera on it: right beside it, for a room; happenings fall off with distance (`reach`, m)
-export const LEVEL = { projector: .4, cooler: .42, dock: .75, atrium: .42, shaft: 1.7, gym: .6, bell: .62, shower: .34, treadmill: 1.3, ballast: .14 };
-const REACH = { bell: 12, shower: 8, treadmill: 9, ballast: 3 };
-const SEND = { projector: .3, cooler: .3, dock: .6, atrium: .9, shaft: .8, gym: 1, bell: .55, shower: .8, treadmill: .6, ballast: .2 };
+export const LEVEL = { projector: .4, cooler: .42, dock: .75, atrium: .42, shaft: 1.7, gym: .6, bell: .62, shower: .34, treadmill: 1.3, ballast: .14, belt: .62, walkway: .42, wheels: .8, leaves: .6 };
+const REACH = { bell: 12, shower: 8, treadmill: 9, ballast: 3, wheels: 13, leaves: 9 };
+const SEND = { projector: .3, cooler: .3, dock: .6, atrium: .9, shaft: .8, gym: 1, bell: .55, shower: .8, treadmill: .6, ballast: .2, belt: .5, walkway: .4, wheels: .9, leaves: .7 };
 
-const LOUD = { cut: 2.4, strike: 4, tick: 6, lift: 1.3, valve: 1.5, spring: 2.4, tock: 2.4, plip: 1, pin: 1.7, knock: 1.6, roll: 1 };
+const LOUD = { cut: 2.4, strike: 4, tick: 6, lift: 1.3, valve: 1.5, spring: 2.4, tock: 2.4, plip: 1, pin: 1.7, knock: 1.6, roll: 1, stand: 2 };
 
 export class RoomTone {
   constructor(audio) { this.a = audio; this.on = {}; this.hushed = false; }
@@ -208,6 +237,9 @@ export class RoomTone {
       a.tone({ ...o, f: 118, f2: 72, a: .003, d: .16, peak: .22 * ev.v }); a.burst({ ...o, brown: true, type: 'bandpass', f: 420, q: 1, a: .002, d: .07, peak: .4 * ev.v });
     } else if (ev.type === 'roll') {  // and going along boards: one of many short pieces, laid over one another
       a.burst({ ...o, brown: true, type: 'bandpass', f: 95 + 130 * ev.v, q: .9, a: .09, d: .26, peak: .5 * ev.v });
+    } else if (ev.type === 'stand') {   // the case is stood up, and its handle goes in
+      a.tone({ ...o, f: 150, f2: 90, a: .002, d: .12, peak: .2 }); a.burst({ ...o, type: 'bandpass', f: 900, q: 1.5, a: .001, d: .04, peak: .12 });
+      for (const at of [.62, .71]) a.burst({ ...o, type: 'bandpass', f: 1900, q: 2, a: .001, d: .02, peak: .1, delay: at });
     } else if (ev.type === 'plip') {
       const f = R(1350, 1700);
       a.tone({ ...o, f, f2: f * 1.5, ft: .05, a: .002, d: .09, peak: .08 }); a.tone({ ...o, f: f * .6, f2: f * .9, ft: .06, a: .002, d: .07, peak: .04, delay: .035 });

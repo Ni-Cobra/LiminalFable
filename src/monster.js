@@ -347,7 +347,7 @@ export class Monster {
         if (this.chunks.rock) { const b = this.room3(gx, gz, (lo + hi) / 2); rock = !b || hi <= b[0] || lo >= b[1]; if (!rock) { lo = Math.max(lo, b[0]); hi = Math.min(hi, b[1]); } }
         if (!rock) {
           const c = this.air.cell(gx, gz);
-          if (!c || !openTo(c, this.air.ci, lo, hi)) return false;
+          if (!c || !openTo(c, this.air.ci, lo, hi) || c.shut?.[this.air.ci]) return false;   // (nor through the rubber a belt goes in by)
         }
       }
       if (last || t1 >= 1) return true;
@@ -522,7 +522,7 @@ export class Monster {
       if (!this.enabled || env.quiet) return;
       this.cool -= dt;
       this.tryT -= dt;
-      if (this.cool <= 0 && this.tryT <= 0 && p.grounded && !p.climber.on && !p.pit.under && !env.noSpawn) { this.tryT = 0.7; this.trySpawn(env); }   // not beside the way out, nor while you hang on a wall or lie under balls
+      if (this.cool <= 0 && this.tryT <= 0 && p.grounded && !p.climber.on && !p.pit.under && !p.ride.on && !env.noSpawn) { this.tryT = 0.7; this.trySpawn(env); }   // not beside the way out, nor while you hang on a wall or lie under balls
       return;
     }
     this.blind = p.pit.under;
@@ -641,10 +641,13 @@ export class Monster {
         const k = clamp((dist - TUNE.balls[0]) / (TUNE.balls[1] - TUNE.balls[0]), 0, 1);
         sp = Math.min(sp, TUNE.balls[2] + (sp - TUNE.balls[2]) * k);
       }
+      // A belt that carries them towards it does it no good: it is that much slower itself, so that running against one is as
+      // good as running (and one that carries them away is theirs: it goes by air)
+      if (p.ride.under && dist > .5) sp += Math.min(0, (p.ride.vx * dx + p.ride.vz * dz) / dist);
       if (this.hid) sp = Math.min(sp, 2.2);   // (feeling its way)
       this.giveUp = !this.camp && ((this.hid && this.sniffT <= 0) || this.stuckT > 4 || (!this.closing && (away > this.loseAt || (this.lostT > TUNE.loseSight[0] && away > TUNE.loseSight[1]) || (this.chaseT > TUNE.loseTime[0] && away > TUNE.loseTime[1]))));
       // in reach: close across, near your chest in height, nothing between, and your head out of the water
-      if (!this.hid && !p.slide.on && sub < TUNE.safe && dist < TUNE.catchDist && Math.abs(this.by - (p.y + 1.3)) < TUNE.catchHigh && this.clear(cam.position.x, cam.position.y, cam.position.z, this.x, this.by, this.z)) {
+      if (!this.hid && !p.slide.on && !p.ride.hidden && sub < TUNE.safe && dist < TUNE.catchDist && Math.abs(this.by - (p.y + 1.3)) < TUNE.catchHigh && this.clear(cam.position.x, cam.position.y, cam.position.z, this.x, this.by, this.z)) {
         this.state = 'catch'; this.events.push({ type: 'catch' });
       } else if (env.quiet) {
         return this.gone();

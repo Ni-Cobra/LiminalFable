@@ -2,7 +2,8 @@
 // rooms ring, and the pull of the way out (a drone from the pit, a chord out of the pool, a motor from the escalator, a
 // musical box, the tune from the house). One entry a level, by its number; audio.js (`a` here) plays it. Rooms
 // that are somewhere, and not all round, are in roomtone.js.
-import { Mic, filter, glide } from './recording.js';
+import { Mic, Valve, filter, glide } from './recording.js';
+import { Announcer } from './pa.js';
 
 // The mall's PA, somewhere far above: a slow, soft progression on an electric piano over a pad
 // (F major, with the minor iv where it should resolve), now and then a few notes of a tune. MIDI
@@ -452,6 +453,69 @@ export const SOUND = [
         a.burst({ type: 'bandpass', f: 520, q: .7, a: .04, d: .4, peak: .012, pan: p, dry: .1, send: 1.2, delay: .05 });
       } else {                // a spring, rocking, not for long
         for (let i = 0; i < 7; i++) { const f = i & 1 ? 610 : 545; a.tone({ type: 'triangle', f, f2: f * 1.1, a: .06, d: .16, peak: .006 * (1 - i / 9), pan: p, dry: .08, send: 1.6, lp: 1800, delay: i * .47 }); }
+      }
+    },
+  },
+  { // 6 — the terminal
+    echo: [2.9, 1.9, 0.6], cue: { far: 70, loud: 1.1, send: 0.7 }, gap: [9, 24],
+    room: (h) => Math.min(1.05, 0.16 + 0.12 * Math.max(0, h - 2.4)),
+    bed(a, A, keep, out, rs) {
+      const { ctx } = a;
+      // the air of a building that is never switched off, a long way of it in both directions, and somewhere under the floor
+      // everything that runs
+      const hall = ctx.createGain(); hall.gain.value = 1; hall.connect(out); hall.connect(rs);
+      keep(a.loop(a.brown, 'lowpass', 160, 0.5, 0.26, hall));
+      const vent = keep(a.loop(a.white, 'bandpass', 520, 0.5, 0.0046, hall)); keep(a.osc('sine', 0.047, 140, vent.filter.frequency));
+      keep(a.osc('sine', 48.8, 0.02, hall)); keep(a.osc('triangle', 97.9, 0.004, hall));
+      A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
+      const lp = filter(ctx, 'lowpass', 900); lp.connect(A.hum);
+      keep(a.osc('sawtooth', 100, 0.011, lp)); keep(a.osc('sine', 100.2, 0.02, A.hum)); keep(a.osc('sine', 300.4, 0.004, A.hum));
+      // the way out: air, a great deal of it, coming down a long steel box from something with its engines on, and in it three
+      // notes that never move
+      const box = filter(ctx, 'peaking', 310, 1.6, 8); box.connect(A.cue);
+      A.rush = ctx.createGain(); A.rush.gain.value = 0.3; A.rush.connect(box);
+      const air = keep(a.loop(a.white, 'bandpass', 760, 0.45, 0.42, A.rush)); keep(a.osc('sine', 0.09, 120, air.filter.frequency));
+      keep(a.loop(a.brown, 'lowpass', 240, 0.5, 0.9, A.rush));
+      const whine = keep(a.osc('sine', 1870, 0.016, A.rush)); keep(a.osc('sine', 0.13, 14, whine.src.frequency)); keep(a.osc('sine', 1122, 0.012, A.rush));
+      for (const [f, g] of [[146.83, 0.12], [220, 0.09], [329.63, 0.055]]) { keep(a.osc('sine', f, g, A.cue)); keep(a.osc('sine', f * 1.0025, g * 0.7, A.cue)); }
+      // the aircraft itself, once they are on the way into it: its air, its engines, and what comes up through the floor (`frame`)
+      const jet = (A.jet = { out: ctx.createGain() }); jet.out.gain.value = 0; jet.on = new Valve(jet.out, out);
+      jet.low = keep(a.loop(a.brown, 'lowpass', 120, 0.6, 0.9, jet.out)); jet.roar = keep(a.loop(a.white, 'bandpass', 420, 0.5, 0, jet.out)); jet.fan = keep(a.osc('sawtooth', 96, 0, jet.out)); jet.whine = keep(a.osc('sine', 900, 0, jet.out));
+      A.pa = new Announcer(a); a.timers.creak = 3;
+    },
+    // (from far off it is the notes; close to there is hardly anything but the air)
+    frame(a, dt, s, A, now) {
+      const b = s.board || { in: 0, power: 0, roll: 0 }, J = A.jet, to = (p, v, tc = 0.3) => glide(p, v, now, tc);
+      to(A.rush.gain, 0.12 + 1.5 * Math.max(0, 1 - s.exitDist / 26) ** 2); A.pa.update(dt, { quiet: !!s.chase || b.in > 0.5 || !!s.held, below: s.below || 0 });
+      J.on.set(0.5 * b.in, now, 0.3);
+      if (b.in > 0) { to(J.low.filter.frequency, 110 + 260 * b.power + 160 * b.roll); to(J.low.gain.gain, 0.45 + 0.75 * b.power + 0.7 * b.roll);
+      to(J.roar.gain.gain, 0.02 + 0.26 * b.power ** 2); to(J.roar.filter.frequency, 380 + 900 * b.power);
+      to(J.fan.src.frequency, 88 + 150 * b.power, 0.5); to(J.fan.gain.gain, 0.012 + 0.035 * b.power); to(J.whine.src.frequency, 820 + 2600 * b.power, 0.5); to(J.whine.gain.gain, 0.004 + 0.012 * b.power); }
+      if (b.in > 0.05 && !b.on) every(a, 'creak', dt, () => { a.creak(0.5 + 0.5 * Math.random()); return 1.6 + 4 * Math.random(); });
+    },
+    event(a, far, r) {
+      const p = far();
+      if (r < 0.2) {          // the chime, and nobody after it, from the far end of another pier
+        [659.25, 523.25, 392].forEach((f, i) => { a.tone({ f, a: 0.01, d: 1.9, peak: 0.011, pan: p, dry: 0.06, send: 1.8, lp: 1500, delay: i * 0.62 }); });
+      } else if (r < 0.44) {  // wheels on stone, a long way off, a joint every metre; they do not come nearer
+        const n = 6 + Math.floor(Math.random() * 9), gap = 0.42 + Math.random() * 0.14;
+        for (let i = 0; i < n; i++) for (const [d, g] of [[0, 1], [0.05, 0.6]]) a.burst({ type: 'bandpass', f: 640 + 90 * (i & 1), q: 2.2, a: 0.002, d: 0.035, peak: 0.028 * g * Math.sin(Math.PI * (i + 0.5) / n), pan: p, dry: 0.08, send: 1.7, delay: i * gap + d });
+        a.burst({ brown: true, type: 'bandpass', f: 420, q: 0.8, a: n * gap * 0.4, d: n * gap * 0.6, peak: 0.05, pan: p, dry: 0.08, send: 1.4 });
+      } else if (r < 0.62) {  // something let go of at the top of a chute, and what it lands on
+        a.burst({ brown: true, type: 'bandpass', f: 300, f2: 520, q: 0.9, a: 0.4, d: 0.7, peak: 0.16, pan: p, dry: 0.12, send: 1.4 });
+        a.tone({ f: 74, f2: 41, a: 0.004, d: 0.7, peak: 0.15, pan: p, dry: 0.15, send: 1.4, delay: 1.05 });
+        a.burst({ type: 'bandpass', f: 380, q: 1.2, a: 0.003, d: 0.16, peak: 0.05, pan: p, dry: 0.1, send: 1.5, delay: 1.06 });
+      } else if (r < 0.78) {  // a belt somewhere starting, running a little, and stopping: the buzzer first
+        for (const t of [0, 0.5, 1]) a.tone({ type: 'square', f: 392, a: 0.01, d: 0.26, peak: 0.004, pan: p, dry: 0.06, send: 1.6, lp: 1200, delay: t });
+        a.burst({ brown: true, f: 260, a: 0.8, d: 5, peak: 0.13, pan: p, dry: 0.12, send: 1.2, delay: 1.7 });
+        a.tone({ type: 'triangle', f: 46, f2: 98, ft: 0.9, a: 0.5, d: 4.6, peak: 0.02, pan: p, dry: 0.1, send: 1.3, delay: 1.7 });
+      } else if (r < 0.9) {   // a barrier, or a steel door, that shuts by itself
+        a.tone({ f: 96, f2: 58, a: 0.004, d: 0.5, peak: 0.1, pan: p, dry: 0.12, send: 1.5 });
+        a.burst({ type: 'bandpass', f: 720, q: 1.3, a: 0.002, d: 0.1, peak: 0.05, pan: p, dry: 0.1, send: 1.6 });
+        a.burst({ type: 'bandpass', f: 1500, q: 3, a: 0.001, d: 0.03, peak: 0.02, pan: p, dry: 0.08, send: 1.6, delay: 0.09 });
+      } else {                // engines, on the other side of all that glass, going up and thinking better of it
+        a.burst({ brown: true, type: 'bandpass', f: 130, f2: 310, q: 0.6, a: 4.5, d: 6, peak: 0.16, pan: p, dry: 0.4, send: 0.8 });
+        a.tone({ f: 610, f2: 880, ft: 4, a: 4, d: 5, peak: 0.0022, pan: p, dry: 0.3, send: 1 });
       }
     },
   },

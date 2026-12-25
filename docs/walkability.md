@@ -52,6 +52,9 @@ There, deep water is swum up while you move and sunk in when you let go.
 (`doorway.js`, see [camcorder.md](camcorder.md)). It only ever leads onto floor the body could walk
 to by itself, never over a drop.
 
+**Belts** (the airport; `ride.js`). In the model a belt is a floor like any other, a step high, but that no route may go against one that runs. Where one goes through a wall the model sees no way at all: only somebody lying on it gets
+through, so both sides must be places with a way out of their own. They get up again on the far side by themselves; at the end of a belt that stops short they stand on it. The aircraft's door (`boarding.js`) is the one thing that shuts behind anybody.
+
 **Swimming** (`genlib.js`; the same rule in the test, `nav.js` and `player.js`). In water more
 than `SWIM` (1.3 m) deep over the floor, holding Space keeps you at the surface: a footprint
 stands on `support(F, wat)`, the floor or the water surface minus `SWIM`, so you float with your

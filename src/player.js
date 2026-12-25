@@ -15,6 +15,7 @@ import { Climber } from './climb.js';
 import { Near, walkRock, isRock } from './solid.js';
 import { Pit } from './pit.js';
 import { Slide } from './slide.js';
+import { Ride } from './ride.js';
 import { Opening } from './opening.js';
 import { clamp, unit } from './kinematics.js';
 
@@ -44,6 +45,8 @@ export class Player {
     this.climber.salt = this.body.salt;
     this.pit = new Pit();           // in balls (pit.js)
     this.slide = new Slide();       // on a slide (slide.js)
+    this.ride = new Ride();         // on a belt (ride.js)
+    this.deck = null;               // the floor they stand on moves, as an aircraft's does (boarding.js): { push (m/s2, along z), tilt (rad), jolt }
     this.near = new Near();         // the faces round them, where there is rock (solid.js)
     this.rocky = false; this.wedge = null;
     this.chunks = chunks;
@@ -69,7 +72,7 @@ export class Player {
     this.grounded = !s.falling; this.camFeet = s.y; this.camRise = this.stride = this.bob = this.speed = this.sink = 0;
     this.events.length = 0;
     this.jump.reset(); this.climber.reset(); this.near.forget(); this.rocky = false; this.wedge = null;
-    this.climb = this.opening = null; this.plunging = false; this.glass.reset(); this.pit.reset(); this.slide.reset();
+    this.climb = this.opening = null; this.plunging = false; this.glass.reset(); this.pit.reset(); this.slide.reset(); this.ride.reset(); this.deck = null;
     this.waterLevel = -1e4; this.waterDepth = this.gasp = 0; this.dryT = 9;
     this.wasInWater = false; this.swimming = false; this.haul = 0; this.wasUnder = false; this.under = false; this.held = 0;
     this.roof = 1e9; this.swimT = 0;
@@ -272,10 +275,17 @@ export class Player {
       this.glass.advance(dt, this, firstEvent);
       return;
     }
+    if (this.ride.on) {    // lying on a belt, through a wall
+      this.ride.advance(dt, this, keys);
+      this.body.update(dt, this, firstEvent, shake);
+      this.glass.advance(dt, this, firstEvent);
+      return;
+    }
     const here = this.chunks.cell(Math.floor(this.x / CELL), Math.floor(this.z / CELL), this.y + .9);
     this.frozen = !here;
     if (!here) return;
-    const hi = this.chunks.ci;
+    const hi = this.chunks.ci, belts = !!here.shut;
+    if (belts) this.ride.carry(dt, this);
     const k = this.storey = storeyAt(here, hi, this.y, STEP);
     this.surface = this.face ? this.face.finish : finishOf(here, hi, k);
     this.waterLevel = k ? -1e4 : here.wat[hi];
@@ -311,6 +321,7 @@ export class Player {
     const stroke = this.swimming ? 1 + .14*Math.sin(this.stride*2*Math.PI) : 1;
     const sp = (run ? RUN : WALK) * this.boost * wade(this.waterDepth) * this.pit.pace() * (this.under ? UNDER : 1) * stroke * (1 - .75*unit(1.4*this.sink));
     const moving = this.body.legs.drive(dt, this, keys, sp);
+    if (this.deck) { this.vz += this.deck.push * dt; this.body.rotation.x.v += this.deck.tilt * 1444 * dt; this.body.mount.y.v -= this.deck.jolt; this.deck.jolt = 0; }
     if (this.climber.prepare(dt, this, keys, this.body.legs.wishX, this.body.legs.wishZ)) {
       this.jump.down = true;
       this.body.update(dt, this, firstEvent, shake);
@@ -318,7 +329,7 @@ export class Player {
       return;
     }
 
-    if (this.slide.prepare(dt, this) || (moving && this.pit.leave(this))) {
+    if (this.slide.prepare(dt, this) || (belts && this.ride.prepare(dt, this)) || (moving && this.pit.leave(this))) {
       this.body.update(dt, this, firstEvent, shake);
       return;
     }
@@ -333,7 +344,9 @@ export class Player {
     for (let k = 0; k < n; k++) {
       this.x += (this.vx * travel) / n; this.z += (this.vz * travel) / n;
       this.slide.fend(this);
+      if (belts) this.ride.fend(this);
       ground = this.collide();
+      if (belts) ground = this.ride.ground(this, ground);
       // (whatever happens, never into the rock itself)
       if (this.chunks.rock && isRock(this.chunks, Math.floor(this.x / CELL), Math.floor(this.z / CELL), this.y + 1.1) && this.chunks.rock.value(this.x, this.y + 1.1, this.z) < 0) {
         this.x = safeX; this.z = safeZ; this.vx = this.vz = 0;
@@ -456,7 +469,7 @@ export class Player {
       this.follow(dt, this.spring);
     } else { this.camFeet = this.y; this.camRise = 0; }
     // (sitting down as they came off a slide: up again in a moment)
-    const low = this.slide.low;
+    const low = this.slide.low + this.ride.low;
     this.camFeet -= low;
     this.body.update(dt, this, firstEvent, shake);
     this.camFeet += low;

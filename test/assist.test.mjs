@@ -119,7 +119,8 @@ for (let level = 0; level < LEVELS.length; level++) {
     const s = w.findStart(), start = w.getData(w.zoneAt(Math.floor(s.x*2/B), Math.floor(s.z*2/B)));
     assert.ok(start.zd.isStart && start.lights.length, `level ${level} seed ${seed}: a light on at the start`);
   }
-  assert.ok(dark/n > .1 && dark/n < .5 && light/n > .4, `level ${level}: ${(100*dark/n).toFixed(0)}% dark, ${(100*light/n).toFixed(0)}% light`);
+  // (the halls of the airport are lit from end to end: it is dark under them, and on the hidden side)
+  assert.ok(dark/n > (level === 6 ? .01 : .1) && dark/n < .5 && light/n > .4, `level ${level}: ${(100*dark/n).toFixed(0)}% dark, ${(100*light/n).toFixed(0)}% light`);
   assert.ok(out > 600 && out < 3500, `level ${level}: the power is out over ${out/100}% of it`);
   console.log(`  level ${level}: ${(100*dark/n).toFixed(0)}% dark, ${(100*light/n).toFixed(0)}% light, power out over ${(out/100).toFixed(0)}%`);
 }

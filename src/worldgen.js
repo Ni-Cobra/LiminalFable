@@ -22,7 +22,7 @@
 //     flats thirty metres deep on the lines between them; the sports centre is built upwards: its
 //     zones are metres above and below each other, and its rooms are stacked inside them
 //
-// Archetypes live in arch-carpet.js / arch-baths.js / arch-mall.js / arch-sports.js / arch-estate.js / arch-play.js.
+// Archetypes live in arch-carpet.js / arch-baths.js / arch-mall.js / arch-sports.js / arch-estate.js / arch-play.js / arch-terminal.js.
 
 import { hash, frand, makeRng, vnoise } from './rng.js';
 import { CELL, B, STEP, RG, SOLID, NOWATER, FLOOR, PIT_DEPTH, CLIMB_OVER, Ctx } from './genlib.js';
@@ -31,12 +31,13 @@ import { CARPET, officeFurniture } from './arch-carpet.js';
 import { BATHS } from './arch-baths.js';
 import { SPORTS, sportsBase, sportsExit, sportsPlan, sportsBounds, rockFinish } from './arch-sports.js';
 import { PLAY } from './arch-play.js';
+import { TERMINAL, terminalPlan, terminalPortal, terminalExit, terminalStart, terminalPost } from './arch-terminal.js';
 import { ESTATE, streets, estatePortal, estateBand, estateForced, estateExit, estateStartable } from './arch-estate.js';
 import { sectionBase, stairs } from './stairs.js';
 import * as sections from './sections.js';
 import { dress } from './threshold.js';
-import { NONE, PIT, POOL, ESCALATOR, SLIDE, LAST_HOUSE, ESTATE_HOUSE } from './exits.js';
-import { stairwell, mallRooms, gymNextDoor } from './places.js';
+import { NONE, PIT, POOL, ESCALATOR, SLIDE, AIRCRAFT, LAST_HOUSE, ESTATE_HOUSE } from './exits.js';
+import { stairwell, mallRooms, gymNextDoor, machinery } from './places.js';
 import { Rock } from './rock.js';
 
 const START_CLEAR = 5.6, START_FAR = 6.8;   // blocks (24 m): about 135-165 m
@@ -45,7 +46,7 @@ export { CELL, B, STEP, NOWATER, PIT_DEPTH };
 // The levels the game plays, in the order it plays them. A level's number is only its name (LEVELS and the
 // other tables, and `?level=`, go by it): this is the one place that says what follows what. The
 // ones that are not here still work, and are still tested, but nothing in the game leads there.
-export const ORDER = [0, 1, 2, 5, 3];
+export const ORDER = [0, 1, 2, 5, 6, 3];
 const beside = (level, by) => { const k = ORDER.indexOf(level); return k < 0 ? null : ORDER[k + by] ?? null; };
 // the level after this one, or before it (null: there is none)
 export const nextLevel = (level) => beside(level, 1), prevLevel = (level) => beside(level, -1);
@@ -211,6 +212,24 @@ export const LEVELS = [
     portals: [['door', 20, 2, 2], ['opening', 38, 4, 6], ['wide', 30, 8, 14], ['grand', 12, 16, 22]],
     patterns: [30, 24, 23, 23],
   },
+  { // 6 — (played between the playground and the sports centre) an airport at night: islands of one vast bright hall, under a roof that is
+    // not there (`sky` in LOOK), and an underground line beneath them, which is the only way between most of them. The whole plan is
+    // the level's own (`plan`, `portal`), in bands four blocks deep. Baggage belts go through some of the walls (`belts`: belts.js)
+    water: false, levelAmp: 0, cuts: 0.2, layers: 2, belts: true, slab: [0, -8], deep: 20, high: 99, rg: 8, pa: true,
+    plan: terminalPlan, portal: terminalPortal, exitAt: terminalExit, startable: terminalStart, post: terminalPost,
+    arch: [['lounge', 1], ['checkin', 1], ['kiosks', 1], ['movers', 1], ['boards', 1], ['security', 1], ['reclaim', 1], ['floor', 1], ['stairhead', 1],
+      ['bridge', 1], ['sorting', 1], ['night', 1], ['station', 1], ['tunnel', 1]],   // (`plan` says which)
+    startArch: 'arrivals', exitArch: 'aircraft', exit: AIRCRAFT, start: 'belt',
+    light: { ambient: [0.012, 0.014, 0.017], bounce: 0.46, gain: 0.36 },
+    fit: { frames: 0x868c90, openings: 0x868c90, sunk: 0.055, silhouettes: true },
+    hears: machinery, happens: ['row', 'tube', 'still', 'lift', 'wheels', 'boards'],
+    palettes: [[{ floor: 0, floor2: 5, basin: 3, wall: 2, wall2: 5, ceil: 5 }, 1]],
+    // cold, warm, sodium, the light of a screen with nothing on it, and the light of the halls
+    lightCols: [[0.86, 1.0, 1.1], [1.0, 0.82, 0.6], [1.15, 0.58, 0.2], [0.42, 0.62, 1.2], [1.02, 1.03, 1.0]],
+    lightColW: [[0, 1]],
+    fakeDoors: { sorting: 0.03, station: 0.02 },
+    patterns: [100, 0, 0, 0],
+  },
 ];
 
 // how much likelier an archetype gets in a 1-, 2- or 4-block zone
@@ -234,7 +253,7 @@ const OUTAGE = { size: 56, edge: 0.05 };   // cells between the noise's nodes; h
 
 // every archetype there is, by name (all levels share the names: two of the same would quietly be one)
 const ARCH = {};
-for (const own of [CARPET, BATHS, MALL, SPORTS, ESTATE, PLAY]) for (const name in own) {
+for (const own of [CARPET, BATHS, MALL, SPORTS, ESTATE, PLAY, TERMINAL]) for (const name in own) {
   if (ARCH[name]) throw new Error(`two archetypes are called ${name}`);
   ARCH[name] = own[name];
 }
@@ -471,7 +490,7 @@ export class World {
   portal(bi, bj, side) {
     const cfg = this.cfg;
     const r = makeRng(hash(this.seed, bi, bj, 31 + side));
-    if (cfg.portal) return cfg.portal(this, bi, bj, side, r);
+    if (cfg.portal) return cfg.portal(this, bi, bj, side, r) || { kind: 'none', pos: 0, w: 0 };
     const x = r();
     let tot = 0, acc = 0, pick = cfg.portals[cfg.portals.length - 1];
     for (const p of cfg.portals) tot += p[1];
@@ -499,6 +518,7 @@ export class World {
       p = this.portal(bi, zd.bz + zd.bh, 1);
       out.push({ ...p, side: 3, a: i * B + p.pos, blk: i, nb: this.zoneAt(bi, zd.bz + zd.bh) });
     }
+    for (let k = out.length - 1; k >= 0; k--) if (!out[k].w) out.splice(k, 1);   // (a level may leave an edge shut: its `portal` says null)
     if (this.rock) {
       // (the gym has no walls and no doors of its own. Where a room looks onto it the wall is the room's,
       // on every side, and the doorway is near the middle of the block, at the room's own floor)
@@ -586,7 +606,7 @@ export class World {
     return {
       upto, zd, W, D, gx0: c.gx0, gz0: c.gz0, F: c.F, C: c.C, fm: c.fm, wm: c.wm, cm: c.cm, wat: c.wat, emi: c.emi, emc: c.emc, dd: c.dd,
       hold: c.hold, decks: c.decks,
-      keep: c.keep, lights, props: c.props, marks: c.marks, falls: c.falls, bal: c.bal, slides: c.slides, toys: c.toys, ports, H: c.H, spawn: c.spawn || null,
+      keep: c.keep, lights, props: c.props, marks: c.marks, falls: c.falls, bal: c.bal, slides: c.slides, toys: c.toys, belts: c.belts, flaps: c.flaps, shut: c.shut, ports, H: c.H, spawn: c.spawn || null,
     };
   }
 
@@ -599,7 +619,7 @@ export class World {
       // a ghost is light without a fixture: it comes from somewhere (under water, out of a hole)
       if (l.ghost) {
         const col = l.col === undefined ? zd.lightCol : l.col;
-        lights.push({ x: c.gx0 + l.x + l.w / 2, z: c.gz0 + l.z + l.d / 2, y: l.y, pow: zd.E0 * (l.E || 1) * 5, col, flick: false, omni: true });
+        lights.push({ x: c.gx0 + l.x + l.w / 2, z: c.gz0 + l.z + l.d / 2, y: l.y, pow: zd.E0 * (l.E || 1) * 5, col, flick: false, omni: true, high: !!l.high });
         continue;
       }
       // (`up`: the space it hangs in, 0 for the first)
@@ -653,7 +673,7 @@ export class World {
       emc: new Uint8Array(n), hold: climbs ? new Uint8Array(n) : null,
     });
     const out = {
-      x0, z0, w, h, props: [], marks: [], ...space(), wat: new Float32Array(n), dd: new Uint8Array(n), bal: this.cfg.balls ? new Float32Array(n) : null,
+      x0, z0, w, h, props: [], marks: [], belts: [], ...space(), shut: this.cfg.belts ? new Uint8Array(n) : null, wat: new Float32Array(n), dd: new Uint8Array(n), bal: this.cfg.balls ? new Float32Array(n) : null,
       decks: this.cfg.layers > 1 ? Array.from({ length: this.cfg.layers - 1 }, space) : null,
     };
     // (most zones have nothing upstairs: `upto`, how many decks there is anything in)
@@ -664,12 +684,12 @@ export class World {
       const xa = Math.max(x0, bi * B), xb = Math.min(x0 + w, bi * B + B);
       const za = Math.max(z0, bj * B), zb = Math.min(z0 + h, bj * B + B);
       // Exactly once per intersected zone, even across a block seam.
-      if (bi === Math.max(b0, d.zd.bx) && bj === Math.max(c0, d.zd.bz)) { out.props.push(...d.props); if (d.marks.length) out.marks.push(...d.marks); }
+      if (bi === Math.max(b0, d.zd.bx) && bj === Math.max(c0, d.zd.bz)) { out.props.push(...d.props); if (d.marks.length) out.marks.push(...d.marks); if (d.belts.length) out.belts.push(...d.belts); }
       const len = xb - xa;
       for (let z = za; z < zb; z++) {
         const s = xa - d.gx0 + (z - d.gz0) * d.W, t = xa - x0 + (z - z0) * w;
         for (const k of LAYERED) if (out[k]) out[k].set(d[k].subarray(s, s + len), t);
-        out.wat.set(d.wat.subarray(s, s + len), t); if (out.bal) out.bal.set(d.bal.subarray(s, s + len), t); out.dd.set(d.dd.subarray(s, s + len), t);
+        out.wat.set(d.wat.subarray(s, s + len), t); if (out.bal) out.bal.set(d.bal.subarray(s, s + len), t); if (out.shut) out.shut.set(d.shut.subarray(s, s + len), t); out.dd.set(d.dd.subarray(s, s + len), t);
         if (out.decks) for (let q = 0; q < d.upto; q++) for (const k of LAYERED) if (out.decks[q][k]) out.decks[q][k].set(d.decks[q][k].subarray(s, s + len), t);
       }
     }
@@ -699,7 +719,7 @@ export class World {
     if (this.cfg.start === 'hall') return hallStart(this, bi, bj, d);   // in the middle of a hallway, facing down it
     // inside a house, wherever its archetype put you (`face`: looking the way it says, whichever
     // way you were looking before)
-    if (this.cfg.start === 'house' && d.spawn) return { ...d.spawn, falling: false, face: true };
+    if ((this.cfg.start === 'house' || this.cfg.start === 'belt') && d.spawn) return { ...d.spawn, falling: false, face: true };
     const free = (x, z) => x > 0 && z > 0 && x < d.W && z < d.D && Math.abs(d.F[x + z * d.W] - zd.base) < 0.01 && d.C[x + z * d.W] - zd.base >= 2.2;
     const ok = (x, z) => {
       for (let b = -1; b < 3; b++) for (let a = -1; a < 3; a++) if (!free(x + a, z + b)) return false;

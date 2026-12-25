@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SURFACES, scales, NL } from './textures.js';
+import { AIRPORT } from './airport-sky.js';
 
 // sky: colour the SKY layer glows with by itself (black = it is an ordinary lit surface);
 // horizon: what that sky fades to with distance
@@ -40,6 +41,13 @@ export const LOOK = [
     waterTint: [0.3, 0.75, 0.78], exposure: 1.0, noise: 0.031, tint: [1.02, 1.0, 0.97], bloom: 0.52,
     sky: [0, 0, 0], horizon: [0, 0, 0],
   },
+  { // the airport. Its sky is a roof that is not there (airport-sky.js). `below`: how it is underground, from y0 down to y1 (main.js)
+    fogCol: [0.5, 0.545, 0.57], fogDen: 0.0054, clear: [0.225, 0.245, 0.255],
+    flickCol: [0.88, 1.0, 1.1], baseboard: 0, baseCol: [0, 0, 0],
+    waterTint: [0.2, 0.6, 0.66], exposure: 1.0, noise: 0.027, tint: [0.99, 1.0, 1.0], bloom: 0.5,
+    sky: [1, 1, 1], horizon: [0.225, 0.245, 0.255],
+    below: { y0: -2.5, y1: -6.5, fogCol: [0.42, 0.44, 0.45], fogDen: 0.0125, clear: [0.02, 0.0215, 0.023] },
+  },
 ];
 
 // Distance: whatever the level's own fog leaves, the world melts into the background colour
@@ -74,7 +82,7 @@ float power(vec3 p){
 }
 `;
 // (one set of them, for every material there is. uOutAir: from and to what height, how soft the edges, how dark)
-export const CIRCUIT = { uOutBox: { value: new THREE.Vector4() }, uOutRun: { value: new THREE.Vector4(1, 0, -1e5, 1e5) }, uOutAir: { value: new THREE.Vector4() } };
+export const CIRCUIT = { uOutBox: { value: new THREE.Vector4() }, uOutRun: { value: new THREE.Vector4(1, 0, -1e5, 1e5) }, uOutAir: { value: new THREE.Vector4() }, uBoards: { value: 0 } };   // (uBoards: how much every split-flap board is turning over, 0..1)
 
 // The way out of the baths: the bottom of its pool is pure light. Up to two pools at a time (xz of
 // the centre, the floor, the half width; w = 0: none) and how deep they are; the shaft walls go
@@ -218,6 +226,7 @@ export function makeWorldMaterial() {
       ${LAMPLIGHT}
       ${MIRROR}
       ${WAVES}
+      ${AIRPORT}
       void main(){
         float code = floor(vInfo.x + 0.5);
         float layer = floor(code / 4.0 + 0.01);
@@ -225,6 +234,8 @@ export function makeWorldMaterial() {
         int li = int(layer);
         bool face = axis > 2.5;   // one of the rock's, at any angle (rockmesh.js: it brings its own uv)
         vec2 uv = face ? vInfo.yz : axis < 0.5 ? vW.xz : (axis < 1.5 ? vec2(vW.z, vW.y) : vec2(vW.x, vW.y));
+        // (a belt: the picture on it runs past. How fast is in aInfo.w: beltmesh.js)
+        if (uLevel == 6 && vInfo.w < -20000.5) uv.y -= mod(uTime * (-20000. - vInfo.w) * .001, 64.);
         float wdep = vInfo.w - vW.y;
         vec2 sampleUV = uv;
         if (wdep > 0. && cameraPosition.y > vInfo.w) {
@@ -308,6 +319,7 @@ export function makeWorldMaterial() {
               aged += (1. - smoothstep(.012,.14,line)) * (.19 + .18 * g + .29 * micro.a);
             }
           }
+          if (uLevel == 6 && vW.y > -3.) aged *= .3;   // (the halls of the airport are wiped down every night)
           alb *= (.78 + .38 * g) * (1. - aged * vec3(.82,.93,1.));
           roughness = clamp(roughness + (g - .5) * .21 - .24 * mask, .1, 1.);
           if (uLevel == 0 && li == 2) {
@@ -340,6 +352,9 @@ export function makeWorldMaterial() {
           float wash = vn(uv * .072 + vn(uv * .25) * .24);
           col = alb * uSky * (.57 + .66 * wash);
           fogc = uHorizon;
+          if (uLevel == 6) col = roof(cameraPosition, normalize(-vV), uHorizon, uPanic);
+        } else if (uLevel == 6 && li == 18 && axis > .5) {
+          col = pane(vW, V, N, light, uHorizon, uPanic, uTime);
         } else if (li != 15) {
           // The first moment is small in indirect light. Keep the bounce soft there.
           float strength = min(1., length(incident));
@@ -558,7 +573,7 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
         ${split ? `if (distance(cameraPosition, aOrigin) ${split > 0 ? '<' : '>='} ${CLOSE.toFixed(1)}) gl_Position = vec4(2., 2., 2., 1.);` : ''}
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 uFogCol, uFlickCol; uniform float uFogDen, uFlick;
+      uniform vec3 uFogCol, uFlickCol; uniform float uFogDen, uFlick, uTime, uBoards;
       uniform vec4 uPanic, uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
       varying vec3 vW, vN, vP, vLocal;
       varying vec4 vFinish, vLight, vIncident, vSize;
@@ -598,6 +613,19 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
           float seam = abs(border - .91);
           float stitch = smoothstep(.003,.031,seam);
           color *= (.7 + .44*noise + .13*vn(p*18.)) * (.68 + .32*stitch);
+        }
+        if (mat == 26.) {
+          // A split-flap board: rows of blank leaves, each hinged across the middle. Every so often a row turns over, from one
+          // end to the other, to another blank.
+          vec2 q = vec2(vP.x / .105, vP.y / .19), id = floor(q), f = fract(q), wide = fwidth(q);
+          float fine = 1. - smoothstep(.25, .8, max(wide.x, wide.y)), row = h21(vec2(id.y, floor(vSize.w * 40.))), t = uTime * (.045 + .03 * row) + row * 17.;
+          float at = fract(t) * 60. - (id.x + vSize.x * 5.) * .22 - 4. * row, on = max(step(0., at) * step(at, 1.1), uBoards * step(.35, h21(id + floor(uTime * 3.))));
+          float turn = on * fract(uTime * 9. + h21(id) * 7.);
+          float gap = smoothstep(.02, .06, min(f.x, 1. - f.x)) * smoothstep(.03, .08, min(f.y, 1. - f.y)), hinge = smoothstep(.012, .03, abs(f.y - .5));
+          float leaf = (.75 + .5 * h21(id * 1.7 + 3.)) * (f.y > .5 ? 1.12 : .92);
+          leaf = mix(leaf, 2.6 * (1. - turn) + .3, on * step(abs(f.y - .5), .5 * abs(cos(turn * 3.14159))));
+          color = mix(vec3(.018), vec3(.012) + vec3(.026) * leaf * gap * hinge, fine);
+          light *= 1.7;
         }
         if (mat == 7.) {
           // Break up a stack of books into cloth spines, grooves and foil bands.

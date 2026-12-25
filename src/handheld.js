@@ -173,6 +173,12 @@ export class Handheld {
       }
       if (e.type === 'bottom') impulse = Math.min(1.2, .2*e.v);
       if (e.type === 'heave') { impulse = .35; this.rotation.z.v += (e.left ? 1 : -1)*.7; }
+      if (e.type === 'belt') {   // the ground goes from under them, or stops: they catch themselves, and the case does not
+        const s = Math.min(1.2, e.v), way = frand(425, legs.count, this.salt) - .5;
+        impulse = .75*s;
+        this.rotation.z.v += 4.5*way*s; this.spine.z.v += 1.3*way*s; this.rotation.x.v -= .9*s;
+      }
+      if (e.type === 'lieDown') { this.rotation.x.v += .8; this.mount.y.v -= .35; }
       if (e.type === 'slideOut') this.rotation.x.v -= .12*e.v;
       if (e.type === 'letGo') {
         // the arms lose their load at once: the case comes off the shoulder and floats up as they drop

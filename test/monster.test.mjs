@@ -594,6 +594,30 @@ if (!ONLY && LVS.includes(5)) {
   if (!lie.length || !up.length) fail('L5 balls: nobody got under them');
   if (!S.some((s) => s.rode)) fail('L5 slides: nobody went down one');
 }
+// Belts (level 6): somebody running the wrong way along a moving walkway with it behind them loses no more ground than on a floor; and it takes
+// nobody who lies in the wall a baggage belt goes through
+function uphill(seed) {
+  seedRandom(seed);
+  const sim = new Sim(6, seed), m = sim.monster, p = sim.player, w = sim.world, [bi, bj] = w.startBlock;
+  for (let n = 0; n < 169; n++) for (const b of w.getData(w.zoneAt(bi + n % 13 - 6, bj + (n / 13 | 0) - 6)).belts) {
+    if (!b.walk || !b.v) continue;
+    const P = b.pts, k = P.length - 12, dx = (P[0] - P[k]) / Math.hypot(P[0] - P[k], P[2] - P[k + 2]), dz = (P[2] - P[k + 2]) / Math.hypot(P[0] - P[k], P[2] - P[k + 2]);
+    p.spawn({ x: P[k], y: P[k + 1], z: P[k + 2], yaw: Math.atan2(-dx, -dz), falling: false });
+    if (!m.summon({ player: p, camera: sim.cam }, 11, true)) continue;
+    m.startChase(false);
+    let d0 = 0, t = 0;
+    for (; t < 3.4; t += DT) { sim.keys.KeyW = sim.keys.ShiftLeft = true; sim.step(); if (!p.ride.under || m.state !== 'chase') break; if (t > 1.6 && !d0) d0 = sim.dist(); }
+    if (!d0 || t < 2.4) continue;
+    if (sim.dist() < d0 - .1) fail(`L6 seed ${seed}: it gained ${(d0 - sim.dist()).toFixed(2)} m on somebody running against a walkway`);
+    return sim.dist() - d0;
+  }
+  return null;
+}
+if (!ONLY && LVS.includes(6)) {
+  const R = []; for (let k = 0; k < 4; k++) { const r = uphill(7000 + k * 17); if (r !== null) R.push(r); }
+  console.log(`L6 belts : ${R.length} ran against a walkway with it behind them, and gained ${R.map((r) => r.toFixed(1)).join(', ')} m`);
+  if (!R.length) fail('L6 belts: nobody ran on one');
+}
 // Climbing with it after you (level 3): at the foot of a real wall with it some 10 m off and
 // already coming. Going straight up must nearly always work (it is slower than you there too);
 // hanging where you are must not.

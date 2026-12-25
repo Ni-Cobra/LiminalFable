@@ -2,6 +2,8 @@
 // +z faces the room. Both the worker and the optional Sculta studio use these recipes.
 // emit(x,y,z, width,height,depth, sRGB, finish, yaw,pitch, round): round true is a cylinder, 2 a ball
 // (finish 20 and up: how its panels are drawn, materials.js)
+import { MODELS } from './models-terminal.js';
+
 const WOOD = 1, METAL = 2, FABRIC = 3, OPAL = 4, NET = 9;
 const ink = 0x242729, rubber = 0x141519, chrome = 0xb7bbb8, enamel = 0xd4cfc0;
 const oak = 0x956844, walnut = 0x634331, brass = 0xb29862, paper = 0xe6dfc9;
@@ -14,6 +16,7 @@ export const BALLS = [['football', .22, 20, 0xe4e2da], ['basketball', .24, 21, 0
 export function model(name, w, d, h, r, box) {
   const rod = (x, y, z, diameter, length, color = chrome, pitch = 0, yaw = 0) =>
     box(x, y, z, diameter, length, diameter, color, METAL, yaw, pitch, true);
+  if (Object.hasOwn(MODELS, name)) { MODELS[name](w, d, h, r, box, rod); return; }   // (the terminal's)
   const wood = r.pick([oak, walnut, 0x86563d, 0x906645]);
   const cloth = r.pick([0x704744, 0x536663, 0x484658, 0x786754, 0x585644]);
   const legs = (height, size, color) => {
