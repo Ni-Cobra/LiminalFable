@@ -680,7 +680,9 @@ export class GameAudio {
     this.tone({ vital: true, type: 'sawtooth', f, f2: f * (1.1 + .5 * Math.random()), a: .08, d: .3 + .5 * Math.random(), peak: .012 * v, lp: 1300, pan: 1.4 * Math.random() - .7, send: 1, wow: 30 });
     this.tone({ vital: true, f: 58, f2: 44, a: .02, d: .9, peak: .12 * v, send: .9 });
   }
-  boarded(ev) {
+  // r: where it is, if it is anywhere (main.js `rel`)
+  boarded(ev, r) {
+    if (ev.type === 'blind' || ev.type === 'off') { this.amb?.wreck?.event(ev, r); return; }
     if (ev.type === 'shut') this.burst({ vital: true, brown: true, type: 'bandpass', f: 260, f2: 420, q: .8, a: .3, d: .6, peak: .2, send: .4 });
     else if (ev.type === 'latch') { this.tone({ vital: true, f: 88, f2: 42, a: .002, d: .5, peak: .4, send: .5 }); this.burst({ vital: true, type: 'bandpass', f: 900, q: 1.2, a: .001, d: .09, peak: .12, send: .4 }); this.tone({ vital: true, f: 61, f2: 50, a: .003, d: .3, peak: .2, delay: .32, send: .3 }); }
     else if (ev.type === 'ding') { this.tone({ vital: true, f: 587.3, a: .004, d: 1.5, peak: .07, send: .25 }); this.tone({ vital: true, f: 1174.7, a: .003, d: .7, peak: .014, send: .25 }); }
@@ -934,14 +936,15 @@ export class GameAudio {
       else g.setTargetAtTime(on ? 0.12 : 0.9, now, 0.3);
     }
   }
-  end() {
+  // silent: it has been already (boarding.js), and nothing comes back but the tape
+  end(silent) {
     if (!this.ctx) return;
     this.quietHands();
     this.ended = true;
     const now = this.ctx.currentTime;
     glide(this.muffle.frequency, 20000, now, 0.1);
-    if (this.amb) { this.amb.cueOn.set(0.5, now, 1.5); this.amb.cueMic.aim(1, 0, now, 1); }
-    this.master.gain.setTargetAtTime(0, now + 5, 3.5);
+    if (this.amb) { this.amb.cueOn.set(silent ? 0 : 0.5, now, silent ? 0.1 : 1.5); this.amb.cueMic.aim(1, 0, now, 1); }
+    this.master.gain.setTargetAtTime(0, silent ? now : now + 5, silent ? 0.4 : 3.5);
     this.bodyOut.gain.setTargetAtTime(0, now, 0.5);
     this.tape.fade(now + 5, 3.5);
   }

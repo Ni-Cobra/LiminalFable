@@ -4,6 +4,7 @@
 // that are somewhere, and not all round, are in roomtone.js.
 import { Mic, Valve, filter, glide } from './recording.js';
 import { Announcer } from './pa.js';
+import { WreckSound } from './wreck-sound.js';
 
 // The mall's PA, somewhere far above: a slow, soft progression on an electric piano over a pad
 // (F major, with the minor iv where it should resolve), now and then a few notes of a tune. MIDI
@@ -483,13 +484,17 @@ export const SOUND = [
       // the aircraft itself, once they are on the way into it: its air, its engines, and what comes up through the floor (`frame`)
       const jet = (A.jet = { out: ctx.createGain() }); jet.out.gain.value = 0; jet.on = new Valve(jet.out, out);
       jet.low = keep(a.loop(a.brown, 'lowpass', 120, 0.6, 0.9, jet.out)); jet.roar = keep(a.loop(a.white, 'bandpass', 420, 0.5, 0, jet.out)); jet.fan = keep(a.osc('sawtooth', 96, 0, jet.out)); jet.whine = keep(a.osc('sine', 900, 0, jet.out));
+      A.wreck = new WreckSound(a, out, keep);   // (and then as it comes apart)
       A.pa = new Announcer(a); a.timers.creak = 3;
     },
     // (from far off it is the notes; close to there is hardly anything but the air)
-    frame(a, dt, s, A, now) {
+    frame(a, dt, s, A, now, loud) {
       const b = s.board || { in: 0, power: 0, roll: 0 }, J = A.jet, to = (p, v, tc = 0.3) => glide(p, v, now, tc);
-      to(A.rush.gain, 0.12 + 1.5 * Math.max(0, 1 - s.exitDist / 26) ** 2); A.pa.update(dt, { quiet: !!s.chase || b.in > 0.5 || !!s.held, below: s.below || 0 });
-      J.on.set(0.5 * b.in, now, 0.3);
+      const left = (1 - (b.gone || 0)) ** 2 * (1 - 0.7 * (b.thin || 0));   // (of the engines and the way in, when it is all gone into the white)
+      A.wreck.update(s.exitDist < 60, s.board);
+      if (b.on) { A.cueOn.set(loud * left, now, 0.2); to(A.bed.gain, (1 - (b.gone || 0)) * (1 - 0.6 * b.air)); }
+      to(A.rush.gain, left * (b.on ? 0.3 : 1) * (0.12 + 1.5 * Math.max(0, 1 - s.exitDist / 26) ** 2)); A.pa.update(dt, { quiet: !!s.chase || b.in > 0.5 || !!s.held, below: s.below || 0 });
+      J.on.set(0.5 * b.in * left, now, 0.3);
       if (b.in > 0) { to(J.low.filter.frequency, 110 + 260 * b.power + 160 * b.roll); to(J.low.gain.gain, 0.45 + 0.75 * b.power + 0.7 * b.roll);
       to(J.roar.gain.gain, 0.02 + 0.26 * b.power ** 2); to(J.roar.filter.frequency, 380 + 900 * b.power);
       to(J.fan.src.frequency, 88 + 150 * b.power, 0.5); to(J.fan.gain.gain, 0.012 + 0.035 * b.power); to(J.whine.src.frequency, 820 + 2600 * b.power, 0.5); to(J.whine.gain.gain, 0.004 + 0.012 * b.power); }

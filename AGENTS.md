@@ -74,7 +74,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    coming down from its ceiling speakers (clear only out in the hallways, through the walls in the
    shops, gone during a chase), the level 0 tune heard clearly, coming from the lit house
    in the middle of a dark stadium, once more out of the door behind you on the other side of it, and then never again, and the musical box down in the playground's last slide. The creature's voice is the one loud thing in the game, and only during a
-   chase (when it opens its eyes the building goes quiet, and there is something small and wet).
+   chase, but for the last ten seconds of it all, when an aircraft comes apart round you and then there is no sound (when it opens its eyes the building goes quiet, and there is something small and wet).
 8. **Frightening, but fair.** The creature may be in several places, all round you, 20 to 50 m off, wherever there is light to see it by; but these
    are only places, and the first you look at is the one it was in: there is one on the picture and never a sign of another. (The next room, round
    the next corner, across the pool, or where you had not looked yet.) It never comes from behind
@@ -146,7 +146,8 @@ Two warnings that matter more than anything in the docs:
   `pit.js` the body in balls, `slide.js` the body on a slide, `ride.js` on a belt,
   `doorway.js` the feet finding a door, `handheld.js` the body holding the camera, `lamp.js` the
   light on it, `kinematics.js` their joints.
-- **The airport's own**: `cargo.js` what lies on the belts, `boarding.js` the way out, `pa.js` the announcer.
+- **The airport's own**: `cargo.js` what lies on the belts, `pa.js` the announcer, and the end of the game: `boarding.js` the way out, `fuselage.js` the aircraft and the order it
+  comes apart in, `wreck.js` how that is drawn, `wreck-sound.js` how it sounds.
 - **Balls**: `heap.js` where every one lies and the ones that move, `balls.js` how they are drawn, `ballpit.js` the pit you
   are in, `toys.js` the loose ones and the balloons; `skittles.js` the pins and balls of the bowling alleys.
 - **What gives when walked into**: `loose.js` (which props do, and how: `GIVES` in `props.js`).
@@ -172,7 +173,7 @@ other. Details in [docs/world-model.md](docs/world-model.md).
 The levels, by number (the order they are played in is `ORDER` in worldgen.js: 0, 1, 2, 3, 5, 6): 0 carpet offices, on flat sections at different heights joined by staircases (exit: a pit), 1 tiled baths (a pool with light at the bottom),
 2 a shopping mall (an escalator down into black), 3 a sports centre (a house with every light on in
 the middle of a dark stadium: in at its door, and out of a playhouse in the playground). 4, a housing estate at night, is kept but not played (`?level=4`). 5 a playground, played after the sports centre (a slide lit from inside that goes down through the floor), and 6 an airport at night, the last
-level (a jet bridge that turns into the inside of an aircraft, which then leaves). See [docs/levels.md](docs/levels.md).
+level (a jet bridge that turns into the inside of an aircraft, which then leaves, comes apart, and leaves nothing but white). See [docs/levels.md](docs/levels.md).
 
 ## Conventions and pitfalls
 

@@ -115,6 +115,33 @@ assert.ok(stats.loops && stats.on > 15);
   assert.ok(n > 3);
   console.log(`OK: ${n} aircraft can be boarded, and not left`);
 }
+// ---- and then it comes apart (fuselage.js): not before its time, all of it by the end, differently each time, and never the floor under whoever is there
+{
+  const { build, Breakup, HELD, LENGTH, LOAD } = await import('../src/fuselage.js');
+  const orders = [];
+  for (const seed of [1, 2, 3]) for (const [z0, vz] of [[1, 0], [6, .5], [16, 1.4], [30, -1.6]]) {
+    const craft = build(seed), b = new Breakup(craft), p = { x: 0, z: z0, look: 1 };
+    let half = 0;
+    for (let t = 0; t < LOAD.to + 1; t += DT) {
+      p.z = Math.max(.5, Math.min(LENGTH - .5, p.z + vz * DT));
+      const holds = craft.groups.filter((g) => g.kind === 'aisle' && Math.abs(g.z - p.z) < HELD - .1).map((g) => g.gone);
+      b.update(t, DT, p);
+      assert.ok(t > LOAD.from || !craft.groups.some((g) => g.gone), 'something came off too soon');
+      assert.ok(craft.groups.filter((g) => g.kind === 'aisle' && Math.abs(g.z - p.z) < HELD - .1).every((g, k) => !g.gone || holds[k] !== false), 'the floor went from under them');
+      if (!half && b.left < .5) half = t;
+      // (they cannot get to where there is none)
+      for (const g of craft.groups) if (g.kind === 'aisle' && g.gone && Math.abs(g.z - p.z) < 1) p.z += Math.sign(p.z - g.z) * 1.6 * DT * Math.abs(vz);
+    }
+    const left = craft.groups.filter((g) => !g.gone);
+    assert.ok(left.every((g) => g.kind === 'aisle' || g.kind === 'floor') && left.some((g) => g.kind === 'aisle' && Math.abs(g.z - p.z) < .7), 'what is left is the floor they stand on: ' + left.map((g) => g.kind));
+    assert.ok(half > 11 && half < 16 && b.motion.every(Number.isFinite), `half of it was gone after ${half} s`);
+    if (!vz) orders.push(craft.groups.map((g) => g.t0.toFixed(1)).join());
+  }
+  assert.equal(new Set(orders).size, 3);
+  const { makings } = await import('../src/wreck-sound.js');
+  let made = 0; for (const v of makings()) if (v) { made++; assert.ok(v.data.every((x) => Math.abs(x) <= 1), v.name); }
+  console.log(`OK: the aircraft comes apart, and ${made} sounds of it`);
+}
 // ---- the announcer: something is said, at a sensible length and level, a very little of it at a time
 {
   const { announce, PA_RATE } = await import('../src/pa.js');

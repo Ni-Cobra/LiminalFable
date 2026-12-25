@@ -62,6 +62,8 @@ canvas, osd, lamp, ahead, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), fin
 pause(), restart()`. `summon` puts the creature in front of (or behind) the player; it still has
 to be looked at before it chases.
 
+To see the end without waiting for it: `boarding.update(1 / 30, nearestExit().e, player, chunks)` in a loop takes the aircraft on to any second of it (`boarding.t`), once the player stands in the cabin (`nearestExit().e` has `aisle` and `aboard`).
+
 `happenings.force('row')` (any name in `happens` in worldgen.js) makes that happening take place as soon as there is somewhere for it near the player.
 
 Headless visual checks work with Playwright's Chromium and software GL

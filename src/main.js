@@ -59,7 +59,7 @@ const ballpit = new BallPit(scene, chunks, worldMat.uniforms), toys = new Toys(s
 const skittles = new Skittles(scene, chunks, worldMat.uniforms);   // (the sports centre's bowling alleys)
 const loose = new Loose(scene, chunks);   // what gives when somebody walks into it
 const cargo = new Cargo(scene, chunks, worldMat.uniforms);   // what the belts of the airport carry
-const boarding = new Boarding(scene, new THREE.MeshBasicMaterial({ color: new THREE.Color(.115, .114, .109) }));   // and its way out
+const boarding = new Boarding(scene, new THREE.MeshBasicMaterial({ color: new THREE.Color(.115, .114, .109) }), worldMat.uniforms);   // and its way out, the end of it all
 // the camcorder's clock in the picture, and the deck's words over it
 const osd = new Osd();
 osd.seed(SEED);
@@ -471,7 +471,7 @@ const HEARD = {
 function finish() {
   state.mode = 'ending';
   state.white = 1; state.fade = 1; state.fadeTo = 1;
-  audio.end(); voice.hush(); monster.remove(); ahead.drop();
+  audio.end(!!LEVELS[state.level].exit.boards); voice.hush(); monster.remove(); ahead.drop();
   if (document.exitPointerLock) document.exitPointerLock();
   setTimeout(() => endEl.classList.add('show'), 2600);
 }
@@ -581,7 +581,7 @@ function play(dt) {
   } else {
     // (on a touch screen: the arrows, running, jumps taken by themselves, but none over a gap by a way out)
     const input = touch.on ? touch.input(player, keys, state.exitD < 30) : keys;
-    player.update(dt, input, monster.threat ** 2 * .011 + fear.jolt ** 2 * .09 + .05 * boarding.shake);
+    player.update(dt, input, monster.threat ** 2 * .011 + fear.jolt ** 2 * .09 + .06 * boarding.shake);
   }
   keys.jumpPressed = false;
   water.update(dt, player, (.12 + sense.lightAmt + .3*lamp.glow) * (1 - .85*monster.panic));
@@ -599,7 +599,12 @@ function play(dt) {
 function board(dt) {
   const b = boarding;
   b.update(dt, nearestExit().e, player, chunks);
-  for (const ev of b.events) { audio.boarded(ev); if (ev.type === 'joint' && player.deck) player.deck.jolt += .3 * ev.v; }
+  for (const ev of b.events) {
+    audio.boarded(ev, ev.x === undefined ? null : rel(ev.x, ev.z));
+    // (whatever was after them: the door shuts it out, or it is not there any more when the lights come back)
+    if (monster.active && (ev.type === 'relay' || (ev.type === 'latch' && monster.z < ev.z))) { monster.remove(); voice.hush(); }
+    if (player.deck) player.deck.jolt += ev.type === 'joint' ? .3 * ev.v : ev.type === 'off' && ev.size > .3 ? .5 * ev.size * Math.exp(-Math.abs(ev.z - player.z) / 9) : 0;
+  }
   if (!b.on) { player.deck = null; return; }
   const d = player.deck || (player.deck = { push: 0, tilt: 0, jolt: 0 });
   d.push = 11 * b.tilt; d.tilt = b.tilt;
@@ -610,7 +615,7 @@ function wayOut() {
   if (!logic || state.loading) return { e: null, d: 1e9, fade: 0 };
   let ex = nearestExit();
   state.exitD = ex.d;
-  const pr = boarding.on ? { fade: 0, white: false, done: boarding.done } : onFloor(floorAt(player.y)).exitProgress(ex.e, player.x, player.y, player.z);
+  const pr = boarding.on ? { fade: boarding.fade, white: boarding.fade > 0, done: boarding.done } : onFloor(floorAt(player.y)).exitProgress(ex.e, player.x, player.y, player.z);
   if (!state.arriving && state.mode !== 'ending') state.white = pr.white ? 1 : 0;
   const to = nextLevel(state.level);
   if (to !== null && state.mode === 'play' && !state.switching) {   // on the way out? then have the next one ready
@@ -730,7 +735,7 @@ function updateSound(dt, ex, playing) {
       rooms: sense.rooms && Object.fromEntries(Object.entries(sense.rooms).map(([k, q]) => [k, placed(q)])),
       what: happenings.sound && placed(happenings.sound, clear(happenings.sound.x, happenings.sound.y, happenings.sound.z)),
       chase: monster.chasing, below: LOOK[state.level].below ? sunk(LOOK[state.level].below) : 0,
-      board: e?.cells ? { in: Math.max(0, Math.min(1, player.y > -2 && Math.abs(player.x - e.aisle) < 5 ? (player.z - e.z) / 18 : 0)), on: boarding.on, power: boarding.power, roll: boarding.roll } : null,
+      board: e?.cells ? { in: Math.max(0, Math.min(1, player.y > -2 && Math.abs(player.x - e.aisle) < 5 ? (player.z - e.z) / 18 : 0)), ...boarding.sound } : null,
       hush: monster.staring ? 1 : happenings.hush, pa: happenings.pa, held: !!happenings.on,
       under: player.under, swim: player.swimming, buried: ballpit.dark, slide: player.slide.on ? player.slide.v : 0, tube: player.slide.tube, brake: player.slide.braking, wade: player.pit.depth > .1 ? player.pit.depth * player.speed : 0, fall: player.grounded || player.slide.on ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
     });
@@ -826,7 +831,7 @@ function frame(now) {
   updateDeck(raw, still);
   post.paused = still;
   post.stir = playing && player.opening ? player.opening.stir : 0;
-  post.render(scene, camera, tsec, dev?.clean ? dev.preview : null);
+  post.render(boarding.scene || scene, camera, tsec, dev?.clean ? dev.preview : null);
   audio.record(dt, post.slip, post.fear, post.lost);
   if (dev && logic && !state.loading) dev.render(exitsAround());
   stats?.frame(now);
@@ -836,7 +841,7 @@ function frame(now) {
 // Every shader there is, compiled now and not when the first ball, leaf or leg comes into view.
 {
   const all = new THREE.Scene(), one = new THREE.PlaneGeometry();
-  for (const m of [worldMat, waterMat, ...chunks.instances.materials, chunks.ballMat(0), chunks.fallMat]) all.add(new THREE.Mesh(one, m));
+  for (const m of [worldMat, waterMat, ...chunks.instances.materials, chunks.ballMat(0), chunks.fallMat, boarding.wreck.material]) all.add(new THREE.Mesh(one, m));
   renderer.setRenderTarget(ahead.target);
   renderer.compile(all, camera); renderer.compile(scene, camera);
   renderer.setRenderTarget(null);
