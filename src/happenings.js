@@ -240,6 +240,19 @@ export class Happenings {
     }
     return null;
   }
+  // ---- Underground: a train is coming. The rails begin to sing, then the air, then all of it; and it does not come out of the tunnel
+  train(env) {
+    const { p } = env;
+    if (p.y > -6) return null;
+    const dir = this.r() < .5 ? -1 : 1, T = this.r.range(17, 23), z = Math.floor(p.z / (B * CELL)) * B * CELL + B * CELL * .46, s = this.sound = { kind: 'train', x: p.x + dir * 60, y: p.y + 1, z, v: 0, speed: 0 };
+    let t = 0;
+    return (dt, { p }) => {
+      t += dt;
+      const u = Math.min(1, t / T);
+      s.x = p.x + dir * (60 - 46 * u); s.speed = u; s.v = t < T ? u ** 2.2 : Math.max(0, 1 - (t - T) / .5);   // (it is as if somebody had shut a door on it)
+      return t > T + 4 || p.y > -4;
+    };
+  }
   // ---- Every board turns over at once, all of its leaves, for some seconds; and then they are as blank as before
   boards(env) {
     let q = null;

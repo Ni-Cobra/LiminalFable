@@ -25,6 +25,72 @@ export const MODELS = {
     for (const s of pair) box(s * (w / 2 - .02), h / 2, .02, .03, h - .02, d - .16, steel, METAL);
   },
   gatesign(w, d, h, r, box) { const z = -d / 2 + .12; box(0, h - .18, z, w - .16, .4, .16, 0x25282b, METAL); box(0, h - .18, z + .084, w - .24, .3, .012, yellow, OPAL); },
+  // the same over a gate nobody has turned on
+  deadsign(w, d, h, r, box) { const z = -d / 2 + .12; box(0, h - .18, z, w - .16, .4, .16, 0x25282b, METAL); box(0, h - .18, z + .084, w - .24, .3, .012, 0x2e3134); },
+  // ---- on a wall sixteen metres high (its plane is at z = -d / 2)
+  rib16(w, d, h, r, box) { const z = -d / 2 + .12; box(0, h / 2, z, .22, h, .24, 0xa7acac, METAL); box(0, h / 2, z + .06, .3, h, .06, 0x8b9091, METAL); box(0, .3, z + .02, .4, .6, .3, dull, METAL); },
+  wallband(w, d, h, r, box) { box(0, h / 2, -d / 2 + .05, w, h, .1, 0x5b6164, METAL); box(0, .02, -d / 2 + .065, w, .03, .13, chrome, METAL); },
+  // an advertisement, lit from behind, two metres over anybody's head. It has faded to the colour of the paper, more on one side than on the other
+  advert(w, d, h, r, box) {
+    const z = -d / 2 + .16, c = r.pick([[0x7c878c, 0x6a757b], [0x8b877c, 0x7a7468], [0x7d867f, 0x6c756f], [0x89827f, 0x777070]]), low = r.range(.2, .42);
+    box(0, h / 2, z - .04, w, h, .24, 0x2a2d30, METAL); box(0, h * (1 + low) / 2 - .06, z + .084, w - .2, h * (1 - low) - .12, .012, c[0], OPAL); box(0, h * low / 2 + .05, z + .084, w - .2, h * low - .1, .012, c[1], OPAL);
+    for (const s of pair) box(s * w * .3, h + .16, z + .3, .1, .08, .6, dull, METAL);
+  },
+  adout(w, d, h, r, box) {
+    const z = -d / 2 + .16; box(0, h / 2, z - .04, w, h, .24, 0x2a2d30, METAL); box(0, h / 2, z + .084, w - .2, h - .2, .012, 0x5c6163);
+    if (r() < .5) for (let k = 0; k < 7; k++) box((k - 3) * (w - .5) / 7, h / 2, z + .07, .05, h - .3, .05, 0x8f9596);   // (its face is off: tubes)
+    for (const s of pair) box(s * w * .3, h + .16, z + .3, .1, .08, .6, dull, METAL);
+  },
+  // a bank of screens. One or two still have something to show, and that is a blue with nothing in it
+  videowall(w, d, h, r, box) {
+    const nx = Math.max(3, Math.round(w / 1.45)), ny = Math.max(1, Math.round(h / 1.1)), z = -d / 2 + .3, sx = w / nx, sy = h / ny, on = [r.int(0, nx * ny - 1), r() < .4 ? r.int(0, nx * ny - 1) : -1], gone = r() < .5 ? r.int(0, nx * ny - 1) : -1;
+    box(0, h / 2, z - .1, w + .1, h + .1, .26, ink, METAL);
+    for (let j = 0; j < ny; j++) for (let k = 0; k < nx; k++) {
+      const x = (k + .5 - nx / 2) * sx, y = (j + .5) * sy, id = k + j * nx;
+      if (id === gone) { box(x, y, z + .03, sx * .2, .03, .05, 0x8a6a30); continue; }
+      box(x, y, z + .06, sx - .03, sy - .03, .1, 0x1a1c1f, METAL); box(x, y, z + .114, sx - .14, sy - .14, .01, on.includes(id) ? 0x2a4a8a : r() < .1 ? 0x24282c : 0x15181b, on.includes(id) ? OPAL : 0);
+    }
+  },
+  // a clock four metres across, with its hours and no hands
+  greatclock(w, d, h, r, box, rod) {
+    const R = Math.min(w, h) / 2, z = -d / 2 + .16, y = h / 2;
+    box(0, y, z - .04, 2 * R, .2, 2 * R, 0x2a2d30, METAL, 0, PI / 2, true); box(0, y, z + .07, 2 * R - .24, .05, 2 * R - .24, 0xb9bdb6, 0, 0, PI / 2, true);
+    for (let k = 0; k < 12; k++) { const a = k * PI / 6, L = k % 3 ? .3 : .62; box(Math.sin(a) * (R - .22 - L / 2), y + Math.cos(a) * (R - .22 - L / 2), z + .1, k % 3 ? .09 : .17, .02, L, ink, 0, PI / 2, PI / 2 - a); }
+    rod(0, y, z + .12, .24, .08, ink, PI / 2);
+  },
+  louvre(w, d, h, r, box) { const z = -d / 2 + .06; box(0, h / 2, z, w - .3, h, .08, 0x3a3f42, METAL); for (let y = .12; y < h - .05; y += .2) box(0, y, z + .06, w - .4, .04, .12, 0x8b9091, METAL, 0, .5); },
+  // a door that is only known by its outline: no handle on this side, a plate where the hand goes
+  flushdoor(w, d, h, r, box) {
+    const z = -d / 2 + .006, W = w - .3, two = W > 1.4;
+    box(0, h / 2, z, W, h, .008, 0x9da3a3, METAL);
+    for (const s of pair) box(s * W / 2, h / 2, z + .004, .025, h, .012, ink); box(0, h, z + .004, W, .025, .012, ink); if (two) box(0, h / 2, z + .004, .016, h, .012, ink);
+    box(two ? .22 : W * .36, 1.08, z + .008, .12, .34, .008, chrome, METAL); box(0, .16, z + .006, W - .1, .26, .008, 0x777d7f, METAL);
+  },
+  // the hole a baggage belt goes through, framed, and a lamp either side of it that would turn if anything were wrong
+  beltmouth(w, d, h, r, box) {
+    const z = -d / 2 + .07;
+    for (const s of pair) { box(s * (w / 2 - .5), h / 2, z, .3, h, .14, 0x6d7376, METAL); box(s * (w / 2 - .5), h + .12, z + .06, .14, .22, .14, 0xc06a16, r() < .5 ? OPAL : 0); }
+    box(0, h - .12, z, w - 1, .26, .14, 0x6d7376, METAL); for (let k = 0; k < 8; k++) box((k - 3.5) * .3, h - .12, z + .074, .11, .2, .008, k & 1 ? ink : yellow, 0);
+  },
+  // ---- a barrier: a steel box with a slot in it, its flaps folded away
+  barrier(w, d, h, r, box) {
+    box(0, h / 2 - .02, 0, .3, h - .1, d - .1, 0x8d9294, METAL); box(0, h - .03, 0, .34, .06, d - .04, 0x34383b, METAL); box(0, .05, 0, .34, .1, d - .02, ink);
+    for (const s of pair) { box(0, h + .004, s * (d / 2 - .22), .14, .012, .2, r() < .4 ? 0x2f7a4a : 0x23282a, OPAL); box(s * .155, h * .6, 0, .012, .5, .34, 0x23272a); box(0, h * .72, s * (d / 2 - .045), .2, .18, .012, 0x1b1e20); }
+  },
+  ticketbooth(w, d, h, r, box) {
+    box(0, .5, 0, w - .04, 1, d - .04, 0x6b7376, METAL); box(0, 1.03, 0, w, .06, d, 0x3a3f42, METAL); box(0, h - .12, 0, w, .24, d, 0x4b5154, METAL);
+    for (const a of pair) for (const b of pair) box(a * (w / 2 - .04), 1.6, b * (d / 2 - .04), .06, 1.1, .06, steel, METAL);
+    // (a blind, down on all sides)
+    for (const s of pair) { box(0, 1.62, s * (d / 2 - .06), w - .12, 1.04, .02, 0xa39c88); box(s * (w / 2 - .06), 1.62, 0, .02, 1.04, d - .12, 0xa39c88); }
+    box(0, 1.1, d / 2 - .02, .3, .08, .05, ink);
+  },
+  // cases, all of those that ever came down here, thrown on one another
+  caseheap(w, d, h, r, box, rod) {
+    for (const [n, R, y] of [[30, 1, .13], [22, .78, .4], [13, .5, .66], [6, .25, .9]]) for (let k = 0; k < n; k++) {
+      const a = 2.399 * k + r() * .5, q = Math.sqrt((k + .5) / n) * R, x = Math.sin(a) * q * (w / 2 - .3), z = Math.cos(a) * q * (d / 2 - .3), t = r.range(-PI, PI), flat = r() < .8, c = r.pick([0x202327, 0x202327, 0x25282d, 0x2b3440, 0x3f2524, 0x3b403f, 0x4a4034, 0x26362f]), big = r.range(.85, 1.12), s = Math.sin(t), co = Math.cos(t);
+      const p = r.range(-.22, .22); if (flat) { box(x, y, z, .48 * big, .25, .7 * big, c, r() < .3 ? FABRIC : 0, t, p); for (const u of pair) box(x + s * u * .2 * big, y - Math.sin(p) * u * .2 * big, z + co * u * .2 * big, .49 * big, .262, .045, u > 0 && r() < .5 ? 0x55585a : ink, METAL, t, p); box(x + s * .37 * big, y - Math.sin(p) * .37 * big, z + co * .37 * big, .22, .05, .05, ink, 0, t, p); if (y > .3) for (const u of pair) box(x - s * .33 * big + co * u * .19, y + .15, z - co * .33 * big - s * u * .19, .05, .06, .07, rubber, 0, t, p); } else { box(x, y + .06, z, .46 * big, .62, .26, c, 0, t, .5 + p); }
+    }
+  },
   // a board hung across the way, yellow and lit from inside, with nothing on it
   overhead(w, d, h, r, box, rod) {
     const y = Math.max(2.75, Math.min(h - .75, 3.5)), part = r.range(.3, .6) * w;
@@ -96,7 +162,7 @@ export const MODELS = {
   },
   vending(w, d, h, r, box) {
     const c = r.pick([0x34424f, 0x4c2f2b, 0x3b3f41]);
-    box(0, h / 2, -.03, w - .06, h - .02, d - .12, c, METAL); box(-.12, h * .58, d / 2 - .08, w * .62, h * .7, .03, 0xc2ccd2, OPAL);
+    box(0, h / 2, -.03, w - .06, h - .02, d - .12, c, METAL); box(-.12, h * .58, d / 2 - .08, w * .62, h * .7, .03, 0x7f8b94, OPAL);
     for (let k = 0; k < 5; k++) box(-.12, .5 + k * .25, d / 2 - .06, w * .6, .018, .02, ink, METAL);
     box(w * .34, h * .6, d / 2 - .08, .13, .5, .03, ink); box(w * .34, h * .68, d / 2 - .06, .08, .05, .012, 0x8fb0d8, OPAL); box(-.1, .2, d / 2 - .075, w * .55, .2, .03, ink);
   },
@@ -108,7 +174,7 @@ export const MODELS = {
   },
   deskboard(w, d, h, r, box, rod) {
     for (const s of pair) rod(s * (w / 2 - .12), h / 2, 0, .04, h, steel);
-    box(0, h - .3, 0, w - .12, .56, .12, ink, METAL); box(0, h - .3, .064, w - .22, .45, .008, screen, OPAL);
+    box(0, h - .3, 0, w - .12, .56, .12, ink, METAL); { const on = r() < .62; box(0, h - .3, .064, w - .22, .45, .008, on ? 0x8494ac : 0x202427, on ? OPAL : 0); }
   },
   // the outside of a machine that looks into bags. (Its middle is in the wall)
   scanner(w, d, h, r, box) {
@@ -158,7 +224,7 @@ export const MODELS = {
   },
   // a case on wheels
   case(w, d, h, r, box) {
-    const c = r.pick([0x25282d, 0x25282d, 0x39465a, 0x5d2b2b, 0x4f5553, 0x74603c, 0x2e4a3f]);
+    const c = r.pick([0x25282d, 0x25282d, 0x39465a, 0x5d2b2b, 0x4f5553, 0x4b4234, 0x2e4a3f]);
     box(0, h * .52, 0, w, h * .9, d, c); for (const s of pair) box(s * w * .3, h * .52, 0, w * .06, h * .86, d + .016, c, METAL);
     box(0, h * .97, 0, w * .4, .03, .035, ink); for (const a of pair) for (const b of pair) box(a * w * .38, .025, b * d * .34, .05, .05, .04, rubber);
     if (r() < .3) box(w * .28, h * .84, d / 2 + .012, .05, .16, .004, 0xd8d5c8);   // (a tag, and nothing on it)

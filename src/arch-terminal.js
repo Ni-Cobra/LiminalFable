@@ -10,43 +10,48 @@
 //   security   lanes, with trays still coming out
 //   reclaim    a carousel, and one suitcase on it
 //   floor      nothing at all but the floor
+//   loft       a gallery along the glass, two or three blocks of it, up a stair: seats, and the whole hall from above
 //   stairhead  the stairs and dead escalators down
-//   Between them, three rows of blocks deep: a glazed `bridge`; or the hidden side, `sorting` (arrivals: where you come down a chute); or
+//   Between them, three rows of blocks deep: a glazed `bridge`; or the hidden side (arch-airside.js): `sorting` (arrivals: where you come down a
+//   chute), with `staff` corridors on the one side of it and a `stowage` on the other; `jetway`s, which only lead to more of themselves;
 //   `night`, which is no place, only solid; or the way out, `aircraft`: a jet bridge, and what it turns into.
 //   Below, along the south of every row of islands and without end: the line. `station` (two platforms, two tracks, trains that
-//   stand there with their doors open), and `tunnel`.
+//   stand there with their doors open), and `tunnel`, where now and then two trains stand side by side and the way on is through one of them.
 //
 // The plan is made of bands four blocks deep: three rows of island and one of line. In every eight columns of a band one is a gap that
 // cuts its islands apart. What there is in a gap says how one gets over it: by the bridge, both ways; on the baggage belt, which goes from the
 // desks on the one side through the wall, over the hidden side and through the other wall to a carousel, and only that way (behind it there is
-// a door, back to where it came from); or not at all. All islands are joined by the line as well: down at one
+// a door, back to where it came from), or by the staff's corridors behind it, if they have a door on either side; or not at all. All islands are joined by the line as well: down at one
 // station, along the platform or the rails, up at another. So nothing ever depends on a belt, and most ways are underground. All of it is
 // a pure function of (seed, block). Every hall is open to the next over their whole edge, so what stands in one is all there is to a block.
 //
-// To add to it: a kind of hall is an entry in KINDS and an archetype that begins with `hall`; a kind of gap is a case in `gapKind`.
+// To add to it: a kind of hall is an entry in KINDS and an archetype that begins with `hall`; a kind of gap is a case in `gapKind`,
+// and what is in its other two rows in `annex`.
 import { piece } from './setpieces.js';
 import { hash, makeRng } from './rng.js';
 import { B, CELL, LAYER } from './genlib.js';
 import { lineOf, under, HIGH, BED, MOUTH } from './belts.js';
 import { TREAD, STEEL } from './beltmesh.js';
+import { AIRSIDE } from './arch-airside.js';
 
 export const TERMINAL = {};
 
 // textures.js: the level's own layers
 export const STONE = 0, CARPET = 1, PANEL = 2, BALLAST = 3, SLATS = 4, WHITE = 12, TILED = 13, RIBBED = 14, STUDS = 16, COACH = 17, NIGHT = 18, TRAIN = 19, CONCRETE = 20, WEAVE = 21, BLINDS = 22, TUBE = 23;
+export { TREAD, STEEL };
 const PLASTER = LAYER.PLASTER, DARK = LAYER.DARK, SKY = LAYER.SKY;
 // light colours (LEVELS[6].lightCols)
-const COLD = 0, WARM = 1, SODIUM = 2, SCREEN = 3, DAY = 4;
+export const COLD = 0, WARM = 1, SODIUM = 2, SCREEN = 3, DAY = 4;
 const md = (v, m) => ((v % m) + m) % m;
 const BAND = 4, LINE = 3;                // blocks to a band; its last row
-const bandOf = (bj) => Math.floor(bj / BAND), rowOf = (bj) => md(bj, BAND);
+export const bandOf = (bj) => Math.floor(bj / BAND), rowOf = (bj) => md(bj, BAND);
 
 const HIGHEST = 16;                      // where the walls of a hall end (m); the roof is somewhere over that
 const DEEP = -8, RAILS = -9;             // the platforms, and what the rails lie on
 const TRACK = [15, 23], WIDE_TRACK = 6;  // the two tracks: first cell across, how many
 const WELL = { x: 17, w: 14 };           // a stair down: an escalator, the stairs, an escalator
 const WIDE = .75;                        // half of a belt (m)
-const MAIN = 23.5;                       // where the baggage belt goes through the walls of a gap (cells across)
+export const MAIN = 23.5;                     // where the baggage belt goes through the walls of a gap (cells across)
 // the aircraft (cells of its zone, which is three blocks long): the jet bridge comes in at `gate`, turns at x and goes south; the door, and the cabin behind it
 export const CRAFT = { gate: 20, w: 5, x: 22, door: 72, cabin: 79, end: 139, seats: 20, wide: 9 };
 
@@ -63,7 +68,36 @@ function gapKind(world, bi, p) {
   const h = hash(world.seed, bi, p, 813) % 100;
   return h < 32 ? 'bridge' : h < 78 ? 'sorting' : 'night';
 }
-const gapWay = (world, bi, p) => (hash(world.seed, bi, p, 815) & 1 ? 1 : -1);   // which way its belt runs
+export const gapWay = (world, bi, p) => (hash(world.seed, bi, p, 815) & 1 ? 1 : -1);   // which way its belt runs
+// ... and in the two rows either side of that: rows 0 and 2 of the gap
+export function annex(world, bi, p, row) {
+  const kind = gapKind(world, bi, p), h = hash(world.seed, bi, 2 * p + (row >> 1), 816) % 100;
+  if (kind === 'aircraft') return kind;
+  if (kind !== 'sorting') return h < 55 ? 'jetway' : 'night';
+  return (row === 0) === !!(hash(world.seed, bi, p, 817) & 1) ? (h < 86 ? 'staff' : 'jetway') : h < 74 ? 'stowage' : h < 90 ? 'jetway' : 'night';
+}
+const HIDDEN = ['staff', 'stowage'];
+// is there a door between such a row of the gap and the island to its west, or to its east? (one of them at least)
+const opens = (world, bi, bj, west) => { const h = hash(world.seed, bi, bj, 821) % 3; return h === 2 || h === (west ? 0 : 1); };
+export const STAFFDOOR = 36;             // where that of the staff is, in cells from the far side of the row
+// ... and where the doors are that lead from the hidden side into the rows beside it (d: the way its belt goes)
+export const annexDoor = (d, north) => (d > 0 === north ? 36 : 10);
+// Galleries: a run of two or three blocks along the glass to the north (row 0) or south (row 2) of an island, clear of whatever goes down. { k: which
+// block of it this is, n, stairs: which has them }, or null
+function loftAt(world, bi, bj) {
+  const p = bandOf(bj), row = rowOf(bj);
+  if (row !== 0 && row !== 2) return null;
+  for (let K = Math.floor(bi / 8) - 1; K <= Math.floor(bi / 8); K++) {
+    const g = gapIn(world, K, p), e = gapIn(world, K + 1, p), h = hash(world.seed, K, 2 * p + (row >> 1), 820);
+    if (bi <= g || bi >= e || h % 100 >= 50) continue;
+    const n = 2 + (h >>> 7 & 1), can = [];
+    for (let a = g + 2; a + n < e; a++) { let ok = true; for (let i = a; i < a + n; i++) if (down(world, i, bj)) ok = false; if (ok) can.push(a); }
+    if (!can.length) return null;
+    const a = can[(h >>> 9) % can.length];
+    return bi >= a && bi < a + n ? { k: bi - a, n, stairs: (h >>> 16) % n } : null;
+  }
+  return null;
+}
 // the stations of band p: two blocks, a little way in from every gap; which of the two has the stairs up to the island north of it, and to the south
 function stationOf(world, k, p) {
   const a = gapIn(world, k, p) + 2, h = hash(world.seed, k, p, 814);
@@ -90,11 +124,12 @@ export function terminalPlan(world, bi, bj) {
   if (isGap(world, bi, p)) {
     const kind = gapKind(world, bi, p);
     if (kind === 'aircraft') return { bx: bi, bz: p * BAND, bw: 1, bh: 3, arch: kind };
-    return one(row === 1 ? kind : 'night');
+    return one(row === 1 ? kind : annex(world, bi, p, row));
   }
   if (down(world, bi, bj)) return one('stairhead');
   const m = feeds(world, bi, bj);
   if (m) return one(m.out ? 'reclaim' : 'checkin');
+  if (loftAt(world, bi, bj)) return one('loft');
   // (never the same beside itself: there is a second choice)
   const pick = (i, j, n) => makeRng(hash(world.seed, i, j, 819 + n)).weighted(KINDS), a = pick(bi, bj, 0);
   return one(a === pick(bi - 1, bj, 0) || a === pick(bi, bj - 1, 0) ? pick(bi, bj, 1) : a);
@@ -121,20 +156,25 @@ export function terminalPortal(world, bi, bj, side) {
     if (g === null) return { kind: 'hall', pos: 1, w: B - 1 };
     const kind = gapKind(world, g, p), west = g === bi;   // (west: this is the edge to the west of the gap)
     if (kind === 'aircraft') return row === 0 && gateSide(world, g, p * BAND) === (west ? 0 : 1) ? { kind: 'gate', pos: CRAFT.gate, w: CRAFT.w, gh: 2.5 } : null;
-    if (row !== 1) return null;
+    if (row !== 1) {
+      const beside = annex(world, g, p, row);
+      if (HIDDEN[0] !== beside && beside !== 'jetway' || !opens(world, g, bj, west)) return null;
+      return beside === 'jetway' ? { kind: 'jet', pos: CRAFT.gate, w: CRAFT.w, gh: 2.5 } : { kind: 'door', pos: row ? B - STAFFDOOR - 1 : STAFFDOOR, w: 2, gh: 2.2 };
+    }
     if (kind === 'sorting') return (gapWay(world, g, p) > 0) === west ? { kind: 'door', pos: 40, w: 2, gh: 2.2 } : null;
     return kind === 'bridge' ? { kind: 'bridge', pos: 16, w: 16, gh: 4.4 } : null;
   }
   if (row === LINE) return down(world, bi, bj - 1) === 1 ? { kind: 'stair', pos: WELL.x, w: WELL.w, level: DEEP } : null;
   if (row === 0) return down(world, bi, bj) === -1 ? { kind: 'stair', pos: WELL.x, w: WELL.w, level: DEEP } : null;
-  return isGap(world, bi, p) ? null : { kind: 'hall', pos: 1, w: B - 1 };
+  if (!isGap(world, bi, p)) return { kind: 'hall', pos: 1, w: B - 1 };
+  return gapKind(world, bi, p) === 'sorting' && HIDDEN.includes(annex(world, bi, p, row === 1 ? 0 : 2)) ? { kind: 'door', pos: annexDoor(gapWay(world, bi, p), row === 1), w: 2, gh: 2.2 } : null;
 }
 
 // ------------------------------------------------------------------------------------------
 // Laying belts
 // ------------------------------------------------------------------------------------------
 // a belt through `way` (local cells and metres of height: [x, y, z] ...), v m/s. what: every so many metres there may be something on it (cargo.js)
-function belt(c, way, v, o = {}) {
+export function belt(c, way, v, o = {}) {
   const { every = 0, ...rest } = o, line = lineOf(way.map(([x, y, z]) => [(c.gx0 + x) * CELL, c.base + y, (c.gz0 + z) * CELL]), o.r || 1.25, !!o.loop);
   const b = { id: `${c.zd.key}/${c.belts.length}`, ...line, v, half: WIDE, floor: c.base, walk: false, loop: false, kind: 'bag', every, g0: 0, ...rest };
   c.belts.push(b);
@@ -142,7 +182,7 @@ function belt(c, way, v, o = {}) {
 }
 // Once everything else stands: the cells under every belt (raised, or a deck where it hangs in the air), and the holes in the walls it goes through
 function lay(c, b) {
-  const plinth = [];
+  const plinth = [], hangs = [];
   under(b, (gx, gz, y) => {
     const x = gx - c.gx0, z = gz - c.gz0;
     if (!c.inb(x, z)) return;
@@ -156,11 +196,13 @@ function lay(c, b) {
       c.F[i] = y; c.C[i] = y + MOUTH; c.fm[i] = STEEL; c.wm[i] = STEEL; c.cm[i] = DARK; return;
     }
     if (c.F[i] > y || (c.F2[i] < 5000 && c.F2[i] < y + .5)) return;
-    if (y - BED - c.F[i] >= (c.F[i] > c.base + .1 ? 2.1 : 2.3) && c.F2[i] > 5000) { c.deck(x, z, y, c.C[i], y - BED); c.fm2[i] = STEEL; c.wm2[i] = c.wm[i]; c.cm2[i] = c.cm[i]; c.cm[i] = STEEL; return; }
+    if (y - BED - c.F[i] >= (c.F[i] > c.base + .1 ? 2.1 : 2.3) && c.F2[i] > 5000) { c.deck(x, z, y, c.C[i], y - BED); c.fm2[i] = STEEL; c.wm2[i] = c.wm[i]; c.cm2[i] = c.cm[i]; c.cm[i] = STEEL; hangs.push(x, z); return; }
     plinth.push(gx, gz, y, c.F[i], c.fm[i]);
     c.F[i] = y; c.fm[i] = STEEL;
   });
   b.plinth = plinth;
+  // (what hangs is steel from the side as well, and the side of it is drawn by the cells beside it)
+  for (let k = 0; k < hangs.length; k += 2) for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = hangs[k] + u, z = hangs[k + 1] + v; if (c.inb(x, z) && x && z && c.F[c.i(x, z)] < 5000 && ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, e]) => c.inb(x + a, z + e) && c.F[c.i(x + a, z + e)] > 5000)) c.wm[c.i(x, z)] = STEEL; }
   if (b.walk) return;
   // strips of rubber wherever it goes in or out
   const P = b.pts, n = P.length / 3, low = (k) => {
@@ -185,7 +227,7 @@ function lay(c, b) {
 
 // Every opening is as high, as low and as finished as the place behind it; then the belts
 export function terminalPost(c) {
-  const at = (i, j) => { c.bare(i); c.F[i] = c.F[j]; c.C[i] = c.C[j]; c.fm[i] = c.fm[j]; c.wm[i] = c.wm[j]; c.cm[i] = c.cm[j]; };
+  const at = (i, j) => { c.bare(i); if (c.F2[j] < 5000) { c.F2[i] = c.F2[j]; c.C2[i] = c.C2[j]; c.fm2[i] = c.fm2[j]; c.wm2[i] = c.wm2[j]; c.cm2[i] = c.cm2[j]; } c.F[i] = c.F[j]; c.C[i] = c.C[j]; c.fm[i] = c.fm[j]; c.wm[i] = c.wm[j]; c.cm[i] = c.cm[j]; };
   let open = 0;
   for (const p of c.ports) if (p.side === 0 || p.side === 2) {
     if (p.kind === 'hall') open++;
@@ -203,23 +245,24 @@ export function terminalPost(c) {
 // ------------------------------------------------------------------------------------------
 // Pieces of rooms
 // ------------------------------------------------------------------------------------------
-function room(c, x0, z0, x1, z1, C, f, w, m, F = c.base) {
+export function room(c, x0, z0, x1, z1, C, f, w, m, F = c.base) {
   for (let z = Math.max(1, z0); z < Math.min(c.D, z1); z++) for (let x = Math.max(1, x0); x < Math.min(c.W, x1); x++) { const i = c.i(x, z); c.F[i] = F; c.C[i] = C; c.fm[i] = f; c.wm[i] = w; c.cm[i] = m; }
 }
 // something that stands on the floor: a raised rectangle, drawn as what it is. false if it is in the way of anything
-function stand(c, name, x, z, w, d, front, h, gap = 0) {
+export function stand(c, name, x, z, w, d, front, h, gap = 0) {
   if (x - gap < 1 || z - gap < 1 || x + w + gap > c.W || z + d + gap > c.D || c.anyKeep(x - gap, z - gap, x + w + gap, z + d + gap)) return false;
   const fl = c.fm[c.i(x, z)], f = c.F[c.i(x, z)];
+  if (fl === STEEL) return false;   // (on top of something else)
   for (let v = z - gap; v < z + d + gap; v++) for (let u = x - gap; u < x + w + gap; u++) if (c.F[c.i(u, v)] !== f) return false;
   piece(c, name, [x, z], [x + w - 1, z + d - 1], front, f, h, fl);
   for (let v = z; v < z + d; v++) for (let u = x; u < x + w; u++) { const i = c.i(u, v); c.F[i] = f + h; c.fm[i] = STEEL; }
   return true;
 }
 // a line painted on the floor, from and to (cells)
-const paint = (c, x0, z0, x1, z1, w, colour, lift = 0) => c.marks.push({ x0: c.gx0 + x0, z0: c.gz0 + z0, x1: c.gx0 + x1, z1: c.gz0 + z1, w, colour, lift });
-const YELLOW = 0xb98a1c, PALE = 0x9a9d98;
+export const paint = (c, x0, z0, x1, z1, w, colour, lift = 0) => c.marks.push({ x0: c.gx0 + x0, z0: c.gz0 + z0, x1: c.gx0 + x1, z1: c.gz0 + z1, w, colour, lift });
+export const YELLOW = 0xb98a1c, PALE = 0x9a9d98;
 // long lamps in rows; `out(x, z)`: this one is dead whatever happens
-function lamps(c, r, x0, z0, x1, z1, px, pz, lw, ld, o = {}) {
+export function lamps(c, r, x0, z0, x1, z1, px, pz, lw, ld, o = {}) {
   const { dead = .1, flick = .04, out = null, ...rest } = o;
   for (let z = z0; z + ld <= z1; z += pz) for (let x = x0; x + lw <= x1; x += px) c.light(x, z, lw, ld, { well: 0, col: COLD, ...rest, dead: (out && out(x, z)) || r() < dead, flick: r() < flick });
 }
@@ -259,9 +302,10 @@ function hall(c, r, floor = STONE) {
   c.H = HIGHEST;
   room(c, 1, 1, B, B, base + HIGHEST, floor, PANEL, SKY);
   // (a wall with the hidden side behind it is a wall)
-  const glass = [isGap(world, bi - 1, p) && belt?.side !== 0, isGap(world, bi + 1, p) && belt?.side !== 1, row === 0, row === 2];
+  const ends = [isGap(world, bi - 1, p), isGap(world, bi + 1, p)], wall = ends.map((e, s) => e && (row === 1 ? belt?.side === s : HIDDEN.includes(annex(world, bi + (s ? 1 : -1), p, row))));
+  const glass = [ends[0] && !wall[0], ends[1] && !wall[1], row === 0, row === 2];
   for (let t = 1; t < B; t++) for (const [s, x, z] of [[0, 1, t], [1, B - 1, t], [2, t, 1], [3, t, B - 1]]) if (glass[s]) c.wm[c.i(x, z)] = NIGHT;
-  for (const q of c.ports) if (q.kind === 'gate' || q.kind === 'bridge' || q.kind === 'door') c.markKeep(q.side ? B - 9 : 1, q.a - 2, q.side ? B : 9, q.a + q.w + 2);
+  for (const q of c.ports) if (q.kind === 'gate' || q.kind === 'bridge' || q.kind === 'door' || q.kind === 'jet') c.markKeep(q.side ? B - 9 : 1, q.a - 2, q.side ? B : 9, q.a + q.w + 2);
   const gate = c.ports.find((q) => q.kind === 'gate');
   // (it is dimmer about the one gate that is open, and its light comes a long way out)
   const E = (gate ? 4.5 : 17) / zd.E0;
@@ -270,12 +314,33 @@ function hall(c, r, floor = STONE) {
     const x = gate.side ? B - 1 : 1, f = [gate.side ? -1 : 1, 0], m = gate.a + (gate.w >> 1);
     piece(c, 'gatesign', [x, gate.a - 1], [x, gate.a + gate.w], f, base, 3.05, null);
     for (const [d, k] of [[3, .6], [8, .45], [14, .25]]) c.light(gate.side ? B - 1 - d : d, m, 1, 1, { ghost: true, y: base + 1.6, E: k, col: COLD });
-    stand(c, 'podium', gate.side ? B - 7 : 5, gate.a - 6, 2, 3, f, 1.1, 1);
+    podium(c, gate, f);
   }
-  return { glass, gate, belt };
+  // a gate like any other, with its door open and nobody at it. (Its sign is out: there is nothing to be heard in it either)
+  const jet = c.ports.find((q) => q.kind === 'jet');
+  if (jet) { const x = jet.side ? B - 1 : 1, f = [jet.side ? -1 : 1, 0]; piece(c, 'deadsign', [x, jet.a - 1], [x, jet.a + jet.w], f, base, 3.05, null); podium(c, jet, f); }
+  for (const s of [0, 1]) if (wall[s]) dress(c, r, s, !!belt);
+  return { glass, gate: gate || jet, belt };
+}
+// the desk beside a gate. (`hall` is the first thing in a zone: whatever comes after it keeps off)
+function podium(c, q, f) { const x = q.side ? B - 7 : 5; if (stand(c, 'podium', x, q.a - 6, 2, 3, f, 1.1, 1)) c.desk = [x, q.a - 6]; }
+// Sixteen metres of wall with the hidden side behind it. Ribs all the way up it, a steel band as high as a door, and between them whatever a wall like
+// that has: advertisements for nothing, lit; a bank of screens with one still on; a clock. And doors, that are no more than their outline
+function dress(c, r, side, belt) {
+  const { base } = c, x = side ? B - 1 : 1, f = [side ? -1 : 1, 0], put = (name, a, n, y, h) => piece(c, name, [x, a], [x, a + n - 1], f, base + y, h, null);
+  const mouth = c.ports.filter((q) => q.side === side && q.kind === 'door').map((q) => q.a), free = (a, n) => mouth.every((m) => m + 3 < a || m - 2 > a + n - 1) && !(belt && a < 28 && a + n > 19);
+  for (let z = 4; z < B; z += 8) put('rib16', z, 1, 0, 16);
+  for (let z = 1; z < B; z += 8) put('wallband', z, Math.min(8, B - z), 2.62, .34);
+  if (belt) put('beltmouth', 20, 7, 0, 1.7);
+  for (let z = 5; z + 7 < B; z += 8) { const n = r.int(3, 4), a = z + r.int(0, 7 - n); if (r() < .4 && free(a, n)) put('flushdoor', a, n, 0, 2.2); }
+  const q = r();
+  if (q < .42) { const dead = r(); for (const z of [5, 13, 21, 29, 37]) put(r() < .12 + .4 * dead ? 'adout' : 'advert', z, 7, 3.5, 4.6); }
+  else if (q < .72) put('videowall', 13, 23, 3.6, 5.2);
+  else { put('greatclock', 20, 9, 4.6, 4.4); for (const z of [5, 37]) put(r() < .5 ? 'adout' : 'advert', z, 7, 3.5, 4.6); }
+  for (const z of [5, 13, 21, 29, 37]) if (r() < .5) put('louvre', z, 7, 10.6, 1.5);
 }
 // a box that stands on the floor: solid up to h, its sides in finish `side`
-function solid(c, x0, z0, x1, z1, h, side, top = PLASTER) {
+export function solid(c, x0, z0, x1, z1, h, side, top = PLASTER) {
   for (let z = z0 - 1; z <= z1; z++) for (let x = x0 - 1; x <= x1; x++) if (c.inb(x, z) && x && z) {
     const i = c.i(x, z);
     if (x >= x0 && x < x1 && z >= z0 && z < z1) { c.F[i] = c.base + h; c.fm[i] = top; } else if (Math.abs(c.F[i] - c.base) < .01 && c.C[i] > c.base + h && c.wm[i] !== NIGHT) c.wm[i] = side;
@@ -345,7 +410,7 @@ TERMINAL.kiosks = {
   gen(c, r) {
     hall(c, r);
     const w = r.int(12, 18), d = r.int(9, 12), two = r() < .6;
-    for (const [x, z] of two ? [[5, 7], [B - 5 - w, 29]] : [[(B - w) >> 1, 18]]) if (!c.anyKeep(x - 2, z - 2, x + w + 2, z + d + 2)) shop(c, r, x, z, x + w, z + d, r.int(2, 3));
+    for (const [x, z] of two ? [[5, 7], [B - 5 - w, 29]] : [[(B - w) >> 1, 18]]) if (!c.anyKeep(x - 2, z - 2, x + w + 2, z + d + 2) && !(c.desk && c.desk[0] + 3 > x && c.desk[0] < x + w + 1 && c.desk[1] + 4 > z && c.desk[1] < z + d + 1)) shop(c, r, x, z, x + w, z + d, r.int(2, 3));
     for (let k = 0; k < 6; k++) { const b = r() < .5; stand(c, b ? 'bench' : 'vending', r.int(3, 42), r.int(3, 42), b ? 4 : 2, b ? 1 : 2, [0, r() < .5 ? 1 : -1], b ? .45 : 1.9, 2); }
   },
 };
@@ -353,7 +418,7 @@ TERMINAL.movers = {
   H: () => HIGHEST,
   gen(c, r) {
     hall(c, r);
-    const n = r.pick([2, 2, 3]), run = () => (r() < .78 ? r.pick([.7, .8, .9]) : 0) * (r() < .5 ? 1 : -1), g = c.ports.find((q) => q.kind === 'gate' || q.kind === 'bridge');
+    const n = r.pick([2, 2, 3]), run = () => (r() < .78 ? r.pick([.7, .8, .9]) : 0) * (r() < .5 ? 1 : -1), g = c.ports.find((q) => q.kind === 'gate' || q.kind === 'bridge' || q.kind === 'jet');
     walkways(c, r, 0, 23 - 2 * n, g && !g.side ? 11 : 4, g && g.side ? 37 : 44, Array.from({ length: n }, run));
     for (const z of [7, 40]) if (r() < .7) for (let x = 6; x < 40; x += 10) stand(c, 'planter', x, z - 2, 4, 4, [0, 1], .7);
   },
@@ -408,32 +473,88 @@ TERMINAL.reclaim = {
   },
 };
 
-// The way down: stairs with an escalator either side of them, long stopped, and at the foot of them a passage under the glass
+// Stairs with an escalator either side of them, long stopped: n steps from row `top` on, down from y. Z(k): which row of cells is the kth; s: 1 if
+// that is southwards. Drawn as escalators: the cells of their sides are bare steps, with decks and handrails over them
+const RISE = .25;
+function flight(c, X, Z, top, n, y, s, foot = STONE) {
+  const { w } = WELL, front = [s, 0], under = c.fm[c.i(X, Z(top))];
+  for (let k = 1; k < n; k++) for (let j = 0; j < w; j++) {
+    const i = c.i(X + j, Z(top + k)), step = y - k * RISE, mid = j > 3 && j < w - 4, side = j === 0 || j === 3 || j === w - 4 || j === w - 1;
+    c.F[i] = step; c.fm[i] = mid ? STONE : TREAD;
+    if (side) { piece(c, k === n - 1 && (n - 1) % 5 ? 'newel' : 'cell', [X + j, Z(top + k)], [X + j, Z(top + k)], k === n - 1 ? front : [0, 1], step, 1, TREAD); c.F[i] += 1; }
+  }
+  for (const j of [0, 3, w - 4, w - 1]) {
+    piece(c, 'newel', [X + j, Z(top)], [X + j, Z(top)], [-front[0], 0], y, 1, under); c.F[c.i(X + j, Z(top))] = y + 1;
+    if ((n - 1) % 5 === 0) { const z = Z(top + n), i = c.i(X + j, z); piece(c, 'newel', [X + j, z], [X + j, z], front, y - n * RISE, 1, foot); c.F[i] = y - n * RISE + 1; }
+  }
+  for (const j of [0, w - 4]) for (let k = 1; k + 4 <= n; k += 5) piece(c, 'escalator', [X + j, Z(top + k)], [X + j + 3, Z(top + k + 4)], front, y - (k + 2) * RISE - .75, .75, null);
+}
+// The way down; and at the foot of it a passage under the glass, with a row of barriers across that let anybody through
 TERMINAL.stairhead = {
   H: () => HIGHEST,
   gen(c, r) {
-    const { base } = c, s = down(c.world, c.zd.bx, c.zd.bz), Z = (k) => (s > 0 ? k : B - k), RISE = .25, top = 7, n = 32, { x: X, w } = WELL;
+    const { base } = c, s = down(c.world, c.zd.bx, c.zd.bz), Z = (k) => (s > 0 ? k : B - k), top = 7, n = 32, { x: X, w } = WELL;
     hall(c, r);
     c.keep.fill(0);
     for (let k = top + 1; k < B; k++) for (let j = -1; j <= w; j++) {
-      const x = X + j, z = Z(k), i = c.i(x, z), edge = j < 0 || j === w, esc = j === 0 || j === 3 || j === w - 4 || j === w - 1, over = c.wm[i];
+      const x = X + j, z = Z(k), i = c.i(x, z), edge = j < 0 || j === w, over = c.wm[i];
       if (k >= top + n) {   // the passage, and the floor of the hall over it
         const wall = k === top + n;
         if (edge) { if (wall) { c.F[i] = base + 1; c.fm[i] = STEEL; } continue; }
         c.column(x, z, [[base + DEEP, base + DEEP + 3.2, { f: STONE, w: TILED, c: PLASTER }], [base + (wall ? 1 : 0), base + HIGHEST, { f: wall ? STEEL : STONE, w: over, c: SKY }]]);
-      } else if (edge) { c.F[i] = base + 1; c.fm[i] = STEEL; } else {
-        c.F[i] = base - (k - top) * RISE + (esc ? 1 : 0); c.fm[i] = esc ? STEEL : j > 3 && j < w - 4 ? STONE : TREAD; c.wm[i] = k - top < 5 ? PANEL : TILED;
-      }
+      } else if (edge) { c.F[i] = base + 1; c.fm[i] = STEEL; } else c.wm[i] = k - top < 5 ? PANEL : TILED;
     }
-    const up = [0, -s], front = [-up[1], up[0]];
-    for (const j of [0, w - 4]) for (let k = 1; k + 4 <= n; k += 5) piece(c, 'escalator', [X + j, Z(top + k)], [X + j + 3, Z(top + k + 4)], front, base - (k + 2) * RISE - .75, .75, null);
+    flight(c, X, Z, top, n, base, s);
+    for (let j = 0; j < w; j++) if (j === 0 || j === 3 || j === 10 || j === 13) stand(c, 'barrier', X + j, Math.min(Z(43), Z(45)), 1, 3, [0, 1], 1);
+    stand(c, 'ticketbooth', X + 6, Math.min(Z(43), Z(45)), 2, 3, [0, s], 2.3);
     // light all the way down it, less and less
     for (const [k, y, E] of [[8, 1, .5], [16, -1, .45], [24, -3, .35]]) c.light(X + 6, Z(top + k), 2, 2, { ghost: true, y: base + y, E, col: COLD });
-    c.light(X + 5, Z(43), 4, 1, { well: 0, col: COLD, E: .55, stay: true });
+    c.light(X + 5, Z(41), 4, 1, { well: 0, col: COLD, E: .55, stay: true });
     piece(c, 'overhead', [X + 1, Z(top - 1)], [X + w - 2, Z(top - 1)], [0, 1], base, 4.2, null);
     if (r() < .6) for (const x of [4, 36]) seats(c, r, x, x + 8, [12, 17, 22, 27, 32, 37], [0, s]);
   },
 };
+// A gallery along the glass, open to the blocks of it on either side, and in one of them the stairs. Under it the ceiling is no higher than in an office
+const LOFT = 4, BACK = 15;
+TERMINAL.loft = {
+  H: () => HIGHEST,
+  gen(c, r) {
+    const { base, zd, world } = c, me = loftAt(world, zd.bx, zd.bz), s = rowOf(zd.bz) === 0 ? 1 : -1, Z = (k) => (s > 0 ? k : B - k), run = makeRng(hash(world.seed, zd.bx - me.k, zd.bz, 822));
+    hall(c, r);
+    const fl = run() < .6 ? CARPET : WEAVE, x0 = me.k ? 1 : 4, x1 = me.k === me.n - 1 ? B - 3 : B, y = base + LOFT, { x: X, w } = WELL, stairs = me.k === me.stairs, top = c.C[c.i(24, 24)];
+    for (let k = 1; k <= BACK; k++) for (let x = x0; x < x1; x++) {
+      const i = c.i(x, Z(k)); c.deck(x, Z(k), y, top); c.fm2[i] = k > 11 ? STONE : fl; c.wm2[i] = c.wm[i]; c.cm2[i] = SKY; c.cm[i] = SLATS;
+    }
+    // what holds it up, and what is along its edge
+    const rail = (x, z) => { const i = c.i(x, z); c.F2[i] = y + 1; c.fm2[i] = STEEL; }, zb = Z(BACK);
+    for (let x = x0; x < x1; x += 8) {
+      const e = Math.min(x1, x + 8), open = stairs && e > X && x < X + w;
+      for (const [a, b] of open ? [[x, Math.min(e, X)], [Math.max(x, X + w), e]] : [[x, e]]) if (b > a) {
+        piece(c, 'handrail', [a, zb], [b - 1, zb], [0, 1], y, 1, STONE); for (let q = a; q < b; q++) rail(q, zb);
+      }
+    }
+    for (const [x, end] of [[x0, !me.k], [x1 - 1, me.k === me.n - 1]]) if (end) for (let k = 1; k < BACK; k += 7) { piece(c, 'handrail', [x, Math.min(Z(k), Z(k + 6))], [x, Math.max(Z(k), Z(k + 6))], [1, 0], y, 1, fl); for (let q = k; q < k + 7; q++) rail(x, Z(q)); }
+    const post = (x, k) => { for (const u of [0, 1]) { const i = c.i(x + u, Z(k)); c.F[i] = c.F2[i]; c.C[i] = c.C2[i]; c.fm[i] = c.fm2[i]; c.wm[i] = c.wm2[i]; c.cm[i] = SKY; c.F2[i] = c.C2[i] = 1e4; } };
+    for (const x of [7, 39]) for (const k of [5, 13]) { post(x, k); post(x, k + 1); }
+    if (stairs) { flight(c, X, Z, BACK, LOFT / RISE, y, s); }
+    // under it: a wall of machines, seats with their backs to them, or nobody's counter; and lamps between the slats
+    for (let x = 3; x + 6 < B; x += 9) c.light(x, Z(8), 6, 1, { well: 0, col: COLD, E: .8, dead: r() < .15, flick: r() < .05 });
+    for (const x of [10, 30]) { const q = r(); if (q < .35) seats(c, r, x, x + 8, [Z(4), Z(9)], [0, -s]); else if (q < .6) for (let k = 0; k < 4; k++) stand(c, 'vending', x + 2 * k, Math.min(Z(9), Z(10)), 2, 2, [0, s], 1.9); else if (q < .8) stand(c, 'counter', x, Z(8), 8, 1, [0, s], 1.05); }
+    // on it: rows of seats to the glass, and one that somebody has turned round
+    up(c, y, () => {
+      seats(c, r, x0 + 2, x1 - 2, [Z(3), Z(7)], [0, -s]);
+      if (r() < .5) stand(c, 'gateseats', r.int(10, 14), Z(10), 4, 1, [0, s], .45, 1);
+      if (r() < .6) stand(c, 'planter', r.int(34, 38), Math.min(Z(10), Z(13)), 4, 4, [0, 1], .7);
+    });
+  },
+};
+// what `stand` puts down while f runs goes on the deck at y instead
+function up(c, y, f) {
+  const { F, fm } = c;
+  c.F = c.F2; c.fm = c.fm2;
+  f();
+  c.F = F; c.fm = fm;
+}
 
 // ------------------------------------------------------------------------------------------
 // The gaps
@@ -448,59 +569,25 @@ TERMINAL.bridge = {
   },
 };
 TERMINAL.night = { H: () => 3, gen(c) { c.keep.fill(0); c.fillSolid(0, 0, c.W, c.D); } };
-// The hidden side. The belt comes in through the wall, climbs, goes over a loop that sorts nothing any more, comes down again and
-// leaves through the other wall
-function sorting(c, r, start) {
-  const { base, zd, world } = c, d = gapWay(world, zd.bx, bandOf(zd.bz)), H = 6.8, E = (x) => (d > 0 ? x : B - x), UP = 3;
-  c.keep.fill(0); c.fillSolid(0, 0, B, B);
-  c.H = H;
-  room(c, 1, 2, B, 46, base + H, CONCRETE, TILED, DARK);
-  for (const q of c.ports) c.markKeep(q.side ? B - 6 : 1, q.a - 1, q.side ? B : 6, q.a + q.w + 1);
-  belt(c, [[E(0), HIGH, MAIN], [E(6), HIGH, MAIN], [E(6), HIGH, 21], [E(6), UP, 7], [E(6), UP, 5], [E(24), UP, 5], [E(24), UP, 40], [E(27), UP, 40], [E(41), HIGH, 40], [E(43), HIGH, 40], [E(43), HIGH, MAIN], [E(B), HIGH, MAIN]], .7, { every: 6.5, g0: d * (c.gx0 + E(0)) * CELL });
-  belt(c, [[E(14), HIGH, 13], [E(34), HIGH, 13], [E(34), HIGH, 33], [E(14), HIGH, 33]], r() < .8 || start ? .8 : 0, { loop: true, r: 1.5, kind: 'case', every: 1e3, g0: r.range(0, 30) });
-  const main = c.belts[0];
-  for (const b of c.belts) under(b, (gx, gz) => { const x = gx - c.gx0, z = gz - c.gz0; if (c.inb(x, z)) c.markKeep(x - 1, z - 1, x + 2, z + 2); });
-  // what it hangs from
-  for (const [x, z, f] of [[15, 5, 0], [24, 16, 1], [24, 26, 1], [24, 36, 1]]) { const X = Math.floor(E(x) - .01 * d); piece(c, 'hanger', f ? [X - 1, z] : [X, z - 1], f ? [X + 1, z] : [X, z + 1], f ? [0, 1] : [1, 0], base + UP, H - UP, null); }
-  if (start) {   // where you come down: a chute out of the wall, onto the belt just inside it
-    const x = Math.round(E(4)) - 1;
-    piece(c, 'chute', [x, 25], [x + 1, 36], [0, -1], base, 2.2, null);
-    solid(c, x - 1, 37, x + 3, 39, 5.4, STEEL, STEEL);
-    c.markKeep(x - 2, 24, x + 4, 39);
-    c.spawn = { x: (c.gx0 + E(3)) * CELL, z: (c.gz0 + MAIN) * CELL, y: base + HIGH, yaw: d > 0 ? -Math.PI / 2 : Math.PI / 2 };
-  }
-  for (let k = 0; k < 30; k++) {
-    const q = r(), x = r.int(2, 42), z = r.int(3, 41), turn = r() < .5;
-    if (q < .3) stand(c, 'dolly', x, z, turn ? 5 : 3, turn ? 3 : 5, turn ? [0, 1] : [1, 0], .5, 1);
-    else if (q < .5) stand(c, 'shelf', x, z, turn ? 6 : 2, turn ? 2 : 6, turn ? [0, 1] : [1, 0], 2, 1);
-    else if (q < .7) stand(c, 'cartons', x, z, 2, 1, [0, 1], .84, 1);
-    else if (q < .85) stand(c, 'rollcage', x, z, 2, 2, turn ? [0, 1] : [1, 0], 1.7, 1);
-    else stand(c, 'control', x, z, 2, 1, turn ? [0, 1] : [0, -1], 1.5, 1);
-  }
-  lamps(c, r, 4, 9, B - 4, 10, 12, 9, 6, 1, { dead: start ? .1 : .3, E: .95 }); lamps(c, r, 4, 22, B - 4, 23, 12, 9, 6, 1, { dead: start ? .1 : .3, E: .95 }); lamps(c, r, 4, 37, B - 4, 38, 12, 9, 6, 1, { dead: .3, E: .95 });
-  c.light(r.int(14, 34), 43, 1, 1, { well: 0, col: SODIUM, E: .35, stay: true, flick: false });
-  c.keep.fill(0);
-}
-TERMINAL.sorting = { H: () => 6.8, gen(c, r) { sorting(c, r, false); } };
-TERMINAL.arrivals = { H: () => 6.8, gen(c, r) { sorting(c, r, true); } };
-
 // ------------------------------------------------------------------------------------------
 // The line
 // ------------------------------------------------------------------------------------------
 const VAULT = 4.3;   // from the rails to the roof
 // two rails and what they lie on, along track z0 from x0 to x1
 function rails(c, x0, x1, z0) { for (let x = x0; x + 6 <= x1; x += 6) piece(c, 'rails', [x, z0], [x + 5, z0 + WIDE_TRACK - 1], [0, 1], c.base + RAILS, .16, null); }
-// A train that is going nowhere: carriages of 34 cells from x0 to x1 on track z0. doors: its sides (-1 north, 1 south) that stand open; none: shut
-function train(c, r, x0, x1, z0, doors, lit) {
+// A train that is going nowhere: carriages of 34 cells from x0 to x1 on track z0. doors: its sides (-1 north, 1 south) that stand open; none: shut.
+// through: the doors at its ends are open, with steps let down to the rails
+function train(c, r, x0, x1, z0, doors, lit, through = false) {
   const y = c.base + DEEP, z1 = z0 + WIDE_TRACK, top = c.base + RAILS + VAULT, roof = y + 2.75;
   for (let x = x0 - 1; x <= x1; x++) for (let z = z0 - 1; z <= z1; z++) if (x < x0 || x === x1 || z < z0 || z === z1) { const i = c.i(x, z); if (c.F[i] < 5000) c.wm[i] = TRAIN; }
   for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
     const m = md(x - x0, 34), side = z === z0 ? -1 : z === z1 - 1 ? 1 : 0, door = side && doors.includes(side) && (m - 5) % 11 < 3 && m > 4 && m < 32, i = c.i(x, z);
-    const shell = x === x0 || x === x1 - 1 || !doors.length || (side && !door) || ((m === 0 || m === 33) && (z < z0 + 2 || z > z0 + 3));
+    const end = x === x0 || x === x1 - 1, way = z === z0 + 2 || z === z0 + 3, shell = (end && !(through && way)) || !doors.length || (side && !door) || ((m === 0 || m === 33) && (z < z0 + 2 || z > z0 + 3));
     if (shell) { c.single(x, z, roof, top); c.fm[i] = STEEL; c.cm[i] = CONCRETE; c.wm[i] = CONCRETE; continue; }
-    c.column(x, z, [[y, y + (door ? 2.05 : 2.25), { f: STUDS, w: door ? STEEL : COACH, c: PLASTER }], [roof, top, { f: STEEL, w: CONCRETE, c: CONCRETE }]]);
+    c.column(x, z, [[y, y + (door || end ? 2.05 : 2.25), { f: STUDS, w: door || end ? STEEL : COACH, c: PLASTER }], [roof, top, { f: STEEL, w: CONCRETE, c: CONCRETE }]]);
   }
   if (!doors.length) return;
+  if (through) for (let k = 1; k < 5; k++) for (const x of [x0 - k, x1 - 1 + k]) for (const z of [z0 + 2, z0 + 3]) { const i = c.i(x, z); c.F[i] = y - .2 * k; c.fm[i] = STUDS; }
   for (let x = x0 + 9; x + 4 < x1 - 1; x += 11) for (const s of [0, 1]) if (md(x - x0, 34) < 30) stand(c, 'coachseat', x, s ? z1 - 2 : z0 + 1, 4, 1, [0, s ? -1 : 1], .45);
   for (let x = x0 + 3; x < x1 - 3; x += 6) c.light(x, z0 + 2, 2, 2, { well: 0, col: COLD, E: .6, dead: !lit || r() < .12, flick: lit && r() < .12, stay: lit });
 }
@@ -515,10 +602,14 @@ TERMINAL.station = {
     for (const zs of [TRACK[0] - 4, south]) for (let k = 0; k < 6; k++) for (const x of [a - 1 - k, b + k]) room(c, x, zs, x + 1, zs + 4, top, CONCRETE, TILED, PLASTER, y - Math.min(4, k) * .2);
     for (const q of c.ports) if (q.kind === 'stair') { const s = q.side === 2; for (let x = q.a; x < q.a + q.w; x++) c.C[c.i(x, s ? 1 : B - 1)] = y + 3.2; c.markKeep(q.a - 1, s ? 1 : 36, q.a + q.w + 1, s ? 11 : B); }
     for (const t of TRACK) rails(c, 1, W, t);
+    const taken = [[0, 0], [0, 0]];
     for (const [k, t] of TRACK.entries()) if (r() < .68) {
       const x0 = r.int(12, 14), q = r(), own = k ? 1 : -1;
-      train(c, r, x0, x0 + 68 - (r() < .35 ? 34 : 0), t, q < .5 ? [own] : q < .75 ? [-1, 1] : [], r() < .6);
+      taken[k] = [x0, x0 + 68 - (r() < .35 ? 34 : 0)];
+      train(c, r, ...taken[k], t, q < .5 ? [own] : q < .75 ? [-1, 1] : [], r() < .6);
     }
+    // steps let into the edge of the platform, for whoever has got down where there are none
+    for (const [k, z0, d] of [[0, TRACK[0] - 1, -1], [1, south, 1]]) for (const x of [26, 46, 66]) if (x + 4 < taken[k][0] || x - 1 > taken[k][1] || !taken[k][1]) for (let j = 0; j < 4; j++) for (let u = 0; u < 3; u++) { const i = c.i(x + u, z0 + d * j); c.F[i] = z + .2 * (j + 1); c.fm[i] = STUDS; }
     // a yellow line, columns, benches, boxes of light
     for (const [z0, d] of [[TRACK[0], -1], [south, 1]]) for (let x = a; x + 8 < b; x += 8) paint(c, x, z0 + d * .9, x + 8, z0 + d * .9, .3, YELLOW);
     for (let x = a + 5; x < b - 4; x += 12) for (const zc of [6, 37]) if (!c.anyKeep(x - 1, zc - 1, x + 3, zc + 3)) for (let k = 0; k < 4; k++) c.setSolid(x + (k & 1), zc + (k >> 1));
@@ -541,11 +632,15 @@ TERMINAL.tunnel = {
     c.keep.fill(0); c.fillSolid(0, 0, B, B);
     room(c, 1, z0, B, z1, top, BALLAST, TUBE, CONCRETE, z);
     for (const t of TRACK) rails(c, 1, B, t);
-    if (r() < .3) train(c, r, 7, 41, TRACK[r.int(0, 1)], [], false);
+    const q = r(), both = q < .14, own = r.int(0, 1);
+    if (both) {   // two of them side by side, wall to wall. The way on is through the one
+      for (const k of [0, 1]) train(c, r, 7, 41, TRACK[k], k === own ? [9] : [], r() < .7, k === own);
+      c.fillSolid(7, z0 + WIDE_TRACK, 41, z0 + WIDE_TRACK + 2);
+    } else if (q < .4) train(c, r, 7, 41, TRACK[own], [], false);
     else for (let x = 5; x < B - 3; x += 9) for (let n = 0; n < 4; n++) c.setSolid(x + (n & 1), z0 + WIDE_TRACK + (n >> 1));
     // niches in the walls to stand in when one comes
-    for (let x = 6; x < 42; x += 12) for (const [a, b] of [[z0 - 2, z0], [z1, z1 + 2]]) if (r() < .5) room(c, x, a, x + 3, b, z + 2.4, CONCRETE, CONCRETE, CONCRETE, z);
-    for (let x = 8 + r.int(0, 6); x < B - 4; x += 16) c.light(x, z0 + WIDE_TRACK, 1, 1, { well: 0, col: r() < .7 ? WARM : COLD, E: .85, dead: r() < .3, flick: r() < .2 });
+    for (let x = 6; x < 42; x += 12) for (const [a, b] of [[z0 - 2, z0], [z1, z1 + 2]]) if (r() < .5 && !both) room(c, x, a, x + 3, b, z + 2.4, CONCRETE, CONCRETE, CONCRETE, z);
+    for (let x = both ? 3 : 8 + r.int(0, 6); x < B - 1; x += both ? 41 : 16) c.light(x, z0 + WIDE_TRACK, 1, 1, { well: 0, col: r() < .7 ? WARM : COLD, E: .85, dead: r() < .3, flick: r() < .2 });
     if (r() < .5) { const x = r.int(8, 40), q = r() < .5 ? z0 : z1 - 1; piece(c, 'signal', [x, q], [x, q], [1, 0], z, 2.4, null); c.light(x + 1, q, 1, 1, { ghost: true, y: z + 2.1, E: .07, col: SODIUM }); }
     c.keep.fill(0);
   },
@@ -586,6 +681,7 @@ TERMINAL.aircraft = {
     for (let z = K.cabin + 1; z + 4 < K.end; z += 6) tube(m + 1, z, 1, 4, DAY, .6);
   },
 };
+Object.assign(TERMINAL, AIRSIDE);
 // (where it all lies, for exits.js: metres, and the three cells of its door)
 export function craftAt(world, bi, bj) {
   const east = gateSide(world, bi, bj), x = (v) => (bi * B + (east ? B - v : v)) * CELL, z = (v) => (bj * B + v) * CELL, m = CRAFT.seats + 3;

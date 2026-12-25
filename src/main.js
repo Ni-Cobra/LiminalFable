@@ -253,7 +253,7 @@ async function loadLevel(level, view = null, tape = null, way = null) {
   chunks.holdSeed = logic.seed;   // (the holds on a wall are where the mesher put them: holds.js)
   exitCache.clear();
   audio.setLevel(level);
-  boarding.reset(); voice.hush(); monster.reset(level); player.boost = 1; lamp.reset(); happenings.reset(SEED, level);
+  boarding.reset(); voice.hush(); monster.reset(level); player.boost = 1; lamp.reset(); happenings.reset(SEED, level); worldMat.uniforms.uGone.value = 0;
   player.spawn(start);
   // (a start inside somewhere faces its way out; and whoever comes on foot, or out of a slide, comes out of the dark facing the room, not the wall)
   if (view) { if (!start.face && (start.falling || !way)) player.yaw = view.yaw; player.pitch = view.pitch; }
@@ -647,6 +647,7 @@ function holdCamera(dt, playing) {
   }
 }
 // The haze there is where they are: on a level with an underground (`below` in LOOK) another one down there
+let away = false;
 const mixed = { fogCol: [0, 0, 0], clear: [0, 0, 0], fogDen: 0 }, deepClear = new THREE.Color(), ends = new THREE.Vector3();
 const sunk = (b) => { const t = Math.max(0, Math.min(1, (player.y - b.y0) / (b.y1 - b.y0))); return t * t * (3 - 2 * t); };
 function air(look, dt) {
@@ -659,6 +660,8 @@ function air(look, dt) {
   if (!b || state.loading) return look;
   const k = sunk(b);
   for (let i = 0; i < 3; i++) { mixed.fogCol[i] = look.fogCol[i] + (b.fogCol[i] - look.fogCol[i]) * k; mixed.clear[i] = look.clear[i] + (b.clear[i] - look.clear[i]) * k; }
+  // (while they are down there, where nobody sees them go, a few of the aircraft leave)
+  const gone = worldMat.uniforms.uGone; if (k > .98 && !away) { away = true; gone.value = Math.min(.9, gone.value + .16); } else if (k < .3) away = false;
   mixed.fogDen = look.fogDen + (b.fogDen - look.fogDen) * k;
   worldMat.uniforms.uFarCol.value.set(...mixed.clear); renderer.setClearColor(deepClear.setRGB(...mixed.clear), 1);
   return mixed;

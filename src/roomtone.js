@@ -142,6 +142,14 @@ export const VOICES = {
     keep(a.wheelLoop(wheel(24000, 3.8, hits), 24000, .22, to));
     keep(a.loop(a.brown, 'bandpass', 520, .8, .7, to)); keep(a.loop(a.white, 'bandpass', 1700, .9, .03, to));
   },
+  // a train in a tunnel, coming: first the rails, thin and high, then the air it pushes, then wheels over the joints, faster than they should be
+  train(a, to, keep) {
+    const sing = keep(a.loop(a.white, 'bandpass', 3150, 26, .5, to)), two = keep(a.loop(a.white, 'bandpass', 4720, 34, .3, to)); keep(a.osc('sine', .7, .2, sing.gain.gain));
+    const air = keep(a.loop(a.brown, 'lowpass', 90, .7, 1.1, to)), wind = keep(a.loop(a.white, 'bandpass', 340, .9, 0, to));
+    const hits = []; for (let k = 0; k < 4; k++) for (const [d, g] of [[0, 1], [.09, .85]]) hits.push([k * .5 + d, g * R(.85, 1), [[72, .05, 1], [205, .02, .6], [840, .006, .25]]]);
+    const joints = keep(a.wheelLoop(wheel(24000, 2, hits), 24000, 0, to));
+    return { tick(dt, s) { const now = a.ctx.currentTime, v = s.speed ?? 0, set = (p, x) => p.setTargetAtTime(x, now, .2); set(air.filter.frequency, 70 + 260 * v * v); set(wind.gain.gain, .16 * v ** 3); set(wind.filter.frequency, 260 + 420 * v); set(two.gain.gain, .3 + .4 * v); set(joints.gain.gain, .8 * Math.max(0, v - .45) ** 1.3); set(joints.src.playbackRate, .8 + .5 * v); } };
+  },
   // a few hundred leaves of thin plastic turning over
   leaves(a, to, keep) {
     const hits = []; for (let k = 0; k < 150; k++) hits.push([R(0, 1.9), R(.2, 1), [[R(1500, 3900), .0022, 1], [R(500, 900), .004, .5]]]);
@@ -153,9 +161,9 @@ export const VOICES = {
   },
 };
 // how loud each is with the camera on it: right beside it, for a room; happenings fall off with distance (`reach`, m)
-export const LEVEL = { projector: .4, cooler: .42, dock: .75, atrium: .42, shaft: 1.7, gym: .6, bell: .62, shower: .34, treadmill: 1.3, ballast: .14, belt: .62, walkway: .42, wheels: .8, leaves: .6, birdsong: .55, clock: .5 };
-const REACH = { bell: 12, shower: 8, treadmill: 9, ballast: 3, wheels: 13, leaves: 9 };
-const SEND = { projector: .3, cooler: .3, dock: .6, atrium: .9, shaft: .8, gym: 1, bell: .55, shower: .8, treadmill: .6, ballast: .2, belt: .5, walkway: .4, wheels: .9, leaves: .7, birdsong: .5, clock: .3 };
+export const LEVEL = { projector: .4, cooler: .42, dock: .75, atrium: .42, shaft: 1.7, gym: .6, bell: .62, shower: .34, treadmill: 1.3, ballast: .14, belt: .62, walkway: .42, wheels: .8, leaves: .6, birdsong: .55, clock: .5, train: 1.5 };
+const REACH = { train: 26, bell: 12, shower: 8, treadmill: 9, ballast: 3, wheels: 13, leaves: 9 };
+const SEND = { projector: .3, cooler: .3, dock: .6, atrium: .9, shaft: .8, gym: 1, bell: .55, shower: .8, treadmill: .6, ballast: .2, belt: .5, walkway: .4, wheels: .9, leaves: .7, birdsong: .5, clock: .3, train: 1 };
 
 const LOUD = { cut: 2.4, strike: 4, tick: 6, lift: 1.3, valve: 1.5, spring: 2.4, tock: 2.4, plip: 1, pin: 1.7, knock: 1.6, roll: 1, stand: 2, castor: 1.3, cage: 1.5, hangers: 1.2, carton: 1.8, foam: 1.6, post: 1.4, tin: 1.4, hollow: 1.5, wood: 1.6, iron: 1.8, shoe: 1.6, paper: 1.2, bounce: 1.8, scrape: 1.5, chain: 1.4, lesson: 2.2 };
 

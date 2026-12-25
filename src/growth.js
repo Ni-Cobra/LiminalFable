@@ -78,7 +78,7 @@ export function shade(grown, x, z) {
   let s = 1;
   for (const g of grown) if (g.k === 'tree' && g.form !== 'trunk') {
     const d = Math.hypot(x - g.x, z - g.z) / (g.R * (g.form === 'broad' ? 1.25 : 1.5));
-    if (d < 1) s *= 1 - (g.form === 'bare' ? .16 : .5) * (1 - d * d) * (.8 + .4 * vnoise(g.seed & 1023, x * 2.3, z * 2.3));
+    if (d < 1) s *= 1 - (g.form === 'bare' ? .16 : .44) * (1 - d * d) * (.8 + .4 * vnoise(g.seed & 1023, x * 2.3, z * 2.3));
   }
   return s;
 }
@@ -136,11 +136,17 @@ function tree(g, mine, light, out) {
   tube(P, g.r > .25 ? 10 : 7, lit, bark, out, mine);
   if (mine(x, z)) {
     if (!g.wet) patch(x, y + .012, z, g.r * 1.5 + .22, 1, BARK, mul(L, .42), [.6, .46, .34], r, out);   // the hole in the grass, and what it stands in
-    if (form === 'trunk' || form === 'bare') { const q = at(1); patch(q[0], top - .014, q[2], g.r * .75 + .09, -1, DARK, mul(L, .5), [1, 1, 1], r, out); }
+    if (form === 'trunk' || form === 'bare') { const q = at(1); patch(q[0], top - .014, q[2], g.r * (form === 'trunk' ? 1.05 : .75) + .12, -1, DARK, mul(L, .5), [1, 1, 1], r, out); }
   }
   const branch = (from, to, r0, r1, own = mine) => { const m = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2 - .12 * Math.hypot(to[0] - from[0], to[2] - from[2]), (from[2] + to[2]) / 2]; tube([[...from, r0], [...m, (r0 + r1) / 2], [...to, r1]], 5, lit, bark, out, own); };
   if (form === 'trunk') {   // what it has of branches, just under the ceiling and through it
-    for (let k = r.int(1, 3); k > 0; k--) { const a = r.range(0, TAU), t = r.range(.68, .84), q = at(t); branch(q, [q[0] + Math.sin(a) * .9, top + .05, q[2] + Math.cos(a) * .9], g.r * .45, g.r * .3); }
+    for (let k = r.int(1, 3); k > 0; k--) { const a = r.range(0, TAU), t = r.range(.68, .84), q = at(t); branch(q, [q[0] + Math.sin(a) * .9, top + .05, q[2] + Math.cos(a) * .9], g.r * .45, g.r * .3); if (mine(x, z)) patch(q[0] + Math.sin(a) * .9, top - .013, q[2] + Math.cos(a) * .9, g.r * .4 + .1, -1, DARK, mul(L, .5), [1, 1, 1], r, out); }
+    // (the rest of it is up there: some of its leaves hang down through the hole)
+    if (mine(x, z) && r() < .6) {
+      const V = [], T = [], q = at(1);
+      for (let k = r.int(5, 11); k > 0; k--) { const a = r.range(0, TAU), d = unit3([Math.sin(a), -r.range(.8, 2.4), Math.cos(a)]), e = g.r * r.range(.75, 1.1) + .06, n = unit3([Math.sin(a) * -d[1], Math.hypot(d[0], d[2]), Math.cos(a) * -d[1]]), one = r.range(.6, 1); spray(V, T, [q[0] + Math.sin(a) * e, top - .02, q[2] + Math.cos(a) * e], d, n, r.range(.22, .46), r.range(.14, .26), mul(L, 1, base), .4 * one, .85 * one, [r.range(0, 2), r.range(0, 2)]); }
+      out(V, T, LEAF);
+    }
     return;
   }
   if (form === 'bare') {    // no leaves at all
@@ -166,7 +172,7 @@ function tree(g, mine, light, out) {
   const mid = S.reduce((q, s) => q + s[1], 0) / S.length, low = Math.min(...S.map((s) => s[1] - s[4])), high = Math.min(top, Math.max(...S.map((s) => s[1] + s[4])));
   const inside = (p, but, k) => S.some((s, j) => j !== but && ((p[0] - s[0]) ** 2 + (p[2] - s[2]) ** 2) / (s[3] * s[3]) + ((p[1] - s[1]) / s[4]) ** 2 < k);
   // how much light there is at p, on something facing up by ny: from above, and less the deeper in it is
-  const glow = (p, ny) => { const t = Math.max(0, Math.min(1, (p[1] - low) / Math.max(.3, high - low))), far = form === 'broad' ? Math.min(1, Math.hypot(p[0] - cx, (p[1] - mid) * 1.2, p[2] - cz) / R) : 1; return (.46 + .6 * t + .3 * Math.max(0, ny)) * (.5 + .5 * far); };
+  const glow = (p, ny) => { const t = Math.max(0, Math.min(1, (p[1] - low) / Math.max(.3, high - low))), far = form === 'broad' ? Math.min(1, Math.hypot(p[0] - cx, (p[1] - mid) * 1.2, p[2] - cz) / R) : 1; return (.62 + .46 * t + .28 * Math.max(0, ny)) * (.62 + .38 * far); };   // (the lawn throws some of it back up)
   S.forEach((s, me) => {
     if (!mine(s[0], s[2])) return;   // (a lump is drawn by the block its middle is in)
     const V = [], T = [], put1 = new Map(), rough = r.int(0, 1e6), pts = BALL.V.map((v, k) => {

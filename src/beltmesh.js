@@ -39,7 +39,7 @@ export function meshBelts(belts, bi, bj, light, quad) {
           const p = [at(k, t0, q * u0, h0[0]), at(e, t1, q * u0, h0[1]), at(e, t1, q * u1, h1[1]), at(k, t0, q * u1, h1[0])];
           quad(flip(p).reverse(), flip([[s0, ha0], [s1, ha0], [s1, ha1], [s0, ha1]]).reverse(), flip([dark(l0, f0), dark(l1, f0), dark(l1, f1), dark(l0, f1)]).reverse(), STEEL, still);
         };
-        const foot = (j) => (b.floor + 2.75 > P[j * 3 + 1] ? b.floor - P[j * 3 + 1] : -BED), f0 = foot(k), f1 = foot(e);
+        const foot = (j) => (b.floor + 2.75 > P[j * 3 + 1] ? b.floor - P[j * 3 + 1] : -BED - .015), f0 = foot(k), f1 = foot(e);
         strip(R, [0, 0], R, [.035, .035], 0, .05, .5, .8);
         strip(R, [.035, .035], H, [.035, .035], .05, .1, 1, 1);
         strip(H, [.035, .035], H, [-.1, -.1], .1, .24, .9, .8);
@@ -47,7 +47,7 @@ export function meshBelts(belts, bi, bj, light, quad) {
         strip(H - .04, [-.1, -.1], H - .04, [f0, f1], .24, 1, .62, .26);
       }
       // underneath, where it hangs in the air
-      if (!b.walk && b.floor + 2.75 <= P[k * 3 + 1]) quad([at(k, t0, -H + .04, -BED), at(e, t1, -H + .04, -BED), at(e, t1, H - .04, -BED), at(k, t0, H - .04, -BED)], [[-H, s0], [-H, s1], [H, s1], [H, s0]], L.map((l) => dark(l, .35)), STEEL, still);
+      if (!b.walk && b.floor + 2.75 <= P[k * 3 + 1]) quad([at(k, t0, -H, -BED - .015), at(e, t1, -H, -BED - .015), at(e, t1, H, -BED - .015), at(k, t0, H, -BED - .015)], [[-H, s0], [-H, s1], [H, s1], [H, s0]], L.map((l) => dark(l, .35)), STEEL, still);
       k = e;
     }
     // its ends: a roller's worth of steel down to the floor

@@ -493,7 +493,7 @@ export const SOUND = [
       const left = (1 - (b.gone || 0)) ** 2 * (1 - 0.7 * (b.thin || 0));   // (of the engines and the way in, when it is all gone into the white)
       A.wreck.update(s.exitDist < 60, s.board);
       if (b.on) { A.cueOn.set(loud * left, now, 0.2); to(A.bed.gain, (1 - (b.gone || 0)) * (1 - 0.6 * b.air)); }
-      to(A.rush.gain, left * (b.on ? 0.3 : 1) * (0.12 + 1.5 * Math.max(0, 1 - s.exitDist / 26) ** 2)); A.pa.update(dt, { quiet: !!s.chase || b.in > 0.5 || !!s.held, below: s.below || 0 });
+      to(A.rush.gain, left * (b.on ? 0.3 : 1) * (0.12 + 1.5 * Math.max(0, 1 - s.exitDist / 26) ** 2)); A.pa.update(dt, { quiet: !!s.chase || b.in > 0.5 || !!s.held, below: s.below || 0, gate: s.exitDist });
       J.on.set(0.5 * b.in * left, now, 0.3);
       if (b.in > 0) { to(J.low.filter.frequency, 110 + 260 * b.power + 160 * b.roll); to(J.low.gain.gain, 0.45 + 0.75 * b.power + 0.7 * b.roll);
       to(J.roar.gain.gain, 0.02 + 0.26 * b.power ** 2); to(J.roar.filter.frequency, 380 + 900 * b.power);

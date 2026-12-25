@@ -34,6 +34,7 @@ vec3 roof(vec3 o, vec3 d, vec3 haze, vec4 panic){
   col = mix(col, vec3(.36, .375, .385) * (.7 + .3 * lit), max(max(bar(r.x + 1.1, 12., .2, aa), bar(r.x - 1.1, 12., .2, aa)), bar(r.y, 36., .34, aa)));
   return mix(haze * mix(.25, 1., lit), col * mix(.12, 1., lit), clearness);
 }
+uniform float uGone;   // how many of the aircraft have left, 0..1: some more every time somebody has been underground (main.js)
 float seg(vec2 p, vec2 a, vec2 b){ vec2 q = p - a, e = b - a; return length(q - e * clamp(dot(q, e) / dot(e, e), 0., 1.)); }
 // An aircraft seen from the side: q in metres from under the middle of it, on the ground. a: how much of the pixel is it
 vec3 craft(vec2 q, float id, float aa, out float a){
@@ -59,8 +60,9 @@ vec3 night(vec3 w, vec3 d, vec3 n, vec3 u, float t){
   float go = max(dot(d, n), .02), h = d.y / length(d.xz);
   vec3 col = mix(vec3(.105, .075, .055), vec3(.012, .017, .032), smoothstep(-.01, .22, h));   // (a town somewhere behind it all)
   // what is on the horizon: sheds and trees
-  vec3 q = w + d * (420. / go); float x = dot(q, u), shed = floor(x / 61.), roofs = -6. + 9. * step(.45, h21(vec2(shed, 1.))) * h21(vec2(shed, 2.)) + 5. * vn(vec2(x * .05, 3.));
-  if (q.y < roofs) { col = vec3(.014, .017, .022); vec2 g = vec2(x, q.y) / vec2(3.4, 2.6); if (h21(floor(g) * .37 + 5.) > .93) col += vec3(.75, .55, .28) * step(.25, fract(g.x)) * step(.4, fract(g.y)); }
+  if (h > .75) return col;   // (nothing out there is as high as that; and what is on the horizon ends far lower: most of the glass is only sky)
+  if (h < .06) { vec3 q = w + d * (420. / go); float x = dot(q, u), shed = floor(x / 61.), roofs = -6. + 9. * step(.45, h21(vec2(shed, 1.))) * h21(vec2(shed, 2.)) + 5. * vn(vec2(x * .05, 3.));
+  if (q.y < roofs) { col = vec3(.014, .017, .022); vec2 g = vec2(x, q.y) / vec2(3.4, 2.6); if (h21(floor(g) * .37 + 5.) > .93) col += vec3(.75, .55, .28) * step(.25, fract(g.x)) * step(.4, fract(g.y)); } }
   // the ground: concrete under floodlights, a painted line, blue lamps along the taxiway
   if (d.y < 0.) {
     float s = (w.y + 6.) / -d.y; vec3 g = w + d * s; float side = dot(g, u), out_ = dot(g - w, n), pools = .5 + .5 * cos(side * .0849 + 3.14) * cos(out_ * .05);
@@ -80,7 +82,7 @@ vec3 night(vec3 w, vec3 d, vec3 n, vec3 u, float t){
       col = mix(col, vec3(.05), (1. - smoothstep(.13, .13 + aa, mast)) * step(y, 21.));
       col += vec3(1., .86, .62) * (1.6 * (1. - smoothstep(.9, 1. + aa, g)) + .22 * exp(-g * .55));
     }
-    if (seed < .3) continue;
+    if (seed < .3 + .7 * uGone) continue;
     float a; vec2 e = vec2((f - .5) * every * (seed < .65 ? 1. : -1.), y);
     if (abs(e.x) > 21.) continue;
     vec3 c = craft(e, id, aa, a); col = mix(col, c * (k == 0 ? .62 : k == 1 ? .5 : .34), a);

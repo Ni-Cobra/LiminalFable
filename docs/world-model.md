@@ -232,7 +232,7 @@ box in the way it cuts a hole `MOUTH` (1 m) high, with strips of rubber (`flaps`
 
 The halls of the airport end in a lid 16 m up of the layer SKY and walls of the layer NIGHT, and the world shader draws neither: `roof` and `pane` (airport-sky.js) follow the eye's ray through them to planes further off
 (the skin and the trusses of a roof, an apron, three ranks of aircraft) and draw what is there, with the size, the parallax and the haze it would have. Lines are smoothed by how wide a pixel is at that distance, never by derivatives, which jump
-at the edges of a pattern. To add something outside, give it a distance from the glass and work out where the ray is there. The light of such a hall is `ghost` lamps marked `high` (they fall off with their height, so there are no pools of it on the floor).
+at the edges of a pattern. To add something outside, give it a distance from the glass and work out where the ray is there. How many aircraft are left is one number (`uGone`), raised in main.js while somebody is underground. The light of such a hall is `ghost` lamps marked `high` (they fall off with their height, so there are no pools of it on the floor).
 A level may have another haze below (`below` in `LOOK`; `air` in main.js).
 
 ## Climbing holds and painted lines

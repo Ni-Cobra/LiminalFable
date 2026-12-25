@@ -22,7 +22,7 @@ const level = (c, x0, z0, x1, z1, y) => { for (let z = z0; z < z1; z++) for (let
 function sun(c, r, x, z, a = 5) {
   for (let v = -a; v < a; v += 2) {
     const w = 2 * Math.round(Math.sqrt(Math.max(0, a * a - (v + 1) ** 2)) / 2);
-    for (let u = -w; u < w; u += 4) { const wide = Math.min(4, w - u); c.light(x + u, z + v, wide, 2, { well: 0, stay: true, dead: false, flick: false, col: 1, E: .4, emi: 2.6 }); }
+    for (let u = -w; u < w; u += 4) { const wide = Math.min(4, w - u); c.light(x + u, z + v, wide, 2, { well: 0, stay: true, dead: false, flick: false, col: 1, E: .35, emi: 2.6, sun: true }); }
   }
 }
 // something that stands with its feet in some of its cells and can be walked under: drawn from a prop, solid where its posts are
@@ -110,6 +110,8 @@ GARDEN.garden = {
       lamps(c, r, r.pick([9, 10, 12]), { E: 1.4 });
     }
     GROUNDS[kind](c, r, { far, deep, mid: mid(), hue, big });
+    // (a lamp is made as strong as its height over what is under it asks (worldgen.js). Over a pond three metres down that is a glare: the sun is the same sun everywhere)
+    for (const l of c.pending) if (l.sun) { let f = 1e4; for (let v = l.z; v < l.z + l.d; v++) for (let u = l.x; u < l.x + l.w; u++) if (c.F[c.i(u, v)] < 5000) f = Math.min(f, c.F[c.i(u, v)]); if (f < base) l.E *= (H / (H + base - f)) ** 1.6; }
     // (somewhere in one of the trees a bird sings, off a tape: roomtone.js)
     const all = c.grown.filter((g) => g.k === 'tree');
     if (all.length && r() < .75) { const g = r.pick(all); c.props.push({ name: 'birdsong', x: Math.floor(g.x / CELL), z: Math.floor(g.z / CELL), w: 1, d: 1, yaw: 0, y: base, h: 0 }); }

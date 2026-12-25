@@ -423,7 +423,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
       origin(X, c, Z, 0, i, k);
       const r = makeRng(hash(seed, x, z, 901));
       loose(r.pick(['chair', 'chair', 'cartons', 'suitcase', 'fan', 'radio']), 'ceiling', r, emit);
-    } else if (!S.emi[i] && inside && h > 2.34 && !fit.outdoors && frand(seed, x, z, 701) < .009) {
+    } else if (!S.emi[i] && inside && h > 2.34 && !fit.outdoors && !(cfg.belts && cm === LAYER.SPECIAL) && frand(seed, x, z, 701) < .009) {   // (not in the underside of a belt)
       origin(X, c, Z, 0, i, k);
       vent();
     }

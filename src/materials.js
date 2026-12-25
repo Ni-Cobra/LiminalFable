@@ -195,7 +195,7 @@ export function makeWorldMaterial(plain = false) {
       uFlick: { value: 1 }, uFlickCol: { value: new THREE.Vector3() },
       uBase: { value: 1 }, uBaseCol: { value: new THREE.Vector3() },
       uWaterTint: { value: new THREE.Vector3() },
-      uTime: { value: 0 },
+      uTime: { value: 0 }, uGone: { value: 0 },
       uPanic: { value: new THREE.Vector4(0, 0, 0, 0.5) },   // x: amount, yz: which parts are out right now, w: how much of the place
       // the thing: the light dies around its body (xyz, w: how much) and under each of its feet
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },

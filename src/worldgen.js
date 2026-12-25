@@ -224,7 +224,7 @@ export const LEVELS = [
     startArch: 'arrivals', exitArch: 'aircraft', exit: AIRCRAFT, start: 'belt',
     light: { ambient: [0.012, 0.014, 0.017], bounce: 0.46, gain: 0.36 },
     fit: { frames: 0x868c90, openings: 0x868c90, sunk: 0.055, silhouettes: true },
-    hears: machinery, happens: ['row', 'tube', 'still', 'lift', 'wheels', 'boards'],
+    hears: machinery, happens: ['row', 'tube', 'still', 'lift', 'wheels', 'boards', 'train'],
     palettes: [[{ floor: 0, floor2: 5, basin: 3, wall: 2, wall2: 5, ceil: 5 }, 1]],
     // cold, warm, sodium, the light of a screen with nothing on it, and the light of the halls
     lightCols: [[0.86, 1.0, 1.1], [1.0, 0.82, 0.6], [1.15, 0.58, 0.2], [0.42, 0.62, 1.2], [1.02, 1.03, 1.0]],

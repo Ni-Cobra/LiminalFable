@@ -165,6 +165,7 @@ function well(c, r, m, { at, I, U, V, open, solid, doorAt, near, side, hue, room
     if (stair) foot(across(t), q(k), Math.max(y, base - STEP * k), k < 13 ? LINO : MATS);
     else if (far) foot(across(t), q(k), y, MATS);
     else foot(across(t), q(k), y - bottom, FLOOR, balls);
+    if (t === 3 && k && k < 13) c.wm[I(across(t), q(k))] = PLASTER;   // (the side of the stair: not the padding of the wall behind it)
   }
   // the way to the stair, and the wall between the corridor and the drop: a sill you can lean on, and one gap in it
   doorAt(Math.min(across(0), across(1)), door, true);

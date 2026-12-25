@@ -13,8 +13,10 @@ const VOWELS = [[330, 2550, 3250], [430, 2250, 3000], [620, 2050, 2900], [860, 1
 // how a syllable begins: [kind, silence before it (s), noise (s), its colour (Hz), how loud]
 const ONSETS = [['', 0, 0, 0, 0], ['stop', .045, .022, 2600, .5], ['stop', .05, .03, 1500, .55], ['hiss', 0, .085, 5200, .3], ['hiss', 0, .07, 3300, .3], ['hum', 0, .06, 270, .5], ['glide', 0, .04, 0, 0], ['glide', 0, .05, 0, 0]];
 
-// the melody of it: phrases of syllables. Each but the last goes up at its end, as there is more to come; the last one comes down
-export function script(rnd) {
+// the melody of it: phrases of syllables. Each but the last goes up at its end, as there is more to come; the last one comes down.
+// last: a last call. Two short phrases and the first again, higher, quicker, and none of them comes down
+export function script(rnd, last = false) {
+  if (last) { const a = script(rnd), n = a.findIndex((s) => s.rest) + 1, b = a.slice(0, n), c = a.slice(n, n + 5).map((s) => ({ ...s, rest: 0 })); c.at(-1).rest = .34; return [...b, ...c, ...b].map((s, i, all) => ({ ...s, dur: s.dur * .88, f: s.f * 1.11, to: i === all.length - 1 ? s.f * 1.3 : s.to * 1.12, rest: i === all.length - 1 ? 0 : s.rest })); }
   const pick = (a) => a[Math.floor(rnd() * a.length)], out = [], n = 3 + Math.floor(rnd() * 3);
   for (let k = 0; k < n; k++) {
     const last = k === n - 1, count = k === 0 ? 5 + Math.floor(rnd() * 4) : 4 + Math.floor(rnd() * 10), top = 238 - 9 * k, low = last ? 176 : 196;
@@ -31,13 +33,13 @@ export function script(rnd) {
   return out;
 }
 
-export function* announce(rnd = Math.random) {
-  const R = PA_RATE, plan = script(rnd), lead = 2.35;
+export function* announce(rnd = Math.random, last = false) {
+  const R = PA_RATE, plan = script(rnd, last), lead = last ? 1.35 : 2.35;
   let len = lead + .3;
   for (const s of plan) len += s.on[1] + s.on[2] + s.dur + (s.coda ? .06 : 0) + s.rest;
   const N = Math.ceil((len + 1.4) * R), dry = new Float32Array(N), out = new Float32Array(N);
   // ---- the chime: four notes, soft
-  for (const [k, hz] of [523.25, 659.25, 783.99, 659.25].entries()) for (let i = 0, a = Math.floor((.05 + k * .36) * R); i < 1.5 * R && a + i < N; i++) {
+  for (const [k, hz] of (last ? [783.99, 659.25] : [523.25, 659.25, 783.99, 659.25]).entries()) for (let i = 0, a = Math.floor((.05 + k * .36) * R); i < 1.5 * R && a + i < N; i++) {
     const t = i / R, e = Math.min(1, t / .008) * Math.exp(-t * 3.1); dry[a + i] += .16 * e * (Math.sin(6.2832 * hz * t) + .22 * Math.exp(-t * 5) * Math.sin(6.2832 * hz * 2.003 * t));
     if (i % 4000 === 3999) yield;
   }
@@ -78,8 +80,8 @@ export function* announce(rnd = Math.random) {
     at += Math.floor(s.rest * R);
   }
   // ---- out of a small horn in the ceiling, and out of all the others, later and duller
-  let lo = 0, hi = 0, last = 0;
-  for (let i = 0; i < N; i++) { lo += .74 * (dry[i] - lo); hi = .87 * (hi + lo - last); last = lo; dry[i] = Math.tanh(hi * 2.6) * .55; if (!(i % 9000)) yield; }
+  let lo = 0, hi = 0, was = 0;
+  for (let i = 0; i < N; i++) { lo += .74 * (dry[i] - lo); hi = .87 * (hi + lo - was); was = lo; dry[i] = Math.tanh(hi * 2.6) * .55; if (!(i % 9000)) yield; }
   for (const [ms, g, dull] of [[0, 1, 1], [97, .42, .5], [171, .34, .36], [283, .25, .27], [437, .17, .2], [662, .1, .15]]) {
     const o = Math.floor(ms * R / 1000); let y = 0;
     for (let i = o; i < N; i++) { y += dull * (dry[i - o] - y); out[i] += g * y; if (!(i % 30000)) yield; }
@@ -88,29 +90,34 @@ export function* announce(rnd = Math.random) {
   return out;
 }
 
-// Has one ready, always, and plays it when it is time. a: the GameAudio
+// Has one ready, always, and plays it when it is time. Close to the gate that is open there is only one thing left to say: the last call, the same one every
+// time, and the closer, the sooner again. a: the GameAudio
+const CALL = { from: 62, near: 16 };   // (m from the gate)
 export class Announcer {
-  constructor(a) { this.a = a; this.making = null; this.ready = null; this.wait = 9 + 9 * Math.random(); this.on = null; }
-  // quiet: nothing begins, and what is on is faded out (a chase, the end of the level); below: 0 in the halls .. 1 underground
-  update(dt, { quiet, below }) {
-    const { a } = this, { ctx } = a, now = ctx.currentTime;
+  constructor(a) { this.a = a; this.making = null; this.ready = null; this.call = null; this.wait = 9 + 9 * Math.random(); this.on = null; this.calling = false; }
+  // quiet: nothing begins, and what is on is faded out (a chase, the end of the level); below: 0 in the halls .. 1 underground; gate: m to it
+  update(dt, { quiet, below, gate = 1e3 }) {
+    const { a } = this, { ctx } = a, now = ctx.currentTime, last = gate < CALL.from && below < .5, close = Math.max(0, Math.min(1, (CALL.from - gate) / (CALL.from - CALL.near)));
+    if (last && !this.calling) this.wait = Math.min(this.wait, 5);
+    this.calling = last;
     if (this.on) {
       const { gain, dull, send } = this.on, v = quiet ? 0 : 1 - .72 * below;
       glide(gain.gain, .5 * v, now, quiet ? .25 : .5); glide(send.gain, .8 * v, now, .3); glide(dull.frequency, 7000 * .055 ** below, now, .4);
     }
-    if (!this.ready) {
-      if (!this.making) this.making = announce();
+    if (!this.ready || (!this.call && gate < 2 * CALL.from)) {
+      if (!this.making) { this.what = this.ready ? 'call' : 'ready'; this.making = announce(Math.random, this.what === 'call'); }
       const s = this.making.next();   // (a fraction of a millisecond, once a frame)
-      if (s.done) { const b = ctx.createBuffer(1, s.value.length, PA_RATE); b.copyToChannel(s.value, 0); this.ready = b; this.making = null; }
+      if (s.done) { const b = ctx.createBuffer(1, s.value.length, PA_RATE); b.copyToChannel(s.value, 0); this[this.what] = b; this.making = null; }
     }
     if (quiet) { this.wait = Math.max(this.wait, 12); return; }
-    if ((this.wait -= dt) > 0 || !this.ready || this.on || !a.awake) return;
+    if ((this.wait -= dt) > 0 || !(last ? this.call : this.ready) || this.on || !a.awake) return;
     const src = ctx.createBufferSource(), dull = filter(ctx, 'lowpass', 7000 * .055 ** below), gain = ctx.createGain(), send = ctx.createGain(), A = a.amb;
-    src.buffer = this.ready; gain.gain.value = .5 * (1 - .72 * below); send.gain.value = .8 * (1 - .72 * below);
+    const say = last ? this.call : this.ready;
+    src.buffer = say; gain.gain.value = .5 * (1 - .72 * below); send.gain.value = .8 * (1 - .72 * below);
     src.connect(dull); dull.connect(gain); gain.connect(A.out); dull.connect(send); send.connect(a.send);
     src.onended = () => { src.disconnect(); dull.disconnect(); gain.disconnect(); send.disconnect(); this.on = null; const i = A.srcs.indexOf(src); if (i >= 0) A.srcs.splice(i, 1); };
     src.start(now + .03); A.srcs.push(src);
-    this.wait = this.ready.duration + 16 + 26 * Math.random();
-    this.on = { gain, dull, send }; this.ready = null;
+    this.wait = say.duration + (last ? 13 - 9.5 * close : 16 + 26 * Math.random());
+    this.on = { gain, dull, send }; if (!last) this.ready = null;
   }
 }
