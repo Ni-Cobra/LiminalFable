@@ -36,7 +36,7 @@ export class Skittles {
   }
   clear() { this.pins = []; this.bowls = []; this.extra = []; this.look = 0; this.fresh = true; }
   gather(p) {
-    const pins = [], bowls = this.extra.slice(), near = [], home = this.chunks.get(Math.floor(p.x/24), Math.floor(p.z/24)), far = FAR[home?.zone.arch === 'alley' ? 0 : 1];
+    const pins = [], bowls = this.extra.slice(), near = [], home = this.chunks.get(Math.floor(p.x/24), Math.floor(p.z/24)), far = FAR[home?.zone?.arch === 'alley' ? 0 : 1];
     for (const c of this.chunks.map.values()) if (c.toys?.length) {
       const d = Math.hypot(Math.max(0, Math.abs((c.bi + .5)*24 - p.x) - 12), Math.max(0, Math.abs((c.bj + .5)*24 - p.z) - 12));
       if (d < far) near.push([d, c]);
