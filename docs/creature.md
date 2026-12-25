@@ -4,45 +4,41 @@ How the creature arrives, lurks, is spotted, moves, chases, camps over a diver, 
 the world does around it. Its fairness rules are design principle 8 in
 [AGENTS.md](../AGENTS.md); `test/monster.test.mjs` enforces them.
 
-One creature per level at most, `src/monster.js`, tuned entirely by `TUNE` at the top of that file.
+One creature at most, `src/monster.js`, tuned entirely by `TUNE` at the top of that file. There is never a second one on the picture, nor anything that
+says there might have been.
 
 It has no reflection: neither floor nor water shows it (layer 1, `reflection.js`).
 
-- **Arrival** (`state: pending → stalk`): 30–40 s into a level (25 s more on level 0), then again
-  75–135 s after each chase, and 1–6 s after it left unseen, so a room ahead may hold it at any
-  time. It lies in wait 16–50 m ahead, within 45° either side of *your way*: the average, over
-  the last 5 s, of where you walked and where you looked (`track` / `heading`, sampled every
-  0.25 s). Never more than 100° off where you look as it arrives (never behind you), and always
-  somewhere you cannot see from where you stand (a room by your way, round a corner). It checks
-  it can fly to you, and puts its legs down out of your sight; if any part of it would be on
-  screen it tries elsewhere.
-- **Not while something else is happening**: it does not turn up while one of the building's own happenings is due (for a minute at most), going on or just over
-  (`noSpawn`, from `Happenings.hold`; [levels.md](levels.md)), and none of those begins while it is there. So a light going out or a sound from a room is one or the other,
-  never both.
+- **Places** (`posts`, while `state` is `none`): from 18–32 s into a level (12 s more on level 0), and again 55–105 s after each chase, there are up to six places
+  round you where it might be, 20–50 m off, at least 9 m apart, most of them the way you have been going and looking (`track` / `heading`, the last 5 s).
+  A place is a few numbers: nothing is drawn, no leg is simulated. `seek` makes one try at one a frame until there are six, then eight a second, for better ones:
+  from where you are a little way on (`walk`: up to 14 m, and perhaps 9 m more round a corner), from there the way somebody would look, as far as there is air, and
+  there it stands: somewhere that *you could see from where you may be in a moment*, but do not see now. All in straight lines, so it costs some hundred cell
+  lookups. Then a route from it to you is looked for, a little a frame, and it must not be a long way round.
+- **Light** (`light`, `TUNE.bright`): it is black, so what shows it is the light behind it. A place is as good as the baked light (`lit`) at it and, more so, on
+  what is behind it from where it would be seen. Dark places are refused at first, and taken when nobody has met it for `hunger` (12 s). While it waits it carries no
+  darkness of its own: that comes with its eyes.
+- **The one you see** (`wait` → `arrive` → `state: stalk`): a place is let go of when you come within 20 m, when it is over 62 m off, after 40 s, or when it is in the
+  picture with nothing there (then it never was). Half a second to a second before one could come into view (`soon`: a clear line from where you
+  will be by then, or its place nearly in the picture as you turn), it is there: the body, and its legs one a frame, each where it cannot be seen from here. If any of it would show, it is
+  not there after all. If you then go another way for 1.2 s it is only a place again. So one body at most, a few times a minute.
+  "Out of sight" is judged from anywhere within `WIDE` (6 cm) of the lens, since the operator sways even standing still; and a line of sight is checked through every
+  cell it crosses (`clear`), never in steps, which would see through the corner of a wall. It stands as it was put, perfectly still and silent.
+- **Not while something else is happening**: there are no places while one of the building's own happenings is going on or for 9 s after
+  (`noSpawn`, from `Happenings.hold`; [levels.md](levels.md)), and none of those begins while it is there. A happening that is only due keeps nothing away, and places
+  that nobody has seen do not keep a happening waiting. Nor are there any while you swim, climb, ride a belt or a slide or lie under balls, nor within 30 m of a way out.
 - **Where walls stop at the chest** (`pen`: from five ways out of twelve there is, within 5 m, something in the way that
   you could look over; level 0's `halfwalls`, and corners like it anywhere) it lies down: its body half a metre off the floor, below the tops of the walls,
-  and most of its legs up over them to the ceiling (`TUNE.crouch`). Out of sight is then judged for the body alone where it lies, but
-  the legs must still be off the screen as it arrives. With low walls all round *you* there is hardly a place they would not show, so
-  half the tries are just past the edge of the picture (`beside`): turn, and they are standing there over the walls. It lies
-  still like that until it is seen, and then it stands up (`reframe`).
-- **Rooms nested in rooms** (`inside`): coming to such a place, it is six times out of ten in the innermost of them, where the
+  and most of its legs up over them to the ceiling (`TUNE.crouch`). It lies still like that until it is seen, and then it stands up.
+- **Rooms nested in rooms** (`inside`): coming to such a place, it is six times out of ten in the innermost of them (if that can be seen from 20 m off), where the
   ceiling is lowest and it hardly fits; its legs come out through the doors. With the doors in line you look through all of them at it.
-- **Lurking**: it does not come to you. It waits where it arrived, perfectly still, and rattles
-  and croaks now and then. Nothing it does brings it into view: any settling of the body and every
-  leg swing is posed in advance and refused if any bone would show (`hiddenAt`, `swingHidden`).
-  "Out of sight" there (and when it arrives) is judged from anywhere within `WIDE` (6 cm) of the
-  lens, since the operator sways even standing still; and a line of sight is checked through every
-  cell it crosses (`clear`), never in steps, which would see through the corner of a wall.
-  If any of it (body or any bone of any leg) is on your screen for 0.22 s, it has been seen. If you
-  get within 9 m without seeing it, if it has been more than ~110° off your way for 2.5 s (you
-  went another way), or after 15–35 s (longer if it is far off), it leaves with a skitter and
-  soon waits somewhere else ahead.
-- **Spotted** (`state: spot`): once seen, the chase starts 0.6 s later, or 0.2 s
-  if its body (its head) was in view at that moment; looking away does not stop the clock. Seen
-  only by a leg, it uses those 0.6 s to scuttle (up to 12 m/s, at most 6.5 m of the way, never
-  within 7 m of you) to the nearest place where its body is well inside your view: a
-  breadth-first search through the air around it, any way including up and down, round a door
-  jamb if it must (`reframe` / `findFrame`).
+- **Spotted** (`state: spot`, `stare`): if any of it (body or any bone of any leg) is on your screen for 0.2 s, it has been seen, and there are no other places any more.
+  Its eyes open, one after the other, with a few small wet clicks; everything in the building that hums stops; the light begins to die round it; and it goes to
+  **the middle of your picture**: sideways, facing you, up to 15 m/s and stopping dead, at most 26 m of the way, its feet audible. `aim` tries places from the middle outward (`MARKS`), the first it can fly straight to with all of its
+  body in view, or the way round (nav.js) to a much better one; if there is nothing but a wall in the middle, as near to it as there is room. If only a leg was seen, it comes out from behind whatever that was
+  (`findFrame`, if there is no better way). It follows if you turn a little, and does not run round you if you turn your back.
+  It never comes nearer in doing so than it was, or than 23 m (`keep`), with that much more room for somebody who is walking towards it.
+- **Then it comes**: 0.25 s after you look straight at it (within 6° of the middle), 2 s at most if you do not (`TUNE.stare`, `gaze`), looking away or not. Nothing touches the camera: it is the creature that moves.
 - **Moving**: the body floats halfway between floor (or the surface of any water) and ceiling
   (`hover`; under a ceiling higher than 5.8 m it keeps to 2.9 m up) and flies:
   routes are A* over bands of air (nav.js, fly mode), so it crosses pits, water, railings and the
@@ -67,8 +63,8 @@ It has no reflection: neither floor nor water shows it (layer 1, `reflection.js`
   flies at 5.7 m/s and tires after 16 s. You run at 6.0 while chased
   (`playerBoost` 1.2). It follows its routes, or comes straight at you when it can (halfway up
   the air you stand in, or at your face in a tall hall), rising or sinking as it comes. It
-  would give up if you are 38 m away (or 5 m further than where the chase began), out of sight
-  for 10 s and 20 m off, or after 26 s and 15 m off — but it only goes while nothing of it is on
+  would give up if you are 42 m away (or 8 m further than where the chase began), out of sight
+  for 10 s and 24 m off, or after 26 s and 15 m off — but it only goes while nothing of it is on
   screen, and then it is simply not there (no sound; the darkness it carried lifts slowly).
 - **Camping**: if your eyes go under water while it chases you (or you are under when the chase
   starts), it cannot reach you (a head whose eyes are more than `safe` 0.2 m under is out of reach,
@@ -91,17 +87,17 @@ It has no reflection: neither floor nor water shows it (layer 1, `reflection.js`
 - **Slides are solid** to it (`pipes.js`): it goes over, under or round the tubes and chutes, puts its feet down on them, and is hidden by them.
 - **Belts** (the airport): one that carries you towards it slows it by as much (`ride.vx`), so running the wrong way along a walkway costs you nothing; one that carries you away is yours alone.
   It cannot see through the rubber strips a belt goes in by, nor follow through the hole, nor take hold of you in there: it makes for where you went in, and learns where you are when you stand up. It does not turn up while you lie on one, and if you come within
-  9 m of it unseen it has gone, as anywhere: so what is on the other side of the strips is never it.
+  20 m of it unseen it has gone, as anywhere: so what is on the other side of the strips is never it.
 - **It does not come aboard**: none turns up within 30 m of the gate, and when the door of the aircraft shuts a chase is over.
 - **Frames**: routes there count going up and down as well as across (`tiers` in nav.js), or it would lose everybody by coming over the top.
 - **Slides**: it cannot take hold of somebody on one, and does not follow down it: it makes for the last place you stood, and learns where you are when you land.
 - **Caught** (within 1.5 m across, no more than 1.8 m above or below your chest, nothing between,
-  and your head out of the water): the camera is wrenched to face it for 0.3 s with a last
+  and your head out of the water): the camera is wrenched to face it for 0.3 s, its eyes as wide as they go and filling the picture, with a last
   scream of its own (`voice.kill`: a shriek choked into a gargle, close and almost dry, both
   reverbs pulled out from under it), the audio cuts to hiss and the end-of-footage card offers "next footage" (a new world,
   from `?level`).
 - **Darkness**: light dies in a ball 8 m across around its body and under each foot (`uDark`,
-  `uFeet` in the world shader; it fades in over a couple of seconds so it never pops into view),
+  `uFeet` in the world shader; from the moment it is seen, and more once it comes; it fades in over a couple of seconds so it never pops into view),
   and a camera-facing haze darkens the air around it.
 - **During a chase**: lighting fails in patches level-wide (`uPanic` in the world shader), the lens
   widens and fringes and the picture goes dark from the edges in, in uneven waves, and now and then
@@ -117,10 +113,12 @@ It has no reflection: neither floor nor water shows it (layer 1, `reflection.js`
   letting go of the mouse (or tapping the top left) clicks the deck's button, the deck says ERROR
   for half a second and goes back to PLAY, and nothing stopped; if the mouse is still free when
   the chase is over, the pause happens then.
-- **Model**. Pure black (`darkMaterial`): no light, shade, fog or detail on any of it, and no
-  eyes; only its outline moves (the body writhes, the front plate keeps still), and past where
+- **Model**. Pure black (`darkMaterial`): no light, shade, fog or detail on any of it but
+  its eyes; only its outline moves (the body writhes, the front plate keeps still), and past where
   the world is drawn it fades into the far colour like everything else. The leg sheaths and hanging
   strands close at both ends, including the fine tips that lift off the floor.
+- **Eyes** (`EYES`, `eyes()`: one mesh of eight flat ones on the front plate and the mass under it): shut until it knows it has been seen, never quite still, two larger than the others. From close by they are dull and
+  yellowish, with a slit across; from 16 m on they are only light, and the two large ones never get smaller than a few lines of the tape (`uDot`), so that at 20 to 50 m they are two points on a telephone's screen too.
 - **Legs**: twelve, of three kinds (6.2–7, 5–6 and 4–4.8 m), thick, and most of them reach as far
   as they can, so there is nearly always a foot on the floor or the ceiling a long way off (in a
   hall too tall for the up-reaching ones, they come down). Each foot stays planted until the body,
@@ -131,8 +129,10 @@ It has no reflection: neither floor nor water shows it (layer 1, `reflection.js`
 - **The runner in the test** runs as somebody would who keeps their head: every second it works out how soon the creature could be anywhere, and
   takes a way, eight seconds long, on which it is everywhere first (`escape`); it goes up a wall only with the time for it, and slows for tight corners. It knows its
   way about as no player does, so what it measures is whether there *is* a way out, not how hard it is to find.
+- How often it is met is measured, not checked: `BAKED=1 ... monster.test.mjs 32 0,1 meet` (tools.md). Somebody who explores without a rest meets it first after about 50 s (40 in the airport)
+  and three times in six minutes; when nothing waited but one, 20 s later and twice. Longer pauses (`first`, `again`) make it rarer.
 - Change `TUNE`, then run the encounter test: it fails if a frozen or walking player escapes, if
-  runners mostly do not, if the spotted delay is off, if it is in reach and does not catch, if it
+  runners mostly do not, if it takes longer than `stare` to come, comes nearer or moves unseen, is first seen from under 20 m, is drawn while it is nowhere, or is mostly not in the middle of the picture when it comes, if it is in reach and does not catch, if it
   ever has someone whose head is under water, if it does not camp over a diver or gives up over
   one, if someone who comes up under it is not caught, or if
   any fairness rule breaks. It also reports how often a creature seen only by a leg got its body

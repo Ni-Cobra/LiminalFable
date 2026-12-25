@@ -10,12 +10,12 @@
 // (and on level 5, somebody who lies still under balls, comes up out of them, or goes down a slide)
 // (the ones that look wander about until they see something of it, as people exploring do, and
 // all of them hold Space in deep water, as anyone would who did not mean to go under)
-// and for every encounter: it arrives out of sight (legs included), far off and ahead (in the
-// way the player has been going and looking, never behind them), waits there without coming
-// closer, is never first seen at arm's length, comes TUNE.spot seconds after it is seen (whether
-// you look away or not), after its opening lunge never outruns you, catches at TUNE.catchDist,
-// and when it gives up it is gone while nothing of it is on screen (unless it is camping over a
-// diver: then it does not give up at all), and it never has anyone whose head is under water.
+// and for every encounter: it waits in several places at once, never more than TUNE.posts, all of them 20 to 50 m off and none of
+// them drawn; it is there (legs included) before any of it could be seen, does not move, and is never first seen from closer than
+// TUNE.lurk; the moment it is seen the other places are gone; it comes at most TUNE.stare seconds after that, and at once if it is
+// looked straight at, and comes no nearer meanwhile; and mostly it is in the middle of the picture by then. After its opening
+// lunge it never outruns you, it catches at TUNE.catchDist, and when it gives up it is gone while nothing of it is on screen
+// (unless it is camping over a diver: then it does not give up at all), and it never has anyone whose head is under water.
 //
 //   node --import ./test/lib/three-loader.mjs test/monster.test.mjs [encounters per level and policy] [levels] [policies]
 import * as THREE from 'three';
@@ -27,6 +27,7 @@ import { Player, RISE } from '../src/player.js';
 import { CELL, SWIM, STOREYS } from '../src/genlib.js';
 import { Monster, TUNE } from '../src/monster.js';
 import { Nav, MOVES } from '../src/nav.js';
+import { Happenings } from '../src/happenings.js';
 import { Cells } from './lib/cells.mjs';
 
 const DT = 1 / 60;
@@ -69,7 +70,7 @@ class Sim {
   constructor(level, seed) {
     this.level = level;
     this.world = new World(level, seed);
-    this.cells = new Cells(this.world);
+    this.cells = new Cells(this.world, !!process.env.BAKED);   // (it chooses places by their light: BAKED=1 gives it the real one, slowly)
     this.player = new Player(this.cells, seed % 100);
     this.keys = {};
     this.cam = new THREE.PerspectiveCamera(LENS.fov, LENS.aspect, 0.06, 260);
@@ -93,19 +94,40 @@ class Sim {
     p.body.view(this.cam);
     this.cam.updateMatrixWorld();
     const was = m.state, onScreen = was === 'chase' && m.visible(this.cam, this.range);
-    m.update(DT, { player: p, camera: this.cam, quiet: false, noSpawn: false, fogDen: LOOK[this.level].fogDen });
+    m.update(DT, { player: p, camera: this.cam, quiet: false, noSpawn: !!this.quietly, fogDen: LOOK[this.level].fogDen });
     // The only event on departure is the instruction to hush an active chase.
     if (!m.chasing && m.state !== 'catch') {
-      for (const e of m.events) if (e.type !== 'gone' || was !== 'chase')
+      for (const e of m.events) if ((e.type !== 'gone' || was !== 'chase') && !(m.state === 'spot' && (e.type === 'eyes' || e.type === 'tick')))   // (seen, its eyes open and it moves: it is not silent any more)
         fail(`${this.tag}: unexpected ${e.type} during silent transition ${was} -> ${m.state}`);
     }
     if (was === 'chase' && m.state === 'none' && onScreen) fail(`${this.tag}: gave up and vanished in plain view`);
     if (this.level === 5 && m.active && !m.open(m.x, m.by, m.z)) fail(`${this.tag}: inside something at (${m.x.toFixed(1)}, ${m.by.toFixed(1)}, ${m.z.toFixed(1)}), ${m.state}`);   // (a slide, say)
+    if (m.posts.length > TUNE.posts || (m.posts.length && (m.state === 'spot' || m.chasing))) fail(`${this.tag}: ${m.posts.length} places to be in, ${m.state}`);
+    if (m.group.visible !== m.active) fail(`${this.tag}: drawn while it is nowhere`);
+    if (m.state === 'stalk' && !m.kept && m.post !== this.post) {   // it has just come to be there
+      if (m.visible(this.cam, 70)) fail(`${this.tag}: arrived in plain view`);
+      if (this.dist() < TUNE.lurk[0] - .5 || this.dist() > TUNE.lurk[1] + 13) fail(`${this.tag}: arrived ${this.dist().toFixed(1)} m away`);
+      if (this.cells.rock) { const r = this.cells.rock, L = r.floorAt(m.by), b = r.box(Math.floor(m.x / 24), Math.floor(m.z / 24), L); if (b && m.by > b[0] * 3 && m.by < b[1] * 3 && L !== r.floorAt(p.y + .9)) fail(`${this.tag}: arrived in a room of floor ${L}`); }
+      this.post = m.post; this.stood = [m.x, m.by, m.z];
+    }
+    if (m.state === 'stalk' && !m.kept && Math.hypot(m.x - this.stood[0], m.by - this.stood[1], m.z - this.stood[2]) > .01) fail(`${this.tag}: moved, unseen`);
+    if (m.state === 'spot') {   // seen: it goes to the middle of the picture, and comes
+      if (was !== 'spot') this.saw = { t: 0, d: this.dist(), off: this.offAxis(), x: m.x, z: m.z };
+      this.saw.t += DT;
+      if (this.saw.d < TUNE.lurk[0] - 1.5 && !m.kept) fail(`${this.tag}: first seen from ${this.saw.d.toFixed(1)} m`);
+      if (this.saw.t > TUNE.stare[0] + 2 * DT) fail(`${this.tag}: still staring after ${this.saw.t.toFixed(2)} s`);
+      // (how near they come to it by themselves is their business: only what it does itself counts)
+      const s = this.saw;
+      s.own = (s.own || 0) + this.dist() - Math.hypot(s.x - p.x, s.z - p.z); s.x = m.x; s.z = m.z;
+      if (!s.said && s.own < Math.min(0, TUNE.keep - s.d) - 2.5) { s.said = true; fail(`${this.tag}: came ${(-s.own).toFixed(1)} m nearer (${s.d.toFixed(1)} -> ${this.dist().toFixed(1)} m) before the chase`); }
+    }
     // as in the game (main.js): seeing it makes the operator flinch
     if (m.events.some((e) => e.type === 'seen')) p.body.flinch(1);
     this.t += DT;
     return m.events;
   }
+  // how far (rad) its body is from the middle of the picture
+  offAxis() { const c = this.cam, m = this.monster, d = new THREE.Vector3(m.x, m.by, m.z).sub(c.position).normalize(); return d.angleTo(new THREE.Vector3(0, 0, -1).applyQuaternion(c.quaternion)); }
   dist() { return Math.hypot(this.monster.x - this.player.x, this.monster.z - this.player.z); }
   // how far the player's eyes are under the water (negative: above it)
   sub() { const p = this.player; return p.swimming ? p.waterLevel - p.eyeY() : -1; }
@@ -320,46 +342,28 @@ function encounter(level, seed, policy, k = 0) {
   sim.stop();
   for (let t = 0; t < 1.5; t += DT) sim.step();             // come to a stop before it turns up
   const res = { policy, arrived: false, seenAt: null, outcome: 'none', chase: 0, minDist: 1e9, over: 0 };
-  // ---- it turns up
-  m.cool = 0;
-  for (let t = 0; t < 40 && m.state !== 'stalk'; t += DT) sim.step();
-  if (m.state !== 'stalk') return res;                      // nowhere to appear near here: no encounter
-  res.arrived = true;
-  const d0 = sim.dist(), ang = Math.acos(Math.max(-1, Math.min(1, ((m.x - p.x) * -Math.sin(p.yaw) + (m.z - p.z) * -Math.cos(p.yaw)) / d0)));
-  res.arriveDist = d0; res.ang = ang; res.off = m.offWay(p, m.x, m.z);
-  const x0 = m.x, z0 = m.z;
-  if (d0 < TUNE.lurk[0] - 2.5) fail(`${tag}: arrived only ${d0.toFixed(1)} m away`);
-  if (m.visible(sim.cam, 60)) fail(`${tag}: arrived in plain view`);
-  // (in the gym it may be further up or down than you, but never in the rooms of another floor)
-  if (sim.cells.rock) { const r = sim.cells.rock, L = r.floorAt(m.by), b = r.box(Math.floor(m.x / 24), Math.floor(m.z / 24), L); if (b && m.by > b[0] * 3 && m.by < b[1] * 3 && L !== r.floorAt(p.y + .9)) fail(`${tag}: arrived in a room of floor ${L}`); }
-  if (ang > TUNE.front + 0.25) fail(`${tag}: arrived behind the player (${(ang * 180 / Math.PI).toFixed(0)} deg off their view)`);
-  if (res.off > TUNE.cone + 0.3) fail(`${tag}: arrived off the player's way (${(res.off * 180 / Math.PI).toFixed(0)} deg)`);
   // ---- before it has been looked at
   const look = policy !== 'ignore';
-  let seen = false, spotAt = null;
+  let seen = false, saw = false, glance = 3;
+  m.cool = 0;
   for (let t = 0; t < 90 && !seen; t += DT) {
-    if (m.state === 'none') break;                          // it gave up waiting
-    const away = policy === 'walk' && spotAt !== null;      // this one turns its back the moment it has seen it
+    if (m.posts.length || m.active) res.arrived = true;
+    res.places = Math.max(res.places || 1, m.posts.length);
+    const away = policy === 'walk' && saw;                  // this one turns its back the moment it has seen it
     const q = look && m.active && !away ? sim.line() : null;
     if (away) { sim.stop(); sim.face(2 * p.x - m.x, 2 * p.z - m.z); }
     else if (q) { sim.stop(); sim.look(q); }     // turn round when there is something to see
+    else if (look && (glance -= DT) < 0) { sim.stop(); if (glance > -1.5 * DT) sim.aside = p.yaw + rnd(-2.6, 2.6); sim.face(p.x - 9 * Math.sin(sim.aside), p.z - 9 * Math.cos(sim.aside)); if (glance < -1) glance = rnd(3, 7); }   // ... and look about them
     else if (look && !sim.follow(false)) sim.plan();        // otherwise wander on
     for (const e of sim.step()) if (e.type === 'seen') seen = true;
-    if (m.state === 'spot' && spotAt === null) { spotAt = sim.t; res.headFirst = m.headFirst; }
-    if (seen) {
-      const wait = spotAt === null ? 0 : sim.t - spotAt, want = TUNE.spot[res.headFirst ? 1 : 0];
-      if (Math.abs(wait - want) > 2.5 * DT) fail(`${tag}: came ${wait.toFixed(2)} s after it was seen (should be ${want} s)`);
-      res.bodyAtChase = m.bodyVisible(sim.cam, sim.range);
-    }
-    if (m.state === 'stalk' && sim.dist() < TUNE.seeMin - 1.5) fail(`${tag}: lurking ${sim.dist().toFixed(1)} m away, unseen`);
-    if (m.state === 'stalk' && Math.hypot(m.x - x0, m.z - z0) > 1) fail(`${tag}: left its place to come closer, unseen`);
+    if (m.state === 'spot' && !saw) { saw = true; res.headFirst = m.headFirst; }
+    if (seen) { res.bodyAtChase = m.bodyVisible(sim.cam, sim.range); res.stare = sim.saw.t; res.off = sim.saw.off; res.offAtChase = sim.offAxis(); res.firstAt = sim.saw.d; }
   }
   sim.stop();
   if (!seen) { res.outcome = m.state === 'none' ? 'left' : 'waiting'; if (policy === 'ignore' && m.chasing) fail(`${tag}: chased a player who never looked`); return res; }
   if (policy === 'ignore') fail(`${tag}: was "seen" by a player who never turned round`);
   res.seenAt = sim.dist(); sim.route = null;    // abandon the exploration route
   { const bs = 48 * CELL, zd = sim.world.zoneAt(Math.floor(p.x / bs), Math.floor(p.z / bs)); res.where = `${zd.arch}${p.y > zd.base + 2 ? ' upstairs' : ''} (${p.x.toFixed(0)}, ${p.z.toFixed(0)})`; }
-  if (res.seenAt < 6) fail(`${tag}: first seen at ${res.seenAt.toFixed(1)} m`);
   // ---- the chase
   let t = 0, calm = 0, px = m.x, pz = m.z, late = 0;
   // a diver runs for the nearest water deep enough to go right under, lets go of Space there and
@@ -419,13 +423,48 @@ function encounter(level, seed, policy, k = 0) {
   }
   if (res.over > TUNE.chaseSpeed + 0.05) fail(`${tag}: ran at ${res.over.toFixed(2)} m/s after the lunge was over`);
   if (res.over >= 5.0 * TUNE.playerBoost) fail(`${tag}: it is not slower than a running player`);
-  if (VERBOSE) console.log(`  ${tag}: arrived ${d0.toFixed(0)} m, ${(res.off * 180 / Math.PI).toFixed(0)} deg off the way, seen at ${res.seenAt.toFixed(1)} m in ${res.where}, ${res.outcome} after ${t.toFixed(1)} s at (${p.x.toFixed(0)}, ${p.z.toFixed(0)}${p.y > 2 ? ', upstairs' : ''}), closest ${res.minDist.toFixed(1)} m`
+  if (VERBOSE) console.log(`  ${tag}: seen at ${res.firstAt.toFixed(1)} m, ${(res.off * 57.3).toFixed(0)} deg off the middle, came after ${res.stare.toFixed(2)} s from ${res.seenAt.toFixed(1)} m, ${(res.offAtChase * 57.3).toFixed(0)} deg off, in ${res.where}, ${res.outcome} after ${t.toFixed(1)} s at (${p.x.toFixed(0)}, ${p.z.toFixed(0)}${p.y > 2 ? ', upstairs' : ''}), closest ${res.minDist.toFixed(1)} m`
     + (dive ? (dv.underT > 0 ? `, ${dv.underT.toFixed(1)} s under, it came within ${dv.campMin.toFixed(1)} m of the diver` : `, never got under (${dv.phase})`) + (dv.underT > 0 && !dv.safe ? ' (caught going under)' : '') : ''));
   return res;
 }
 
+// How long it is until they meet it (not a check: `... monster.test.mjs 24 0,1,2,3,5 meet`). Somebody explores for MINUTES, half of
+// them running, looking about now and then; the creature comes when it comes, waits for the happenings and they for it, and whenever
+// it is seen that is written down and it is taken away as if they had lost it.
+const MINUTES = 6;
+function meet(level, seed) {
+  seedRandom(seed * 7919 + level * 131);
+  const sim = new Sim(level, seed), m = sim.monster, p = sim.player, run = seed % 2 === 1, h = new Happenings({}, () => 0);
+  // (where there is a place for one is not known here: each finds one after a while, and takes a while)
+  for (const k of LEVELS[level].happens) h[k] = () => { if (Math.random() > .04) return null; let t = 0; const T = rnd(5, 30); return (dt) => (t += dt) > T; };
+  h.reset(seed, level); m.reset(level);
+  const at = [], how = [], off = [], then = [], wait = [], lit = []; let glance = 5, held = 0, since = 0;
+  sim.t = 0;
+  for (; sim.t < MINUTES * 60;) {
+    h.update(DT, { p, eye: p, yaw: p.yaw, exitDist: 100, music: 1, hum: 1, chase: false, free: m.state === 'none', calm: true });
+    sim.quietly = h.hold; if (h.hold) held += DT;
+    if ((glance -= DT) < 0) { sim.stop(); if (glance > -DT * 1.5) sim.aside = p.yaw + (Math.random() < .5 ? -1 : 1) * rnd(.7, 1.9); sim.face(p.x - 9 * Math.sin(sim.aside), p.z - 9 * Math.cos(sim.aside)); if (glance < -1) glance = rnd(6, 14); }
+    else if (!sim.follow(run)) { sim.route = null; sim.plan(); }
+    sim.step();
+    // (nobody turns to it, or away from it: they go on as they were going, and it has to put itself in front of them)
+    if (m.chasing) { at.push(sim.t - since); if (sim.saw) { how.push(sim.saw.d); lit.push(m.post?.lit ?? 0); off.push(sim.saw.off * 57.3); then.push(sim.offAxis() * 57.3); wait.push(sim.saw.t); } else how.push(sim.dist()); m.vanish(TUNE.again); since = sim.t; }
+  }
+  return { at, how, held, off, then, wait, lit };
+}
+const rnd = (a, b) => a + Math.random() * (b - a);
+
 const t0 = performance.now();
 const realRandom = Math.random;
+if (ONLY?.includes('meet')) {
+  for (const level of LVS) {
+    const R = []; for (let k = 0; k < N; k++) R.push(meet(level, 1000 + k * 37));
+    // (somebody who never met it has waited all that time: half of them have met it by the middle one)
+    const mid = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1], first = R.map((r) => r.at[0] ?? Infinity), far = R.flatMap((r) => r.how).sort((x, y) => x - y);
+      const all = (k) => R.flatMap((r) => r[k]), T = all('then').filter((v) => v < 45);   // (those who have turned their back on it by then have no picture with it in the middle)
+    console.log(`L${level} meet  : ${N} x ${MINUTES} min: met it ${(far.length / N).toFixed(1)} times each, first after ${mid(first).toFixed(0)} s (half of them), never ${first.filter((t) => t === Infinity).length}; then again after ${mid(R.flatMap((r) => r.at.slice(1)).concat(1e9)).toFixed(0)} s; seen at ${far[0]?.toFixed(0)}..${far.at(-1)?.toFixed(0)} m, ${mid(far)?.toFixed(0)} in the middle of these; ${mid(all('off'))?.toFixed(0)} deg off the middle of the picture, and ${mid(T)?.toFixed(0)} when it came ${mid(all('wait'))?.toFixed(1)} s later (within 10 deg ${(100 * T.filter((v) => v < 10).length / T.length).toFixed(0)}% of those who were looking that way at all); ${process.env.BAKED ? `as bright as ${mid(all('lit'))?.toFixed(2)} of what is bright enough; ` : ''}kept away by happenings ${(R.reduce((s, r) => s + r.held, 0) / N / MINUTES / .6).toFixed(0)}% of the time (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
+  }
+  process.exit(0);
+}
 for (const level of LVS) {
   for (const policy of ONLY || (level === 1 ? ['ignore', 'freeze', 'walk', 'flee', 'dive'] : ['ignore', 'freeze', 'walk', 'flee'])) {
     const R = [], n = policy === 'dive' ? 3 * N : N;   // (not every diver gets to water in time: give them more goes)
@@ -433,19 +472,21 @@ for (const level of LVS) {
     const met = R.filter((r) => r.arrived), saw = met.filter((r) => r.seenAt !== null);
     const count = (o) => saw.filter((r) => r.outcome === o).length;
     const avg = (a, f) => (a.length ? (a.reduce((s, r) => s + f(r), 0) / a.length).toFixed(1) : '-');
-    console.log(`L${level} ${policy.padEnd(6)}: ${met.length}/${n} arrived (${avg(met, (r) => r.arriveDist)} m, ${avg(met, (r) => (r.off * 180) / Math.PI)} deg off the way), ${saw.length} seen at ${avg(saw, (r) => r.seenAt)} m`
+    console.log(`L${level} ${policy.padEnd(6)}: ${met.length}/${n} somewhere to be (up to ${avg(met, (r) => r.places)} places), ${saw.length} seen at ${avg(saw, (r) => r.firstAt)} m`
       + (saw.length ? ` -> caught ${count('caught')}, escaped ${count('escaped')}${count('still') ? ', unresolved ' + count('still') : ''}; chase ${avg(saw, (r) => r.chase)} s, closest ${avg(saw, (r) => r.minDist)} m` : ''));
     if (policy === 'dive') {
       const went = saw.filter((r) => r.under), stay = went.filter((r) => !r.comeUp), up = went.filter((r) => r.upUnder);
       console.log(`         ${went.length} got under: it camped over every one (within ${avg(went, (r) => r.campMin)} m); stayed down ${stay.length}; came up under it ${up.length}, caught ${up.filter((r) => r.outcome === 'caught').length}`);
     }
-    if (policy !== 'walk') {   // seen by a leg only, does it show itself before it comes?
-      const legs = saw.filter((r) => !r.headFirst);
-      if (legs.length) console.log(`         seen by a leg first ${legs.length}x: body on screen as it came ${legs.filter((r) => r.bodyAtChase).length}x`);
+    if (policy !== 'walk' && saw.length) {   // does it get to the middle of the picture before it comes?
+      const mid = saw.filter((r) => r.offAtChase < .2).length;
+      console.log(`         seen ${avg(saw, (r) => r.off * 57.3)} deg off the middle of the picture (${saw.filter((r) => !r.headFirst).length}x by a leg first); came after ${avg(saw, (r) => r.stare)} s, ${avg(saw, (r) => r.offAtChase * 57.3)} deg off it (${mid}x in the middle)`);
+      if (saw.length >= 4 && mid < saw.length * .6) fail(`L${level} ${policy}: only ${mid}/${saw.length} times in the middle of the picture when it came`);
     }
     if (policy === 'freeze' || policy === 'walk') for (const r of saw) if (r.outcome !== 'caught') fail(`L${level} ${policy}: got away without running (${r.outcome})`);
     if (policy === 'flee' && saw.length >= 4 && count('escaped') < saw.length * 0.7) fail(`L${level} flee: only ${count('escaped')}/${saw.length} runners got away`);
-    if (policy === 'flee' && met.length < n * 0.5) fail(`L${level}: it only found a place to arrive ${met.length}/${N} times`);
+    if (n >= 4 && met.length < n * (policy === 'ignore' ? .4 : .8)) fail(`L${level}: it only found somewhere to be ${met.length}/${n} times`);
+    if (policy === 'flee' && n >= 4 && saw.length < n * .5) fail(`L${level}: only seen ${saw.length}/${n} times in 90 s`);
   }
 }
 // The same three things, made sure of: a diver already in deep water when the chase starts (the

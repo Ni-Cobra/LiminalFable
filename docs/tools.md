@@ -26,6 +26,7 @@ node test/airport.test.mjs [seeds] [minutes]            # the airport: the body 
 node test/assist.test.mjs                               # finding doors, the camcorder's lamp, the happenings, the fast-forward mark
 node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels] [players]   # simulated encounters (players: only these, e.g. flee; 60 3 flee is a sample to trust, 5 minutes)
 VERBOSE=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 4 0  # ... one line per encounter
+BAKED=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 32 0,1 meet   # how long until somebody exploring meets the creature, how far off, how near the middle of the picture (BAKED: with the real light, which it chooses its places by)
 node --import ./test/lib/three-loader.mjs test/bench.mjs [levels] [seeds]      # how long the world takes to come (not a test)
 ```
 

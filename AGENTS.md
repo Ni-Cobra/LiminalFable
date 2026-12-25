@@ -38,7 +38,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    **No room is an activity or a minigame.** What moves the player (balls, slides, belts, ladders, falls) is never there to be played with, and gives
    no power that a tired person with a camcorder would not have: it is there because the building is like that. (Trampolines that threw you
    and ice you slid on were built once, and taken out again for this. A bowling alley may stay, as long as nobody can bowl.)
-   Falls and climbs between levels fade through black or white on the tape. There is exactly one creature (see
+   Falls and climbs between levels fade through black or white on the tape. There is never more than one creature to be seen (see
    [docs/creature.md](docs/creature.md)); it is never explained, never shown on a HUD, and being caught simply ends the
    footage (the next tape starts on the level it stopped on). The operator is never shown: no hands, feet, shadow or reflection, and no mirrors. A body that is a little wrong
    breaks what a body that is only heard and felt holds up. The camera is held by someone: mouse and keys are wishes passed to a simulated body,
@@ -74,12 +74,14 @@ Read this before changing anything; most "obvious improvements" violate one of t
    coming down from its ceiling speakers (clear only out in the hallways, through the walls in the
    shops, gone during a chase), and the level 0 tune heard clearly, coming from the exit house,
    in the last stadium. The creature's voice is the one loud thing in the game, and only during a
-   chase.
-8. **Frightening, but fair.** The creature can be in any room ahead of you (the next room, round
-   the next corner: you look in, widen your view, and it is there), but it never turns up behind
-   you, never comes into view by itself, never comes closer before it is seen, is never first
-   seen up close, does nothing until you have looked at it
-   (any of it: one leg is enough), is (after one short lunge) always slower than you, and when it
+   chase (when it opens its eyes the building goes quiet, and there is something small and wet).
+8. **Frightening, but fair.** The creature may be in several places, all round you, 20 to 50 m off, wherever there is light to see it by; but these
+   are only places, and the first you look at is the one it was in: there is one on the picture and never a sign of another. (The next room, round
+   the next corner, across the pool, or where you had not looked yet.) It never comes from behind
+   you, never comes into view by itself, never moves before it is seen, is never first
+   seen from nearer than 20 m, and does nothing until you have looked at it
+   (any of it: one leg is enough). Then it opens its eyes and goes to the middle of your picture, coming no nearer than 23 m (or than it was), for two seconds at most and
+   less the straighter you look at it, and then it comes: it moves, never the camera. It is (after one short lunge) always slower than you, and when it
    gives up it is gone while nothing of it is on screen. One deliberate exception: if you go
    under water while it hunts you, it cannot follow you in, so it camps over you, and while it
    camps it does not give up. Surfacing within reach means getting caught (see

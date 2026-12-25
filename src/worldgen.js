@@ -81,7 +81,7 @@ export const nextLevel = (level) => beside(level, 1), prevLevel = (level) => bes
 export const LEVELS = [
   { // 0 — carpet, wallpaper, fluorescent tubes: a lattice of rooms behind doors, on large flat sections
     // of different heights, with staircases wherever two of them meet (`base`, `stairs`: stairs.js)
-    water: false, base: sectionBase, stairs, cuts: 0.27, deep: 12, furnish: officeFurniture, calm: 25,
+    water: false, base: sectionBase, stairs, cuts: 0.27, deep: 12, furnish: officeFurniture, calm: 12,
     arch: [['maze', 26], ['offices', 18], ['pillars', 12], ['terrace', 9], ['plinths', 9], ['arcade', 8], ['hills', 7], ['void', 8], ['records', 9], ['nested', 5], ['halfwalls', 4]],
     startArch: 'maze', exitArch: 'pitroom', exit: PIT, start: 'floor',
     light: { ambient: [0.016, 0.014, 0.009], bounce: 0.39, gain: 0.38 },

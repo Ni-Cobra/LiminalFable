@@ -48,6 +48,6 @@ are still moving as you come in (`balloon`); a ball rolls out of a doorway (`bal
 - **A real place.** Each is somewhere (a telephone that stands there, a shower, a lamp), heard through the mic from there or seen; those that are only heard begin out of sight, and stop
   before you could see that nothing is moving. Kind, moment and place come out of the seed and of where the player is.
 - **Never a hint.** None begins within 45 m of a way out. The exits' own cues do not go through what `still` silences, and the building sends nothing else (`event` in ambience.js) while one is on.
-- **Never the creature.** One waits until the creature is not there, and it does not turn up while one is due (60 s at most), going on, or for 9 s after
+- **Never the creature.** One waits until the creature is not there, and it does not turn up while one is going on or for 9 s after; one that is only due keeps nothing away
   (`hold`, `noSpawn` in main.js). A chase stops whatever is happening at once and puts the next one off.
 - **Nothing loud, nothing sudden near you**, and nothing comes of it.

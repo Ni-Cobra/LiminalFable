@@ -7,7 +7,8 @@
 // Then the whole voice is made worse: overdriven again, darkened, doubled an octave and a fifth
 // down by delay-line pitch shifters (so it seems to come from something much bigger), smeared
 // through a dark comb, and sent into a long, black reverb of its own as well as the room's.
-// It stays silent until the reveal scream. The last scream is dry and close when it catches you.
+// It stays silent until you have seen it; then there is something wet, very small and very clear, its eyes opening (`wake`), its
+// feet, and then the scream. The last scream is dry and close when it catches you.
 // Waiting over the water for someone who went under (camping), it does not scream at all: it is
 // close, quiet and wrong, one sound at a time with long silences between — moans, a murmur like
 // something trying to talk, soft coos, a thin whine, a hum with its mouth shut, a long inhale,
@@ -396,6 +397,16 @@ export class MonsterVoice {
       }
     }
     return t;
+  }
+  // its eyes open: some small wet sounds, one after the other, that you should not be able to hear from there. at: { front, d }
+  wake(at) {
+    const au = this.au;
+    if (!au.awake || !au.ctx) return;
+    const o = { vital: true, front: at.front, off: Math.min(1, at.d / 3), dry: 0.8, send: 0.9 }, v = 1 / (1 + at.d / 40);
+    for (let k = 0, t = 0.04; k < 6; k++, t += R(0.05, 0.13)) {
+      au.burst({ ...o, type: 'bandpass', f: R(900, 2400), q: R(5, 10), a: 0.002, d: R(0.012, 0.03), peak: R(0.07, 0.12) * v, delay: t });
+      au.tone({ ...o, f: R(300, 520), f2: R(110, 170), a: 0.001, d: 0.035, peak: R(0.03, 0.05) * v, delay: t });
+    }
   }
   // one scream, now, whatever it was doing (seen for the first time; "not now")
   scream(strength = 1, len = 1) {

@@ -485,6 +485,7 @@ function monsterEvents() {
       const r = rel(ev.x, ev.z);
       voice.tick({ front: r.front, off: Math.min(1, r.d / 3) }, Math.max(0, 1 - r.d / 24), ev.v, ev.heavy, ev.wet);
     } else if (ev.type === 'seen') { voice.scream(1, 1.2); flick.burst = 1.2; flick.next = 1.3; handheld.flinch(1); fear.jolt = Math.max(fear.jolt, 0.45); }
+    else if (ev.type === 'eyes') { const r = rel(ev.x, ev.z); voice.wake(r); }
     else if (ev.type === 'gone') voice.hush();   // it gave up while you were not looking: it is just not there any more
   }
 }
@@ -714,7 +715,7 @@ function updateSound(dt, ex, playing) {
       what: happenings.sound && placed(happenings.sound, clear(happenings.sound.x, happenings.sound.y, happenings.sound.z)),
       chase: monster.chasing, below: LOOK[state.level].below ? sunk(LOOK[state.level].below) : 0,
       board: e.cells ? { in: Math.max(0, Math.min(1, player.y > -2 && Math.abs(player.x - e.aisle) < 5 ? (player.z - e.z) / 18 : 0)), on: boarding.on, power: boarding.power, roll: boarding.roll } : null,
-      hush: happenings.hush, pa: happenings.pa, held: !!happenings.on,
+      hush: monster.staring ? 1 : happenings.hush, pa: happenings.pa, held: !!happenings.on,
       under: player.under, swim: player.swimming, buried: ballpit.dark, slide: player.slide.on ? player.slide.v : 0, tube: player.slide.tube, brake: player.slide.braking, wade: player.pit.depth > .1 ? player.pit.depth * player.speed : 0, fall: player.grounded || player.slide.on ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
     });
   }

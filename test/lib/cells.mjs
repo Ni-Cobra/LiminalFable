@@ -2,10 +2,13 @@
 import { B } from '../../src/worldgen.js';
 import { Air, spansOf } from '../../src/air.js';
 import { crosses } from '../../src/belts.js';
+import { buildChunk } from '../../src/chunkgen.js';
 import { SIDE } from '../../src/rock.js';
 
 export class Cells {
-  constructor(world) {
+  // baked: with the light in it too (50 ms a block)
+  constructor(world, baked = false) {
+    this.baked = baked;
     this.world = world; this.map = new Map(); this.ci = 0; this.holdSeed = world.seed; this.rock = world.rock; this.y = 0;
     const cubes = new Map();
     this.air = this.rock ? new Air(this.rock, (bi, bj, L) => this.block(bi, bj, L), (I, J, K) => {
@@ -25,6 +28,7 @@ export class Cells {
       const side = B / 2, at = (s) => Math.floor(s.pts[0] / side) === bi && Math.floor(s.pts[2] / side) === bj;
       c.slides = w.getData(w.zoneAt(bi, bj)).slides.filter(at);
       if (r.shut) { const d = w.getData(w.zoneAt(bi, bj)); c.shut = r.shut; c.belts = d.belts.filter((b) => crosses(b, bi, bj)); c.flaps = d.flaps; }
+      if (this.baked) { const b = buildChunk(w, bi, bj); c.lit = b.lit; c.decks = c.decks?.map((d, k) => ({ ...d, lit: b.decks?.[k]?.lit })); }
       this.map.set(key, c);
     }
     return c;

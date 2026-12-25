@@ -3,9 +3,10 @@
 // minutes apart, and nothing ever comes of it.
 //
 // The rules (docs/levels.md): each has a real place, found by its sound (or it is seen), and is left to end by itself; it
-// never says where the way out is, and none begins near one; and it is never the creature. While one is due, is going on,
-// or has just been, main.js does not let the creature turn up (`hold`), and none begins while that is anywhere about: so
-// nothing here is ever a sign of it, nor the last thing before it comes. If a chase begins all the same, it stops at once.
+// never says where the way out is, and none begins near one; and it is never the creature. While one is going on, or has
+// just been, main.js does not let the creature turn up (`hold`), and none begins while that is there: so nothing here is
+// ever a sign of it, nor the last thing before it comes. (Being due keeps nothing away: one that waited for its place would
+// keep the creature waiting too, and places where it might be, that nobody has seen, are no creature.) If a chase begins all the same, it stops at once.
 //
 // Which, when and where comes out of the seed and of what the player does. The same kind does not come back for a long
 // time (`REST`), on this tape or the next. Pure: no three.js, no audio, no DOM. What it wants heard is in `events` and
@@ -22,7 +23,7 @@ export const HAPPEN = {
   after: 75,            // ... and after a chase
   tail: 9,              // s after one that the creature still stays away
   tries: 25,            // s that a kind has to find a place for itself, before another gets its turn
-  wait: 60,             // s one may be due, with the creature kept away, before both are let go of for a while
+  wait: 60,             // s one may be due before it is let go of for a while
   exit: 45,             // m from a way out within which none begins
 };
 const REST = 20 * 60;   // s of real time before a kind may come back
@@ -65,9 +66,9 @@ export class Happenings {
       return;
     }
     this.next -= dt; this.tail -= dt;
-    this.hold = this.tail > 0 || (this.next <= 0 && env.exitDist > HAPPEN.exit);
+    this.hold = this.tail > 0;
     if (this.next > 0 || !env.free || env.exitDist < HAPPEN.exit) return;
-    if ((this.wait += dt) > HAPPEN.wait) { this.wait = 0; this.next = 40; return; }   // (it cannot be kept away for ever)
+    if ((this.wait += dt) > HAPPEN.wait) { this.wait = 0; this.next = 40; return; }   // (not here)
     if (!env.calm) return;
     if ((this.tryT += dt) > HAPPEN.tries) {
       this.tryT = 0; this.deck.shift();
