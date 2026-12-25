@@ -94,7 +94,7 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
   `maze`/`startpool`/`hallway`/`lockers`/`wake`). `exitSpot` / `exitInfo` are pure, so the main thread
   knows exit positions without generating, and `World.exitProgress(exit, x, y, z)` says how far
   through the exit a body is (fade amount, white or black, done) so `main.js` has no per-level
-  exit code.
+  exit code (each kind of exit is an object in exits.js).
 - **Open levels** (`open: true`, the estate): there is no wall on zone edges. Instead the outer
   cells of every zone are keep (`road` of them, or per side from the level's `band` hook), so
   streets line up between neighbours, and archetypes build in the interior. On the estate a
@@ -126,7 +126,7 @@ layer of the *open cell that sees them*, so each room paints its own side), `wat
 `emi/emc` (light panel emission, colour index, flags 64 = on the floor, 128 = flickers),
 `dd` (fake-door faces), `hold` (which of its walls have holds to climb by, or a ladder: a bit per side). Texture layer numbers are shared by convention across levels
 (`LAYER` in genlib; 5 plaster, 8 door, 9 dark, 10 special, 11 sky, 15 light panel); the rest are
-per level (see `paint` in textures.js). The sports centre uses all 24 too (its numbers are at the top of arch-sports.js). The estate uses all 24 (20–23 are the ranges' wallpaper,
+per level (see `SURFACES` in textures.js). The sports centre uses all 24 too (its numbers are at the top of arch-sports.js). The estate uses all 24 (20–23 are the ranges' wallpaper,
 bathroom tile, kitchen lino and concrete) and paints 9 as pebbledash, since it has no use for the
 dark layer.
 
@@ -243,14 +243,14 @@ more with its floor 0.2 m down and the level 5 cm under the edge, right up to it
 - Lighting is baked per block from fixtures within 13 m; the only runtime light is
   the camcorder's lamp (`lamp.js`), which goes by the brightness per cell the bake sends along
   (`lit`, for each space). Brightness
-  is tuned by `GAIN`/`AMBIENT`/`BOUNCE` in chunkgen and `exposure` in `LOOK`. Level 0 is meant to
+  is tuned by `light` in worldgen.js and `exposure` in `LOOK`. Level 0 is meant to
   be dingy, not bright.
 - **A circuit going for a moment** (`uOutBox`, `uOutRun`, `uOutAir`: `CIRCUIT` in materials.js, one set shared by every material). `power(p)` in the shaders
   takes the baked light, the flickering part too, down to a few percent in one soft box, between two places along a line; moving one of them from lamp to lamp
   puts a hall out a row at a time. One box at a time, and nothing is baked again. `Happenings.power` is the same sum on the CPU, for the camcorder's lamp and the hum;
   the exposure follows by itself, as it goes by the picture. Anything new that is lit by the bake must multiply by `power` too.
 - A ceiling panel throws a soft central pool inside a broad spill. Within 3 m of a panel the upper
-  wall gets extra direct light (`spill` in chunkgen), fading over the top 2 m. The mesher splits a
+  wall gets extra direct light (`spill` in bake.js), fading over the top 2 m. The mesher splits a
   wall 2 m below the ceiling only where a panel reaches it. On levels 0 and 2 the bake does not see
   the plinths of desks, chairs and planters as they are. `blockers` raises a desk's monitor cell and
   a planter's foliage, and lowers a chair to its seat. The darkening at the foot of a plinth is
@@ -270,7 +270,7 @@ Wear comes from rules, never from placement.
 Per level the shader paints two things by a wall's height (`aInfo.y`: metres over its foot; 100 and up means a wall that
 begins higher, over a door say, 100 + how high): the playground's pictures (layers 11 and 13) start at the skirting and go on over the doors, and the sports
 centre's plaster and block work (5 and 6) have gloss paint up to 1.24 m, its colour hashed from the 24 m block the room side of the wall is in.
-Steel door frames are painted steel, only levels 0 and 4 have wooden ones (`joinery`).
+Steel door frames are painted steel, only levels 0 and 4 have wooden ones (`wood` in `fit`).
 
 - **Leaks.** On levels 0 and 2, one 5 m square in four has an old leak over a tile or plaster
   ceiling (`leak` in chunkgen, from a hash of the square). The mesher writes the mark's local
@@ -282,13 +282,13 @@ Steel door frames are painted steel, only levels 0 and 4 have wooden ones (`join
   grout follows the waterline.
 - **Tiles** (`tiles` in textures.js) sit slightly out of line. How light or dark each is comes from the shader, by its place in the world, so that no wall of the baths repeats itself every metre. Each one is shifted and turned
   inside its joint. The alpha of the surface texture holds grout coverage.
-- **Trim.** On levels 0 and 2 the light panels are recessed 5.5 cm (`panelInset` in details.js)
+- **Trim** (details.js; what each level has is `fit` in worldgen.js). On levels 0 and 2 the light panels are recessed 5.5 cm (`sunk`)
   in a frame. The mesher also closes the recess, because the frame is dropped with distance. Door
   frames and skirting stand a little further off the wall. Wooden props are scuffed at shoe height.
   On level 0 the skirting beside a flight of stairs is one sloping board (`skirt` in details.js), along
   walls and balustrades alike. The moulding under the ceiling stops where the ceiling comes down in steps and in
   the thickness of an arch. A small step in a ceiling (a beam, a vault, the roof over stairs) is plaster,
-  not wallpaper (`BEAM` in chunkgen.js), unless it is the wall over a doorway. Papered walls over 3.3 m high have a picture rail
+  not wallpaper (`beams`), unless it is the wall over a doorway. Papered walls over 3.3 m high have a picture rail
   2.72 m over the floor of their zone. `lintels` (stairs.js) clears
   away the lintels a staircase or a hall has cut the pier from under.
 - **The baths' fittings.** A pipe needs three metres of straight wall. Drains come at most one to a

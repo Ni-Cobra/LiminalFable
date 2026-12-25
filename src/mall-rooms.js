@@ -349,7 +349,7 @@ export function atrium({ c, r, split, wall, hits, leaves, style }) {
       }
       for (let z = n0 + 1; z < n1; z++) for (let x = w0 + 1; x < w1; x++) {
         if (inside(x, z)) continue;
-        const i = c.i(x, z), ring = x >= a0 - 1 && x <= a1 && z >= b0 - 1 && z <= b1;
+        const ring = x >= a0 - 1 && x <= a1 && z >= b0 - 1 && z <= b1;
         const post = ring && (x - a0 + 1) % 7 === 0 && (z - b0 + 1) % 7 === 0;
         if (post && ![1, 2, 3].some((k) => gates.has([x, z] + '/' + y(k)))) { c.setSolid(x, z); continue; }
         for (let k = 1; k < 4; k++) {

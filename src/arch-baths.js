@@ -646,7 +646,6 @@ BATHS.cubicles = {
         const u = alongX ? x : z;
         let u0 = u;
         while (P.m[alongX ? c.i(u0 - 1, z) : c.i(x, u0 - 1)] === 5) u0--;
-        const t = u - u0;
         pool(c, i, 1);
       }
     });

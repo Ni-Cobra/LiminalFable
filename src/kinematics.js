@@ -2,6 +2,7 @@
 // The walker also runs in Node without the renderer.
 export const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 export const unit = x => clamp(x, 0, 1);
+export const ease = x => { const t = unit(x); return t*t*(3 - 2*t); };
 export const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 export const point = () => ({ x: 0, y: 0, z: 0 });
 

@@ -14,7 +14,7 @@
 // just end over them; and there are slides (`slides`: a line through the air, slide.js takes a body along it). None
 // of those lead back up, so none of them counts as a way through: everything can be walked as well.
 import { piece } from './setpieces.js';
-import { hash, frand, vnoise, makeRng } from './rng.js';
+import { hash, frand, vnoise } from './rng.js';
 import { B, CELL, STEP, LAYER, distField } from './genlib.js';
 import { noted } from './threshold.js';
 
@@ -26,8 +26,6 @@ export const DECK = 16, ORANGE = 17, WET = 18, AQUA = 19, PLY = 20, PARTY = 21, 
 const PADS = [RED, YELLOW, BLUE, GREEN, ORANGE];
 // the plastic of the slides (linear light, as it tints what comes through it)
 const PLASTICS = [[0.56, 0.03, 0.018], [0.6, 0.29, 0.012], [0.02, 0.1, 0.5], [0.022, 0.3, 0.06], [0.6, 0.13, 0.012], [0.24, 0.05, 0.38]];
-// how a pit's balls are mixed (balls.js has the colours of each)
-export const MIXES = 6;
 
 const R = 2.6;            // from one floor of a frame to the next
 const P = 5;              // cells from one partition to the next (one of them is the partition)
@@ -158,7 +156,7 @@ PLAY.frame = {
     while (H0.length) { const m = H0.pop(), i = m % nx, j = (m / nx) | 0; for (const q of [at(i - 1, j), at(i + 1, j), at(i, j - 1), at(i, j + 1)]) if (q >= 0 && !hall[q] && !K[0][q] && !pit[q]) { hall[q] = 1; H0.push(q); } }
     for (let m = 0; m < n; m++) if (!hall[m] && !K[0][m] && !pit[m]) K[0][m] = ROOM;
     // ---- stairs: from the module they begin in, over the line, into the next, which has nothing under it
-    const stairs = [], step = [1, -1, nx, -nx], go = (m, d) => { const i = m % nx, j = (m / nx) | 0; return at(i + [1, -1, 0, 0][d], j + [0, 0, 1, -1][d]); };
+    const stairs = [], go = (m, d) => { const i = m % nx, j = (m / nx) | 0; return at(i + [1, -1, 0, 0][d], j + [0, 0, 1, -1][d]); };
     for (let L = 0; L < floors - 1; L++) {
       let up = 0;
       for (let m = 0; m < n; m++) if (K[L + 1][m]) up++;
@@ -415,7 +413,7 @@ PLAY.sea = {
 PLAY.shafts = {
   H: (r) => r.pick([4, 4.6, 5.4]),
   gen(c, r) {
-    const { W, D, base, H } = c, hue = colours(r), done = [];
+    const { base, H } = c, hue = colours(r), done = [];
     for (let bj = 0; bj < c.zd.bh; bj++) for (let bi = 0; bi < c.zd.bw; bi++) {
       const a = r.pick([5, 6, 6, 7]), w = 3, o = a + w;   // half the hole, the width of the stair
       const cx = bi * B + r.int(o + 11, B - o - 7), cz = bj * B + r.int(o + 11, B - o - 7);

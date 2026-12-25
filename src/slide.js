@@ -4,14 +4,13 @@
 // are looking. At the end it lets go of you in the air. There is no way back up. Pure; Player asks it.
 import { STEP_UP } from './genlib.js';
 import { GRAVITY } from './jump.js';
-import { clamp, unit, wrap } from './kinematics.js';
+import { clamp, ease, wrap } from './kinematics.js';
 import { frameAt } from './slidemesh.js';
 import { SEG } from './arch-play.js';
 
 const RUB = .115, AIR = .055, BRAKE = .3;   // friction of a trouser seat, of the air (per metre, at speed squared), of two hands and two shoes
 const SIT = .7;                             // seconds to sit down in it
 const SEAT = .47, STAND = 1.62;             // eyes over the trough; over the feet
-const ease = (x) => { const t = unit(x); return t*t*(3-2*t); };
 const A = {}, C = {};
 
 export class Slide {

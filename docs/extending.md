@@ -4,22 +4,21 @@ Checklists for a new archetype, level or surface. Part of the agent docs; start 
 [AGENTS.md](../AGENTS.md).
 
 - **Archetype**: add `X.name = { H(r, level, blocks), gen(c, r) }` in the level's `arch-*.js`
-  file (or `ARCH` in worldgen for shared ones; the name must be no other level's, or loading throws), give it a weight in `LEVELS[n].arch` (and an
+  file (the name must be no other level's, or loading throws), give it a weight in `LEVELS[n].arch` (and an
   entry in `SIZEW` if it should prefer big or small zones). Use `c.keep`/`c.anyKeep` to stay out
   of vestibules, `c.panel`/`c.lightGrid` for fixtures (validated later; `c.light(x, z, w, d,
   { ghost: true, y })` is light with no fixture, from somewhere you cannot see), `addWater` where there
   is water. Mark a light the place depends on `stay: true`, or a power cut may take it. On the baths, an archetype carved out of solid draws on a `Plan` and finishes with
-  `ensure` (prune, reconnect stray doorways) and `build` (cells, then `seal`). In the sports centre it also needs a weight in `ROOMS` and
+  `ensure` (prune, reconnect stray doorways) and `build` (cells, then `seal`). In the sports centre it also needs a weight in `ROOMS` (the one that counts) and
   its reach in `UNDER` (and `OVER`), and furniture goes in once every doorway is where it will be (`stand` keeps clear of them).
 - **Staircase in the offices**: a kind in `KINDS` (stairs.js), drawn on a `Sheet` from its doorway to the sheet's edge, and a weight in `choice` for the climbs it suits.
 - **Big room in the mall**: a plan in `ROOMS` (mall-rooms.js), registered in arch-mall.js with `shops(c, r, { ...round, room })`. Put walls that reach the
   edge of the zone within 18 cells of a corner (`place`), return false if that fails, push the room as a leaf with `build`, and `split` the rest.
-- **Level**: add an entry to `LEVELS` (worldgen), `LOOK` and a `UV_SCALE` row plus a `paint`
-  branch (materials, textures), `AMBIENT`/`BOUNCE`/`GAIN` entries in chunkgen, an ambience
-  branch and event set in `audio` (plus its per-level arrays in `update`: cue gain, reverb, event timing), a `SURFACE` row in `main.js`,
-  and `exitInfo`/`exitSpot`/`exitProgress` cases in `World` for how its exit is passed. Then put its number where it belongs in `ORDER` (worldgen.js), the one place that says what follows what: the last one there calls `finish()`,
-  and a level that is not in it is only reached by `?level=`. Per-level arrays and `level === n` checks go by the number, so give a new level the next free one
-  and never renumber the others.
+- **Level**: an entry in each of four tables, all in the order of the levels' numbers, each saying at its top what can be in it: `LEVELS` (worldgen.js: rules,
+  archetypes, light, `fit`, exit, start, what may happen there), `SURFACES` (textures.js: what is painted, how rough, what reflects, what it sounds like underfoot), `LOOK`
+  (materials.js: fog, tint, exposure) and `SOUND` (ambience.js: reverb, what is always there, what happens far off). Its way out is an object in exits.js. Then put its number where
+  it belongs in `ORDER`; the last one there calls `finish()`, and a level that is not in it is only reached by `?level=`. Give it the next free number and never renumber the
+  others. Code asks for a property (`cfg.water`, `fit.litter`), never for a number; only the world shader has `uLevel` for a few finishes of one level (materials.js).
 - **Climbable wall**: set the `hold` bit of the side in the open cells in front of it (see [walkability.md](walkability.md) for what makes it one
   the model counts on), on a level with `climbs`, and give the cells the climbing panel (white) as their wall finish.
 - **Ladder** (the baths): `c.hold[i] |= 1 << side` in two cells in front of the wall, side by side, the first even; they need a landing two cells deep over them. **Water over an edge**: push a sill onto `c.falls`.
@@ -34,8 +33,8 @@ Checklists for a new archetype, level or surface. Part of the agent docs; start 
 - **Hold**: a kind in `holds.js` (`SHAPE`, a case in `shapePoint`, `KINDS`).
 - **Mirror**: emit a part with material `GLASS` (12) in front of a frame, in a model (models.js) or in `looking` (details.js); its front is +z. Keep them few: one plane at a time costs
   another drawing of the room (panes in the same plane share it).
-- **Surface**: paint a free layer in `textures.js` (up to `NL` = 24), set its scale in
-  `UV_SCALE`, and map it to a footstep kind in `SURFACE` if it should not sound `hard`.
-- **Room with a sound of its own**: a voice in `VOICES` (roomtone.js) with its `LEVEL` and `SEND`, and where it is in `listen` (places.js); a piece of furniture that marks the spot goes in `PIECES` and `KIND`.
-- **Happening**: a method of `Happenings` of that name and the name in `KINDS`. It gets `env`, returns null if there is no place for it here, or else a function called every frame
+- **Surface**: paint a free layer in `textures.js` (up to `NL` = 24) and give it its place in the level's entry in
+  `SURFACES`: `scale`, `rough`, `polished` if it reflects, `underfoot` if it should not sound `hard`.
+- **Room with a sound of its own**: a voice in `VOICES` (roomtone.js) with its `LEVEL` and `SEND`, and where it is in the level's finder (`hears` in worldgen.js, the function in places.js); a piece of furniture that marks the spot goes in `PIECES` and `KIND`.
+- **Happening**: a method of `Happenings` of that name and the name in `happens` of its levels (worldgen.js). It gets `env`, returns null if there is no place for it here, or else a function called every frame
   that returns true when it is over. It may use the light (`this.out`), one sound that goes on (`this.sound`, a voice with a `REACH`) and `this.say` (a case in `RoomTone.event`). Read its rules in [levels.md](levels.md) first.

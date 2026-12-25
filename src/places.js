@@ -3,6 +3,7 @@
 // asks a few times a second which rooms are near enough to hear (`listen`). What they sound like is roomtone.js; the
 // things that only happen now and then are happenings.js.
 import { B, CELL, storeyAt, floorOf, ceilOf } from './genlib.js';
+import { unit } from './kinematics.js';
 
 export const PLACE_FLOATS = 5;   // kind, x, y, z, yaw (m; y: where the sound comes out)
 export const KIND = { phone: 0, shower: 1, treadmill: 2, screen: 3, counter: 4, dock: 5, fountain: 6, rocker: 7, door: 8 };
@@ -44,7 +45,6 @@ const closest = (chunks, p, kind, far, arch) => {
   each(chunks, p, kind, far, (x, y, z, yaw, d, c) => { if ((!best || d < best.d) && (!arch || c.zone.arch === arch)) best = { x, y, z, yaw, d }; });
   return best;
 };
-const unit = (v) => Math.max(0, Math.min(1, v));
 
 // The little window at the back of the auditorium: as far as you get from the screen, going the way it faces
 function booth(chunks, s) {
@@ -59,48 +59,54 @@ function booth(chunks, s) {
   return { x: s.x + dx * (t - .4), y: s.y + 2.2, z: s.z + dz * (t - .4) };
 }
 
-// The rooms that can be heard from here: { kind: { x, y, z, v (0..1), d } }. `clear`: whether there is a line of air
-// between two points; what is behind a wall comes through it dull and small (`open`).
-export function listen(chunks, p, level, clear) {
+// The rooms that can be heard from here: { kind: { x, y, z, v (0..1), d, open } }. find: the level's own (`hears` in worldgen.js:
+// one of the three below, given a `put` that weighs a sound by how far off it is). clear: whether there is a line of air between
+// two points; what is behind a wall comes through it dull and small (`open`).
+export function listen(chunks, p, find, clear) {
   const out = {}, eye = p.y + 1.5;
-  const put = (kind, q, far, d = Math.hypot(q.x - p.x, q.z - p.z, q.y - eye)) => {
+  find?.(chunks, p, out, (kind, q, far, d = Math.hypot(q.x - p.x, q.z - p.z, q.y - eye)) => {
     const v = unit(1 - d / far) ** 2;
     if (v > .002) out[kind] = { x: q.x, y: q.y, z: q.z, v, d, open: clear(p.x, eye, p.z, q.x, q.y, q.z) ? 1 : 0 };
-  };
-  if (level === 2) {
-    const s = closest(chunks, p, KIND.screen, 58), b = s && booth(chunks, s);
-    if (b) put('projector', b, 34);
-    const m = closest(chunks, p, KIND.counter, 30, 'foodhall');
-    if (m) put('cooler', { x: m.x - 1.6 * Math.sin(m.yaw), y: m.y, z: m.z - 1.6 * Math.cos(m.yaw) }, 26);
-    const k = closest(chunks, p, KIND.dock, 34);
-    if (k) put('dock', k, 34);
-    // (an atrium is all round you, and what you hear in it is above)
-    const f = closest(chunks, p, KIND.fountain, 40);
-    if (f) { const d = Math.hypot(f.x - p.x, f.z - p.z), v = unit((19 - d) / 7) * unit((p.roomH - 5) / 6 + (p.y > f.y + 2 ? .6 : 0)); if (v > 0) out.atrium = { x: f.x, y: f.y + 19, z: f.z, v, d: 0, open: 1 }; }
-  } else if (level === 0) {
-    // a stair between two of the sections: how much floor there is at other heights than yours, close by
-    const gx = Math.floor(p.x / CELL), gz = Math.floor(p.z / CELL);
-    let lo = 0, hi = 0, sx = 0, sz = 0, n = 0;
-    for (let b = -10; b <= 10; b += 2) for (let a = -10; a <= 10; a += 2) {
-      const c = chunks.cell(gx + a, gz + b, p.y);
-      if (!c) continue;
-      const i = chunks.ci, h = c.F[i] - p.y;
-      if (c.F[i] > 5000 || Math.abs(h) < .3 || Math.abs(h) > 8) continue;
-      if (!clear(p.x, eye, p.z, (gx + a + .5) * CELL, c.F[i] + 1.4, (gz + b + .5) * CELL)) continue;
-      lo = Math.min(lo, h); hi = Math.max(hi, h); sx += a; sz += b; n++;
-    }
-    const v = unit((hi - lo - 1.6) / 2.4) * unit(n / 9);
-    if (v > .02) out.shaft = { x: p.x + sx / n * CELL, y: p.y + (hi > -lo ? hi : lo), z: p.z + sz / n * CELL, v, d: Math.hypot(sx, sz) / n * CELL, open: 1 };
-  } else if (level === 3 && chunks.rock) {
-    const side = B * CELL, bi = Math.floor(p.x / side), bj = Math.floor(p.z / side), L = chunks.rock.floorAt(p.y + .9);
-    let best = null;
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (!chunks.rock.box(bi + i, bj + j, L)) {
-      const x = Math.max((bi + i) * side + .1, Math.min((bi + i + 1) * side - .1, p.x)), z = Math.max((bj + j) * side + .1, Math.min((bj + j + 1) * side - .1, p.z)), d = Math.hypot(x - p.x, z - p.z);
-      if (!best || d < best.d) best = { x, z, d, cx: (bi + i + .5) * side, cz: (bj + j + .5) * side };
-    }
-    if (best) put('gym', { x: best.x + .1 * (best.cx - best.x), y: eye, z: best.z + .1 * (best.cz - best.z) }, 26, best.d);
-  }
+  }, clear);
   return out;
+}
+// the big rooms behind the mall's shops
+export function mallRooms(chunks, p, out, put) {
+  const s = closest(chunks, p, KIND.screen, 58), b = s && booth(chunks, s);
+  if (b) put('projector', b, 34);
+  const m = closest(chunks, p, KIND.counter, 30, 'foodhall');
+  if (m) put('cooler', { x: m.x - 1.6 * Math.sin(m.yaw), y: m.y, z: m.z - 1.6 * Math.cos(m.yaw) }, 26);
+  const k = closest(chunks, p, KIND.dock, 34);
+  if (k) put('dock', k, 34);
+  // (an atrium is all round you, and what you hear in it is above)
+  const f = closest(chunks, p, KIND.fountain, 40);
+  if (f) { const d = Math.hypot(f.x - p.x, f.z - p.z), v = unit((19 - d) / 7) * unit((p.roomH - 5) / 6 + (p.y > f.y + 2 ? .6 : 0)); if (v > 0) out.atrium = { x: f.x, y: f.y + 19, z: f.z, v, d: 0, open: 1 }; }
+}
+// a stair between two of the offices' sections: how much floor there is at other heights than yours, close by
+export function stairwell(chunks, p, out, put, clear) {
+  const gx = Math.floor(p.x / CELL), gz = Math.floor(p.z / CELL);
+  let lo = 0, hi = 0, sx = 0, sz = 0, n = 0;
+  for (let b = -10; b <= 10; b += 2) for (let a = -10; a <= 10; a += 2) {
+    const c = chunks.cell(gx + a, gz + b, p.y);
+    if (!c) continue;
+    const i = chunks.ci, h = c.F[i] - p.y;
+    if (c.F[i] > 5000 || Math.abs(h) < .3 || Math.abs(h) > 8) continue;
+    if (!clear(p.x, p.y + 1.5, p.z, (gx + a + .5) * CELL, c.F[i] + 1.4, (gz + b + .5) * CELL)) continue;
+    lo = Math.min(lo, h); hi = Math.max(hi, h); sx += a; sz += b; n++;
+  }
+  const v = unit((hi - lo - 1.6) / 2.4) * unit(n / 9);
+  if (v > .02) out.shaft = { x: p.x + sx / n * CELL, y: p.y + (hi > -lo ? hi : lo), z: p.z + sz / n * CELL, v, d: Math.hypot(sx, sz) / n * CELL, open: 1 };
+}
+// the climbing gym, from the rooms beside it
+export function gymNextDoor(chunks, p, out, put) {
+  if (!chunks.rock) return;
+  const side = B * CELL, bi = Math.floor(p.x / side), bj = Math.floor(p.z / side), L = chunks.rock.floorAt(p.y + .9);
+  let best = null;
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (!chunks.rock.box(bi + i, bj + j, L)) {
+    const x = Math.max((bi + i) * side + .1, Math.min((bi + i + 1) * side - .1, p.x)), z = Math.max((bj + j) * side + .1, Math.min((bj + j + 1) * side - .1, p.z)), d = Math.hypot(x - p.x, z - p.z);
+    if (!best || d < best.d) best = { x, z, d, cx: (bi + i + .5) * side, cz: (bj + j + .5) * side };
+  }
+  if (best) put('gym', { x: best.x + .1 * (best.cx - best.x), y: p.y + 1.5, z: best.z + .1 * (best.cz - best.z) }, 26, best.d);
 }
 
 // the floor and the ceiling at (x, y, z), or null

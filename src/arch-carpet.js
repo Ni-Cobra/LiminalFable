@@ -1,14 +1,489 @@
-// Level 0's rarer rooms, each with a logic of its own (the everyday ones are in worldgen.js).
+// Level 0's archetypes: the everyday ones (rooms behind doors, halls of columns, steps up and down), its way out
+// (pitroom), and the rarer rooms with a logic of their own:
 //   nested     a room inside a room inside a room: the same room every time, a fifth smaller, its
 //              ceiling lower and its doors with it, down to one a chair just fits in
 //   halfwalls  a whole floor of offices whose walls stop at the chest: you see all of it, and every
 //              door in it standing up on its own, and still have to walk round
-import { STEP, LAYER } from './genlib.js';
+// and the furniture that goes into them once they are drawn (officeFurniture).
+import { hash, frand, vnoise } from './rng.js';
+import { STEP, LAYER, PIT_DEPTH, distField, lines } from './genlib.js';
 import { piece } from './setpieces.js';
+
+export const CARPET = {};
+
+// Irregular lattice of partitions. A random spanning tree guarantees every room is reachable,
+// then extra edges are opened / windowed so it never reads as a "maze puzzle".
+CARPET.maze = {
+  H: (r) => r.pick([2.4, 2.6, 2.6, 2.8]),
+  gen(c, r) {
+    const { W, D, base } = c;
+    const smin = r.pick([4, 4, 5, 6]), smax = smin + r.pick([2, 4, 6]);
+    const xs = lines(r, W, smin, smax), zs = lines(r, D, smin, smax);
+    const nx = xs.length - 1, nz = zs.length - 1;
+    const rid = (i, j) => i + j * nx;
+    const edges = [];
+    for (let j = 0; j < nz; j++) for (let i = 1; i < nx; i++) edges.push({ v: 1, i, j, a: rid(i - 1, j), b: rid(i, j) });
+    for (let j = 1; j < nz; j++) for (let i = 0; i < nx; i++) edges.push({ v: 0, i, j, a: rid(i, j - 1), b: rid(i, j) });
+    r.shuffle(edges);
+    const uf = new Int32Array(nx * nz).map((_, k) => k);
+    const find = (a) => { while (uf[a] !== a) a = uf[a] = uf[uf[a]]; return a; };
+    const deg = new Uint8Array(nx * nz);
+    for (const e of edges) {
+      const fa = find(e.a), fb = find(e.b);
+      if (fa !== fb) { uf[fa] = fb; e.tree = true; deg[e.a]++; deg[e.b]++; }
+    }
+    const openP = r.range(0.22, 0.6), winP = 0.14;
+    const vt = new Int8Array(nx * nz).fill(-1), ht = new Int8Array(nx * nz).fill(-1);
+    const solidRoom = new Uint8Array(nx * nz);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++)
+      if (deg[rid(i, j)] === 1 && r() < 0.1 && !c.anyKeep(xs[i] - 1, zs[j] - 1, xs[i + 1] + 2, zs[j + 1] + 2)) solidRoom[rid(i, j)] = 1;
+    const stamp = (x0, z0, dx, dz, len, t) => {
+      if (t === 0) return;
+      let g0 = -1, g1 = -1, hdr = false, win = false;
+      if (t === 1) { const gw = Math.min(len, r.int(2, 3)); g0 = r.int(0, len - gw); g1 = g0 + gw; hdr = r() < 0.5; }
+      if (t === 3 && len >= 3) { g0 = 1; g1 = len - 1; win = true; }
+      for (let k = 0; k < len; k++) {
+        const x = x0 + dx * k, z = z0 + dz * k, i = c.i(x, z);
+        if (k >= g0 && k < g1) {
+          if (win) { c.F[i] = base + 1.0; c.C[i] = base + 2.0; c.fm[i] = LAYER.PLASTER; }
+          else if (hdr) c.C[i] = Math.min(c.C[i], base + 2.2);
+        } else c.setSolid(x, z);
+      }
+    };
+    for (const e of edges) {
+      let t;
+      if (e.tree) t = r() < openP ? 0 : 1;
+      else { const x = r(); t = x < openP * 0.6 ? 0 : x < openP * 0.6 + 0.14 ? 1 : x < 1 - winP ? 2 : 3; }
+      if (solidRoom[e.a] || solidRoom[e.b]) t = 2;
+      e.t = t;
+      if (e.v) { vt[rid(e.i, e.j)] = t; stamp(xs[e.i], zs[e.j] + 1, 0, 1, zs[e.j + 1] - zs[e.j] - 1, t); }
+      else { ht[rid(e.i, e.j)] = t; stamp(xs[e.i] + 1, zs[e.j], 1, 0, xs[e.i + 1] - xs[e.i] - 1, t); }
+    }
+    for (let j = 1; j < nz; j++) for (let i = 1; i < nx; i++) {
+      const any = vt[rid(i, j - 1)] > 0 || vt[rid(i, j)] > 0 || ht[rid(i - 1, j)] > 0 || ht[rid(i, j)] > 0;
+      if (any || r() < 0.5) c.setSolid(xs[i], zs[j]);
+    }
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      if (solidRoom[rid(i, j)]) { c.fillSolid(xs[i], zs[j], Math.min(W, xs[i + 1] + 1), Math.min(D, zs[j + 1] + 1)); continue; }
+      if (r() < c.zd.lightP) c.panel((xs[i] + xs[i + 1] + 1) >> 1, (zs[j] + zs[j + 1] + 1) >> 1);
+    }
+  },
+};
+
+// Open hall with a grid of columns and (sometimes) a coffered ceiling.
+CARPET.pillars = {
+  H: (r) => r.pick([3.2, 3.6, 4.0, 4.8, 5.6]),
+  gen(c, r) {
+    const { W, D } = c;
+    const P = r.pick([8, 10, 12, 14, 16]), s = r.pick([1, 2, 2, 3]);
+    const ox = r.int(4, 3 + P), oz = r.int(4, 3 + P);
+    const beams = r() < 0.5, drop = r.pick([0.4, 0.4, 0.8]);
+    const md = (v, o) => (((v - o) % P) + P) % P;
+    if (beams) for (let z = 1; z < D; z++) for (let x = 1; x < W; x++)
+      if (md(x, ox) < s || md(z, oz) < s) c.C[c.i(x, z)] -= drop;
+    for (let z = oz; z < D - s - 1; z += P) for (let x = ox; x < W - s - 1; x += P)
+      if (!c.anyKeep(x - 1, z - 1, x + s + 1, z + s + 1)) c.fillSolid(x, z, x + s, z + s);
+    const h = P >> 1;
+    for (let z = oz - h; z < D - 2; z += P) for (let x = ox - h; x < W - 2; x += P)
+      if (x > 2 && z > 2 && r() < c.zd.lightP) c.panel(x + (s >> 1), z + (s >> 1));
+  },
+};
+
+// Concentric steps following the distance to the walkway: sunken theatres, ziggurats, moats.
+CARPET.terrace = {
+  H: (r) => r.pick([3.2, 3.6, 4.0, 4.4]),
+  gen(c, r) {
+    const { W, D, base } = c;
+    c.ring(r.int(3, 5));
+    const dist = distField(W, D, c.keep, true);
+    const kind = r.pick(['pit', 'pit', 'zig', 'moat', 'ridge']);
+    const tw = r.pick([[1], [1, 1, 2], [2], [1, 1, 1, 6], [2, 2, 8], [3], [1, 4]]);
+    const prof = new Int16Array(64);
+    let d = 1, lvl = 0;
+    const seg = (dir, count) => { for (let k = 0; k < count; k++) { lvl += dir; const w = r.pick(tw); for (let t = 0; t < w && d < 64; t++) prof[d++] = lvl; } };
+    const flat = (w) => { for (let t = 0; t < w && d < 64; t++) prof[d++] = lvl; };
+    if (kind === 'pit') seg(-1, r.int(4, 14));
+    else if (kind === 'zig') seg(1, r.int(3, 9));
+    else if (kind === 'moat') { const n = r.int(2, 6); seg(-1, n); flat(r.int(3, 7)); seg(1, n + r.int(0, 3)); }
+    else { const n = r.int(2, 5); seg(1, n); flat(r.int(2, 4)); seg(-1, n + r.int(2, 8)); }
+    while (d < 64) prof[d++] = lvl;
+    let maxL = 0;
+    const cmode = r.pick(['flat', 'flat', 'follow', 'mirror']);
+    const H0 = c.H;
+    for (let i = 0; i < W * D; i++) {
+      if (c.keep[i]) continue;
+      const L = prof[Math.min(63, Math.max(0, dist[i]))];
+      c.F[i] = base + L * STEP;
+      if (L > maxL) maxL = L;
+      if (L < 0) c.fm[i] = c.pal.basin;
+    }
+    if (cmode === 'flat') { c.H = H0 + maxL * STEP; c.C.fill(base + c.H); }
+    else for (let i = 0; i < W * D; i++) {
+      const L = Math.round((c.F[i] - base) / STEP);
+      if (cmode === 'follow') c.C[i] = c.F[i] + H0;
+      else c.C[i] = Math.max(base + H0 + Math.round(Math.max(0, -L) * 0.5) * STEP, c.F[i] + 2.6);
+    }
+    const P = r.pick([8, 10, 12]);
+    c.lightGrid(r, P, P, c.zd.lightP);
+  },
+};
+
+// Raised daises and sunken basins, each with stairs cut into a side.
+CARPET.plinths = {
+  H: (r) => r.pick([4.0, 4.4, 4.8, 5.6]),
+  gen(c, r) {
+    const { W, D, base } = c;
+    const occ = new Uint8Array(c.keep);
+    const free = (x0, z0, x1, z1) => {
+      if (x0 < 3 || z0 < 3 || x1 > W - 2 || z1 > D - 2) return false;
+      for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) if (occ[x + z * W]) return false;
+      return true;
+    };
+    const count = r.int(2, 4) * c.zd.bw * c.zd.bh;
+    let placed = 0;
+    for (let tries = 0; tries < 60 && placed < count; tries++) {
+      const w = r.int(8, 24), d = r.int(8, 24);
+      const x0 = r.int(3, W - w - 3), z0 = r.int(3, D - d - 3);
+      if (x0 < 3 || z0 < 3 || !free(x0 - 3, z0 - 3, x0 + w + 3, z0 + d + 3)) continue;
+      for (let z = z0 - 2; z < z0 + d + 2; z++) for (let x = x0 - 2; x < x0 + w + 2; x++) occ[x + z * W] = 1;
+      placed++;
+      const up = r() < 0.5;
+      let mag = r.int(3, 9);
+      mag = Math.min(mag, Math.min(w, d) - 3);
+      if (up) mag = Math.min(mag, Math.floor((c.H - 2.4) / STEP + 1e-6));
+      if (mag < 1) continue;
+      const sign = up ? 1 : -1, top = base + sign * mag * STEP;
+      for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) {
+        const i = c.i(x, z);
+        c.F[i] = top; c.fm[i] = up ? c.pal.floor2 : c.pal.basin;
+      }
+      const sides = r.shuffle([0, 1, 2, 3]).slice(0, r() < 0.45 ? 2 : 1);
+      for (const sd of sides) {
+        const len = sd < 2 ? d : w;
+        const sw = r.int(3, Math.max(3, Math.min(8, len - 2)));
+        const off = r.int(1, Math.max(1, len - sw - 1));
+        const cells = [];
+        let clash = false;
+        // a flight needs untouched floor two cells around it, or two flights could wall off a pocket
+        for (let k = 1; k <= mag + 2; k++) for (let t = -2; t < sw + 2; t++) {
+          let x, z;
+          if (sd === 0) { x = x0 + k - 1; z = z0 + off + t; }
+          else if (sd === 1) { x = x0 + w - k; z = z0 + off + t; }
+          else if (sd === 2) { x = x0 + off + t; z = z0 + k - 1; }
+          else { x = x0 + off + t; z = z0 + d - k; }
+          if (x < x0 || z < z0 || x >= x0 + w || z >= z0 + d) continue;
+          if (Math.abs(c.F[c.i(x, z)] - top) > 1e-3) clash = true;
+          if (k <= mag && t >= 0 && t < sw) cells.push([x, z, k]);
+        }
+        if (!clash) for (const [x, z, k] of cells) c.F[c.i(x, z)] = base + sign * k * STEP;
+      }
+      if (up && r() < 0.5) {
+        const s = r.int(1, 2);
+        c.fillSolid(x0 + (w >> 1), z0 + (d >> 1), x0 + (w >> 1) + s, z0 + (d >> 1) + s);
+      }
+    }
+    const P = r.pick([8, 10, 12]);
+    c.lightGrid(r, P, P, c.zd.lightP);
+  },
+};
+
+// Recursive room subdivision with corridors, doors, interior windows; each room has its own finish.
+CARPET.offices = {
+  H: (r) => r.pick([2.6, 2.6, 2.8]),
+  gen(c, r) {
+    const { W, D, base } = c;
+    const MIN = 5;
+    const doors = [], rooms = [];
+    const wallLine = (vert, s, a0, a1, extra) => {
+      for (let a = a0; a < a1; a++) vert ? c.setSolid(s, a) : c.setSolid(a, s);
+      const len = a1 - a0;
+      const nd = 1 + (extra ? r.int(0, Math.max(0, Math.floor(len / 14))) : 0);
+      const spans = [];
+      for (let k = 0; k < nd; k++) {
+        const dw = r() < 0.75 ? 2 : 3;
+        const a = r.int(a0 + 1, Math.max(a0 + 1, a1 - dw - 1));
+        doors.push({ vert, s, a, dw });
+        spans.push([a - 2, a + dw + 2]);
+      }
+      if (len >= 10 && r() < 0.3) {
+        const wlen = r.int(3, 6), a = r.int(a0 + 1, a1 - wlen - 1);
+        if (!spans.some(([p, q]) => a < q && a + wlen > p))
+          for (let t = 0; t < wlen; t++) {
+            const i = vert ? c.i(s, a + t) : c.i(a + t, s);
+            c.F[i] = base + 1.0; c.C[i] = base + 2.0; c.fm[i] = LAYER.PLASTER;
+          }
+      }
+    };
+    const split = (x0, z0, x1, z1, depth) => {
+      const w = x1 - x0, d = z1 - z0;
+      const canV = w >= 2 * MIN + 1, canH = d >= 2 * MIN + 1;
+      if ((!canV && !canH) || (depth >= 2 && w * d < 260 && r() < 0.4) || (depth >= 1 && w * d < 100)) { rooms.push({ x0, z0, x1, z1 }); return; }
+      const vert = canV && (!canH || (w > d ? r() < 0.8 : r() < 0.2));
+      const a0 = vert ? x0 : z0, a1 = vert ? x1 : z1, p0 = vert ? z0 : x0, p1 = vert ? z1 : x1;
+      const sub = (lo, hi) => (vert ? split(lo, z0, hi, z1, depth + 1) : split(x0, lo, x1, hi, depth + 1));
+      if (a1 - a0 >= 2 * MIN + 7 && r() < 0.38) {
+        const cw = r.int(3, 4), s = r.int(a0 + MIN, a1 - MIN - cw - 2);
+        wallLine(vert, s, p0, p1, true); wallLine(vert, s + cw + 1, p0, p1, true);
+        rooms.push(vert ? { x0: s + 1, z0, x1: s + cw + 1, z1, cor: 1 } : { x0, z0: s + 1, x1, z1: s + cw + 1, cor: 2 });
+        sub(a0, s); sub(s + cw + 2, a1);
+      } else {
+        const s = r.int(a0 + MIN, a1 - MIN - 1);
+        wallLine(vert, s, p0, p1, false);
+        sub(a0, s); sub(s + 1, a1);
+      }
+    };
+    split(1, 1, W, D, 0);
+    for (const rm of rooms) {
+      const wm = rm.cor ? c.pal.wall : r.pick([c.pal.wall, c.pal.wall, c.pal.wall2, LAYER.PLASTER]);
+      const ch = rm.cor ? c.H : r.pick([2.4, c.H, c.H, c.H + 0.4]);
+      const fm = !rm.cor && r() < 0.18 ? c.pal.floor2 : c.pal.floor;
+      for (let z = rm.z0; z < rm.z1; z++) for (let x = rm.x0; x < rm.x1; x++) {
+        const i = c.i(x, z);
+        if (c.F[i] > 5000 || c.F[i] > base + 0.5) continue;
+        c.C[i] = base + ch; c.wm[i] = wm; c.fm[i] = fm;
+      }
+      if (rm.cor) {
+        const len = rm.cor === 1 ? rm.z1 - rm.z0 : rm.x1 - rm.x0;
+        for (let t = 4; t < len - 2; t += 8)
+          if (r() < c.zd.lightP + 0.2) rm.cor === 1 ? c.panel((rm.x0 + rm.x1) >> 1, rm.z0 + t) : c.panel(rm.x0 + t, (rm.z0 + rm.z1) >> 1);
+      } else if (r() < c.zd.lightP) c.panel((rm.x0 + rm.x1) >> 1, (rm.z0 + rm.z1) >> 1);
+    }
+    for (const dr of doors) for (let t = 0; t < dr.dw; t++) for (let k = -2; k <= 2; k++) {
+      const x = dr.vert ? dr.s + k : dr.a + t, z = dr.vert ? dr.a + t : dr.s + k;
+      if (x < 1 || z < 1 || x >= W || z >= D) continue;
+      const i = c.i(x, z);
+      if (k === 0) { c.F[i] = base; c.C[i] = base + 2.2; c.fm[i] = c.pal.floor; }
+      else if (c.F[i] > base + 0.5) { c.F[i] = base; c.C[i] = base + c.H; c.fm[i] = c.pal.floor; }
+    }
+  },
+};
+
+// Walls pierced by a rhythm of arches, optionally with stepped vaults between them.
+CARPET.arcade = {
+  H: (r) => r.pick([3.2, 3.6, 4.0, 4.4]),
+  gen(c, r) {
+    const { W, D, base } = c;
+    const mode = r.pick(['x', 'z', 'both', 'both']);
+    const P = r.pick([8, 10, 12, 14]), q = r.pick([4, 5, 6, 8]), pier = r.int(1, 2);
+    const ah = Math.min(c.H - 0.4, r.pick([2.2, 2.4, 2.8]));
+    const ox = r.int(0, P - 1), oz = r.int(0, P - 1), po = r.int(0, q - 1);
+    const md = (v, m) => ((v % m) + m) % m;
+    const vault = r() < 0.6 ? r.pick([1, 1, 2]) : 0;
+    const H0 = c.H;
+    for (let z = 1; z < D; z++) for (let x = 1; x < W; x++) {
+      const gx = c.gx0 + x, gz = c.gz0 + z;
+      const lx = mode !== 'z' ? md(gx - ox, P) : -1, lz = mode !== 'x' ? md(gz - oz, P) : -1;
+      const onX = lx === 0, onZ = lz === 0;
+      const i = c.i(x, z);
+      if (onX || onZ) {
+        const t = onX && onZ ? 0 : md((onX ? gz : gx) - po, q);
+        if (t < pier) c.setSolid(x, z); else c.C[i] = base + ah;
+      } else if (vault) {
+        let dl = 99;
+        if (lx > 0) dl = Math.min(dl, lx, P - lx);
+        if (lz > 0) dl = Math.min(dl, lz, P - lz);
+        c.C[i] = base + H0 + Math.min(dl - 1, 3) * STEP * vault;
+      }
+    }
+    c.H = H0;
+    const h = P >> 1;
+    for (let z = 1; z < D; z++) for (let x = 1; x < W; x++) {
+      const gx = c.gx0 + x, gz = c.gz0 + z;
+      const cx = mode !== 'z' ? md(gx - ox, P) === h : md(gx, 8) === 4;
+      const cz = mode !== 'x' ? md(gz - oz, P) === h : md(gz, 8) === 4;
+      if (cx && cz && frand(c.zd.seed, gx, gz, 9) < c.zd.lightP) c.panel(x, z);
+    }
+  },
+};
+
+// A walkable stepped landscape: noise (or waves) forced to be 1-step Lipschitz so every cell
+// can be walked onto from its neighbours. Carpeted dunes.
+CARPET.hills = {
+  H: (r) => r.pick([3.0, 3.4, 4.0]),
+  gen(c, r) {
+    const { W, D, base } = c, n = W * D;
+    const amp = r.int(3, 8) * STEP, mode = r.pick(['dunes', 'dunes', 'waves']);
+    const fq = 1 / r.range(9, 16), sd = r.int(0, 1e6);
+    const ang = r() * Math.PI, ca = Math.cos(ang), sa = Math.sin(ang), lam = r.range(10, 22);
+    const h = new Float32Array(n);
+    const dk = distField(W, D, c.keep, false);
+    for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+      const gx = c.gx0 + x, gz = c.gz0 + z;
+      let v = mode === 'dunes'
+        ? (vnoise(sd, gx * fq, gz * fq) * 0.7 + vnoise(sd + 1, gx * fq * 2.3, gz * fq * 2.3) * 0.3 - 0.5) * 2.8 * amp
+        : Math.sin(((gx * ca + gz * sa) * Math.PI * 2) / lam) * amp;
+      const lim = STEP * Math.max(0, dk[x + z * W]);
+      h[x + z * W] = Math.max(-lim, Math.min(lim, v));
+    }
+    // min-plus envelope (two raster passes are exact for the Manhattan metric)
+    for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+      const i = x + z * W;
+      if (x > 0) h[i] = Math.min(h[i], h[i - 1] + STEP);
+      if (z > 0) h[i] = Math.min(h[i], h[i - W] + STEP);
+    }
+    for (let z = D - 1; z >= 0; z--) for (let x = W - 1; x >= 0; x--) {
+      const i = x + z * W;
+      if (x < W - 1) h[i] = Math.min(h[i], h[i + 1] + STEP);
+      if (z < D - 1) h[i] = Math.min(h[i], h[i + W] + STEP);
+    }
+    let maxH = 0;
+    const follow = r() < 0.4, H0 = c.H;
+    for (let i = 0; i < n; i++) {
+      const k = Math.round(h[i] / STEP);
+      c.F[i] = base + k * STEP;
+      if (k > maxH) maxH = k;
+      if (k < -1) c.fm[i] = c.pal.basin;
+    }
+    if (follow) for (let i = 0; i < n; i++) c.C[i] = c.F[i] + H0;
+    else { c.H = H0 + maxH * STEP; c.C.fill(base + c.H); }
+    const P = r.pick([8, 10, 12]);
+    c.lightGrid(r, P, P, c.zd.lightP);
+  },
+};
+
+// A huge dark hall with almost nothing in it.
+CARPET.void = {
+  H: (r) => r.pick([6.0, 7.0, 8.0, 9.0]),
+  gen(c, r) {
+    const { W, D, base } = c;
+    const cx = (W >> 1) + r.int(-3, 3), cz = (D >> 1) + r.int(-3, 3);
+    const piece = r.pick(['room', 'stair', 'monolith', 'ring', 'none', 'room', 'stair']);
+    if (piece === 'room') {
+      const hw = r.int(4, 7), hd = r.int(4, 7);
+      const x0 = cx - hw, x1 = cx + hw, z0 = cz - hd, z1 = cz + hd;
+      if (!c.anyKeep(x0 - 1, z0 - 1, x1 + 2, z1 + 2)) {
+        for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+          const i = c.i(x, z);
+          if (x === x0 || x === x1 || z === z0 || z === z1) c.setSolid(x, z);
+          else { c.C[i] = base + 2.6; c.wm[i] = c.pal.wall2; c.fm[i] = c.pal.floor2; }
+        }
+        const sd = r.int(0, 3), t = r.int(-1, 1);
+        for (let k = 0; k < 2; k++) {
+          const x = sd === 0 ? x0 : sd === 1 ? x1 : cx + t + k, z = sd === 2 ? z0 : sd === 3 ? z1 : cz + t + k;
+          const i = c.i(x, z);
+          c.F[i] = base; c.C[i] = base + 2.2;
+        }
+        c.panel(cx, cz, { stay: true, flick: r() < 0.3, E: 1.2, well: 0, size: [2, 2] });
+      }
+    } else if (piece === 'stair') {
+      const n = Math.floor((c.H - 2.2) / STEP + 1e-6), sw = r.int(3, 6);
+      const vert = r() < 0.5, dir = r() < 0.5 ? 1 : -1;
+      const len = n + 3;
+      const a0 = (vert ? cz : cx) - dir * (len >> 1);
+      const b0 = (vert ? cx : cz) - (sw >> 1);
+      const cells = [];
+      let ok = true;
+      for (let k = 1; k <= len; k++) for (let t = 0; t < sw; t++) {
+        const a = a0 + dir * k, b = b0 + t;
+        const x = vert ? b : a, z = vert ? a : b;
+        if (x < 4 || z < 4 || x > W - 5 || z > D - 5 || c.keep[c.i(x, z)]) ok = false;
+        cells.push([x, z, Math.min(k, n)]);
+      }
+      if (ok) for (const [x, z, k] of cells) { const i = c.i(x, z); c.F[i] = base + k * STEP; c.fm[i] = c.pal.floor2; }
+      if (ok && r() < 0.6) { const [x, z] = cells[cells.length - 1 - (sw >> 1)]; c.light(x - 1, z - 1, 2, 2, { dead: true, well: 0 }); }
+    } else if (piece === 'monolith') {
+      const hw = r.int(5, 9);
+      if (!c.anyKeep(cx - hw - 1, cz - hw - 1, cx + hw + 1, cz + hw + 1)) c.fillSolid(cx - hw, cz - hw, cx + hw, cz + hw);
+    } else if (piece === 'ring') {
+      const rad = r.int(9, 14), np = r.int(8, 14);
+      for (let k = 0; k < np; k++) {
+        const x = Math.round(cx + Math.cos((k / np) * 6.283) * rad), z = Math.round(cz + Math.sin((k / np) * 6.283) * rad);
+        if (x > 3 && z > 3 && x < W - 4 && z < D - 4 && !c.anyKeep(x - 1, z - 1, x + 3, z + 3)) c.fillSolid(x, z, x + 2, z + 2);
+      }
+      c.panel(cx, cz, { stay: true, E: 1.3, well: 0, size: [2, 2] });
+    }
+    const nl = r.int(1, 2) * c.zd.bw * c.zd.bh;
+    for (let k = 0; k < nl; k++) c.panel(r.int(6, W - 6), r.int(6, D - 6), { stay: true, flick: r() < 0.25, E: 1.5, well: 0, size: [2, 2] });
+    for (let k = 0; k < 6; k++) c.panel(r.int(6, W - 6), r.int(6, D - 6), { dead: true, well: 0, size: [2, 2] });
+  },
+};
+
+// Level 0 exit: every tube is dead but one, and the carpet sags into a square of nothing.
+CARPET.pitroom = {
+  H: () => 3.0,
+  gen(c, r) {
+    const { W, D, base } = c;
+    const { px, pz } = c.world.exitSpot(c.zd.bx, c.zd.bz);
+    const P = 12, ox = r.int(5, 10), oz = r.int(5, 10);
+    for (let z = oz; z < D - 3; z += P) for (let x = ox; x < W - 3; x += P) {
+      if (Math.abs(x - px - 1) < 9 && Math.abs(z - pz - 1) < 9) continue;
+      if (!c.anyKeep(x - 1, z - 1, x + 3, z + 3)) c.fillSolid(x, z, x + 2, z + 2);
+    }
+    for (let z = pz - 6; z < pz + 10; z++) for (let x = px - 6; x < px + 10; x++) {
+      const dx = x < px ? px - x : x > px + 3 ? x - px - 3 : 0, dz = z < pz ? pz - z : z > pz + 3 ? z - pz - 3 : 0;
+      const d = Math.max(dx, dz), i = c.i(x, z);
+      if (d === 0) { c.F[i] = base - PIT_DEPTH; c.wm[i] = LAYER.DARK; c.fm[i] = LAYER.DARK; }
+      else if (d === 1) c.F[i] = base - 2 * STEP;
+      else if (d === 2) c.F[i] = base - STEP;
+      if (d > 0 && d <= 4 + ((hash(c.zd.seed, x, z) & 3) === 0 ? 1 : 0)) c.fm[i] = LAYER.SPECIAL;
+    }
+    for (let z = 6; z < D - 3; z += 8) for (let x = 6; x < W - 3; x += 8) c.panel(x, z, { dead: true, well: 0, size: [2, 2] });
+    const ang = r() * 6.283;
+    c.panel(px + 2 + Math.round(Math.cos(ang) * 7), pz + 2 + Math.round(Math.sin(ang) * 7), { stay: true, flick: true, E: 0.9, well: 0, size: [2, 2] });
+  },
+};
+
+// The records department. Banks of filing cabinets under a low ribbed ceiling, all
+// facing the same end. Sometimes there is a gap and a solitary terminal in its place.
+CARPET.records = {
+  H: r => r.pick([3.2, 3.6, 4.2]),
+  gen(c, r) {
+    const across = r() < .5, A = across ? c.D : c.W, D = across ? c.W : c.D;
+    const at = (u, v) => across ? [v, u] : [u, v];
+    const spacing = r.int(7, 10), length = r.int(3, 5) * 2;
+    const front = across ? [1, 0] : [0, 1];
+    for (let v = 5; v + 5 < D; v += spacing) {
+      for (let u = 2; u < A; u++) c.C[c.i(...at(u, v))] -= .35;
+      for (let u = 4; u + length < A - 3; u += length + 4) {
+        const a = at(u, v), b = at(u + length - 1, v + 1);
+        c.light(...at(u + 1, v + 3), across ? 1 : 4, across ? 4 : 1, { E: .78 });
+        if (r() < .18 || c.anyKeep(a[0] - 1, a[1] - 1, b[0] + 2, b[1] + 2)) continue;
+        const desk = r() < .14;
+        const end = desk ? at(u + 3, v + 1) : b;
+        const h = desk ? .8 : r.pick([1.36, 1.98, 1.98]);
+        piece(c, desk ? 'desk' : 'files', a, end, front, c.base, h, c.pal.floor);
+        for (let z = a[1]; z <= end[1]; z++) for (let x = a[0]; x <= end[0]; x++) c.F[c.i(x, z)] += h;
+      }
+    }
+  },
+};
+
+// Keep a flat two-cell bypass around every piece. Only the back edge may abut a wall,
+// and only if it continues past BOTH ends. Don't stand in a light or beside a door.
+export function officeFurniture(c, r) {
+  const { W, D, base, zd } = c;
+  if (!['maze', 'offices', 'pillars', 'arcade', 'halfwalls'].includes(zd.arch)) return;
+  // (a wall that stops at the chest will do to stand things against)
+  const backs = (x, z) => c.sol(x, z) || (zd.arch === 'halfwalls' && c.inb(x, z) && Math.abs(c.F[c.i(x, z)] - base - 1.05) < .06);
+  const avoid = new Uint8Array(W * D);
+  for (const l of c.pending) for (let z = l.z; z < l.z + l.d; z++)
+    for (let x = l.x; x < l.x + l.w; x++) if (c.inb(x, z)) avoid[c.i(x, z)] = 1;
+  const limit = c.props.length + (zd.arch === 'offices' ? 16 : zd.arch === 'pillars' ? 4 : 9) * zd.bw * zd.bh;
+  for (let tries = 0; tries < W * D && c.props.length < limit; tries++) {
+    const [dx, dz] = r.pick([[0, 1], [1, 0], [0, -1], [-1, 0]]);
+    const x0 = r.int(3, W - 4), z0 = r.int(3, D - 4);
+    const at = (u, v) => [x0 + dz * u + dx * v, z0 - dx * u + dz * v];
+    const wall = backs(...at(0, -1));
+    if (!wall && (tries < W * D / 2 || r() < .88)) continue;
+    const [name, w, d, h] = r.pick([['desk', 4, 2, .8], ['files', 2, 1, 1.36], ['chair', 2, 2, .91],
+      ['cartons', 2, 1, .84], ['copier', 2, 2, 1.16], ['files', 4, 1, 1.98], ['sofa', 4, 2, .45]]);
+    let ok = true;
+    for (let u = -2; u < w + 2 && ok; u++) for (let v = wall ? -1 : -2; v < d + 2; v++) {
+      const [x, z] = at(u, v), i = c.i(x, z);
+      const inside = u >= 0 && u < w && v >= 0 && v < d;
+      if (!c.inb(x, z) || (wall && v === -1 ? !backs(x, z) :
+          Math.abs(c.F[i] - base) > .01 || c.C[i] < base + 2.19 || c.keep[i] || c.dd[i] ||
+          (inside && (avoid[i] || (zd.isStart && Math.hypot(x - 24, z - 24) < 6))))) { ok = false; break; }
+    }
+    if (!ok) continue;
+    piece(c, name, at(0, 0), at(w - 1, d - 1), [dx, dz], base, h, c.fm[c.i(x0, z0)]);
+    for (let u = 0; u < w; u++) for (let v = 0; v < d; v++) c.F[c.i(...at(u, v))] = base + h;
+  }
+}
 
 const round = (v) => Math.round(v / STEP) * STEP;
 
-export const nested = {
+CARPET.nested = {
   H: (r, lv, big) => (big >= 4 ? r.pick([5.6, 6.4, 7.2]) : big === 2 ? r.pick([4.4, 5.2]) : r.pick([3.8, 4.4])),
   gen(c, r) {
     const { W, D, base, pal } = c;
@@ -80,7 +555,7 @@ export const nested = {
   },
 };
 
-export const halfwalls = {
+CARPET.halfwalls = {
   H: (r, lv, big) => (big >= 4 ? r.pick([3.2, 3.6, 4]) : r.pick([2.8, 3.2])),
   gen(c, r) {
     const { W, D, base, pal } = c, high = r.pick([1, 1.1]);

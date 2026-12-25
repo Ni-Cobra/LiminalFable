@@ -258,7 +258,6 @@ export class Ctx {
     if (this.F[i] > 5000) return;
     this.C[i] = under; this.F2[i] = f2; this.C2[i] = c2;
   }
-  has2(x, z) { return !!this.F2 && this.F2[x + z * this.W] < 5000; }
   markKeep(x0, z0, x1, z1, v = 1) {
     x0 = Math.max(1, x0); z0 = Math.max(1, z0); x1 = Math.min(this.W, x1); z1 = Math.min(this.D, z1);
     for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) this.keep[x + z * this.W] = v;

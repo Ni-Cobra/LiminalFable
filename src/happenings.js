@@ -12,7 +12,9 @@
 // `sound` (roomtone.js), what it does to the light in `out` (materials.js `power`, and `power` here for the lamp).
 import { B, CELL } from './genlib.js';
 import { makeRng, hash } from './rng.js';
+import { ease } from './kinematics.js';
 import { KIND, each, roomAt } from './places.js';
+import { LEVELS } from './worldgen.js';
 
 export const HAPPEN = {
   first: [60, 100],     // s of footage into a level before one is due (at least, and up to so much more)
@@ -23,14 +25,9 @@ export const HAPPEN = {
   wait: 60,             // s one may be due, with the creature kept away, before both are let go of for a while
   exit: 45,             // m from a way out within which none begins
 };
-export const REST = 20 * 60;   // s of real time before a kind may come back
-// what may happen on each level
-export const KINDS = [
-  ['row', 'tube', 'still', 'phone', 'lift'], ['row', 'tube', 'shower', 'drip'], ['row', 'tube', 'still', 'phone', 'chime', 'lift'],
-  ['row', 'tube', 'still', 'shower', 'treadmill'], [], ['row', 'tube', 'still', 'balloon', 'ball', 'rocker'],
-];
+const REST = 20 * 60;   // s of real time before a kind may come back
 const ALL = 1e5;
-const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+const smooth = (a, b, v) => ease((v - a) / (b - a));
 
 export class Happenings {
   // memory: when each kind last happened, by `clock` (s)
@@ -78,7 +75,7 @@ export class Happenings {
     }
     if ((this.look -= dt) > 0) return;
     this.look = .3;
-    if (!this.deck.length) this.deck = this.r.shuffle(KINDS[this.level].filter((k) => this.clock() - (this.memory[k] ?? -1e9) > REST));
+    if (!this.deck.length) this.deck = this.r.shuffle(LEVELS[this.level].happens.filter((k) => this.clock() - (this.memory[k] ?? -1e9) > REST));
     const kind = this.deck[0];
     if (!kind) { this.next = 60; return; }
     const run = this[kind](env);
@@ -292,7 +289,7 @@ export class Happenings {
   }
   // ---- A ball comes rolling out of a doorway, and stops
   ball(env) {
-    const { p, eye, yaw, chunks, toys } = env;
+    const { p, yaw, chunks, toys } = env;
     if (!toys) return null;
     const a = yaw + this.r.range(-.45, .45), d = this.r.range(3.5, 10), x = p.x - Math.sin(a) * d, z = p.z - Math.cos(a) * d, h = roomAt(chunks, x, p.y + .4, z);
     if (!h || Math.abs(h.f - p.y) > .7 || h.bal > h.f || h.wat > h.f || h.lit < .08 || !env.clear(x, h.f + .1, z)) return null;

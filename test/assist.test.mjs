@@ -7,7 +7,7 @@ import { buildChunk } from '../src/chunkgen.js';
 import { Lamp, LAMP, brightness } from '../src/lamp.js';
 import { SENSITIVITY } from '../src/aim.js';
 import { NOWATER } from '../src/genlib.js';
-import { Happenings, HAPPEN, KINDS } from '../src/happenings.js';
+import { Happenings, HAPPEN } from '../src/happenings.js';
 import { KIND, PLACE_FLOATS } from '../src/places.js';
 import './lib/three-loader.mjs';
 
@@ -173,6 +173,6 @@ console.log('OK: the fast-forward mark');
   // and there is something of each sort to make a sound
   const count = {}; for (const [level, blocks] of [[0, 5], [1, 5], [2, 4]]) { const w = new World(level, 7); for (let j = 0; j < blocks; j++) for (let i = 0; i < blocks; i++) { const a = buildChunk(w, i, j).places; for (let k = 0; k < a.length; k += PLACE_FLOATS) count[a[k]] = (count[a[k]] || 0) + 1; } }
   for (const k of ['phone', 'shower', 'door']) assert.ok(count[KIND[k]], 'there is a ' + k);
-  for (const k of KINDS.flat()) assert.equal(typeof h[k], 'function', k);
+  for (const k of LEVELS.flatMap((l) => l.happens)) assert.equal(typeof h[k], 'function', k);
 }
 console.log('OK: what happens now and then');

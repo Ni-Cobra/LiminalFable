@@ -133,13 +133,13 @@ Things learned the hard way:
 - Passages must be **≥ 2 cells wide**. Adjacent cells are walkable up to 0.5 m (`STEP_UP`); generated steps
   are 0.2. Anything meant to stop a body must be higher than that.
 - Stairs cut into a platform or basin need two cells of untouched floor around them, or two
-  flights can wall off a pocket (see `ARCH.plinths`).
+  flights can wall off a pocket (see `CARPET.plinths`).
 - Staircases between two sections (level 0, `stairs.js`) end on a ring of plain floor at least two cells wide, all round them but for the wall they start from: whatever
   they are put down on is cut in pieces, and the ring is what joins it up again. A new kind only has to go from its doorway to the edge of its sheet by risers, at least
   two cells wide, and fit 32 risers or be left out of `choice` for that many. A drop beside it needs nothing: the same stairs lead back up. A rail is 1 m over the step
   beside it, one cell thick (nobody can stand on it), under a sloping coping (`coping`).
 - For free-form height, make the field 1-step Lipschitz (see the min-plus envelope in
-  `ARCH.hills`) or derive it from a distance field (`ARCH.terrace`); both are walkable by
+  `CARPET.hills`) or derive it from a distance field (`CARPET.terrace`); both are walkable by
   construction.
 - Round shapes: give each ring of a dome or pool one riser (`ceil(R - dist)`), which is
   walkable by construction. Free-form water or sunken areas can use `fillTraps` to fill back

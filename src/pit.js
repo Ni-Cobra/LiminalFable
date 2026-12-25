@@ -5,11 +5,10 @@
 // Out is over an edge, any edge no more than CLIMB above them, on your stomach. Pure; Player asks it.
 import { CELL, SINK, CLIMB, STEP_UP, BODY, ballPace, floorOf, ceilOf, NOWATER } from './genlib.js';
 import { GRAVITY } from './jump.js';
-import { unit } from './kinematics.js';
+import { ease, unit } from './kinematics.js';
 
 const DRAG = .4;            // of balls thrown aside, per metre, at speed squared
 const OUT = 1.35;           // seconds over an edge
-const ease = (x) => { const t = unit(x); return t*t*(3-2*t); };
 
 export class Pit {
   constructor() { this.reset(); }

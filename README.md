@@ -73,11 +73,11 @@ next tape starts on the same level.
   doors and corridors that cross over and under each other; most of a floor is that, and the gym comes up between them here and there. The playground, which comes before it, is built so that
   down is easy and up is work: floors that end over deep pits of balls, and slides you can go down. (Another level, a housing estate at night, is
   still in the code but no longer part of the game: `?level=4`.)
-- `src/setpieces.js` lays out office furniture and the records department. Shops, flats and
+- The archetypes lay out their own furniture: offices, shops, flats and
   changing rooms fit their own fixtures to the room plans. The same seed recreates the layout,
   right down to the gaps in the stock on the shelves.
-- `src/chunkgen.js` bakes light per storey in a worker. It traces each fixture through the
-  occupied cells, stores the direction of incoming light, and diffuses the bounce.
+- `src/bake.js` bakes light per storey in a worker. It traces each fixture through the
+  occupied cells, stores the direction of incoming light, and diffuses the bounce; `src/chunkgen.js` makes the mesh.
   `src/details.js` fits windows, trim, pipework and other details to the finished architecture.
   Furniture keeps its solid footprint for collision and pathfinding. The mesh contains the
   actual floor underneath it, even where an object spans two blocks.
@@ -121,7 +121,8 @@ next tape starts on the same level.
 - `src/osd.js` draws the only text on the picture: the camcorder's date and time, which it wrote
   into the picture as it recorded and which wears with the tape, and the playback deck's
   PLAY and PAUSE. Each world is a different night between 1994 and 1999.
-- `src/audio.js` synthesises ambience, swimming, distant events, the mall's music and exit cues.
+- `src/ambience.js` has each level's own sound: what is always there, distant events, the mall's music and exit cues.
+  `src/audio.js` plays it, and synthesises the operator: steps, swimming, climbing, breath.
   The microphone picks up the case, strap and operator as well as the room. `src/footsteps.js`
   synthesises heel and forefoot impacts, surface resonance and friction for each step.
 - `src/recording.js` is what the sound goes through after the microphone: a mic that hears

@@ -7,9 +7,8 @@
 import { CELL, storeyAt, floorOf, ceilOf } from './genlib.js';
 import { isRock } from './solid.js';
 import { frand } from './rng.js';
-import { clamp, offset, unit } from './kinematics.js';
+import { clamp, ease, offset } from './kinematics.js';
 
-const ease = (x) => { const t = unit(x); return t*t*(3 - 2*t); };
 const CLEAR = .17;      // metres kept free round the case wherever it lies or is lifted through
 const FREE = .42;       // how much of its weight may still be on the floor when the feet go
 const REACHING = .36;   // seconds from the first rustle of them bending down to the first grip

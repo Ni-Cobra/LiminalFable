@@ -11,8 +11,7 @@
 // transport that wavers in speed (wow and flutter), a narrow band with a head bump, hiss, now and
 // then a dropout, a warble when the picture's tracking slips, and in a chase the sound cutting out
 // again and again. None of it touches the simulation; Math.random is fine here.
-
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+import { clamp } from './kinematics.js';
 
 // The mic points where the lens does. There is no left and right on a mono tape: a sound in front
 // of the camera comes through full and bright, one to the side duller and quieter, one behind

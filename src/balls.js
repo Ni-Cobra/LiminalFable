@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { COMMON, DARK, FARFOG, LAMPLIGHT, NFEET } from './materials.js';
 import { PX, PZ, PY, RB, TOP } from './heap.js';
 
-// what is in each mix (sRGB; arch-play.js MIXES): all sorts; blue and white; nothing but red; sugar; white; whatever was left
+// what is in each mix (sRGB; a zone has one, `mix` in worldgen.js): all sorts; blue and white; nothing but red; sugar; white; whatever was left
 const SETS = [
   [0xb3231b, 0xd9a313, 0x1c4f9e, 0x2b8a3a, 0xd4591b, 0xb3231b, 0x1c4f9e, 0xd9a313],
   [0x1a4c9c, 0xd9dad6, 0x2f79bd, 0xd9dad6, 0x7fb4d6, 0x1a4c9c, 0xc4d6de, 0x173a78],

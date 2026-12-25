@@ -56,7 +56,7 @@ canvas, osd, lamp, ahead, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), fin
 pause(), restart()`. `summon` puts the creature in front of (or behind) the player; it still has
 to be looked at before it chases.
 
-`happenings.force('row')` (any of `KINDS` in happenings.js) makes that happening take place as soon as there is somewhere for it near the player.
+`happenings.force('row')` (any name in `happens` in worldgen.js) makes that happening take place as soon as there is somewhere for it near the player.
 
 Headless visual checks work with Playwright's Chromium and software GL
 (`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`). It is very slow (a few

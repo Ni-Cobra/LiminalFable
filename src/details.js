@@ -2,13 +2,12 @@
 // cells, including at a seam. A whole assembly belongs to the block under its centre.
 import { B, CELL, LAYER, SIDES } from './genlib.js';
 import { frand, hash, makeRng } from './rng.js';
-import { model } from './models.js';
+import { model, BALLS } from './models.js';
 import { rotation, compose, loose } from './props.js';
 import { columnHolds, wallSpan, rungs, ladderLow, LADDER } from './holds.js';
-import { BALLS } from './models.js';
 
 const PI = Math.PI, pair = [-1, 1];
-const PADDED = [3, 4, 6, 7, 17];   // (the playground's vinyl: no woodwork round a doorway in foam)
+const ROOF = 6;   // (the estate's roof tiles)
 const metal = 2, ink = 0x252728, nickel = 0xb5b7b3, porcelain = 0xdcd9c9;
 const RAKE = Math.atan(.4);   // (how steep level 0's stairs are)
 const linear = Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
@@ -17,9 +16,6 @@ const normals = [PI / 2, -PI / 2, 0, PI];
 export const INSTANCE_FLOATS = 22;
 // A mirror (a part of material GLASS: only its front is drawn): the middle of it, width, height, the way it faces (x, z), the light on it.
 export const PANE_FLOATS = 11, GLASS = 12;
-// The diffuser sits inside the frame. The mesher lifts the luminous face by
-// the same amount, leaving the collision ceiling and the light source alone.
-export const panelInset = level => level === 0 || level === 2 ? .055 : 0;
 
 // Put the largest silhouettes first. At a distance the renderer can drop the
 // tail of a batch without another draw call or a second copy of the geometry.
@@ -47,12 +43,14 @@ export function batch(parts, counts, big = .23, fair = .022, eighth = null) {
 }
 
 export function fitOut(world, reg, bi, bj, lighting) {
-  const { w: stride, x0, z0, F, C, fm, wat, emi, emc, dd } = reg;
+  const { w: stride, x0, z0, F, C, wat, emi, dd } = reg;
   const spaces = [reg, ...(reg.decks || [])];
   // the space of cell i whose floor is at height y (a piece of furniture stands on it)
   const spaceAt = (i, y) => { for (let k = 1; k < spaces.length; k++) if (Math.abs(spaces[k].F[i] - y) < .01) return k; return 0; };
-  const { level, seed } = world, bx = bi * B, bz = bj * B;
-  const inset = panelInset(level);
+  const { seed } = world, { cfg } = world, { fit } = cfg, bx = bi * B, bz = bj * B;
+  // The diffuser sits inside the frame. The mesher lifts the luminous face by
+  // the same amount, leaving the collision ceiling and the light source alone.
+  const inset = fit.sunk || 0;
   const boxes = [], rods = [], glass = [], leaves = [], holds = [], balls = [], panes = [];
   let px, py, pz, yaw, co, si, light;
   const origin = (x, y, z, angle, i, k) => {
@@ -167,10 +165,10 @@ export function fitOut(world, reg, bi, bj, lighting) {
   }
 
   const offsets = [-1, 1, -stride, stride];
-  const joinery = level === 0 || level === 4 ? 1 : 0;   // (door frames of wood; elsewhere of pressed steel, painted)
+  const joinery = fit.wood ? 1 : 0;   // (door frames of wood; elsewhere of pressed steel, painted)
   const door = (start, end) => {
     // Leaf and panels are textured. A real jamb and latch throw a shadow over them.
-    const trim = level === 0 ? 0x705038 : level === 2 ? 0x787b79 : level === 3 ? 0x6b7378 : 0xcac1ab;
+    const trim = fit.frames;
     rail(2.067, .029, .077, .063, trim, joinery);
     if (start) emit(-.213, 1.022, .025, .073, 2.044, .056, trim, joinery);
     if (end) {
@@ -257,7 +255,6 @@ export function fitOut(world, reg, bi, bj, lighting) {
   };
 
   // ---------------------------------------------------------------- the sports centre
-  const sports = level === 3;
   // Lines painted on the floor, wherever the floor under both ends and the middle of a stroke is level.
   for (const m of reg.marks || []) {
     const x = (m.x0 + m.x1) / 2, z = (m.z0 + m.z1) / 2;
@@ -279,7 +276,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
   // The holds on the walls of space k of cell i: the same ones the climber's hands will find (holds.js).
   const bolt = (x, z, i, k) => {
     const S = spaces[k], bits = S.hold[i];
-    if (world.cfg.joints) { for (let d = 0; d < 4; d++) if ((bits >> d) & 1 && !((d < 2 ? z : x) & 1)) tall(x, z, i, d); return; }
+    if (cfg.joints) { for (let d = 0; d < 4; d++) if ((bits >> d) & 1 && !((d < 2 ? z : x) & 1)) tall(x, z, i, d); return; }
     for (let d = 0; d < 4; d++) if ((bits >> d) & 1) {
       const [dx, dz] = SIDES[d], span = wallSpan(reg, i, k, reg, i + dx + dz * stride);
       const plane = d < 2 ? x + (d === 1 ? 1 : 0) : z + (d === 3 ? 1 : 0), along = d < 2 ? z : x;
@@ -340,16 +337,21 @@ export function fitOut(world, reg, bi, bj, lighting) {
     } else loose(r.pick(LODGED), 'wall', r, emit, 0, 0, 0, { out: .2, top: Math.min(h - .2, r() < .6 ? 2.2 : 6) });
   };
 
+  // What the loop at the end has in hand: space k of cell i at (x, z) (S: the storey, f to c: from floor to ceiling, h: how high, X, Z: its middle in metres,
+  // fl, cm: finishes), and side s of it (j: the cell there, (nx, nz): the way the wall there faces, along: from one cell to the next along it)
+  let x, z, i, X, Z, k, S, f, c, h, fl, cm, inside, s, j, nx, nz, along;
+  const wallOrigin = () => origin(X - nx * .25, f, Z - nz * .25, normals[s], i, k);
+
   // Is the lamp over cell i set back in a well of its own, or is that just a higher ceiling beside a lower one?
   const well = (i, c) => offsets.every((o) => { let j = i, n = 0; while (emi[j] && C[j] === c && n++ < 9) j += o; return C[j] < c - .25; });
   const drain = (x, z) => { const u = x >> 3, v = z >> 3, h = hash(seed, u, v, 705); return h % 100 < 38 && x === u * 8 + 1 + ((h >>> 8) % 6) && z === v * 8 + 1 + ((h >>> 12) % 6); };
-  // Up which way does the wall beside cell i follow a flight of stairs (level 0)? 1, -1, or 0 for the flat
-  const slope = (S, i, a) => { const f = S.F[i], p = S.F[i - a] - f, q = S.F[i + a] - f; return Math.abs(Math.abs(q) - .2) < .01 && Math.abs(p + q) < .01 ? Math.sign(q) : 0; };
+  // Up which way does the wall beside cell i follow a flight of stairs (the offices)? 1, -1, or 0 for the flat
+  const slope = (i, a) => { const f = S.F[i], p = S.F[i - a] - f, q = S.F[i + a] - f; return Math.abs(Math.abs(q) - .2) < .01 && Math.abs(p + q) < .01 ? Math.sign(q) : 0; };
   // The skirting of one cell. Along a flight it is one sloping board, as long as the flight or as eight stairs
-  const skirt = (S, i, a, at, holds, y, h, z, d, color, mat) => {
-    const up = level === 0 ? slope(S, i, a) : 0;
-    if (!up) { rail(y, z, h, d, color, mat); return; }
-    const goes = (t) => holds(t) && slope(S, i + t * a, a) === up;
+  const skirt = (at, holds, y, high, z, d, color, mat) => {
+    const up = cfg.stairs ? slope(i, along) : 0;
+    if (!up) { rail(y, z, high, d, color, mat); return; }
+    const goes = (t) => holds(t) && slope(i + t * along, along) === up;
     // (`at` counts the way local x runs, so boards begin where the eighths do, whatever block that is in)
     if ((at & 7) !== 0 && goes(-1)) return;
     let n = 1;
@@ -360,7 +362,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
   };
   // Mirrors of the sports centre: a stretch of wall in one of three of the weight rooms' walls is all mirror, a metre to a sheet, from
   // the knee up; in the changing rooms there is one here and there to comb your hair in.
-  const looking = (x, z, s, i, k, h, j, along) => {
+  const looking = () => {
     const u = s < 2 ? z : x, wall = s < 2 ? x : z, bare = arch === 'weights' && h > 2.5, tidy = arch === 'lockers' || arch === 'passages';
     if (bare && frand(seed, wall, u >> 4, 1261 + s + 4 * k) < .3) {
       emit(0, 1.38, .012, .5, 1.86, .02, 0x3a3f41, metal);
@@ -376,127 +378,184 @@ export function fitOut(world, reg, bi, bj, lighting) {
     return false;
   };
 
-  for (let z = bz; z < bz + B; z++) for (let x = bx; x < bx + B; x++) {
-    const i = x - x0 + (z - z0) * stride, X = (x + .5) * CELL, Z = (z + .5) * CELL;
+  const lampFrame = () => {
+    const e = S.emi, ec = S.emc;
+    // Outer extrusion around a troffer, including the ones that have gone out.
+    for (const n of [0, 1, 2, 3]) {
+      const j = i + offsets[n];
+      if (e[j] && !(ec[j] & 64) && S.C[j] === c) continue;
+      origin(X, c, Z, normals[n], i, k);
+      if (inset) rail(inset / 2 - .007, -.236, inset + .036, .052, 0x68665e, metal);   // (a little over the edge of the hole, or the light behind it sparkles there)
+      else rail(-.029, -.237, .065, .046, 0x807d72, metal);
+      if (cfg.water && well(i, c) && C[j] < c - .25 && C[j] > c - 2 && C[j] > Math.max(f, wat[i]) + 2.2) {
+        // Return a folded aluminium lip along the bottom of a light well.
+        rail(C[j] - c - .018, -.229, .052, .106, 0xa5aaa7, metal);
+        rail(C[j] - c + .032, -.183, .091, .022, nickel, metal);
+      }
+      if (fit.outdoors && cm === LAYER.SKY) {
+        rail(-.067, -.229, .083, .041, ink, metal);
+        emit(0, -.107, -.112, .018, .021, .274, nickel, metal);
+      }
+    }
+  };
+  const ceilingThing = () => {
+    // A ceiling tile hanging from its T bar, or the underside of an object
+    // caught in the ceiling. Keep the entire footprint clear of lights.
+    if (!S.emi[i] && h > 2.57 && cm === fit.tiles && frand(seed, x, z, 897) < .0045) {
+      const a = frand(seed, x, z, 899) * .68 + .27;
+      origin(X, c, Z, PI / 2 * (hash(seed, x, z, 900) % 4), i, k);
+      emit(0, 0, 0, .477, .017, .477, ink);
+      const drop = .238 * Math.sin(a), shift = .238 * (1 - Math.cos(a));
+      emit(0, -drop, -shift, .467, .033, .477, 0xb1a990, 0, 0, a);
+      tube(.172, -drop * .83, .16 * Math.cos(a) - shift, .003, drop * 1.68, 0, 0, ink);
+    } else if (fit.tiles && !S.emi[i] && h > 2.94 && frand(seed, x, z, 898) < .0013 &&
+               [-1, 0, 1].every(v => [-1, 0, 1].every(u => {
+                 const t = i + u + v * stride;
+                 return C[t] === c && F[t] === f && !emi[t] && !occupied.has(t);
+               }))) {
+      origin(X, c, Z, 0, i, k);
+      const r = makeRng(hash(seed, x, z, 901));
+      loose(r.pick(['chair', 'chair', 'cartons', 'suitcase', 'fan', 'radio']), 'ceiling', r, emit);
+    } else if (!S.emi[i] && inside && h > 2.34 && !fit.outdoors && frand(seed, x, z, 701) < .009) {
+      origin(X, c, Z, 0, i, k);
+      vent();
+    }
+  };
+  // one to a square of 4 m at most, on the level, never on stairs
+  const drainCover = () => {
+    if (![-1, 0, 1].every((v) => [-1, 0, 1].every((u) => { const t = i + u + v * stride; return F[t] === f && !(wat[t] > f); }))) return;
+    origin(X, f, Z, 0, i, k);
+    emit(0, .002, 0, .215, .005, .215, ink);
+    for (let j = -4; j <= 4; j++) emit(0, .007, j * .022, .22, .009, .011, nickel, metal);
+  };
+  const chimneyPot = () => {
+    origin(X, f, Z, 0, i, k);
+    for (const y of [-.08, -.34, -.77]) emit(0, y, 0, .516, .037, .516, ink, metal);
+    for (const a of pair) for (const b of pair) {
+      emit(.237 * a, -.42, .237 * b, .053, .82, .053, 0x464642, metal);
+      tube(.207 * a, .015, .207 * b, .016, .036, 0, 0, ink);
+    }
+    if (S.emi[i]) emit(0, .073, 0, .508, .035, .508, 0x4c4943, metal);
+  };
+  const overflow = () => {
+    // A slotted overflow channel sunk along the dry side of the waterline.
+    origin(X - nx * .25, F[j], Z - nz * .25, normals[s], j, 0);
+    rail(.004, -.026, .012, .058, 0x285e64, metal);
+    rail(.004, -.083, .009, .042, 0x454947, metal);
+    if (frand(seed, x, z, 481 + s) < .047 && C[i] - F[j] > 2.3 &&
+        C[j] - F[j] > 2.3 && F[j] - f < 14 &&
+        [-1, 0, 1].every(t => F[j + along * t] === F[j] && C[j + along * t] > F[j] + 1.9 &&
+        wat[i + along * t] === wat[i] && F[i + along * t] < F[j] - 1.65) &&
+        [1, 2, 3, 4, 5, 6].every(t => frand(seed, x - nz * t, z + nx * t, 481 + s) >= .047)) ladder();
+  };
+  // Glazing bars sit inside the reveal; never span a walkable opening.
+  const glaze = () => {
+    if (!(fit.windows && h > .74 && h < 1.45 ||
+      fl === fit.shopfront && Math.abs(h - 2.2) < .01 && Math.abs(f - .5) < .01)) return;
+    const open = t => spaces.some(q => q.F[t] < f - .21 && q.C[t] >= c - .01);
+    if (!open(j) || !open(i - offsets[s])) return;
+    origin(X, f, Z, normals[s], i, k);
+    // (one pane from bar to bar)
+    const like = (t) => F[t] === f && C[t] === c, first = (x + z) % 2 === 0;
+    const two = first && like(i + along);
+    if (first || !like(i - along)) emit(two ? CELL / 2 : 0, h / 2, 0, two ? 2 * CELL : CELL, h - .052, .009, 0x93aeb3, 5);
+    const trim = fit.outdoors ? 0xc3bba7 : 0x595854;
+    for (const y of [.034, h - .034]) rail(y, 0, .064, .132, trim, metal);
+    if (fit.windows) rail(h * .71, 0, .041, .064, trim, metal);
+    if (fit.outdoors) {
+      // A projecting sill and drip edges at the two faces of the reveal.
+      rail(.018, 0, .04, .63, 0xada99c);
+      for (const t of pair) rail(.002, t * .287, .056, .054, 0xaaa79a);
+    }
+    if (F[i - along] !== f || (x + z) % 2 === 0) emit(-.228, h / 2, 0, .044, h, .09, trim, metal);
+    if (F[i + along] !== f) emit(.228, h / 2, 0, .044, h, .09, trim, metal);
+  };
+  const cornice = () => {
+    // (none where the ceiling comes down in steps, or in the thickness of an arch)
+    let a = 1, b = 1;
+    while (a < 3 && S.F[i + a * along] < 5000 && S.C[i + a * along] === c) a++;
+    while (b < 3 && S.F[i - b * along] < 5000 && S.C[i - b * along] === c) b++;
+    if (!fit.beams || a + b > 3 || (S.F[i + a * along] > 5000 && S.F[i - b * along] > 5000)) {
+      wallOrigin();
+      rail(h - .021, .015, .042, .035, 0xbab5a4);
+    }
+  };
+  // Rainwater leaders clipped to the facade between doors, with a shoe at the pavement and straps where the storeys meet.
+  const leader = () => {
+    if (dd[i] || dd[i - along] || dd[i + along]) return;
+    wallOrigin();
+    tube(0, h/2 + .05, .095, .052, h - .1, 0, 0, 0x484441);
+    tube(0, .096, .128, .054, .14, -.73, 0, 0x484441);
+    for (let t = .31; t < h; t += 1.47) {
+      tube(0, t, .095, .062, .046, 0, 0, 0x67635c);
+      emit(0, t, .04, .044, .036, .081, ink, metal);
+    }
+  };
+  // A continuous supply pipe above the waterline. Turn it back
+  // through the wall at both ends, including across chunk boundaries.
+  const supplyPipe = () => {
+    const fits = t => F[j + t] > 5000 && C[i + t] === c && c > Math.max(F[i + t], wat[i + t]) + 2.55;
+    if (c >= 9 || !fits(0)) return;
+    let run = 1;   // (a short stretch between two corners is no place for a pipe)
+    for (const t of pair) for (let n = 1; n < 6 && fits(n * t * along); n++) run++;
+    if (run < 6) return;
+    const start = !fits(-along), end = !fits(along);
+    if ((start && end) || (start && !fits(2 * along)) || (end && !fits(-2 * along))) return;
+    wallOrigin();
+    const y = h - .182;
+    tube(start ? .065 : end ? -.065 : 0, y, .144, .044, start || end ? .37 : .5, PI / 2, PI / 2);
+    if (start || end) {
+      const t = start ? -1 : 1;
+      tube(t * .12, y, .073, .045, .146, PI / 2);
+      tube(t * .12, y, .016, .072, .032, PI / 2, 0, ink);
+      tube(t * .12, y, .144, .05, .09, PI / 2, PI / 2);
+    } else if ((x + z) % 4 === 0) {
+      tube(0, y, .144, .055, .056, PI / 2, PI / 2, ink);
+      emit(0, y, .056, .038, .046, .118, nickel, metal);
+    }
+  };
+  // What stands or hangs at the foot of a wall (q: 0..1, out of a hash)
+  const clutter = (q, interior) => {
+    const clear = q < .011 && F[j] > 5000 && pair.every(t =>
+      F[j + t * along] > 5000 && F[i + t * along] === f && !dd[i + t * along] && !occupied.has(i + t * along));
+    if (clear && q < fit.clutter) {
+      const r = makeRng(hash(seed, x, z, 914 + s));
+      const placement = r();
+      if (placement < .4) {
+        loose(r.pick(['files', 'suitcase', 'radio', 'fan', 'phone']), 'wall', r, emit);
+      } else if (placement < .78) {
+        loose(r.pick(['suitcase', 'radio', 'phone', 'flask', 'fan']), 'floor', r, emit, 0, 0, .21);
+      } else loose('flask', 'upright', r, emit, 0, 0, .102);
+    } else if (interior && clear) rad();
+    else if (interior) wallObject(q, h);
+  };
+
+  for (z = bz; z < bz + B; z++) for (x = bx; x < bx + B; x++) {
+    i = x - x0 + (z - z0) * stride; X = (x + .5) * CELL; Z = (z + .5) * CELL;
     if (F[i] > 5000) continue;
-    for (let k = 0; k < spaces.length && spaces[k].F[i] < 5000; k++) {
-      const S = spaces[k], f = S.F[i], c = S.C[i], h = c - f;
-      const fl = S.fm[i], cm = S.cm[i], e = S.emi, ec = S.emc;
-      const inside = cm !== LAYER.SKY && h > 1.88 && h < 12 && (level !== 4 || fl !== 6);
+    for (k = 0; k < spaces.length && spaces[k].F[i] < 5000; k++) {
+      S = spaces[k]; f = S.F[i]; c = S.C[i]; h = c - f; fl = S.fm[i]; cm = S.cm[i];
+      inside = cm !== LAYER.SKY && h > 1.88 && h < 12 && !(fit.outdoors && fl === ROOF);
       const wet = wat[i] > f + .02;
       if (S.hold && S.hold[i]) bolt(x, z, i, k);
-      if (sports && !occupied.has(i)) lost(x, z, X, Z, i, k);
-      if (e[i] > 0 && !(ec[i] & 64)) {
-        // Outer extrusion around a troffer, including the ones that have gone out.
-        for (let s = 0; s < 4; s++) {
-          const j = i + offsets[s];
-          if (e[j] && !(ec[j] & 64) && S.C[j] === c) continue;
-          origin(X, c, Z, normals[s], i, k);
-          if (inset) rail(inset / 2 - .007, -.236, inset + .036, .052, 0x68665e, metal);   // (a little over the edge of the hole, or the light behind it sparkles there)
-          else rail(-.029, -.237, .065, .046, 0x807d72, metal);
-          if (level === 1 && well(i, c) && C[j] < c - .25 && C[j] > c - 2 && C[j] > Math.max(f, wat[i]) + 2.2) {
-            // Return a folded aluminium lip along the bottom of a light well.
-            rail(C[j] - c - .018, -.229, .052, .106, 0xa5aaa7, metal);
-            rail(C[j] - c + .032, -.183, .091, .022, nickel, metal);
-          }
-          if (level === 4 && cm === LAYER.SKY) {
-            rail(-.067, -.229, .083, .041, ink, metal);
-            emit(0, -.107, -.112, .018, .021, .274, nickel, metal);
-          }
-        }
-      }
-      // A ceiling tile hanging from its T bar, or the underside of an object
-      // caught in the ceiling. Keep the entire footprint clear of lights.
-      if (level === 0 && !e[i] && h > 2.57 && cm === 4 && frand(seed, x, z, 897) < .0045) {
-        const a = frand(seed, x, z, 899) * .68 + .27;
-        origin(X, c, Z, PI / 2 * (hash(seed, x, z, 900) % 4), i, k);
-        emit(0, 0, 0, .477, .017, .477, ink);
-        const drop = .238 * Math.sin(a), shift = .238 * (1 - Math.cos(a));
-        emit(0, -drop, -shift, .467, .033, .477, 0xb1a990, 0, 0, a);
-        tube(.172, -drop * .83, .16 * Math.cos(a) - shift, .003, drop * 1.68, 0, 0, ink);
-      } else if (level === 0 && !e[i] && h > 2.94 && frand(seed, x, z, 898) < .0013 &&
-                 [-1, 0, 1].every(v => [-1, 0, 1].every(u => {
-                   const t = i + u + v * stride;
-                   return C[t] === c && F[t] === f && !emi[t] && !occupied.has(t);
-                 }))) {
-        origin(X, c, Z, 0, i, k);
-        const r = makeRng(hash(seed, x, z, 901));
-        loose(r.pick(['chair', 'chair', 'cartons', 'suitcase', 'fan', 'radio']), 'ceiling', r, emit);
-      } else if (!e[i] && inside && h > 2.34 && level !== 4 && frand(seed, x, z, 701) < .009) {
-        origin(X, c, Z, 0, i, k);
-        vent();
-      }
-      // a drain in the floor: one to a square of 4 m at most, on the level, never on stairs
-      if (level === 1 && !wet && inside && drain(x, z) && [-1, 0, 1].every((v) => [-1, 0, 1].every((u) => { const t = i + u + v * stride; return F[t] === f && !(wat[t] > f); }))) {
-        origin(X, f, Z, 0, i, k);
-        emit(0, .002, 0, .215, .005, .215, ink);
-        for (let j = -4; j <= 4; j++) emit(0, .007, j * .022, .22, .009, .011, nickel, metal);
-      }
-      if (level === 4 && cm === 11 && h > 5 && fl === 4 && f > .85 && f < 1.1) {
-        origin(X, f, Z, 0, i, k);
-        for (const y of [-.08, -.34, -.77]) emit(0, y, 0, .516, .037, .516, ink, metal);
-        for (const a of pair) for (const b of pair) {
-          emit(.237 * a, -.42, .237 * b, .053, .82, .053, 0x464642, metal);
-          tube(.207 * a, .015, .207 * b, .016, .036, 0, 0, ink);
-        }
-        if (e[i]) emit(0, .073, 0, .508, .035, .508, 0x4c4943, metal);
-      }
+      if (fit.litter && !occupied.has(i)) lost(x, z, X, Z, i, k);
+      if (S.emi[i] > 0 && !(S.emc[i] & 64)) lampFrame();
+      ceilingThing();
+      if (cfg.water && !wet && inside && drain(x, z)) drainCover();
+      if (fit.outdoors && cm === LAYER.SKY && h > 5 && fl === 4 && f > .85 && f < 1.1) chimneyPot();
 
-      for (let s = 0; s < 4; s++) {
-        const j = i + offsets[s], nx = s === 0 ? 1 : s === 1 ? -1 : 0, nz = s === 2 ? 1 : s === 3 ? -1 : 0;
-        const along = nz - nx * stride;
-        const wallOrigin = () => origin(X - nx * .25, f, Z - nz * .25, normals[s], i, k);
-        if (level === 1 && wet && F[j] >= wat[i] && F[j] - wat[i] < .24) {
-          // A slotted overflow channel sunk along the dry side of the waterline.
-          origin(X - nx * .25, F[j], Z - nz * .25, normals[s], j, 0);
-          rail(.004, -.026, .012, .058, 0x285e64, metal);
-          rail(.004, -.083, .009, .042, 0x454947, metal);
-          if (frand(seed, x, z, 481 + s) < .047 && C[i] - F[j] > 2.3 &&
-              C[j] - F[j] > 2.3 && F[j] - f < 14 &&
-              [-1, 0, 1].every(t => F[j + along * t] === F[j] && C[j + along * t] > F[j] + 1.9 &&
-              wat[i + along * t] === wat[i] && F[i + along * t] < F[j] - 1.65) &&
-              [1, 2, 3, 4, 5, 6].every(t => frand(seed, x - nz * t, z + nx * t, 481 + s) >= .047)) ladder();
-          continue;
-        }
-        // Glazing bars sit inside the reveal; never span a walkable opening.
-        if (s % 2 === 0 && ((level === 4 || level === 0) && h > .74 && h < 1.45 ||
-            level === 2 && fl === 13 && Math.abs(h - 2.2) < .01 && Math.abs(f - .5) < .01)) {
-          const open = t => spaces.some(q => q.F[t] < f - .21 && q.C[t] >= c - .01);
-          if (open(j) && open(i - offsets[s])) {
-            origin(X, f, Z, normals[s], i, k);
-            // (one pane from bar to bar)
-            const like = (t) => F[t] === f && C[t] === c, first = (x + z) % 2 === 0;
-            const two = first && like(i + along);
-            if (first || !like(i - along)) emit(two ? CELL / 2 : 0, h / 2, 0, two ? 2 * CELL : CELL, h - .052, .009, 0x93aeb3, 5);
-            const trim = level === 4 ? 0xc3bba7 : 0x595854;
-            for (const y of [.034, h - .034]) rail(y, 0, .064, .132, trim, metal);
-            if (level !== 2) rail(h * .71, 0, .041, .064, trim, metal);
-            if (level === 4) {
-              // A projecting sill and drip edges at the two faces of the reveal.
-              rail(.018, 0, .04, .63, 0xada99c);
-              for (const t of pair) rail(.002, t * .287, .056, .054, 0xaaa79a);
-            }
-            if (F[i - along] !== f || (x + z) % 2 === 0) emit(-.228, h / 2, 0, .044, h, .09, trim, metal);
-            if (F[i + along] !== f) emit(.228, h / 2, 0, .044, h, .09, trim, metal);
-          }
-        }
+      for (s = 0; s < 4; s++) {
+        j = i + offsets[s]; nx = s === 0 ? 1 : s === 1 ? -1 : 0; nz = s === 2 ? 1 : s === 3 ? -1 : 0; along = nz - nx * stride;
+        if (cfg.water && wet && F[j] >= wat[i] && F[j] - wat[i] < .24) { overflow(); continue; }
+        if (s % 2 === 0) glaze();
         // (no space next door overlaps this one)
         const solid = !spaces.some(q => q.F[j] < c - .01 && q.C[j] > f + .01);
-        const interior = level === 0 || (level === 4 && [13, 19, 21, 22, 23].includes(fl));
+        const skirted = fit.indoors === true || !!fit.indoors?.includes(fl), interior = skirted && fit.lived;
         // (over a doorway too, where the wall goes on; not along a beam)
-        const over = !solid && level === 0 && F[j] === f && C[j] - f < 2.35 && C[j] < c - .1;
-        if ((solid || over) && inside && !wet && (interior || level === 2) && h < 4.8) {
-          // (none where the ceiling comes down in steps, or in the thickness of an arch)
-          let a = 1, b = 1;
-          while (a < 3 && S.F[i + a * along] < 5000 && S.C[i + a * along] === c) a++;
-          while (b < 3 && S.F[i - b * along] < 5000 && S.C[i - b * along] === c) b++;
-          if (level !== 0 || a + b > 3 || (S.F[i + a * along] > 5000 && S.F[i - b * along] > 5000)) {
-            wallOrigin();
-            rail(h - .021, .015, .042, .035, 0xbab5a4);
-          }
-        }
+        const over = !solid && fit.beams && F[j] === f && C[j] - f < 2.35 && C[j] < c - .1;
+        if ((solid || over) && inside && !wet && skirted && h < 4.8) cornice();
         // A picture rail round the papered halls of the offices, all of it at one height whatever the floor does under it
-        if (level === 0 && h > 3.3 && (S.wm[i] === 2 || S.wm[i] === 3)) {
+        if (h > 3.3 && fit.papered?.includes(S.wm[i])) {
           const y = base + 2.72;
           if (y > f + .4 && y < c - .4 && (F[j] > 5000 || C[j] < y) && !spaces.some((q) => q.F[j] < y + .05 && q.C[j] > y - .05)) { wallOrigin(); rail(y - f, .012, .058, .024, 0x705038, 1); }
         }
@@ -509,84 +568,34 @@ export function fitOut(world, reg, bi, bj, lighting) {
           door(!(n & 1), !!(n & 1));
           continue;
         }
-        // Rainwater leaders clipped to the facade between doors, with
-        // a shoe at the pavement and straps where the storeys meet.
-        if (level === 4 && solid && fl === 1 && h > 2.4 && h < 8 && cm === 4 &&
-            !dd[i] && (x + z) % 7 === 0 && !dd[i - along] && !dd[i + along]) {
-          wallOrigin();
-          tube(0, h/2 + .05, .095, .052, h - .1, 0, 0, 0x484441);
-          tube(0, .096, .128, .054, .14, -.73, 0, 0x484441);
-          for (let t = .31; t < h; t += 1.47) {
-            tube(0, t, .095, .062, .046, 0, 0, 0x67635c);
-            emit(0, t, .04, .044, .036, .081, ink, metal);
-          }
-        }
-        if (sports && solid && !dd[i] && !(S.hold && S.hold[i]) && h > 2.3) {
+        if (fit.outdoors && solid && fl === 1 && h > 2.4 && h < 8 && cm === 4 && (x + z) % 7 === 0) leader();
+        if (fit.litter && solid && !dd[i] && !(S.hold && S.hold[i]) && h > 2.3) {
           const clear = pair.every(t => [-1, 0, 1].every(u => !spaces.some(q => q.F[j + (t + u) * along] < c - .01 && q.C[j + (t + u) * along] > f + .01)) && S.F[i + t * along] === f && S.C[i + t * along] === c && !(S.hold && S.hold[i + t * along]) && !occupied.has(i + t * along));
           wallOrigin();
-          if (!(clear && !occupied.has(i) && looking(x, z, s, i, k, h, j, along))) stuck(x, z, s, i, k, h, clear && !occupied.has(i));
+          if (!(clear && !occupied.has(i) && looking())) stuck(x, z, s, i, k, h, clear && !occupied.has(i));
         }
-        if (level === 1) {
-          // Run a continuous supply pipe above the waterline. Turn it back
-          // through the wall at both ends, including across chunk boundaries.
-          const fits = t => F[j + t] > 5000 && C[i + t] === c && c > Math.max(F[i + t], wat[i + t]) + 2.55;
-          if (c >= 9 || !fits(0)) continue;
-          let run = 1;   // (a short stretch between two corners is no place for a pipe)
-          for (const t of pair) for (let n = 1; n < 6 && fits(n * t * along); n++) run++;
-          if (run < 6) continue;
-          const start = !fits(-along), end = !fits(along);
-          if ((start && end) || (start && !fits(2 * along)) || (end && !fits(-2 * along))) continue;
-          wallOrigin();
-          const y = h - .182;
-          tube(start ? .065 : end ? -.065 : 0, y, .144, .044, start || end ? .37 : .5, PI / 2, PI / 2);
-          if (start || end) {
-            const t = start ? -1 : 1;
-            tube(t * .12, y, .073, .045, .146, PI / 2);
-            tube(t * .12, y, .016, .072, .032, PI / 2, 0, ink);
-            tube(t * .12, y, .144, .05, .09, PI / 2, PI / 2);
-          } else if ((x + z) % 4 === 0) {
-            tube(0, y, .144, .055, .056, PI / 2, PI / 2, ink);
-            emit(0, y, .056, .038, .046, .118, nickel, metal);
-          }
-          continue;
-        }
+        if (cfg.water) { supplyPipe(); continue; }
         if (!inside || wet) continue;
         // a wall that stops at the chest has its skirting too, and a wooden edge to its top
         const at = nx ? -nx * z : nz * x;   // (which cell this is, the way local x runs)
-        if (level === 0 && F[j] < 5000 && F[j] > f + .9 && !(dd[i] & (1 << s))) {
+        if (cfg.stairs && F[j] < 5000 && F[j] > f + .9 && !(dd[i] & (1 << s))) {
           wallOrigin();
-          skirt(S, i, along, at, (t) => F[j + t * along] < 5000 && F[j + t * along] > F[i + t * along] + .9, .061, .122, .014, .034, 0x604832, 1);
+          skirt(at, (t) => F[j + t * along] < 5000 && F[j + t * along] > F[i + t * along] + .9, .061, .122, .014, .034, fit.skirting, 1);
           if (arch === 'halfwalls') rail(F[j] - f - .018, .008, .045, .036, 0x755a3c, 1);
         }
         if (solid) {
           wallOrigin();
           const q = frand(seed, x, z, 717 + s + 4 * k);
-          if (interior || level === 2) {
-            const color = level === 0 ? 0x604832 : level === 2 ? 0x56514c : 0xb9aa8c;
-            skirt(S, i, along, at, (t) => F[j + t * along] > 5000, .061, .122, .014, .034, color, level === 2 ? metal : 1);
-          }
-          if ((interior || level === 2) && h > 2.24 && q < .093 && !dd[i] && !k && !occupied.has(i)) {
-            const clear = q < .011 && F[j] > 5000 && pair.every(t =>
-              F[j + t * along] > 5000 && F[i + t * along] === f && !dd[i + t * along] && !occupied.has(i + t * along));
-            if (clear && q < (level === 0 ? .008 : .003)) {
-              const r = makeRng(hash(seed, x, z, 914 + s));
-              const placement = r();
-              if (placement < .4) {
-                loose(r.pick(['files', 'suitcase', 'radio', 'fan', 'phone']), 'wall', r, emit);
-              } else if (placement < .78) {
-                loose(r.pick(['suitcase', 'radio', 'phone', 'flask', 'fan']), 'floor', r, emit, 0, 0, .21);
-              } else loose('flask', 'upright', r, emit, 0, 0, .102);
-            } else if (interior && clear) rad();
-            else if (interior) wallObject(q, h);
-          }
-          if (level === 2 && (fl === 0 || fl === 1)) {
+          if (skirted) skirt(at, (t) => F[j + t * along] > 5000, .061, .122, .014, .034, fit.skirting, fit.wood ? 1 : metal);
+          if (skirted && h > 2.24 && q < .093 && !dd[i] && !k && !occupied.has(i)) clutter(q, interior);
+          if (fit.rails?.includes(fl)) {
             rail(.266, .012, .45, .029, 0x56493d, metal);
             rail(.505, .019, .033, .045, 0xa58151, metal);
           }
-        } else if (Math.abs(F[j] - f) < .005 && C[j] - f > 1.8 && C[j] - f < 2.32 && c - C[j] > .12 && !(level === 5 && PADDED.includes(S.wm[i]))) {
+        } else if (Math.abs(F[j] - f) < .005 && C[j] - f > 1.8 && C[j] - f < 2.32 && c - C[j] > .12 && !fit.padded?.includes(S.wm[i])) {
           // Header and jambs, fitted from outside the opening.
           wallOrigin();
-          const trim = level === 0 ? 0x755a3c : level === 2 ? 0x6f7072 : level === 3 ? 0x6b7378 : 0xd7cdb5;
+          const trim = fit.openings;
           rail(C[j] - f + .036, .01, .077, .05, trim, joinery);
           for (const t of pair) if (F[j + along * t] > f + 2.1)
             emit(.25 * t, (C[j] - f) / 2 + .009, .009, .074, C[j] - f + .018, .056, trim, joinery);

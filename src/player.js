@@ -7,8 +7,7 @@
 // at the surface, feet SWIM under it and head clear, at SWIM_SPEED; from there you haul yourself
 // out wherever you swim into an edge no more than CLIMB above the surface. Under water you still
 // get about a little slower. Time submerged only affects the gasp on surfacing.
-import { CELL } from './worldgen.js';
-import { SWIM, CLIMB, STEP_UP, BODY as HEIGHT, wade, storeyAt, floorOf, ceilOf, finishOf } from './genlib.js';
+import { CELL, SWIM, CLIMB, STEP_UP, BODY as HEIGHT, wade, storeyAt, floorOf, ceilOf, finishOf } from './genlib.js';
 import { Handheld } from './handheld.js';
 import { LensWater } from './lens-water.js';
 import { Jump, GRAVITY } from './jump.js';

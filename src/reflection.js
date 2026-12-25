@@ -1,19 +1,10 @@
 import * as THREE from 'three';
 import { CELL, NOWATER, storeyAt, floorOf, ceilOf, finishOf } from './genlib.js';
+import { LEVELS } from './worldgen.js';
+import { SURFACES } from './textures.js';
 import { PANE_FLOATS } from './details.js';
 
 const MIN_HITS = 12;   // ~1.5% of the view for a secondary patch of dry tile
-
-// Floors that take a planar reflection, by texture layer. Use the same mask
-// when picking planes on the CPU and shading their receivers on the GPU.
-export const POLISHED = [
-  [7],                           // office lino
-  [0, 1, 2, 3, 6, 7],           // pool tile
-  [0, 1, 3, 14, 19, 20],        // terrazzo, slabs, vinyl, wood, checker and quarry tile
-  [2, 14, 18],                  // sports hall boards, wet room tile, corridor vinyl
-  [0, 1, 14, 16, 19, 21, 22],   // streets, paving and hard floors
-  [2, 18],                      // playground lino, washroom tile
-].map(layers => layers.reduce((mask, l) => mask | (1 << l), 0));
 
 // Mirrors on walls. One of them at a time is alive (with all others in the same plane: a row along a wall is
 // one mirror): the one that fills most of the picture, no further than GLASS[1] (m). It comes to life between the two.
@@ -86,7 +77,7 @@ export class Reflection {
   // Walk the cells a downward view ray actually crosses. A step up, wall or
   // lintel blocks it at entry. A floor (or water) is hit inside a cell.
   trace(eye, ray) {
-    const { chunks, hits } = this, level = chunks.level;
+    const { chunks, hits } = this, { polished } = SURFACES[chunks.level], { water, open } = LEVELS[chunks.level];
     let x = Math.floor(eye.x / CELL), z = Math.floor(eye.z / CELL);
     const sx = Math.sign(ray.x), sz = Math.sign(ray.z);
     const dx = CELL / Math.abs(ray.x), dz = CELL / Math.abs(ray.z);
@@ -103,13 +94,13 @@ export class Reflection {
       t = Math.min(tx, tz);
       if (eye.y + t * ray.y <= h) {
         const layer = finishOf(c, i, s);
-        if (!wet && !(POLISHED[level] & (1 << layer))) return;
+        if (!wet && !(polished & (1 << layer))) return;
         // The estate's collision cells include the tops of chests, tables
         // and shelves. Only the ground, steps into houses and flats take light.
-        if (level === 4 && h > .41 && Math.abs(h - 3.4) > .01) return;
+        if (open && h > .41 && Math.abs(h - 3.4) > .01) return;
         // The deck is 5 cm above its pool. Give both the waterline's view
         // even in a dry corridor, so seeing a pool doesn't shift the tiles.
-        const plane = Math.round((level === 1 && !wet ? h - .05 : h) * 100) / 100;
+        const plane = Math.round((water && !wet ? h - .05 : h) * 100) / 100;
         hits.set(plane, (hits.get(plane) || 0) + (wet ? MIN_HITS : 1));
         return;
       }
@@ -124,8 +115,9 @@ export class Reflection {
       recent.clear();
       this.level = this.chunks.level;
     }
+    if (this.level < 0) return [];   // (nothing there yet)
     // All the mall's shop floors and concourses share one continuous slab.
-    if (this.level === 2) return [0];
+    if (LEVELS[this.level].slab) return [0];
     hits.clear();
     // Stagger the samples in both directions. Straight rows can miss a
     // whole run of water at a shallow angle, e.g. beyond the next weir.

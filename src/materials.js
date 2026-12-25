@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { UV_SCALE, NL } from './textures.js';
-import { POLISHED } from './reflection.js';
+import { SURFACES, scales, NL } from './textures.js';
 
 // sky: colour the SKY layer glows with by itself (black = it is an ordinary lit surface);
 // horizon: what that sky fades to with distance
@@ -182,8 +181,8 @@ float caustic(vec2 p, float t){
 export function makeWorldMaterial() {
   return new THREE.ShaderMaterial({
     uniforms: {
-      uTex: { value: null }, uSurface: { value: null }, uLevel: { value: 0 }, uPolished: { value: POLISHED[0] },
-      uScale: { value: UV_SCALE[0].map((s) => new THREE.Vector2(s, s)) },
+      uTex: { value: null }, uSurface: { value: null }, uLevel: { value: 0 }, uPolished: { value: SURFACES[0].polished },
+      uScale: { value: scales(0).map((s) => new THREE.Vector2(s, s)) },
       uSky: { value: new THREE.Vector3() }, uHorizon: { value: new THREE.Vector3() },
       uFogCol: { value: new THREE.Vector3() }, uFogDen: { value: 0.03 },
       uFlick: { value: 1 }, uFlickCol: { value: new THREE.Vector3() },
@@ -547,8 +546,8 @@ export function applyLook(level, world, water, tex) {
   const k = LOOK[level];
   const u = world.uniforms;
   u.uTex.value = tex.color; u.uSurface.value = tex.surface; u.uLevel.value = level;
-  u.uPolished.value = POLISHED[level];
-  u.uScale.value = UV_SCALE[level].map((s) => new THREE.Vector2(s, s));
+  u.uPolished.value = SURFACES[level].polished;
+  u.uScale.value = scales(level).map((s) => new THREE.Vector2(s, s));
   u.uFogCol.value.set(...k.fogCol); u.uFogDen.value = k.fogDen;
   u.uFlickCol.value.set(...k.flickCol);
   u.uBase.value = k.baseboard; u.uBaseCol.value.set(...k.baseCol);

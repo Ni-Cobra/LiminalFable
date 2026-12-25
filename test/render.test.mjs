@@ -10,7 +10,7 @@ import { makeRng } from '../src/rng.js';
 import { ROOMS } from '../src/mall-rooms.js';
 import { PLASTIC } from '../src/arch-play.js';
 import './lib/three-loader.mjs';
-const { paintLayer, UV_SCALE, NL, S } = await import('../src/textures.js');
+const { paintLayer, scales, NL, S } = await import('../src/textures.js');
 
 // The studio bevels its own solids. Test the actual instanced die too. Every
 // chamfer must face out, and each directed edge needs an opposite neighbour.
@@ -252,7 +252,7 @@ for (const level of LEVELS.keys()) {
     assert.equal(layer.color.length, S * S * 4);
     assert.equal(layer.relief.length, layer.color.length);
     assert.equal(layer.color[3], 255);
-    assert.ok(UV_SCALE[level][n] > 0);
+    assert.ok(scales(level)[n] > 0);
     painted.add(n);
   }
   const world = new World(level, 1234);

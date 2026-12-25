@@ -126,10 +126,10 @@ Two warnings that matter more than anything in the docs:
 ## How it fits together
 
 - **Generator** (pure, no three.js or DOM; runs in a worker and in Node): `rng.js` hashes,
-  `genlib.js` shared pieces and the swimming rule, `worldgen.js` levels, zones, portals, exits and
-  the start, `arch-carpet.js` / `arch-baths.js` / `arch-mall.js` (`mall-rooms.js`: its big rooms) / `arch-play.js` / `arch-sports.js` each level's own archetypes and
-  plan (`sections.js` the heights of the baths and what joins them, `arch-estate.js`: a sixth level, kept but not played), `stairs.js` the sections level 0 stands on and the staircases between them, `slidemesh.js` the slides, `threshold.js` the finish inside doorways, `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `chunkgen.js`
-  light baking and meshing, `worker.js` the shell around them.
+  `genlib.js` shared pieces and the swimming rule, `worldgen.js` what each level is and their order, zones, portals and
+  the start, `exits.js` the ways out, `arch-carpet.js` / `arch-baths.js` / `arch-mall.js` (`mall-rooms.js`: its big rooms) / `arch-play.js` / `arch-sports.js` each level's own archetypes and
+  plan (`sections.js` the heights of the baths and what joins them, `arch-estate.js`: a sixth level, kept but not played), `stairs.js` the sections level 0 stands on and the staircases between them, `slidemesh.js` the slides, `threshold.js` the finish inside doorways, `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `bake.js` the light, `chunkgen.js`
+  the mesh, `worker.js` the shell around them.
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,
   `ahead.js` has the next level ready before you get there, `paints.js` puts its surfaces on the GPU, `instances.js` draws the props, `nav.js` finds routes on foot and through the air,
   `pipes.js` makes the slides solid to the creature.
@@ -145,7 +145,7 @@ Two warnings that matter more than anything in the docs:
 - **The picture**: `materials.js` shaders and per-level look, `textures.js` the painted layers,
   `water.js` waves and spray, `falls.js` water going over an edge, `lens-water.js` drops and condensation, `reflection.js`,
   `post.js` and `tape.js` the camcorder and the tape, `osd.js` the words on it.
-- **Sound**: `audio.js` ambience, music, microphone and body; `footsteps.js` one buffer per step;
+- **Sound**: `ambience.js` what each level sounds like, music; `audio.js` microphone and body; `footsteps.js` one buffer per step;
   `roomtone.js` the rooms and happenings that are heard from somewhere; `recording.js` the camcorder's auto level, the tape and the deck it all plays back through.
 - **Glue**: `main.js` boot, input, pause, levels, exits, fades, chase effects, death; `touch.js`
   touch screens (the deck's arrows and fast-forward, drags and taps, turned into the same wishes);
@@ -169,6 +169,8 @@ the sports centre (a slide lit from inside that goes down through the floor). Se
 - Plain ES modules, no bundler, no TypeScript. `worldgen.js` and `chunkgen.js` must stay free of
   three.js and DOM so they run in the worker and in Node.
 - Keys use `event.code` (physical position), so WASD and ZQSD both work unchanged.
+- What differs between levels is a property in one of their four tables (`LEVELS` in worldgen.js, `SURFACES` in textures.js, `LOOK` in materials.js, `SOUND` in
+  ambience.js), and code asks for the property, never for the level's number.
 - Coordinates: world metres = cells × 0.5; y is up; yaw 0 looks toward −z.
 - Changing how hashes are consumed changes every world; that is fine, but re-run the tests.
 - Lighting is baked; the only runtime light is the camcorder's own lamp (`uLamp`). Level 0 is meant to be dingy, not bright.

@@ -23,7 +23,7 @@ const linear = (c) => [((c >> 16) / 255) ** 2.2, ((c >> 8 & 255) / 255) ** 2.2, 
 // through them millions of times
 class Around {
   constructor(rock, I, J, K) {
-    const M = (this.M = 3 * N + 1), i0 = (this.i0 = (I - 1) * N), j0 = (this.j0 = (J - 1) * N), k0 = (this.k0 = (K - 1) * N);
+    const M = (this.M = 3 * N + 1), j0 = (this.j0 = (J - 1) * N); this.i0 = (I - 1) * N; this.k0 = (K - 1) * N;
     const V = (this.V = new Float32Array(M * M * M)), T = (this.T = new Uint8Array(M * M * M));
     for (let c = 0; c < 4; c++) for (let b = 0; b < 4; b++) for (let a = 0; a < 4; a++) {
       const v = rock.block(I - 1 + a, J - 1 + b, K - 1 + c), nx = a < 3 ? N : 1, ny = b < 3 ? N : 1, nz = c < 3 ? N : 1;

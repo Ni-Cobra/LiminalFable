@@ -23,8 +23,8 @@
 // you are: it comes to where it last heard you, feels about over it for a while, and goes. Move,
 // and it hears them roll. And nothing can take hold of somebody going down a slide.
 import * as THREE from 'three';
-import { CELL } from './worldgen.js';
-import { wade, openTo, ballPace } from './genlib.js';
+import { LEVELS } from './worldgen.js';
+import { CELL, wade, openTo, ballPace } from './genlib.js';
 import { Nav, RV } from './nav.js';
 import { FAR } from './materials.js';
 import { raycast } from './solid.js';
@@ -261,7 +261,7 @@ export class Monster {
   // a new level: it is not here yet
   reset(level = 0) {
     this.remove();
-    this.cool = TUNE.first[0] + Math.random() * TUNE.first[1] + (level === 0 ? 25 : 0);
+    this.cool = TUNE.first[0] + Math.random() * TUNE.first[1] + (LEVELS[level].calm || 0);
     this.panic = 0; this.threat = 0; this.aura = 0;
     this.way.fill(0); this.wayN = 0;
   }

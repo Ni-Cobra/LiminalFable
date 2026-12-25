@@ -1,9 +1,6 @@
-// Everything you hear is synthesised: tube hum that follows the light, room tone, footsteps per
-// surface, swimming, water, far-off events, a faint tune from somewhere else, the mall's music
-// coming down from its ceiling speakers, and the pull of the exit (a drone from the pit, a chord
-// from the stair, a motor from the escalator, the tune from the house).
-// The thing that hunts you has its own voice (voice.js); what is here of it is your own breath,
-// panting right at the mic while it is after you.
+// Everything you hear is synthesised: footsteps per surface, swimming, climbing, your own breath, panting right at the mic
+// while something is after you, and round it all the level (ambience.js: what each of them sounds like), which this keeps going
+// and aims. The thing that hunts you has its own voice (voice.js).
 // The dive and bubbles reach you directly through the body bus, bypassing the muffling.
 // All of it is heard as the tape kept it: the camcorder's auto level, then the tape and the deck
 // (recording.js). What has a place of its own, a room or something happening in one, is in roomtone.js.
@@ -11,23 +8,13 @@
 import { footfall, SHOE_RATE } from './footsteps.js';
 import { Tape, Mic, alcStep } from './recording.js';
 import { RoomTone } from './roomtone.js';
-
-// The mall's PA, somewhere far above: a slow, soft progression on an electric piano over a pad
-// (F major, with the minor iv where it should resolve), now and then a few notes of a tune. MIDI
-// notes: [bass, chord]. It is never quite in tune with itself.
-const CHORDS = [
-  [41, [53, 57, 60, 64]], [38, [53, 57, 60, 64]], [46, [53, 57, 58, 62]], [36, [53, 55, 58, 62]],
-  [41, [53, 57, 60, 64]], [45, [52, 55, 60, 64]], [46, [53, 57, 58, 62]], [46, [53, 55, 58, 61]],
-];
-const MELODY = [65, 67, 69, 72, 74, 77];
-const BEAT = 0.95;   // seconds; a chord lasts eight
-const midi = (m) => 440 * Math.pow(2, (m - 69) / 12);
+import { SOUND } from './ambience.js';
 
 export class GameAudio {
   constructor() {
     this.ctx = null; this.level = -1; this.pending = null;
     this.amb = null; this.t = 0;
-    this.nextEvent = 8; this.nextDrip = 2; this.nextTune = 45; this.clack = 0; this.nextHome = 1; this.nextBox = 0; this.throb = 0;
+    this.nextEvent = 8; this.timers = { drip: 2, tune: 45, clack: 0, home: 1, box: 0, throb: 0 };   // (seconds until each comes round: ambience.js)
     this.tuneFront = Math.random() * 2 - 1;   // the far-off tune is always somewhere off that way
     this.flickWas = 1; this.ended = false; this.dead = false;
     this.panT = 0; this.fear = 0; this.hiss = null;
@@ -95,7 +82,7 @@ export class GameAudio {
     const dull = ctx.createBiquadFilter(); dull.type = 'lowpass'; dull.frequency.value = 1300; dull.Q.value = 0.5;
     const boom = ctx.createBiquadFilter(); boom.type = 'lowshelf'; boom.frequency.value = 250; boom.gain.value = 4;
     this.lungs.connect(lhp).connect(dull).connect(boom).connect(this.master);
-    this.ir = [this.makeIR(1.1, 2.6, 0.35), this.makeIR(4.2, 1.8, 0.9), this.makeIR(3.2, 2.0, 0.7), this.makeIR(3.0, 2.2, 0.55), this.makeIR(2.4, 2.6, 0.45), this.makeIR(2.2, 2.3, 0.5)];
+    this.ir = SOUND.map((l) => this.makeIR(...l.echo));
     // always-there layers
     // Close, dry sounds. They go through the recording chain, never
     // through the room reverb. The transport runs even at a standstill.
@@ -118,15 +105,13 @@ export class GameAudio {
   makeIR(len, pow, bright) {
     const ctx = this.ctx, sr = ctx.sampleRate, n = Math.floor(len * sr);
     const buf = ctx.createBuffer(1, n, sr);
-    for (let ch = 0; ch < 1; ch++) {
-      const d = buf.getChannelData(ch);
-      let lp = 0;
-      for (let i = 0; i < n; i++) {
-        const t = i / n;
-        const k = bright * (1 - t * 0.85) + 0.03;        // tail gets darker
-        lp += ((Math.random() * 2 - 1) - lp) * k;
-        d[i] = lp * Math.pow(1 - t, pow) * (i < 300 ? i / 300 : 1);
-      }
+    const d = buf.getChannelData(0);
+    let lp = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / n;
+      const k = bright * (1 - t * 0.85) + 0.03;        // tail gets darker
+      lp += ((Math.random() * 2 - 1) - lp) * k;
+      d[i] = lp * Math.pow(1 - t, pow) * (i < 300 ? i / 300 : 1);
     }
     return buf;
   }
@@ -179,167 +164,13 @@ export class GameAudio {
     A.cue = ctx.createGain(); A.cue.gain.value = 0;
     A.cueMic = new Mic(ctx);
     A.cue.connect(A.cueMic.input); A.cueMic.output.connect(top);
-    const cueSend = ctx.createGain(); cueSend.gain.value = [0.5, 1.1, 0.9, 0.7, 0.7, 0.9][level]; A.cueMic.output.connect(cueSend); cueSend.connect(this.send);
+    const cueSend = ctx.createGain(); cueSend.gain.value = SOUND[level].cue.send; A.cueMic.output.connect(cueSend); cueSend.connect(this.send);
     // failing tube buzz
     A.buzz = ctx.createGain(); A.buzz.gain.value = 0;
     const bz = ctx.createBiquadFilter(); bz.type = 'bandpass'; bz.frequency.value = 2100; bz.Q.value = 2.5;
     keep(this.osc('square', 120, 1, bz)); bz.connect(A.buzz); A.buzz.connect(out);
 
-    if (level === 0) {
-      A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
-      const hs = ctx.createGain(); hs.gain.value = 0.35; A.hum.connect(hs); hs.connect(rs);
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520; lp.connect(A.hum);
-      keep(this.osc('sawtooth', 120, 0.035, lp)); keep(this.osc('sawtooth', 120.4, 0.02, lp));
-      keep(this.osc('sine', 60, 0.07, A.hum)); keep(this.osc('sine', 180.2, 0.012, A.hum));
-      const fizz = keep(this.loop(this.white, 'bandpass', 3400, 1.2, 0.5, ctx.createGain()));
-      const am = ctx.createGain(); am.gain.value = 0.5; fizz.gain.disconnect(); fizz.gain.connect(am);
-      const amo = keep(this.osc('sine', 120, 0.5, am.gain));
-      const fg = ctx.createGain(); fg.gain.value = 0.02; am.connect(fg); fg.connect(A.hum);
-      void amo;
-      keep(this.loop(this.brown, 'lowpass', 150, 0.4, 0.5, out));
-      keep(this.loop(this.white, 'bandpass', 2200, 0.3, 0.0035, out));
-      // the stairs between the sections: a longer echo than any of the rooms has (update() lets it in)
-      A.deep = ctx.createGain(); A.deep.gain.value = 0; this.send.connect(A.deep);
-      const well = ctx.createConvolver(); well.buffer = this.makeIR(2.9, 1.9, 0.5); A.deep.connect(well); well.connect(top);
-      // the pit: a very low chord and air moving somewhere below, coming up in slow throbs
-      // (update() swells and lets go of A.pulse)
-      A.pulse = ctx.createGain(); A.pulse.gain.value = 0.04; A.pulse.connect(A.cue);
-      const cl = ctx.createBiquadFilter(); cl.type = 'lowpass'; cl.frequency.value = 120; cl.connect(A.pulse);
-      keep(this.osc('sawtooth', 36.71, 0.5, cl)); keep(this.osc('sawtooth', 36.95, 0.4, cl)); keep(this.osc('sine', 55, 0.35, cl));
-      keep(this.osc('sine', 77.8, 0.12, A.pulse));
-      const howl = keep(this.loop(this.white, 'bandpass', 230, 7, 0.35, A.pulse));
-      keep(this.osc('sine', 0.08, 70, howl.filter.frequency));
-      keep(this.loop(this.brown, 'lowpass', 70, 0.5, 0.9, A.pulse));
-    } else if (level === 1) {
-      // the room tone, as if heard through more tile and more water: low, soft and far off
-      const bed = ctx.createBiquadFilter(); bed.type = 'lowpass'; bed.frequency.value = 650; bed.Q.value = 0.3;
-      const bg = ctx.createGain(); bg.gain.value = 0.55; bed.connect(bg); bg.connect(out);
-      const bs = ctx.createGain(); bs.gain.value = 0.45; bed.connect(bs); bs.connect(rs);
-      keep(this.loop(this.brown, 'lowpass', 170, 0.4, 0.15, bed));
-      keep(this.loop(this.white, 'bandpass', 900, 0.4, 0.0012, bed));
-      keep(this.osc('sine', 49, 0.015, bed)); keep(this.osc('sine', 98.3, 0.003, bed));
-      // water moving against tile, round a corner or two
-      A.water = ctx.createGain(); A.water.gain.value = 0;
-      const wlp = ctx.createBiquadFilter(); wlp.type = 'lowpass'; wlp.frequency.value = 1500; wlp.Q.value = 0.4;
-      const wg = ctx.createGain(); wg.gain.value = 0.55; A.water.connect(wlp); wlp.connect(wg); wg.connect(out);
-      const ws = ctx.createGain(); ws.gain.value = 0.5; wlp.connect(ws); ws.connect(rs);
-      const mk = (f, q, base, r1, r2) => {
-        const h = keep(this.loop(this.white, 'bandpass', f, q, base, A.water));
-        keep(this.osc('sine', r1, base * 0.7, h.gain.gain)); keep(this.osc('sine', r2, base * 0.5, h.gain.gain));
-        keep(this.osc('sine', r1 * 0.37, f * 0.25, h.filter.frequency));
-      };
-      mk(620, 0.9, 0.5, 0.17, 0.41); mk(1900, 1.4, 0.2, 0.29, 0.73);
-      // water falling into water, somewhere you could turn to: a roar low down, and the hiss of it breaking up
-      const P = (A.pour = { mic: new Mic(ctx) });
-      P.out = ctx.createGain(); P.out.gain.value = 0; P.out.connect(P.mic.input); P.mic.output.connect(out);
-      const ps = ctx.createGain(); ps.gain.value = .55; P.out.connect(ps); ps.connect(rs);
-      P.low = keep(this.loop(this.brown, 'bandpass', 260, .5, .9, P.out));
-      P.mid = keep(this.loop(this.white, 'bandpass', 900, .5, .16, P.out));
-      P.hiss = keep(this.loop(this.white, 'highpass', 3000, .4, .05, P.out));
-      keep(this.osc('sine', .31, .03, P.mid.gain.gain)); keep(this.osc('sine', .77, .02, P.hiss.gain.gain));
-      // the light at the bottom of the exit pool: a wide, bright, slowly breathing chord coming up out of the water
-      const hs = ctx.createBiquadFilter(); hs.type = 'lowpass'; hs.frequency.value = 3200; hs.connect(A.cue);
-      [146.83, 220, 293.66, 369.99, 440, 659.25, 880].forEach((f, i) => {
-        const g = ctx.createGain(); g.gain.value = 0.09 / (1 + i * 0.25); g.connect(hs);
-        keep(this.osc('sine', f, 1, g)); keep(this.osc('sine', f * 1.003 + 0.3, 0.8, g));
-        keep(this.osc('sine', 0.07 + i * 0.043, 0.05 / (1 + i * 0.25), g.gain));
-      });
-      keep(this.loop(this.white, 'bandpass', 5200, 3, 0.012, A.cue));
-    } else if (level === 2) {
-      // air handling: a wide, soft hush that never changes
-      const tone = ctx.createGain(); tone.gain.value = 1; tone.connect(out); tone.connect(rs);
-      keep(this.loop(this.brown, 'lowpass', 300, 0.4, 0.2, tone));
-      keep(this.loop(this.white, 'bandpass', 800, 0.3, 0.0045, tone));
-      keep(this.loop(this.white, 'highpass', 6000, 0.3, 0.0009, tone));
-      // the lights: a thin mains hum
-      A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
-      keep(this.osc('sine', 100, 0.02, A.hum)); keep(this.osc('sine', 200.3, 0.005, A.hum)); keep(this.osc('sine', 50, 0.028, A.hum));
-      // the music: through a cheap ceiling speaker (no bass, a honk in the middle), muffled by
-      // walls in the shops (update() sets both), and a long reverb of its own: it is far off
-      const M = (A.music = { t: ctx.currentTime + 4, n: Math.floor(Math.random() * CHORDS.length) });
-      M.bus = ctx.createGain(); M.bus.gain.value = 1;
-      const spk = ctx.createBiquadFilter(); spk.type = 'highpass'; spk.frequency.value = 340; spk.Q.value = 0.8;
-      const cone = ctx.createBiquadFilter(); cone.type = 'peaking'; cone.frequency.value = 1400; cone.Q.value = 1.1; cone.gain.value = 6;
-      M.lp = ctx.createBiquadFilter(); M.lp.type = 'lowpass'; M.lp.frequency.value = 900; M.lp.Q.value = 0.6;
-      M.out = ctx.createGain(); M.out.gain.value = 0;
-      M.bus.connect(spk); spk.connect(cone); cone.connect(M.lp); M.lp.connect(M.out);
-      const near = ctx.createGain(); near.gain.value = 0.25; M.out.connect(near); near.connect(out);
-      const hall = ctx.createConvolver(); hall.buffer = this.makeIR(5.5, 1.5, 0.45);
-      const far = ctx.createGain(); far.gain.value = 1.1; M.out.connect(hall); hall.connect(far); far.connect(out);
-      // (and an atrium has it for everything else: your steps come back from the galleries)
-      A.deep = ctx.createGain(); A.deep.gain.value = 0; this.send.connect(A.deep); A.deep.connect(hall);
-      // a tape played too often: the pitch wanders, slowly and not quite evenly
-      M.wow = ctx.createGain(); M.wow.gain.value = 1;
-      keep(this.osc('sine', 0.29, 7, M.wow)); keep(this.osc('sine', 0.067, 13, M.wow));
-      // the one escalator still running: motor and belt (update() adds the steps passing the comb)
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 190; lp.connect(A.cue);
-      keep(this.osc('sawtooth', 49.6, 0.42, lp)); keep(this.osc('sawtooth', 99.5, 0.2, lp)); keep(this.osc('sine', 24.8, 0.3, A.cue));
-      const belt = keep(this.loop(this.white, 'bandpass', 420, 4, 0.2, A.cue));
-      keep(this.osc('sine', 2.33, 60, belt.filter.frequency));
-      keep(this.loop(this.brown, 'lowpass', 90, 0.5, 0.6, A.cue));
-    } else if (level === 3) {
-      // a sports hall after hours: big fans somewhere in the roof that nobody turned off, their two
-      // motors never quite in step, and the air they push coming down a long way off
-      const hall = ctx.createGain(); hall.gain.value = 1; hall.connect(out); hall.connect(rs);
-      keep(this.loop(this.brown, 'lowpass', 210, 0.4, 0.24, hall));
-      const draught = keep(this.loop(this.white, 'bandpass', 620, 0.35, 0.0036, hall));
-      keep(this.osc('sine', 0.061, 170, draught.filter.frequency));
-      const fan = ctx.createBiquadFilter(); fan.type = 'lowpass'; fan.frequency.value = 160; fan.connect(hall);
-      keep(this.osc('triangle', 43.6, 0.02, fan)); keep(this.osc('triangle', 43.93, 0.016, fan));
-      // the high-bay lamps: a hard mains hum with an edge to it
-      A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 950; lp.connect(A.hum);
-      keep(this.osc('sawtooth', 100, 0.014, lp)); keep(this.osc('sine', 200.4, 0.008, A.hum)); keep(this.osc('sine', 50, 0.02, A.hum));
-      this.home(A, keep);
-    } else if (level === 5) {
-      // the blowers that keep things inflated, in some other hall, and one of them with a bad bearing; the
-      // air of a big soft room, which takes the edge off everything
-      const hall = ctx.createGain(); hall.gain.value = 1; hall.connect(out); hall.connect(rs);
-      keep(this.loop(this.brown, 'lowpass', 240, 0.4, 0.2, hall));
-      const blow = keep(this.loop(this.white, 'bandpass', 410, 0.6, 0.0052, hall));
-      keep(this.osc('sine', 0.083, 60, blow.filter.frequency));
-      const motor = ctx.createBiquadFilter(); motor.type = 'lowpass'; motor.frequency.value = 330; motor.connect(hall);
-      keep(this.osc('triangle', 73.4, 0.012, motor)); keep(this.osc('triangle', 74.1, 0.009, motor));
-      const whine = keep(this.osc('sine', 587, 0.0009, hall)); keep(this.osc('sine', 0.21, 5, whine.src.frequency));
-      A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
-      keep(this.osc('sine', 100, 0.017, A.hum)); keep(this.osc('sine', 200.3, 0.005, A.hum));
-      // the way out: a musical box, going round somewhere down in a tube of plastic, and the breath of the tube
-      const pipe = ctx.createBiquadFilter(); pipe.type = 'peaking'; pipe.frequency.value = 920; pipe.Q.value = 2.2; pipe.gain.value = 9;
-      const mouth = ctx.createBiquadFilter(); mouth.type = 'lowpass'; mouth.frequency.value = 3400; pipe.connect(mouth); mouth.connect(A.cue);
-      const slap = ctx.createDelay(.2), again = ctx.createGain(); slap.delayTime.value = .064; again.gain.value = .46; mouth.connect(slap); slap.connect(again); again.connect(slap); again.connect(A.cue);
-      A.box = ctx.createGain(); A.box.gain.value = 1; A.box.connect(pipe);
-      const draught = keep(this.loop(this.white, 'bandpass', 178, 9, 0.5, A.cue));
-      keep(this.osc('sine', 0.11, 22, draught.filter.frequency));
-      keep(this.osc('sine', 89, 0.05, A.cue)); keep(this.osc('sine', 133.7, 0.022, A.cue));
-      this.nextBox = 0;
-    } else {
-      // night air, indoors
-      keep(this.loop(this.brown, 'lowpass', 110, 0.5, 0.3, out));
-      const air = ctx.createGain(); air.gain.value = 1; air.connect(out); air.connect(rs);
-      keep(this.loop(this.white, 'bandpass', 500, 0.3, 0.0022, air));
-      // crickets, or a recording of crickets: two voices that never quite line up
-      const cricket = (f, rate, slow, where) => {
-        const fast = ctx.createGain(); fast.gain.value = 0.5; keep(this.osc('square', rate, 0.5, fast.gain));
-        const gate = ctx.createGain(); gate.gain.value = 0.5; keep(this.osc('square', slow, 0.5, gate.gain));
-        const p = ctx.createGain(); p.gain.value = where;   // (how near: they are all round, not anywhere)
-        keep(this.osc('sine', f, 0.0028, fast)); fast.connect(gate); gate.connect(p); p.connect(air);
-      };
-      cricket(4350, 15.5, 0.43, 0.6); cricket(4720, 13.2, 0.29, 0.65); cricket(3980, 17, 0.19, 0.9);
-      // street lights: a ballast buzz that follows them
-      A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
-      const bl = ctx.createBiquadFilter(); bl.type = 'lowpass'; bl.frequency.value = 800; bl.connect(A.hum);
-      keep(this.osc('sawtooth', 100, 0.016, bl)); keep(this.osc('sine', 50, 0.03, A.hum));
-      this.home(A, keep);
-    }
-  }
-  // the house (the last level's way out): a warm, steady chord (update() plays the tune over it)
-  home(A, keep) {
-    const ctx = this.ctx, hp = ctx.createBiquadFilter(); hp.type = 'lowpass'; hp.frequency.value = 1400; hp.connect(A.cue);
-    [130.81, 196, 261.63, 329.63].forEach((f, i) => {
-      const g = ctx.createGain(); g.gain.value = 0.07 / (1 + i * 0.35); g.connect(hp);
-      keep(this.osc('sine', f, 1, g)); keep(this.osc('sine', f * 1.002 + 0.2, 0.7, g));
-      keep(this.osc('sine', 0.05 + i * 0.031, 0.03 / (1 + i * 0.35), g.gain));
-    });
+    SOUND[level].bed(this, A, keep, out, rs);
   }
   // ------------------------------------------------------------------ one-shots
   // Where a one-shot comes from, as the mic hears it: o.front (the cosine off the lens) and o.off
@@ -687,23 +518,6 @@ export class GameAudio {
     this.burst({ type: 'bandpass', f: 520, q: 1.3, a: .002, d: .045, peak: .08 * k, send: .6 });
   }
   slideOut(v) { this.burst({ type: 'bandpass', f: 900, f2: 380, q: .7, a: .01, d: .25, peak: .03 * Math.min(2, v / 3), send: .5 }); }
-  // A few bars wound out of a musical box that wants winding: it slows, and stops in the middle, and goes on.
-  // Returns how long it lasts.
-  musicBox(dest) {
-    const sc = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66], n = 9 + Math.floor(Math.random() * 9);
-    let t = .1, i = 2 + Math.floor(Math.random() * 3), gap = .26 + Math.random() * .05;
-    for (let k = 0; k < n; k++) {
-      i = Math.max(0, Math.min(sc.length - 1, i + Math.floor(Math.random() * 5) - 2));
-      const f = sc[i] * .994;
-      this.tone({ dest, f, a: .002, d: 1.5, peak: .11, delay: t });
-      this.tone({ dest, f: f * 2.98, a: .001, d: .34, peak: .035, delay: t });
-      this.tone({ dest, f: f * 5.42, a: .001, d: .1, peak: .016, delay: t });
-      if (k % 4 === 0) this.tone({ dest, f: f / 2, a: .003, d: 1.8, peak: .06, delay: t });
-      gap *= 1.03;
-      t += gap * [1, 1, 1, 2][Math.floor(Math.random() * 4)];
-    }
-    return t;
-  }
   // ------------------------------------------------------------------ under water: your own body
   // the water closing over your head (v: how fast you went in)
   dive(v) {
@@ -726,144 +540,8 @@ export class GameAudio {
     this.burst({ type: 'bandpass', f: 3800 + Math.random() * 2500, q: 2, a: 0.001, d: 0.03, peak: 0.07 * near, pan: Math.random() - 0.5, send: 0.2 });
     if (Math.random() < 0.4) this.tone({ f: 2400, a: 0.001, d: 0.012, peak: 0.02 * near, send: 0.2 });
   }
-  event() {
-    const far = () => Math.random() * 1.8 - 0.9, r = Math.random();
-    if (this.level === 0) {
-      if (r < 0.3) {          // something heavy, far away
-        this.tone({ f: 58 + Math.random() * 14, f2: 34, a: 0.01, d: 1.1, peak: 0.16, pan: far(), dry: 0.3, send: 1.4 });
-        this.burst({ brown: true, f: 240, a: 0.01, d: 0.5, peak: 0.25, pan: far(), dry: 0.2, send: 1.2 });
-      } else if (r < 0.55) {  // steps? knocks? evenly spaced, behind a wall
-        const n = 3 + Math.floor(Math.random() * 4), p = far(), gap = 0.5 + Math.random() * 0.25;
-        for (let i = 0; i < n; i++) {
-          this.burst({ f: 260, a: 0.005, d: 0.09, peak: 0.035, pan: p, dry: 0.15, send: 1.2, delay: i * gap });
-          this.tone({ f: 84, f2: 60, a: 0.004, d: 0.07, peak: 0.03, pan: p, dry: 0.15, send: 1.2, delay: i * gap });
-        }
-      } else if (r < 0.75) {  // a duct breathing out
-        this.burst({ type: 'bandpass', f: 420, f2: 300, q: 2.2, a: 1.6, d: 3.5, peak: 0.03, pan: far(), dry: 0.5, send: 1 });
-      } else if (r < 0.9) {   // metal settling
-        const f = 290 + Math.random() * 120;
-        this.tone({ type: 'triangle', f, f2: f * 1.12, a: 0.25, d: 1.0, peak: 0.01, pan: far(), dry: 0.2, send: 1.5, lp: 1200 });
-      } else {                // ballast dropping out for a second
-        this.tone({ type: 'sawtooth', f: 120, f2: 96, a: 0.05, d: 1.8, peak: 0.012, pan: far(), dry: 0.4, send: 1, lp: 700 });
-      }
-    } else if (this.level === 2) {
-      if (r < 0.31) {         // a shutter moving in its guides
-        const n = 5 + Math.floor(Math.random() * 6), p = far();
-        for (let i = 0; i < n; i++) this.burst({ type: 'bandpass', f: 1200 + Math.random() * 1500, q: 2, a: 0.002, d: 0.05, peak: 0.018, pan: p, dry: 0.1, send: 1.5, delay: i * (0.05 + Math.random() * 0.05) });
-      } else if (r < 0.59) {  // a fire door, floors away
-        this.tone({ f: 62 + Math.random() * 14, f2: 36, a: 0.01, d: 1.0, peak: 0.13, pan: far(), dry: 0.2, send: 1.5 });
-        this.burst({ brown: true, f: 300, a: 0.01, d: 0.4, peak: 0.2, pan: far(), dry: 0.15, send: 1.3 });
-      } else if (r < 0.8) {   // one wheel of something
-        const f = 880 + Math.random() * 300;
-        this.tone({ type: 'triangle', f, f2: f * 1.2, a: 0.12, d: 0.5, peak: 0.005, pan: far(), dry: 0.1, send: 1.6, lp: 2400 });
-      } else {                // the air handling shifting down
-        this.burst({ type: 'bandpass', f: 340, f2: 220, q: 1.8, a: 2.0, d: 4.0, peak: 0.03, pan: far(), dry: 0.5, send: 1 });
-      }
-    } else if (this.level === 3) {
-      if (r < 0.26) {         // a ball, let go of somewhere, bouncing itself out
-        const p = far(), f = 88 + Math.random() * 50;
-        let t = 0, gap = 0.62 + Math.random() * 0.25, v = 1;
-        while (gap > 0.045) {
-          this.tone({ f, f2: f * 0.7, a: 0.003, d: 0.11, peak: 0.075 * v, pan: p, dry: 0.12, send: 1.5, delay: t });
-          this.burst({ type: 'bandpass', f: 620, q: 1.6, a: 0.002, d: 0.05, peak: 0.022 * v, pan: p, dry: 0.1, send: 1.4, delay: t });
-          t += gap; gap *= 0.79; v *= 0.82;
-        }
-      } else if (r < 0.44) {  // a loaded bar put down, floors away, and its plates settling
-        const p = far();
-        this.tone({ f: 54 + Math.random() * 12, f2: 33, a: 0.006, d: 1.0, peak: 0.17, pan: p, dry: 0.2, send: 1.4 });
-        for (let i = 0; i < 4; i++) for (const [f, k] of [[611, 1], [1407, 0.5], [2290, 0.25]]) this.tone({ f: f * (0.98 + Math.random() * 0.04), a: 0.002, d: 0.5, peak: 0.011 * k * Math.pow(0.6, i), pan: p, dry: 0.08, send: 1.7, delay: 0.02 + i * (0.09 + Math.random() * 0.03) });
-      } else if (r < 0.62) {  // one shoe turning on a court: two or three squeaks, then nothing
-        const p = far(), n = 1 + Math.floor(Math.random() * 3);
-        for (let i = 0; i < n; i++) {
-          const f = 1500 + Math.random() * 700;
-          this.tone({ type: 'triangle', f, f2: f * 1.25, a: 0.02, d: 0.09, peak: 0.008, pan: p, dry: 0.08, send: 1.7, lp: 3200, delay: i * (0.28 + Math.random() * 0.3) });
-        }
-      } else if (r < 0.78) {  // a locker door
-        const p = far();
-        this.burst({ type: 'bandpass', f: 520, q: 1.4, a: 0.002, d: 0.16, peak: 0.07, pan: p, dry: 0.12, send: 1.5 });
-        this.tone({ type: 'triangle', f: 214, f2: 196, a: 0.003, d: 0.42, peak: 0.02, pan: p, dry: 0.1, send: 1.6, lp: 1300 });
-        this.burst({ type: 'bandpass', f: 1900, q: 3, a: 0.002, d: 0.04, peak: 0.018, pan: p, dry: 0.08, send: 1.5, delay: 0.07 });
-      } else if (r < 0.88) {  // a whistle, once
-        const p = far(), f = 2350 + Math.random() * 200;
-        this.tone({ f, a: 0.02, d: 0.34, peak: 0.0055, pan: p, dry: 0.05, send: 1.8 });
-        this.tone({ f: f * 1.021, a: 0.02, d: 0.34, peak: 0.0045, pan: p, dry: 0.05, send: 1.8 });
-      } else {                // the end of something: the scoreboard's horn, through a lot of doors
-        const p = far();
-        for (const f of [233, 294, 349.5]) this.tone({ type: 'sawtooth', f, a: 0.03, d: 1.9, peak: 0.011, pan: p, dry: 0.1, send: 1.5, lp: 620 });
-      }
-    } else if (this.level === 5) {
-      const p = far();
-      if (r < 0.24) {         // balls, a great many, let go of all at once somewhere
-        for (let i = 0; i < 46; i++) { const t = 2.6 * Math.random() ** 1.6, f = 520 + Math.random() * 500; this.tone({ type: 'triangle', f, f2: f * .8, a: .002, d: .05, peak: .006 * (1 - t / 3.4), pan: p, dry: .1, send: 1.4, lp: 1900, delay: t }); }
-        this.burst({ type: 'bandpass', f: 900, f2: 600, q: .7, a: .2, d: 2.2, peak: .012, pan: p, dry: .1, send: 1.4 });
-      } else if (r < 0.42) {  // somebody coming down a slide, and nobody getting up at the end of it
-        this.burst({ brown: true, type: 'bandpass', f: 180, f2: 320, q: 1.4, a: 1.5, d: .5, peak: .12, pan: p, dry: .12, send: 1.4 });
-        for (let i = 0; i < 5; i++) this.tone({ f: 120, f2: 90, a: .003, d: .1, peak: .035, pan: p, dry: .1, send: 1.4, delay: .3 + i * .28 - i * i * .02 });
-        this.tone({ f: 66, f2: 40, a: .006, d: .6, peak: .11, pan: p, dry: .15, send: 1.3, delay: 1.75 });
-      } else if (r < 0.58) {  // a balloon going
-        this.burst({ f: 2600, a: .001, d: .05, peak: .1, pan: p, dry: .1, send: 1.8 });
-        this.tone({ f: 190, f2: 70, a: .001, d: .09, peak: .08, pan: p, dry: .1, send: 1.6 });
-      } else if (r < 0.76) {  // a ride that takes a coin, running down: half a bar, flat
-        [392, 493.9, 587.3, 493.9, 392, 440].slice(0, 3 + Math.floor(Math.random() * 4)).forEach((f, i) => this.tone({ type: 'square', f: f * (1 - .012 * i * i), a: .02, d: .3, peak: .0035, pan: p, dry: .08, send: 1.7, lp: 1100, delay: i * (.24 + .03 * i), wow: 20 }));
-      } else if (r < 0.9) {   // something soft falling over
-        this.burst({ brown: true, f: 170, f2: 80, a: .02, d: .5, peak: .24, pan: p, dry: .2, send: 1.1 });
-        this.burst({ type: 'bandpass', f: 520, q: .7, a: .04, d: .4, peak: .012, pan: p, dry: .1, send: 1.2, delay: .05 });
-      } else {                // a spring, rocking, not for long
-        for (let i = 0; i < 7; i++) { const f = i & 1 ? 610 : 545; this.tone({ type: 'triangle', f, f2: f * 1.1, a: .06, d: .16, peak: .006 * (1 - i / 9), pan: p, dry: .08, send: 1.6, lp: 1800, delay: i * .47 }); }
-      }
-    } else if (this.level === 4) {
-      if (r < 0.3) {          // a car, a few streets over, that never comes round the corner
-        const p = far();
-        this.burst({ brown: true, f: 170, f2: 330, a: 3.2, d: 5.0, peak: 0.09, pan: p, dry: 0.5, send: 0.7 });
-        this.burst({ type: 'bandpass', f: 800, f2: 1300, q: 0.5, a: 3.2, d: 4.5, peak: 0.005, pan: p, dry: 0.5, send: 0.7 });
-      } else if (r < 0.5) {   // a sprinkler
-        const n = 8 + Math.floor(Math.random() * 8), p = far();
-        for (let i = 0; i < n; i++) this.burst({ type: 'highpass', f: 3200, a: 0.002, d: 0.045, peak: 0.011, pan: p, dry: 0.4, send: 0.5, delay: i * 0.17 });
-      } else if (r < 0.68) {  // a gate
-        const p = far();
-        this.tone({ type: 'triangle', f: 190, f2: 120, a: 0.004, d: 0.5, peak: 0.02, pan: p, dry: 0.3, send: 1.0, lp: 900 });
-        this.burst({ type: 'bandpass', f: 700, q: 1.5, a: 0.003, d: 0.12, peak: 0.03, pan: p, dry: 0.3, send: 1.0 });
-      } else if (r < 0.88) {  // air moving through the hall
-        this.burst({ type: 'bandpass', f: 300, f2: 520, q: 1.5, a: 2.5, d: 4.0, peak: 0.03, pan: far(), dry: 0.6, send: 0.6 });
-      } else {                // a door closing, indoors
-        this.tone({ f: 92, f2: 50, a: 0.006, d: 0.35, peak: 0.07, pan: far(), dry: 0.3, send: 0.9 });
-        this.burst({ f: 320, a: 0.004, d: 0.1, peak: 0.04, pan: far(), dry: 0.3, send: 0.9 });
-      }
-    } else {
-      if (r < 0.35) {
-        this.tone({ f: 380 + Math.random() * 120, f2: 170, a: 0.006, d: 0.3, peak: 0.05, pan: far(), dry: 0.2, send: 1.6 });
-        this.burst({ type: 'bandpass', f: 1700, q: 0.8, a: 0.01, d: 0.4, peak: 0.02, pan: far(), dry: 0.1, send: 1.5 });
-      } else if (r < 0.6) {   // pipe
-        this.tone({ f: 74, f2: 55, a: 1.2, d: 3.2, peak: 0.05, pan: far(), dry: 0.4, send: 1.2 });
-      } else if (r < 0.8) {   // something metal, a long way through the halls
-        const p = far();
-        for (const [f, k] of [[523, 1], [1318, 0.5], [2093, 0.3], [3410, 0.15]]) this.tone({ f: f * (0.98 + Math.random() * 0.04), a: 0.002, d: 1.8, peak: 0.012 * k, pan: p, dry: 0.1, send: 1.8 });
-      } else {
-        this.burst({ type: 'bandpass', f: 300, f2: 1800, q: 0.6, a: 0.03, d: 1.3, peak: 0.03, pan: far(), dry: 0.1, send: 1.8 });
-      }
-    }
-  }
-  drip() {
-    const f = 1300 + Math.random() * 1500, p = Math.random() * 1.6 - 0.8, v = 0.01 + Math.random() * 0.028;
-    this.tone({ f, f2: f * 0.55, ft: 0.08, a: 0.002, d: 0.11, peak: v, pan: p, dry: 0.3, send: 1.2 });
-    if (Math.random() < 0.35) this.tone({ f: f * 1.2, f2: f * 0.7, ft: 0.07, a: 0.002, d: 0.09, peak: v * 0.6, pan: p, dry: 0.3, send: 1.2, delay: 0.13 + Math.random() * 0.1 });
-  }
-  // A few bars of something cheerful. On level 0 it is heard through too many walls; on the last
-  // level it is given a destination (the exit cue) and plays clearly: this is where it came from.
-  tune(dest) {
-    const sc = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33];
-    let i = 2 + Math.floor(Math.random() * 3), t = 0;
-    const n = 14 + Math.floor(Math.random() * 12);
-    const o = dest ? { dest, peak: 0.13, lp: 2400, wow: 5 } : { front: this.tuneFront, off: 0.6, dry: 0.12, send: 1.5, peak: 0.011, lp: 650, wow: 14 };
-    for (let k = 0; k < n; k++) {
-      i = Math.max(0, Math.min(sc.length - 1, i + Math.floor(Math.random() * 5) - 2));
-      const d = [0.45, 0.45, 0.9, 0.9, 1.35][Math.floor(Math.random() * 5)];
-      this.tone({ ...o, type: 'triangle', f: sc[i], a: 0.06, d: d + 0.5, delay: t });
-      if (k % 4 === 0) this.tone({ ...o, type: 'sine', f: sc[i] / 2, a: 0.08, d: 1.6, peak: o.peak * 0.8, lp: o.lp * 0.6, delay: t });
-      t += d;
-    }
-    return t;
-  }
+  // something far off, once
+  event() { SOUND[this.level].event(this, () => Math.random() * 1.8 - 0.9, Math.random()); }
   // ------------------------------------------------------------------ per-frame
   update(dt, s) {
     if (!this.ctx || !this.amb || this.ended || this.dead) return;
@@ -871,14 +549,13 @@ export class GameAudio {
     const set = (p, v, tc = 0.25) => p.setTargetAtTime(v, now, tc);
     // exit cue: louder as you approach it, and full and clear when the camera faces it (the mic
     // points where the lens does); close to it, it is all round you
-    const lv = this.level;
-    const cv = Math.max(0, 1 - s.exitDist / (lv === 0 ? 75 : 60));
-    const cg = cv * cv * [1.7, 0.55, 0.6, 0.75, 0.75, 1.0][lv];   // (the pit's is loud, but only in its throbs)
+    const level = SOUND[this.level], { cue } = level;
+    const cv = Math.max(0, 1 - s.exitDist / cue.far), cg = cv * cv * cue.loud;
     const near = Math.min(1, s.exitDist / 4);
     set(A.cue.gain, cg, 0.4);
     // the rooms that have a sound of their own, and what is happening in them
     this.rooms.update(dt, s.rooms, s.what);
-    if (A.deep) set(A.deep.gain, lv === 0 ? 0.3 * (s.rooms?.shaft?.v || 0) : 0.42 * (s.rooms?.atrium?.v || 0), 0.6);
+    if (A.deep) set(A.deep.gain, level.deep(s.rooms), 0.6);
     const hush = s.hush || 0;
     if (hush !== this.hushed) {
       this.hushed = hush;
@@ -914,99 +591,10 @@ export class GameAudio {
     const fs = Math.max(0, s.fall - 5) / 25;
     set(this.wind.gain.gain, Math.min(1, fs * fs) * 0.5, 0.2);
     set(this.wind.filter.frequency, 380 + s.fall * 40, 0.2);
-    const wet = lv === 0 ? Math.min(0.75, 0.16 + 0.07 * Math.max(0, s.roomH - 2.6))
-      : lv === 1 ? Math.min(1.1, 0.55 + 0.07 * Math.max(0, s.roomH - 3))
-      : lv === 2 ? Math.min(1.0, 0.38 + 0.06 * Math.max(0, s.roomH - 3))
-      : lv === 3 ? Math.min(1.0, 0.3 + 0.065 * Math.max(0, s.roomH - 2.6))
-      : lv === 5 ? Math.min(0.95, 0.2 + 0.075 * Math.max(0, s.roomH - 2))
-      : s.roomH < 5 ? 0.34 : 0.2;   // the estate: rooms ring a little, the street hardly at all
-    set(this.wet.gain, wet, 1.0);
+    set(this.wet.gain, level.room(s.roomH), 1.0);
     if (!s.held) this.nextEvent -= dt;   // (nothing far off while something is happening)
-    if (this.nextEvent <= 0) { this.event(); this.nextEvent = [9, 7, 10, 8, 9, 8][lv] + Math.random() * [24, 16, 22, 18, 20, 20][lv]; }
-    if (lv === 1) { this.nextDrip -= dt; if (this.nextDrip <= 0) { this.drip(); this.nextDrip = 0.6 + Math.random() * 4.5; } }
-    if (lv === 0) { this.nextTune -= dt; if (this.nextTune <= 0) { this.tune(); this.nextTune = 75 + Math.random() * 90; } }
-    if (A.pulse) {   // the pit throbs: a quick swell, a slower fall, nearly nothing, about every 1.2 s
-      this.throb -= dt;
-      if (this.throb <= 0) {
-        this.throb = 1.15 + Math.random() * 0.15;
-        const g = A.pulse.gain;
-        g.cancelScheduledValues(now);
-        g.setTargetAtTime(1, now, 0.05);
-        g.setTargetAtTime(0.04, now + 0.3, 0.2);
-      }
-    }
-    if (lv === 2) {   // steps of the running escalator going over the comb, as loud as its motor
-      this.clack -= dt;
-      if (this.clack <= 0) {
-        this.clack = 0.43;
-        if (cg > 0.004) {
-          this.burst({ type: 'bandpass', f: 1500, q: 3, a: 0.002, d: 0.05, peak: 0.22 * cg, front: s.exitFront, off: near, send: 0.9 });
-          this.tone({ f: 94, f2: 68, a: 0.004, d: 0.09, peak: 0.3 * cg, front: s.exitFront, off: near, send: 0.6 });
-        }
-      }
-    }
-    if (A.box) { this.nextBox -= dt; if (this.nextBox <= 0) this.nextBox = this.musicBox(A.box) + .5; }
-    if (lv === 3 || lv === 4) { this.nextHome -= dt; if (this.nextHome <= 0) this.nextHome = this.tune(A.cue) + 1.5 + Math.random() * 3; }
-    if (A.music) {   // clear only out in the hallways; in a shop it comes through the wall; it stops for a chase
-      const m = s.music || 0, calm = Math.max(0, 1 - this.fear * 1.6) * (s.pa ? 0.12 : 1);
-      set(A.music.out.gain, (0.035 + 0.2 * Math.pow(m, 1.3)) * calm, s.pa ? 0.15 : 0.9);
-      set(A.music.lp.frequency, 420 + 2700 * Math.pow(m, 1.5), 0.7);
-      this.muzak(A.music, now);
-    }
-  }
-  // schedule the music a little ahead: a chord every eight beats
-  muzak(M, now) {
-    if (M.t < now - 1) M.t = now + 0.5;   // the page was asleep
-    while (M.t < now + 0.8) {
-      const [bass, chord] = CHORDS[M.n % CHORDS.length], t = M.t;
-      M.n++; M.t += BEAT * 8;
-      if (Math.random() < 0.06) continue;   // a bar where the tape drops out
-      for (const m of chord) this.mnote(M, 'pad', midi(m), t, BEAT * 8, 0.035);
-      chord.forEach((m, k) => this.mnote(M, 'ep', midi(m), t + k * 0.03, BEAT * 3.2, 0.05));
-      chord.forEach((m, k) => this.mnote(M, 'ep', midi(m), t + BEAT * 3.5 + k * 0.02, BEAT * 2.6, 0.03));
-      this.mnote(M, 'bass', midi(bass + 12), t, BEAT * 3, 0.09);
-      this.mnote(M, 'bass', midi(bass + 12), t + BEAT * 4, BEAT * 3, 0.07);
-      if (Math.random() < 0.45) {   // a few notes of a tune
-        let i = Math.floor(Math.random() * MELODY.length), tt = t + BEAT * (1 + Math.floor(Math.random() * 3));
-        for (let k = 2 + Math.floor(Math.random() * 4); k > 0 && tt < t + BEAT * 7.5; k--) {
-          this.mnote(M, 'mel', midi(MELODY[i]), tt, BEAT * 2, 0.045);
-          i = Math.max(0, Math.min(MELODY.length - 1, i + Math.floor(Math.random() * 5) - 2));
-          tt += BEAT * [1, 1, 1.5, 2][Math.floor(Math.random() * 4)];
-        }
-      }
-    }
-  }
-  // one note of it: 'ep' (a bell-ish FM piano), 'pad' (two detuned triangles, slow), 'bass', 'mel'
-  mnote(M, kind, f, t, dur, v) {
-    const ctx = this.ctx, g = ctx.createGain(), oscs = [];
-    const osc = (type, fr) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = fr; M.wow.connect(o.detune); oscs.push(o); return o; };
-    g.gain.setValueAtTime(0.0001, t);
-    let end = t + dur;
-    if (kind === 'pad') {
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1100; lp.connect(g);
-      osc('triangle', f).connect(lp); osc('triangle', f * 1.004).connect(lp);
-      g.gain.exponentialRampToValueAtTime(v, t + 1.8); g.gain.setValueAtTime(v, t + dur - 0.4);
-      end = t + dur + 1.6; g.gain.exponentialRampToValueAtTime(0.0001, end);
-    } else if (kind === 'ep') {
-      const c = osc('sine', f), mo = osc('sine', f), md = ctx.createGain();
-      md.gain.setValueAtTime(f * 1.6, t); md.gain.exponentialRampToValueAtTime(f * 0.08, t + 0.9);
-      mo.connect(md); md.connect(c.frequency); c.connect(g);
-      g.gain.exponentialRampToValueAtTime(v, t + 0.01); g.gain.exponentialRampToValueAtTime(v * 0.35, t + 0.7);
-      g.gain.exponentialRampToValueAtTime(0.0001, end);
-    } else if (kind === 'bass') {
-      osc('sine', f).connect(g);
-      g.gain.exponentialRampToValueAtTime(v, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, end);
-    } else {
-      const o2 = ctx.createGain(); o2.gain.value = 0.25; o2.connect(g);
-      osc('sine', f).connect(g); osc('triangle', f * 2).connect(o2);
-      g.gain.exponentialRampToValueAtTime(v, t + 0.04); g.gain.exponentialRampToValueAtTime(v * 0.5, t + 0.5);
-      g.gain.exponentialRampToValueAtTime(0.0001, end);
-    }
-    g.connect(M.bus);
-    for (const o of oscs) {
-      o.start(t); o.stop(end + 0.05);
-      o.onended = () => { try { M.wow.disconnect(o.detune); } catch (e) { /* already gone */ } g.disconnect(); };
-    }
+    if (this.nextEvent <= 0) { this.event(); this.nextEvent = level.gap[0] + Math.random() * level.gap[1]; }
+    level.frame(this, dt, s, A, now, cg, near);
   }
   // ------------------------------------------------------------------ your breath, in a chase
   // Your breath, right at the mic: nothing until something is after you, then fast, ragged and
@@ -1138,7 +726,6 @@ export class GameAudio {
     this.bodyOut.gain.setTargetAtTime(0.9, now + 0.4, 0.8);
     this.muffle.frequency.setTargetAtTime(20000, now, 0.1);
   }
-  duck(v, tc = 0.6) { if (this.ctx) this.dry.gain.setTargetAtTime(v, this.ctx.currentTime, tc); }
   // a button on the deck pressed (PLAY, PAUSE, or one it refuses): the plastic key, then the
   // mechanism behind it. Heard however the tape is doing
   button() {

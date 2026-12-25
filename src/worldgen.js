@@ -22,42 +22,74 @@
 //     flats thirty metres deep on the lines between them; the sports centre is built upwards: its
 //     zones are metres above and below each other, and its rooms are stacked inside them
 //
-// Archetypes live here (the shared, older ones) and in arch-carpet.js / arch-baths.js / arch-mall.js /
-// arch-sports.js / arch-estate.js / arch-play.js.
+// Archetypes live in arch-carpet.js / arch-baths.js / arch-mall.js / arch-sports.js / arch-estate.js / arch-play.js.
 
 import { hash, frand, makeRng, vnoise } from './rng.js';
-import { CELL, B, STEP, RG, SOLID, NOWATER, FLOOR, PIT_DEPTH, DOOR_H, SLAB, LAYER, CLIMB_OVER, Ctx, distField, lines, addWater } from './genlib.js';
-import * as sections from './sections.js';
-import { BATHS, EXIT_DEPTH, EXIT_HALF } from './arch-baths.js';
-import { MALL, HALL_FLOORS, mallForced, mallPortal, mallExit, mallStartable, mallPost, escalatorHead, hallStart } from './arch-mall.js';
-import { SPORTS, sportsBase, sportsExit, sportsPlan, sportsBounds, rockFinish, FINAL_HOUSE } from './arch-sports.js';
-import { Rock } from './rock.js';
-import { PLAY, CHUTE } from './arch-play.js';
-import { dress } from './threshold.js';
+import { CELL, B, STEP, RG, SOLID, NOWATER, FLOOR, PIT_DEPTH, CLIMB_OVER, Ctx } from './genlib.js';
+import { MALL, HALL_FLOORS, mallForced, mallPortal, mallExit, mallStartable, mallPost, hallStart } from './arch-mall.js';
+import { CARPET, officeFurniture } from './arch-carpet.js';
+import { BATHS } from './arch-baths.js';
+import { SPORTS, sportsBase, sportsExit, sportsPlan, sportsBounds, rockFinish } from './arch-sports.js';
+import { PLAY } from './arch-play.js';
 import { ESTATE, streets, estatePortal, estateBand, estateForced, estateExit, estateStartable } from './arch-estate.js';
-
-import { officeFurniture, records } from './setpieces.js';
-import { nested, halfwalls } from './arch-carpet.js';
 import { sectionBase, stairs } from './stairs.js';
+import * as sections from './sections.js';
+import { dress } from './threshold.js';
+import { NONE, PIT, POOL, ESCALATOR, SLIDE, LAST_HOUSE, ESTATE_HOUSE } from './exits.js';
+import { stairwell, mallRooms, gymNextDoor } from './places.js';
+import { Rock } from './rock.js';
 
 const START_CLEAR = 5.6, START_FAR = 6.8;   // blocks (24 m): about 135-165 m
-export { CELL, B, STEP, RG, SOLID, NOWATER, PIT_DEPTH, DOOR_H, SLAB, LAYER };
+export { CELL, B, STEP, NOWATER, PIT_DEPTH };
 
-// The levels the game plays, in the order it plays them. A level's number is only its name (the
-// arrays per level and `?level=` go by it): this is the one place that says what follows what. The
+// The levels the game plays, in the order it plays them. A level's number is only its name (LEVELS and the
+// other tables, and `?level=`, go by it): this is the one place that says what follows what. The
 // ones that are not here still work, and are still tested, but nothing in the game leads there.
 export const ORDER = [0, 1, 2, 5, 3];
 const beside = (level, by) => { const k = ORDER.indexOf(level); return k < 0 ? null : ORDER[k + by] ?? null; };
 // the level after this one, or before it (null: there is none)
 export const nextLevel = (level) => beside(level, 1), prevLevel = (level) => beside(level, -1);
 
-// portals: [kind, weight, min width, max width]; patterns: weights of 1x1, 2x2, 2x1, 1x2 zones
+// What every level is. What they all have (docs/levels.md has the rest, the rules that only some of them bend):
+//   arch      [archetype, weight]; startArch, exitArch: those of the start and the way out
+//   exit      how the way out is gone through (exits.js); start: how somebody arrives (World.findStart), arrive: how fast
+//             the picture comes up then (per second, .45 if it does not say)
+//   palettes, lightCols, lightColW   finishes (layers of textures.js) and colours of light, and how common each is
+//   light     what is baked into it (bake.js): light there is anyway, how much comes back off the walls, and how strong a lamp is;
+//             lamps(zd, r): the shape of a zone's
+//   portals   [kind, weight, min width, max width]; patterns: weights of 1x1, 2x2, 2x1, 1x2 zones
+//   fit       what is fixed to it once it stands (details.js), and what has got into its ceilings (chunkgen.js)
+//   hears     which of its rooms can be heard from where somebody is (places.js); happens: what may happen there (happenings.js)
+//   calm      so many seconds more before the creature may turn up
+// What it looks and sounds like is in tables of the same order: SURFACES (textures.js), LOOK (materials.js), SOUND (ambience.js).
+//
+// What `fit` can have in it (numbers of finishes are layers of textures.js):
+//   frames, openings   the colour of the frames of doors and of doorways; wood: they are wood, not painted steel
+//   padded             the walls that have none, being foam
+//   indoors            true, or the floors, on which walls have mouldings along their foot (`skirting`: the colour) and head
+//   clutter            how much has been left lying at the foot of those walls (0..1); lived: and what hangs on them
+//   papered, rails     the walls that have a picture rail, the floors along which walls have a rail to keep trolleys off
+//   sunk               how deep the lamps are set into the ceiling (m)
+//   windows            a gap in a wall at the height of one is glazed; shopfront: so is a tall one over this floor
+//   beams              ceilings come down in steps, of plaster if no higher than this (m, by archetype, .45 if it does not say)
+//   tiles              the ceiling that has tiles hanging out of it, and things that fell up into it
+//   stained            there are old leaks and replaced tiles in the ceilings; damp: the floors that show the leaks too
+//   silhouettes        desks, chairs and planters throw a shadow like their own, not that of the box they stand for
+//   litter             somebody was playing here, and left things on, in and over everything
+//   outdoors           a street, with houses in it
 export const LEVELS = [
   { // 0 — carpet, wallpaper, fluorescent tubes: a lattice of rooms behind doors, on large flat sections
     // of different heights, with staircases wherever two of them meet (`base`, `stairs`: stairs.js)
-    water: false, base: sectionBase, stairs, cuts: 0.27, deep: 12,
+    water: false, base: sectionBase, stairs, cuts: 0.27, deep: 12, furnish: officeFurniture, calm: 25,
     arch: [['maze', 26], ['offices', 18], ['pillars', 12], ['terrace', 9], ['plinths', 9], ['arcade', 8], ['hills', 7], ['void', 8], ['records', 9], ['nested', 5], ['halfwalls', 4]],
-    startArch: 'maze', exitArch: 'pitroom', start: 'floor',
+    startArch: 'maze', exitArch: 'pitroom', exit: PIT, start: 'floor',
+    light: { ambient: [0.016, 0.014, 0.009], bounce: 0.39, gain: 0.38 },
+    lamps(zd, r) { zd.lsize = r.pick([[2, 2], [2, 2], [1, 4], [4, 1], [2, 4]]); },
+    fit: {
+      frames: 0x705038, wood: true, openings: 0x755a3c, skirting: 0x604832, indoors: true, lived: true, clutter: 0.008, sunk: 0.055, windows: true, stained: true, silhouettes: true,
+      damp: [0, 1], tiles: 4, papered: [2, 3], beams: { arcade: .25, pillars: .85, nested: 0 },
+    },
+    hears: stairwell, happens: ['row', 'tube', 'still', 'phone', 'lift'],
     palettes: [
       [{ floor: 0, floor2: 1, basin: 1, wall: 2, wall2: 5, ceil: 4 }, 40],
       [{ floor: 1, floor2: 0, basin: 0, wall: 3, wall2: 6, ceil: 4 }, 24],
@@ -74,9 +106,17 @@ export const LEVELS = [
     // cubicles, cascades, diving wells; rarer big rooms (round pools, canals, cisterns); no doors
     // anywhere, and most of the water is over your head (some of it a very long way over it). It lies in
     // sections, each flat and at a height of its own (sections.js: `base`, and `joints`, what joins them)
-    water: true, base: sections.sectionBase, joints: sections, cuts: 0.36, deep: 14, high: 14,
+    water: true, base: sections.sectionBase, joints: sections, cuts: 0.36, deep: 14, high: 14, arrive: 1.6,
     arch: [['corridors', 24], ['lanes', 13], ['rings', 11], ['cubicles', 11], ['cascade', 9], ['meander', 9], ['canals', 8], ['well', 7], ['baths', 6], ['cistern', 4]],
-    startArch: 'startpool', exitArch: 'descent', start: 'pool',
+    startArch: 'startpool', exitArch: 'descent', exit: POOL, start: 'pool',
+    light: { ambient: [0.022, 0.03, 0.034], bounce: 0.5, gain: 0.365 },
+    lamps(zd, r) {   // daylight wells, or lamps; and it is dim where all of it is navy tile
+      const wells = r() < 0.6;
+      if (wells) { zd.lsize = r.pick([[4, 4], [4, 4], [2, 6], [6, 6]]); zd.lwell = r.pick([0.8, 1.2, 1.6]); }
+      if (zd.pal.floor === 6) { zd.lightP *= 0.5; zd.lightCol = r.pick([1, 1, 2]); }
+    },
+    fit: { frames: 0xcac1ab, openings: 0xd7cdb5 },
+    happens: ['row', 'tube', 'shower', 'drip'],
     palettes: [
       [{ floor: 0, floor2: 7, basin: 1, wall: 2, wall2: 3, ceil: 4 }, 42],
       [{ floor: 7, floor2: 0, basin: 1, wall: 3, wall2: 2, ceil: 4 }, 18],
@@ -93,10 +133,13 @@ export const LEVELS = [
     // rooms every mall has. The level lays out its own hallways (one per exit region, along x or z in a
     // checkerboard, never meeting) and decides every edge between blocks; all the rest is a grid of shops,
     // on one storey but for the galleries of an atrium (`layers`)
-    water: false, levelAmp: 0, cuts: 0.32, layers: 4, deep: 3.5,
+    water: false, levelAmp: 0, cuts: 0.32, layers: 4, deep: 3.5, slab: true,
     arch: [['units', 68], ['stores', 32], ['atrium', 14], ['cinema', 13], ['foodhall', 13], ['docks', 13]],
     forced: mallForced, portal: mallPortal, exitAt: mallExit, startable: mallStartable, post: mallPost,
-    startArch: 'hallway', exitArch: 'escalator', start: 'hall',
+    startArch: 'hallway', exitArch: 'escalator', exit: ESCALATOR, start: 'hall',
+    light: { ambient: [0.015, 0.014, 0.013], bounce: 0.42, gain: 0.305 },
+    fit: { frames: 0x787b79, openings: 0x6f7072, skirting: 0x56514c, indoors: true, clutter: 0.003, sunk: 0.055, stained: true, silhouettes: true, shopfront: 13, rails: HALL_FLOORS },
+    hears: mallRooms, happens: ['row', 'tube', 'still', 'phone', 'chime', 'lift'],
     music: HALL_FLOORS,   // the floors the PA plays over (main.js / audio.js)
     palettes: [[{ floor: 0, floor2: 1, basin: 7, wall: 2, wall2: 5, ceil: 4 }, 1]],
     // warm, cool, pink, white, green, blue, amber: every shop picks its own
@@ -115,7 +158,10 @@ export const LEVELS = [
     // rooms, a rock without end in any direction (rock.js), and `plan` says which blocks are rooms
     rock: true, plan: sportsPlan, bounds: sportsBounds, finish: rockFinish, rg: 8,
     exitAt: sportsExit, exitSize: 4,   // the way out is a house in the middle of a stadium of 4x4 blocks
-    startArch: 'lockers', exitArch: 'final', start: 'floor', post: (c, r) => dress(c, r, false),
+    startArch: 'lockers', exitArch: 'final', exit: LAST_HOUSE, start: 'floor', post: (c, r) => dress(c, r, false),
+    light: { ambient: [0.019, 0.02, 0.022], bounce: 0.44, gain: 0.36 },
+    fit: { frames: 0x6b7378, openings: 0x6b7378, litter: true },
+    hears: gymNextDoor, happens: ['row', 'tube', 'still', 'shower', 'treadmill'],
     palettes: [
       [{ floor: 0, floor2: 18, basin: 12, wall: 6, wall2: 5, ceil: 17, climb: 4 }, 40],
       [{ floor: 0, floor2: 12, basin: 12, wall: 5, wall2: 6, ceil: 17, climb: 4 }, 30],
@@ -131,15 +177,17 @@ export const LEVELS = [
     // courtyards of 4x4 blocks, and on the lines between them ranges of two-storey flats thirty
     // metres deep, crossed through pends, arches and lobbies (`portal`). The blocks either side of
     // a line are the range's (`forced`, all of them keep: `band`), the 2x2 in the middle are houses
-    water: false, levelAmp: 0, cuts: 0.31, layers: 2, salt: 3, open: true, road: 5, band: estateBand, portal: estatePortal, post: streets,
+    water: false, levelAmp: 0, cuts: 0.31, layers: 2, salt: 3, open: true, band: estateBand, portal: estatePortal, post: streets,
     forced: estateForced, exitAt: estateExit, startable: estateStartable,
     arch: [['lots', 66], ['park', 10], ['carpark', 10], ['hall', 8], ['close', 6]],
-    startArch: 'wake', exitArch: 'home', start: 'house',
+    startArch: 'wake', exitArch: 'home', exit: ESTATE_HOUSE, start: 'house',
+    light: { ambient: [0.011, 0.014, 0.026], bounce: 0.34, gain: 0.56 },
+    fit: { frames: 0xcac1ab, wood: true, openings: 0xd7cdb5, skirting: 0xb9aa8c, indoors: [13, 19, 21, 22, 23], lived: true, clutter: 0.003, windows: true, outdoors: true },
+    happens: [],
     palettes: [[{ floor: 0, floor2: 1, basin: 7, wall: 12, wall2: 2, ceil: 11 }, 1]],
     lightCols: [[1.0, 0.76, 0.46], [0.55, 0.72, 1.0], [1.0, 0.6, 0.28], [1, 1, 1]],
     lightColW: [[0, 1]],
     fakeDoors: {},
-    portals: [['open', 1, 6, 10]],
     patterns: [30, 16, 27, 27],
   },
   { // 5 — (played between the mall and the sports centre: see ORDER) an indoor playground. Down is easy here and
@@ -147,7 +195,10 @@ export const LEVELS = [
     // walk there are the ones it can only fall or slide along, into balls (`balls`: cells may have them, `bal`)
     water: false, balls: true, levelAmp: 0.7, cuts: 0.3, layers: 4, deep: 26, header: 3.2,
     arch: [['frame', 36], ['sea', 14], ['shafts', 12], ['party', 14], ['burrow', 12], ['splash', 7], ['blocks', 8]],
-    startArch: 'cloaks', exitArch: 'chute', start: 'floor', post: dress,
+    startArch: 'cloaks', exitArch: 'chute', exit: SLIDE, start: 'floor', post: dress,
+    light: { ambient: [0.018, 0.017, 0.018], bounce: 0.47, gain: 0.35 },
+    fit: { frames: 0xcac1ab, openings: 0xd7cdb5, padded: [3, 4, 6, 7, 17] },
+    happens: ['row', 'tube', 'still', 'balloon', 'ball', 'rocker'],
     palettes: [
       [{ floor: 0, floor2: 1, basin: 23, wall: 13, wall2: 5, ceil: 16 }, 40],
       [{ floor: 2, floor2: 0, basin: 23, wall: 5, wall2: 13, ceil: 16 }, 34],
@@ -181,431 +232,14 @@ const SIZEW = {
 // through a range of flats) are on whatever happens, and so are the start's and the exit's.
 const OUTAGE = { size: 56, edge: 0.05 };   // cells between the noise's nodes; how wide the failing edge is
 
+// every archetype there is, by name (all levels share the names: two of the same would quietly be one)
+const ARCH = {};
+for (const own of [CARPET, BATHS, MALL, SPORTS, ESTATE, PLAY]) for (const name in own) {
+  if (ARCH[name]) throw new Error(`two archetypes are called ${name}`);
+  ARCH[name] = own[name];
+}
+
 const stairsCount = (delta) => Math.max(0, Math.ceil(Math.abs(delta) / STEP - 1e-6) - 1);
-
-// ------------------------------------------------------------------------------------------
-// Archetypes
-// ------------------------------------------------------------------------------------------
-const ARCH = { records, nested, halfwalls };
-
-// Irregular lattice of partitions. A random spanning tree guarantees every room is reachable,
-// then extra edges are opened / windowed so it never reads as a "maze puzzle".
-ARCH.maze = {
-  H: (r, lv) => (lv === 0 ? r.pick([2.4, 2.6, 2.6, 2.8]) : r.pick([2.8, 3.0, 3.4])),
-  gen(c, r) {
-    const { W, D, base } = c;
-    const smin = r.pick([4, 4, 5, 6]), smax = smin + r.pick([2, 4, 6]);
-    const xs = lines(r, W, smin, smax), zs = lines(r, D, smin, smax);
-    const nx = xs.length - 1, nz = zs.length - 1;
-    const rid = (i, j) => i + j * nx;
-    const edges = [];
-    for (let j = 0; j < nz; j++) for (let i = 1; i < nx; i++) edges.push({ v: 1, i, j, a: rid(i - 1, j), b: rid(i, j) });
-    for (let j = 1; j < nz; j++) for (let i = 0; i < nx; i++) edges.push({ v: 0, i, j, a: rid(i, j - 1), b: rid(i, j) });
-    r.shuffle(edges);
-    const uf = new Int32Array(nx * nz).map((_, k) => k);
-    const find = (a) => { while (uf[a] !== a) a = uf[a] = uf[uf[a]]; return a; };
-    const deg = new Uint8Array(nx * nz);
-    for (const e of edges) {
-      const fa = find(e.a), fb = find(e.b);
-      if (fa !== fb) { uf[fa] = fb; e.tree = true; deg[e.a]++; deg[e.b]++; }
-    }
-    const openP = r.range(0.22, 0.6), winP = 0.14;
-    const vt = new Int8Array(nx * nz).fill(-1), ht = new Int8Array(nx * nz).fill(-1);
-    const solidRoom = new Uint8Array(nx * nz);
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++)
-      if (deg[rid(i, j)] === 1 && r() < 0.1 && !c.anyKeep(xs[i] - 1, zs[j] - 1, xs[i + 1] + 2, zs[j + 1] + 2)) solidRoom[rid(i, j)] = 1;
-    const stamp = (x0, z0, dx, dz, len, t) => {
-      if (t === 0) return;
-      let g0 = -1, g1 = -1, hdr = false, win = false;
-      if (t === 1) { const gw = Math.min(len, r.int(2, 3)); g0 = r.int(0, len - gw); g1 = g0 + gw; hdr = r() < 0.5; }
-      if (t === 3 && len >= 3) { g0 = 1; g1 = len - 1; win = true; }
-      for (let k = 0; k < len; k++) {
-        const x = x0 + dx * k, z = z0 + dz * k, i = c.i(x, z);
-        if (k >= g0 && k < g1) {
-          if (win) { c.F[i] = base + 1.0; c.C[i] = base + 2.0; c.fm[i] = LAYER.PLASTER; }
-          else if (hdr) c.C[i] = Math.min(c.C[i], base + 2.2);
-        } else c.setSolid(x, z);
-      }
-    };
-    for (const e of edges) {
-      let t;
-      if (e.tree) t = r() < openP ? 0 : 1;
-      else { const x = r(); t = x < openP * 0.6 ? 0 : x < openP * 0.6 + 0.14 ? 1 : x < 1 - winP ? 2 : 3; }
-      if (solidRoom[e.a] || solidRoom[e.b]) t = 2;
-      e.t = t;
-      if (e.v) { vt[rid(e.i, e.j)] = t; stamp(xs[e.i], zs[e.j] + 1, 0, 1, zs[e.j + 1] - zs[e.j] - 1, t); }
-      else { ht[rid(e.i, e.j)] = t; stamp(xs[e.i] + 1, zs[e.j], 1, 0, xs[e.i + 1] - xs[e.i] - 1, t); }
-    }
-    for (let j = 1; j < nz; j++) for (let i = 1; i < nx; i++) {
-      const any = vt[rid(i, j - 1)] > 0 || vt[rid(i, j)] > 0 || ht[rid(i - 1, j)] > 0 || ht[rid(i, j)] > 0;
-      if (any || r() < 0.5) c.setSolid(xs[i], zs[j]);
-    }
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-      if (solidRoom[rid(i, j)]) { c.fillSolid(xs[i], zs[j], Math.min(W, xs[i + 1] + 1), Math.min(D, zs[j + 1] + 1)); continue; }
-      if (r() < c.zd.lightP) c.panel((xs[i] + xs[i + 1] + 1) >> 1, (zs[j] + zs[j + 1] + 1) >> 1);
-    }
-  },
-};
-
-// Open hall with a grid of columns and (sometimes) a coffered ceiling.
-ARCH.pillars = {
-  H: (r) => r.pick([3.2, 3.6, 4.0, 4.8, 5.6]),
-  gen(c, r) {
-    const { W, D } = c;
-    const P = r.pick([8, 10, 12, 14, 16]), s = r.pick([1, 2, 2, 3]);
-    const ox = r.int(4, 3 + P), oz = r.int(4, 3 + P);
-    const beams = r() < 0.5, drop = r.pick([0.4, 0.4, 0.8]);
-    const md = (v, o) => (((v - o) % P) + P) % P;
-    if (beams) for (let z = 1; z < D; z++) for (let x = 1; x < W; x++)
-      if (md(x, ox) < s || md(z, oz) < s) c.C[c.i(x, z)] -= drop;
-    for (let z = oz; z < D - s - 1; z += P) for (let x = ox; x < W - s - 1; x += P)
-      if (!c.anyKeep(x - 1, z - 1, x + s + 1, z + s + 1)) c.fillSolid(x, z, x + s, z + s);
-    const h = P >> 1;
-    for (let z = oz - h; z < D - 2; z += P) for (let x = ox - h; x < W - 2; x += P)
-      if (x > 2 && z > 2 && r() < c.zd.lightP) c.panel(x + (s >> 1), z + (s >> 1));
-  },
-};
-
-// Concentric steps following the distance to the walkway: sunken theatres, ziggurats, moats.
-ARCH.terrace = {
-  H: (r) => r.pick([3.2, 3.6, 4.0, 4.4]),
-  gen(c, r) {
-    const { W, D, base } = c;
-    c.ring(r.int(3, 5));
-    const dist = distField(W, D, c.keep, true);
-    const kind = r.pick(c.cfg.water ? ['pit', 'pit', 'moat', 'moat', 'zig'] : ['pit', 'pit', 'zig', 'moat', 'ridge']);
-    const tw = r.pick([[1], [1, 1, 2], [2], [1, 1, 1, 6], [2, 2, 8], [3], [1, 4]]);
-    const prof = new Int16Array(64);
-    let d = 1, lvl = 0;
-    const seg = (dir, count) => { for (let k = 0; k < count; k++) { lvl += dir; const w = r.pick(tw); for (let t = 0; t < w && d < 64; t++) prof[d++] = lvl; } };
-    const flat = (w) => { for (let t = 0; t < w && d < 64; t++) prof[d++] = lvl; };
-    if (kind === 'pit') seg(-1, r.int(4, 14));
-    else if (kind === 'zig') seg(1, r.int(3, 9));
-    else if (kind === 'moat') { const n = r.int(2, 6); seg(-1, n); flat(r.int(3, 7)); seg(1, n + r.int(0, 3)); }
-    else { const n = r.int(2, 5); seg(1, n); flat(r.int(2, 4)); seg(-1, n + r.int(2, 8)); }
-    while (d < 64) prof[d++] = lvl;
-    let maxL = 0;
-    const cmode = r.pick(['flat', 'flat', 'follow', 'mirror']);
-    const H0 = c.H;
-    for (let i = 0; i < W * D; i++) {
-      if (c.keep[i]) continue;
-      const L = prof[Math.min(63, Math.max(0, dist[i]))];
-      c.F[i] = base + L * STEP;
-      if (L > maxL) maxL = L;
-      if (L < 0) c.fm[i] = c.pal.basin;
-    }
-    if (cmode === 'flat') { c.H = H0 + maxL * STEP; c.C.fill(base + c.H); }
-    else for (let i = 0; i < W * D; i++) {
-      const L = Math.round((c.F[i] - base) / STEP);
-      if (cmode === 'follow') c.C[i] = c.F[i] + H0;
-      else c.C[i] = Math.max(base + H0 + Math.round(Math.max(0, -L) * 0.5) * STEP, c.F[i] + 2.6);
-    }
-    if (c.cfg.water) addWater(c, base - r.pick([0.05, 0.05, 0.45, 0.85]));
-    const P = r.pick([8, 10, 12]);
-    c.lightGrid(r, P, P, c.zd.lightP);
-  },
-};
-
-// Raised daises and sunken basins (pools on the tile level), each with stairs cut into a side.
-ARCH.plinths = {
-  H: (r) => r.pick([4.0, 4.4, 4.8, 5.6]),
-  gen(c, r) {
-    const { W, D, base } = c;
-    const occ = new Uint8Array(c.keep);
-    const water = c.cfg.water;
-    const wl = base - 0.05;
-    const free = (x0, z0, x1, z1) => {
-      if (x0 < 3 || z0 < 3 || x1 > W - 2 || z1 > D - 2) return false;
-      for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) if (occ[x + z * W]) return false;
-      return true;
-    };
-    const count = r.int(2, 4) * c.zd.bw * c.zd.bh;
-    let placed = 0;
-    for (let tries = 0; tries < 60 && placed < count; tries++) {
-      const w = r.int(8, 24), d = r.int(8, 24);
-      const x0 = r.int(3, W - w - 3), z0 = r.int(3, D - d - 3);
-      if (x0 < 3 || z0 < 3 || !free(x0 - 3, z0 - 3, x0 + w + 3, z0 + d + 3)) continue;
-      for (let z = z0 - 2; z < z0 + d + 2; z++) for (let x = x0 - 2; x < x0 + w + 2; x++) occ[x + z * W] = 1;
-      placed++;
-      const up = r() < (water ? 0.18 : 0.5);
-      let mag = r.int(3, 9);
-      mag = Math.min(mag, Math.min(w, d) - 3);
-      if (up) mag = Math.min(mag, Math.floor((c.H - 2.4) / STEP + 1e-6));
-      if (mag < 1) continue;
-      const sign = up ? 1 : -1, top = base + sign * mag * STEP;
-      for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) {
-        const i = c.i(x, z);
-        c.F[i] = top; c.fm[i] = up ? c.pal.floor2 : c.pal.basin;
-      }
-      const sides = r.shuffle([0, 1, 2, 3]).slice(0, r() < 0.45 ? 2 : 1);
-      for (const sd of sides) {
-        const len = sd < 2 ? d : w;
-        const sw = r.int(3, Math.max(3, Math.min(8, len - 2)));
-        const off = r.int(1, Math.max(1, len - sw - 1));
-        const cells = [];
-        let clash = false;
-        // a flight needs untouched floor two cells around it, or two flights could wall off a pocket
-        for (let k = 1; k <= mag + 2; k++) for (let t = -2; t < sw + 2; t++) {
-          let x, z;
-          if (sd === 0) { x = x0 + k - 1; z = z0 + off + t; }
-          else if (sd === 1) { x = x0 + w - k; z = z0 + off + t; }
-          else if (sd === 2) { x = x0 + off + t; z = z0 + k - 1; }
-          else { x = x0 + off + t; z = z0 + d - k; }
-          if (x < x0 || z < z0 || x >= x0 + w || z >= z0 + d) continue;
-          if (Math.abs(c.F[c.i(x, z)] - top) > 1e-3) clash = true;
-          if (k <= mag && t >= 0 && t < sw) cells.push([x, z, k]);
-        }
-        if (!clash) for (const [x, z, k] of cells) c.F[c.i(x, z)] = base + sign * k * STEP;
-      }
-      if (!up && water) {
-        for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) { const i = c.i(x, z); if (c.F[i] < wl - 0.04) c.wat[i] = wl; }
-        if (r() < 0.35) c.light(x0 + (w >> 1) - 1, z0 + (d >> 1) - 1, 2, 2, { floor: true, col: 1, E: 1.4, well: 0, stay: true });
-      } else if (up && r() < 0.5) {
-        const s = r.int(1, 2);
-        c.fillSolid(x0 + (w >> 1), z0 + (d >> 1), x0 + (w >> 1) + s, z0 + (d >> 1) + s);
-      }
-    }
-    const P = r.pick([8, 10, 12]);
-    c.lightGrid(r, P, P, c.zd.lightP);
-  },
-};
-
-// Recursive room subdivision with corridors, doors, interior windows; each room has its own finish.
-ARCH.offices = {
-  H: (r) => r.pick([2.6, 2.6, 2.8]),
-  gen(c, r) {
-    const { W, D, base } = c;
-    const MIN = 5;
-    const doors = [], rooms = [];
-    const wallLine = (vert, s, a0, a1, extra) => {
-      for (let a = a0; a < a1; a++) vert ? c.setSolid(s, a) : c.setSolid(a, s);
-      const len = a1 - a0;
-      const nd = 1 + (extra ? r.int(0, Math.max(0, Math.floor(len / 14))) : 0);
-      const spans = [];
-      for (let k = 0; k < nd; k++) {
-        const dw = r() < 0.75 ? 2 : 3;
-        const a = r.int(a0 + 1, Math.max(a0 + 1, a1 - dw - 1));
-        doors.push({ vert, s, a, dw });
-        spans.push([a - 2, a + dw + 2]);
-      }
-      if (len >= 10 && r() < 0.3) {
-        const wlen = r.int(3, 6), a = r.int(a0 + 1, a1 - wlen - 1);
-        if (!spans.some(([p, q]) => a < q && a + wlen > p))
-          for (let t = 0; t < wlen; t++) {
-            const i = vert ? c.i(s, a + t) : c.i(a + t, s);
-            c.F[i] = base + 1.0; c.C[i] = base + 2.0; c.fm[i] = LAYER.PLASTER;
-          }
-      }
-    };
-    const split = (x0, z0, x1, z1, depth) => {
-      const w = x1 - x0, d = z1 - z0;
-      const canV = w >= 2 * MIN + 1, canH = d >= 2 * MIN + 1;
-      if ((!canV && !canH) || (depth >= 2 && w * d < 260 && r() < 0.4) || (depth >= 1 && w * d < 100)) { rooms.push({ x0, z0, x1, z1 }); return; }
-      const vert = canV && (!canH || (w > d ? r() < 0.8 : r() < 0.2));
-      const a0 = vert ? x0 : z0, a1 = vert ? x1 : z1, p0 = vert ? z0 : x0, p1 = vert ? z1 : x1;
-      const sub = (lo, hi) => (vert ? split(lo, z0, hi, z1, depth + 1) : split(x0, lo, x1, hi, depth + 1));
-      if (a1 - a0 >= 2 * MIN + 7 && r() < 0.38) {
-        const cw = r.int(3, 4), s = r.int(a0 + MIN, a1 - MIN - cw - 2);
-        wallLine(vert, s, p0, p1, true); wallLine(vert, s + cw + 1, p0, p1, true);
-        rooms.push(vert ? { x0: s + 1, z0, x1: s + cw + 1, z1, cor: 1 } : { x0, z0: s + 1, x1, z1: s + cw + 1, cor: 2 });
-        sub(a0, s); sub(s + cw + 2, a1);
-      } else {
-        const s = r.int(a0 + MIN, a1 - MIN - 1);
-        wallLine(vert, s, p0, p1, false);
-        sub(a0, s); sub(s + 1, a1);
-      }
-    };
-    split(1, 1, W, D, 0);
-    for (const rm of rooms) {
-      const wm = rm.cor ? c.pal.wall : r.pick([c.pal.wall, c.pal.wall, c.pal.wall2, LAYER.PLASTER]);
-      const ch = rm.cor ? c.H : r.pick([2.4, c.H, c.H, c.H + 0.4]);
-      const fm = !rm.cor && r() < 0.18 ? c.pal.floor2 : c.pal.floor;
-      for (let z = rm.z0; z < rm.z1; z++) for (let x = rm.x0; x < rm.x1; x++) {
-        const i = c.i(x, z);
-        if (c.F[i] > 5000 || c.F[i] > base + 0.5) continue;
-        c.C[i] = base + ch; c.wm[i] = wm; c.fm[i] = fm;
-      }
-      if (rm.cor) {
-        const len = rm.cor === 1 ? rm.z1 - rm.z0 : rm.x1 - rm.x0;
-        for (let t = 4; t < len - 2; t += 8)
-          if (r() < c.zd.lightP + 0.2) rm.cor === 1 ? c.panel((rm.x0 + rm.x1) >> 1, rm.z0 + t) : c.panel(rm.x0 + t, (rm.z0 + rm.z1) >> 1);
-      } else if (r() < c.zd.lightP) c.panel((rm.x0 + rm.x1) >> 1, (rm.z0 + rm.z1) >> 1);
-    }
-    for (const dr of doors) for (let t = 0; t < dr.dw; t++) for (let k = -2; k <= 2; k++) {
-      const x = dr.vert ? dr.s + k : dr.a + t, z = dr.vert ? dr.a + t : dr.s + k;
-      if (x < 1 || z < 1 || x >= W || z >= D) continue;
-      const i = c.i(x, z);
-      if (k === 0) { c.F[i] = base; c.C[i] = base + 2.2; c.fm[i] = c.pal.floor; }
-      else if (c.F[i] > base + 0.5) { c.F[i] = base; c.C[i] = base + c.H; c.fm[i] = c.pal.floor; }
-    }
-  },
-};
-
-// Walls pierced by a rhythm of arches, optionally with stepped vaults between them.
-ARCH.arcade = {
-  H: (r) => r.pick([3.2, 3.6, 4.0, 4.4]),
-  gen(c, r) {
-    const { W, D, base } = c;
-    const mode = r.pick(['x', 'z', 'both', 'both']);
-    const P = r.pick([8, 10, 12, 14]), q = r.pick([4, 5, 6, 8]), pier = r.int(1, 2);
-    const ah = Math.min(c.H - 0.4, r.pick([2.2, 2.4, 2.8]));
-    const ox = r.int(0, P - 1), oz = r.int(0, P - 1), po = r.int(0, q - 1);
-    const md = (v, m) => ((v % m) + m) % m;
-    const vault = r() < 0.6 ? r.pick([1, 1, 2]) : 0;
-    const H0 = c.H;
-    for (let z = 1; z < D; z++) for (let x = 1; x < W; x++) {
-      const gx = c.gx0 + x, gz = c.gz0 + z;
-      const lx = mode !== 'z' ? md(gx - ox, P) : -1, lz = mode !== 'x' ? md(gz - oz, P) : -1;
-      const onX = lx === 0, onZ = lz === 0;
-      const i = c.i(x, z);
-      if (onX || onZ) {
-        const t = onX && onZ ? 0 : md((onX ? gz : gx) - po, q);
-        if (t < pier) c.setSolid(x, z); else c.C[i] = base + ah;
-      } else if (vault) {
-        let dl = 99;
-        if (lx > 0) dl = Math.min(dl, lx, P - lx);
-        if (lz > 0) dl = Math.min(dl, lz, P - lz);
-        c.C[i] = base + H0 + Math.min(dl - 1, 3) * STEP * vault;
-      }
-    }
-    c.H = H0;
-    const h = P >> 1;
-    for (let z = 1; z < D; z++) for (let x = 1; x < W; x++) {
-      const gx = c.gx0 + x, gz = c.gz0 + z;
-      const cx = mode !== 'z' ? md(gx - ox, P) === h : md(gx, 8) === 4;
-      const cz = mode !== 'x' ? md(gz - oz, P) === h : md(gz, 8) === 4;
-      if (cx && cz && frand(c.zd.seed, gx, gz, 9) < c.zd.lightP) c.panel(x, z);
-    }
-  },
-};
-
-// A walkable stepped landscape: noise (or waves) forced to be 1-step Lipschitz so every cell
-// can be walked onto from its neighbours. Carpeted dunes / tiled lagoons.
-ARCH.hills = {
-  H: (r) => r.pick([3.0, 3.4, 4.0]),
-  gen(c, r) {
-    const { W, D, base } = c, n = W * D;
-    const amp = r.int(3, 8) * STEP, mode = r.pick(['dunes', 'dunes', 'waves']);
-    const fq = 1 / r.range(9, 16), sd = r.int(0, 1e6);
-    const ang = r() * Math.PI, ca = Math.cos(ang), sa = Math.sin(ang), lam = r.range(10, 22);
-    const h = new Float32Array(n);
-    const dk = distField(W, D, c.keep, false);
-    for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
-      const gx = c.gx0 + x, gz = c.gz0 + z;
-      let v = mode === 'dunes'
-        ? (vnoise(sd, gx * fq, gz * fq) * 0.7 + vnoise(sd + 1, gx * fq * 2.3, gz * fq * 2.3) * 0.3 - 0.5) * 2.8 * amp
-        : Math.sin(((gx * ca + gz * sa) * Math.PI * 2) / lam) * amp;
-      const lim = STEP * Math.max(0, dk[x + z * W]);
-      h[x + z * W] = Math.max(-lim, Math.min(lim, v));
-    }
-    // min-plus envelope (two raster passes are exact for the Manhattan metric)
-    for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
-      const i = x + z * W;
-      if (x > 0) h[i] = Math.min(h[i], h[i - 1] + STEP);
-      if (z > 0) h[i] = Math.min(h[i], h[i - W] + STEP);
-    }
-    for (let z = D - 1; z >= 0; z--) for (let x = W - 1; x >= 0; x--) {
-      const i = x + z * W;
-      if (x < W - 1) h[i] = Math.min(h[i], h[i + 1] + STEP);
-      if (z < D - 1) h[i] = Math.min(h[i], h[i + W] + STEP);
-    }
-    let maxH = 0;
-    const follow = r() < 0.4, H0 = c.H;
-    for (let i = 0; i < n; i++) {
-      const k = Math.round(h[i] / STEP);
-      c.F[i] = base + k * STEP;
-      if (k > maxH) maxH = k;
-      if (k < -1) c.fm[i] = c.pal.basin;
-    }
-    if (follow) for (let i = 0; i < n; i++) c.C[i] = c.F[i] + H0;
-    else { c.H = H0 + maxH * STEP; c.C.fill(base + c.H); }
-    if (c.cfg.water) addWater(c, base - r.pick([0.25, 0.25, 0.45]));
-    const P = r.pick([8, 10, 12]);
-    c.lightGrid(r, P, P, c.zd.lightP);
-  },
-};
-
-// A huge dark hall with almost nothing in it.
-ARCH.void = {
-  H: (r) => r.pick([6.0, 7.0, 8.0, 9.0]),
-  gen(c, r) {
-    const { W, D, base } = c;
-    const cx = (W >> 1) + r.int(-3, 3), cz = (D >> 1) + r.int(-3, 3);
-    const piece = r.pick(['room', 'stair', 'monolith', 'ring', 'none', 'room', 'stair']);
-    if (piece === 'room') {
-      const hw = r.int(4, 7), hd = r.int(4, 7);
-      const x0 = cx - hw, x1 = cx + hw, z0 = cz - hd, z1 = cz + hd;
-      if (!c.anyKeep(x0 - 1, z0 - 1, x1 + 2, z1 + 2)) {
-        for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
-          const i = c.i(x, z);
-          if (x === x0 || x === x1 || z === z0 || z === z1) c.setSolid(x, z);
-          else { c.C[i] = base + 2.6; c.wm[i] = c.pal.wall2; c.fm[i] = c.pal.floor2; }
-        }
-        const sd = r.int(0, 3), t = r.int(-1, 1);
-        for (let k = 0; k < 2; k++) {
-          const x = sd === 0 ? x0 : sd === 1 ? x1 : cx + t + k, z = sd === 2 ? z0 : sd === 3 ? z1 : cz + t + k;
-          const i = c.i(x, z);
-          c.F[i] = base; c.C[i] = base + 2.2;
-        }
-        c.panel(cx, cz, { stay: true, flick: r() < 0.3, E: 1.2, well: 0, size: [2, 2] });
-      }
-    } else if (piece === 'stair') {
-      const n = Math.floor((c.H - 2.2) / STEP + 1e-6), sw = r.int(3, 6);
-      const vert = r() < 0.5, dir = r() < 0.5 ? 1 : -1;
-      const len = n + 3;
-      const a0 = (vert ? cz : cx) - dir * (len >> 1);
-      const b0 = (vert ? cx : cz) - (sw >> 1);
-      const cells = [];
-      let ok = true;
-      for (let k = 1; k <= len; k++) for (let t = 0; t < sw; t++) {
-        const a = a0 + dir * k, b = b0 + t;
-        const x = vert ? b : a, z = vert ? a : b;
-        if (x < 4 || z < 4 || x > W - 5 || z > D - 5 || c.keep[c.i(x, z)]) ok = false;
-        cells.push([x, z, Math.min(k, n)]);
-      }
-      if (ok) for (const [x, z, k] of cells) { const i = c.i(x, z); c.F[i] = base + k * STEP; c.fm[i] = c.pal.floor2; }
-      if (ok && r() < 0.6) { const [x, z] = cells[cells.length - 1 - (sw >> 1)]; c.light(x - 1, z - 1, 2, 2, { dead: true, well: 0 }); }
-    } else if (piece === 'monolith') {
-      const hw = r.int(5, 9);
-      if (!c.anyKeep(cx - hw - 1, cz - hw - 1, cx + hw + 1, cz + hw + 1)) c.fillSolid(cx - hw, cz - hw, cx + hw, cz + hw);
-    } else if (piece === 'ring') {
-      const rad = r.int(9, 14), np = r.int(8, 14);
-      for (let k = 0; k < np; k++) {
-        const x = Math.round(cx + Math.cos((k / np) * 6.283) * rad), z = Math.round(cz + Math.sin((k / np) * 6.283) * rad);
-        if (x > 3 && z > 3 && x < W - 4 && z < D - 4 && !c.anyKeep(x - 1, z - 1, x + 3, z + 3)) c.fillSolid(x, z, x + 2, z + 2);
-      }
-      c.panel(cx, cz, { stay: true, E: 1.3, well: 0, size: [2, 2] });
-    }
-    const nl = r.int(1, 2) * c.zd.bw * c.zd.bh;
-    for (let k = 0; k < nl; k++) c.panel(r.int(6, W - 6), r.int(6, D - 6), { stay: true, flick: r() < 0.25, E: 1.5, well: 0, size: [2, 2] });
-    for (let k = 0; k < 6; k++) c.panel(r.int(6, W - 6), r.int(6, D - 6), { dead: true, well: 0, size: [2, 2] });
-  },
-};
-
-// Level 0 exit: every tube is dead but one, and the carpet sags into a square of nothing.
-ARCH.pitroom = {
-  H: () => 3.0,
-  gen(c, r) {
-    const { W, D, base } = c;
-    const { px, pz } = c.world.exitSpot(c.zd.bx, c.zd.bz);
-    const P = 12, ox = r.int(5, 10), oz = r.int(5, 10);
-    for (let z = oz; z < D - 3; z += P) for (let x = ox; x < W - 3; x += P) {
-      if (Math.abs(x - px - 1) < 9 && Math.abs(z - pz - 1) < 9) continue;
-      if (!c.anyKeep(x - 1, z - 1, x + 3, z + 3)) c.fillSolid(x, z, x + 2, z + 2);
-    }
-    for (let z = pz - 6; z < pz + 10; z++) for (let x = px - 6; x < px + 10; x++) {
-      const dx = x < px ? px - x : x > px + 3 ? x - px - 3 : 0, dz = z < pz ? pz - z : z > pz + 3 ? z - pz - 3 : 0;
-      const d = Math.max(dx, dz), i = c.i(x, z);
-      if (d === 0) { c.F[i] = base - PIT_DEPTH; c.wm[i] = LAYER.DARK; c.fm[i] = LAYER.DARK; }
-      else if (d === 1) c.F[i] = base - 2 * STEP;
-      else if (d === 2) c.F[i] = base - STEP;
-      if (d > 0 && d <= 4 + ((hash(c.zd.seed, x, z) & 3) === 0 ? 1 : 0)) c.fm[i] = LAYER.SPECIAL;
-    }
-    for (let z = 6; z < D - 3; z += 8) for (let x = 6; x < W - 3; x += 8) c.panel(x, z, { dead: true, well: 0, size: [2, 2] });
-    const ang = r() * 6.283;
-    c.panel(px + 2 + Math.round(Math.cos(ang) * 7), pz + 2 + Math.round(Math.sin(ang) * 7), { stay: true, flick: true, E: 0.9, well: 0, size: [2, 2] });
-  },
-};
 
 // Doors that lead nowhere: a door leaf painted on a straight piece of wall.
 function fakeDoors(c, r, p) {
@@ -628,12 +262,6 @@ function fakeDoors(c, r, p) {
   }
 }
 
-// (all levels share the names: two of the same would quietly be one)
-for (const own of [BATHS, MALL, SPORTS, ESTATE, PLAY]) for (const name in own) {
-  if (ARCH[name]) throw new Error(`two archetypes are called ${name}`);
-  ARCH[name] = own[name];
-}
-
 // The lower side of a portal to a zone too far above it for stairs: the wall under the opening, and
 // a little either side of it, has holds on it, and the vestibule at its foot is a shaft that goes up
 // past the opening. (The higher side needs nothing: its floor just ends there.)
@@ -652,13 +280,51 @@ function climbPortal(c, p) {
   c.light(x, z, 2, 2, { E: 0.9, stay: true, flick: false });
 }
 
+// Cut a zone's own (W / N) portals, with stairs when the neighbour sits at another level
+function doorway(c, p) {
+  const { W, D, base, cfg } = c;
+  if (p.j) { cfg.joints.carve(c, p); return; }
+  if (p.climb) climbPortal(c, p);
+  if (p.rock) {
+    const e = p.side & 1, V = p.side < 2 ? W : D;
+    for (let t = p.a; t < p.a + p.w; t++) {
+      const x = p.side < 2 ? (e ? V - 1 : 0) : t, z = p.side < 2 ? t : e ? V - 1 : 0, i = c.i(x, z);
+      c.single(x, z, base, base + p.h);
+      c.fm[i] = c.pal.floor; c.wm[i] = c.pal.wall; c.cm[i] = c.pal.ceil; c.wat[i] = NOWATER;
+    }
+    return;
+  }
+  if (p.stair || (p.side !== 0 && p.side !== 2)) return;   // (`stairs` cuts its own)
+  const nb = p.nb, n = p.n;
+  if (p.climb) {   // an opening at the higher of the two floors
+    const f = Math.max(base, nb.base), h = Math.max(2.2, Math.min(p.kind === 'door' ? 2.2 : 3.2, (nb.base > base ? nb.H : c.H)));
+    for (let t = 0; t < p.w; t++) {
+      if (p.w >= 12 && t % 6 === 5 && t < p.w - 1) continue;
+      const x = p.side === 0 ? 0 : p.a + t, z = p.side === 0 ? p.a + t : 0, i = c.i(x, z);
+      c.single(x, z, f, f + h);
+      c.fm[i] = c.pal.floor; c.wm[i] = c.pal.wall; c.cm[i] = c.pal.ceil;
+    }
+    return;
+  }
+  const hdr = p.kind === 'door' ? 2.2 : Math.max(2.2, Math.min(nb.base + nb.H, base + c.H, nb.base + (cfg.header || 1e9)) - nb.base);
+  for (let t = 0; t < p.w; t++) {
+    if (p.w >= 12 && t % 6 === 5 && t < p.w - 1) continue;
+    for (let k = 0; k <= n; k++) {
+      const x = p.side === 0 ? k : p.a + t, z = p.side === 0 ? p.a + t : k;
+      const i = c.i(x, z);
+      const f = k === 0 ? nb.base : nb.base + ((base - nb.base) * k) / (n + 1);
+      c.F[i] = f;
+      c.C[i] = k === 0 ? f + hdr : Math.max(base + c.H, f + 2.3);
+      c.fm[i] = c.pal.floor; c.wm[i] = c.pal.wall; c.cm[i] = c.pal.ceil; c.wat[i] = NOWATER;
+    }
+  }
+}
+
 // ------------------------------------------------------------------------------------------
 // World
 // ------------------------------------------------------------------------------------------
 // what every open space of a cell has
 const LAYERED = ['F', 'C', 'emi', 'fm', 'wm', 'cm', 'emc', 'hold'];
-const NONE = { fade: 0, white: false, done: false };
-const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
 export class World {
   constructor(level, seed, ground = null, L = 0) {   // (ground, L: see `floor`)
@@ -723,78 +389,17 @@ export class World {
   isStart(bi, bj) { return !this.L && this.startBlock[0] === bi && this.startBlock[1] === bj; }
 
   // where exactly the exit sits inside its block (local cells)
-  exitSpot(bi, bj) {
-    const h = hash(this.seed, bi, bj, 202);
-    if (this.level === 0) return { px: 22 + (h % 13), pz: 22 + ((h >>> 8) % 13) };
-    if (this.level === 1) return { px: 26 + (h % 11), pz: 26 + ((h >>> 8) % 11) };   // the centre of the pool
-    if (this.level === 5) return { px: 26 + (h % 5), pz: 26 + ((h >>> 8) % 5), dir: (h >>> 4) % 4 };   // the middle of the hole the slide goes down
-    return { dir: (h >>> 4) % 4, lat: 19 + ((h >>> 8) % 20) };
-  }
-  // world-space description of the exit of region (rx, rz), on this floor of rooms (L). Nobody may write on it
-  // (`floor` is the height of the light in the baths' pool, and was once overwritten)
+  exitSpot(bi, bj) { return this.cfg.exit.spot(hash(this.seed, bi, bj, 202)); }
+  // world-space description of the exit of region (rx, rz), on this floor of rooms (L; null: cleared away around the
+  // start). Nobody may write on it (the depth of the baths' pool was once overwritten)
   exitInfo(rx, rz) {
-    const e = this._exitInfo(rx, rz);
-    return e && Object.freeze({ ...e, L: this.L });
+    const at = this.exitBlock(rx, rz);
+    if (!at) return null;
+    const [bi, bj] = at, { base } = this.zoneAt(bi, bj);
+    return Object.freeze({ bi, bj, base, L: this.L, ...this.cfg.exit.place(this, bi, bj, base) });
   }
-  _exitInfo(rx, rz) {
-    const eb = this.exitBlock(rx, rz);
-    if (!eb) return null;   // cleared away around the start
-    const [bi, bj] = eb;
-    const zd = this.zoneAt(bi, bj);
-    const lv = this.level;
-    if (lv === 0) {
-      const { px, pz } = this.exitSpot(bi, bj);
-      return { bi, bj, x: (bi * B + px + 2) * CELL, z: (bj * B + pz + 2) * CELL, y: zd.base, base: zd.base };
-    }
-    if (lv === 2) {   // the head of the escalator
-      const q = escalatorHead(this, bi, bj);
-      return { bi, bj, x: q.x, z: q.z, y: zd.base, base: zd.base };
-    }
-    if (lv === 5) {   // the slide that goes down through the floor
-      const { px, pz } = this.exitSpot(bi, bj);
-      return { bi, bj, x: (bi * B + px) * CELL, z: (bj * B + pz) * CELL, y: zd.base, base: zd.base, half: CHUTE.half * CELL };
-    }
-    if (lv >= 3) {   // the lit room of the house, whichever level it stands on
-      const dir = this.exitSpot(bi, bj).dir, p = lv === 3 ? FINAL_HOUSE.plan(dir) : ESTATE.home.plan(dir, bi, bj);
-      const wx = (v) => (bi * B + v) * CELL, wz = (v) => (bj * B + v) * CELL;
-      return {
-        bi, bj, x: wx(p.cx), z: wz(p.cz), y: zd.base + (lv === 3 ? FINAL_HOUSE.ground : 0) + 1, base: zd.base, house: true,
-        x0: wx(p.x0), z0: wz(p.z0), x1: wx(p.x1), z1: wz(p.z1),
-        ax: p.ax, sg: p.sg, line: p.ax ? wz(p.line) : wx(p.line), len: p.len * CELL,
-      };
-    }
-    // level 1: the pool with the light at the bottom (y: its surface, floor: the light)
-    const { px, pz } = this.exitSpot(bi, bj);
-    return { bi, bj, x: (bi * B + px) * CELL, z: (bj * B + pz) * CELL, y: zd.base - 0.05, floor: zd.base - EXIT_DEPTH * STEP, half: EXIT_HALF * CELL, base: zd.base };
-  }
-  // how far through its exit a body at (x, y, z) is: the screen fades with it, then the level ends
-  exitProgress(e, x, y, z) {
-    const lv = this.level, half = (B * CELL) / 2;
-    if (lv === 0) {
-      const depth = e.base - y;
-      if (depth <= 3 || Math.hypot(e.x - x, e.z - z) >= 6) return NONE;
-      return { fade: Math.min(1, (depth - 3) / 20), white: false, done: depth > 30 };
-    }
-    if (!e.house && (Math.abs(x - (e.bi + 0.5) * B * CELL) >= half || Math.abs(z - (e.bj + 0.5) * B * CELL) >= half)) return NONE;
-    if (lv === 1) {   // going down into the light: the picture goes white from 6 m under, gone just over the bottom
-      if (Math.abs(x - e.x) > e.half || Math.abs(z - e.z) > e.half) return NONE;
-      const s = e.y - 6, p = clamp01((s - y) / (s - (e.floor + 0.3)));
-      return { fade: Math.pow(p, 1.4), white: p > 0, done: p >= 1 };
-    }
-    if (lv === 2) {
-      const p = clamp01((e.base - y - 1.0) / 3.6);
-      return { fade: Math.pow(p, 1.3), white: false, done: p >= 1 };
-    }
-    if (lv === 5) {   // down the slide, or down the hole beside it
-      const depth = e.base - y;
-      if (depth <= CHUTE.fade[0] || Math.max(Math.abs(x - e.x), Math.abs(z - e.z)) > e.half + 0.5) return NONE;
-      const p = clamp01((depth - CHUTE.fade[0]) / (CHUTE.fade[1] - CHUTE.fade[0]));
-      return { fade: Math.pow(p, 1.3), white: false, done: p >= 1 };
-    }
-    if (x < e.x0 || x > e.x1 || z < e.z0 || z > e.z1) return NONE;
-    const p = clamp01((e.sg * ((e.ax ? z : x) - e.line)) / e.len);
-    return { fade: Math.pow(p, 1.5), white: p > 0, done: p >= 1 };
-  }
+  // how far through its exit a body at (x, y, z) is
+  exitProgress(e, x, y, z) { return e ? this.cfg.exit.through(e, x, y, z) : NONE; }
 
   groupPattern(gi, gj) {
     for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
@@ -825,7 +430,7 @@ export class World {
   }
 
   _makeZone(bx, bz, bw, bh, planned = null) {
-    const cfg = this.cfg, lv = this.level;
+    const cfg = this.cfg;
     const seed = hash(this.seed, bx, bz, 7);
     const r = makeRng(seed);
     const isExit = this.isExit(bx, bz), isStart = this.isStart(bx, bz);
@@ -837,9 +442,8 @@ export class World {
     else arch = (cfg.forced && cfg.forced(this, bx, bz)) || r.weighted(cfg.arch.map(([a, w]) => [a, SIZEW[a] ? w * SIZEW[a][si] : w]));
     const cx = bx + bw / 2, cz = bz + bh / 2;
     const base = cfg.base ? cfg.base(this, bx, bz, bw, bh) : Math.round(((vnoise(this.seed + 11, cx / 3.2, cz / 3.2) - 0.5) * 2 * cfg.levelAmp) / STEP) * STEP + 0;
-    const H = Math.round(ARCH[arch].H(r, lv, big) / STEP) * STEP;
-    const drawn = r.weighted(cfg.palettes);
-    const pal = (cfg.archPal && cfg.archPal[arch]) || drawn;
+    const H = Math.round(ARCH[arch].H(r, this.level, big) / STEP) * STEP;
+    const pal = r.weighted(cfg.palettes);
     const mood = r();   // most places are evenly lit; some are failing
     const zd = {
       key: bx + ',' + bz, bx, bz, bw, bh, seed, arch, base, H, pal, isExit, isStart,
@@ -850,14 +454,8 @@ export class World {
       flickP: mood < 0.3 ? r.range(0.08, 0.25) : r() < 0.25 ? 0.05 : 0,
       lsize: [2, 2], lwell: 0,
     };
-    if (lv === 0) zd.lsize = r.pick([[2, 2], [2, 2], [1, 4], [4, 1], [2, 4]]);
-    else if (lv === 1) {
-      const wells = r() < 0.6;
-      zd.lsize = wells ? r.pick([[4, 4], [4, 4], [2, 6], [6, 6]]) : [2, 2];
-      zd.lwell = wells ? r.pick([0.8, 1.2, 1.6]) : 0;
-      if (pal.floor === 6) { zd.lightP *= 0.5; zd.lightCol = r.pick([1, 1, 2]); }
-    }
-    if (arch === 'void') { zd.deadP = 0; }
+    if (cfg.lamps) cfg.lamps(zd, r);
+    if (arch === 'void') zd.deadP = 0;
     if (cfg.balls) zd.mix = r.weighted([[0, 46], [1, 12], [2, 11], [3, 12], [4, 9], [5, 10]]);   // which colours its balls are (balls.js)
     return zd;
   }
@@ -879,8 +477,7 @@ export class World {
     for (const p of cfg.portals) tot += p[1];
     for (const p of cfg.portals) { acc += p[1]; if (x < acc / tot) { pick = p; break; } }
     const w = pick[2] === pick[3] ? pick[2] : r.int(pick[2], pick[3]);
-    const pos = cfg.open ? r.int(10, B - 10 - w) : r.int(16, B - 2 - w);
-    return { pos, w, kind: pick[0] };
+    return { pos: r.int(16, B - 2 - w), w, kind: pick[0] };
   }
 
   // how low and how high the rooms of a zone go (metres; a level with rock round its rooms)
@@ -944,9 +541,8 @@ export class World {
     const ports = this.zonePortals(zd);
     c.ports = ports;
     if (cfg.open) {
-      // no walls between zones: a road runs along every zone edge instead (`band`: how much of
-      // each side, W E N S, the level keeps for itself)
-      const k = cfg.band ? cfg.band(this, zd) : [cfg.road, cfg.road, cfg.road, cfg.road];
+      // no walls between zones (`band`: how much of each side, W E N S, the level keeps for itself)
+      const k = cfg.band(this, zd);
       for (let z = 0; z < D; z++) for (let x = 0; x < W; x++)
         if (x < k[0] || W - 1 - x < k[1] || z < k[2] || D - 1 - z < k[3]) c.keep[x + z * W] = 1;
     } else if (!gym) for (const p of ports) {
@@ -977,51 +573,27 @@ export class World {
       shut();   // (the vestibules reach the edge)
       for (let z = 0; z < D; z++) c.setSolid(0, z);
       for (let x = 0; x < W; x++) c.setSolid(x, 0);
-      // carve own (W / N) portals, with stairs when the neighbour sits at another level
-      for (const p of ports) {
-        if (p.j) { cfg.joints.carve(c, p); continue; }
-        if (p.climb) climbPortal(c, p);
-        if (p.rock) {
-          const e = p.side & 1, V = p.side < 2 ? W : D;
-          for (let t = p.a; t < p.a + p.w; t++) {
-            const x = p.side < 2 ? (e ? V - 1 : 0) : t, z = p.side < 2 ? t : e ? V - 1 : 0, i = c.i(x, z);
-            c.single(x, z, base, base + p.h);
-            c.fm[i] = c.pal.floor; c.wm[i] = c.pal.wall; c.cm[i] = c.pal.ceil; c.wat[i] = NOWATER;
-          }
-          continue;
-        }
-        if (p.stair || (p.side !== 0 && p.side !== 2)) continue;   // (`stairs` cuts its own)
-        const nb = p.nb, n = p.n;
-        if (p.climb) {   // an opening at the higher of the two floors
-          const f = Math.max(base, nb.base), h = Math.max(2.2, Math.min(p.kind === 'door' ? 2.2 : 3.2, (nb.base > base ? nb.H : c.H)));
-          for (let t = 0; t < p.w; t++) {
-            if (p.w >= 12 && t % 6 === 5 && t < p.w - 1) continue;
-            const x = p.side === 0 ? 0 : p.a + t, z = p.side === 0 ? p.a + t : 0, i = c.i(x, z);
-            c.single(x, z, f, f + h);
-            c.fm[i] = c.pal.floor; c.wm[i] = c.pal.wall; c.cm[i] = c.pal.ceil;
-          }
-          continue;
-        }
-        const hdr = p.kind === 'door' ? 2.2 : Math.max(2.2, Math.min(nb.base + nb.H, base + c.H, nb.base + (cfg.header || 1e9)) - nb.base);
-        for (let t = 0; t < p.w; t++) {
-          if (p.w >= 12 && t % 6 === 5 && t < p.w - 1) continue;
-          for (let k = 0; k <= n; k++) {
-            const x = p.side === 0 ? k : p.a + t, z = p.side === 0 ? p.a + t : k;
-            const i = c.i(x, z);
-            const f = k === 0 ? nb.base : nb.base + ((base - nb.base) * k) / (n + 1);
-            c.F[i] = f;
-            c.C[i] = k === 0 ? f + hdr : Math.max(base + c.H, f + 2.3);
-            c.fm[i] = c.pal.floor; c.wm[i] = c.pal.wall; c.cm[i] = c.pal.ceil; c.wat[i] = NOWATER;
-          }
-        }
-      }
+      for (const p of ports) doorway(c, p);
     }
     if (cfg.stairs) cfg.stairs.build(c, r);
     if (cfg.post) cfg.post(c, r);
     const fd = cfg.fakeDoors[zd.arch];
     if (fd) fakeDoors(c, r, fd);
-    if (this.level === 0) officeFurniture(c, makeRng(hash(zd.seed, 842)));
-    // finalize lights
+    if (cfg.furnish) cfg.furnish(c, makeRng(hash(zd.seed, 842)));
+    const lights = this._lights(c, r);
+    let upto;
+    if (c.decks) { upto = 0; while (upto < c.decks.length && c.decks[upto].F.some((f) => f < 5000)) upto++; }
+    return {
+      upto, zd, W, D, gx0: c.gx0, gz0: c.gz0, F: c.F, C: c.C, fm: c.fm, wm: c.wm, cm: c.cm, wat: c.wat, emi: c.emi, emc: c.emc, dd: c.dd,
+      hold: c.hold, decks: c.decks,
+      keep: c.keep, lights, props: c.props, marks: c.marks, falls: c.falls, bal: c.bal, slides: c.slides, toys: c.toys, ports, H: c.H, spawn: c.spawn || null,
+    };
+  }
+
+  // The lights an archetype asked for (`pending`), those there turns out to be room for: marks the cells their fixtures are in, and
+  // returns what they give. (r: the zone's own)
+  _lights(c, r) {
+    const { zd, W, D } = c;
     const lights = [];
     for (const l of c.pending) {
       // a ghost is light without a fixture: it comes from somewhere (under water, out of a hole)
@@ -1070,13 +642,7 @@ export class World {
         lights.push({ x: c.gx0 + l.x + l.w / 2, z: c.gz0 + l.z + l.d / 2, y, pow: zd.E0 * (l.E || 1) * h * h * (0.75 + 0.25 * area), col, flick, omni: false });
       }
     }
-    let upto;
-    if (c.decks) { upto = 0; while (upto < c.decks.length && c.decks[upto].F.some((f) => f < 5000)) upto++; }
-    return {
-      upto, zd, W, D, gx0: c.gx0, gz0: c.gz0, F: c.F, C: c.C, fm: c.fm, wm: c.wm, cm: c.cm, wat: c.wat, emi: c.emi, emc: c.emc, dd: c.dd,
-      hold: c.hold, decks: c.decks,
-      keep: c.keep, lights, props: c.props, marks: c.marks, falls: c.falls, bal: c.bal, slides: c.slides, toys: c.toys, ports, H: c.H, spawn: c.spawn || null,
-    };
+    return lights;
   }
 
   // copy a rectangle of cells (global cell coords) out of the zone cache

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { World, LEVELS, nextLevel, prevLevel, B, CELL } from './worldgen.js';
+import { LEVELS, nextLevel, prevLevel, B, CELL } from './worldgen.js';
+import { SURFACES } from './textures.js';
 import { Ahead } from './ahead.js';
 import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR, NGLOW, CIRCUIT } from './materials.js';
 import { Post } from './post.js';
@@ -293,7 +294,7 @@ function nearestExit() {
 // around you as you sink into it)
 function updateWhite(dt, e) {
   const wu = worldMat.uniforms, au = waterMat.uniforms, near = [];
-  if (state.level === 1 && !state.loading) {
+  if (LEVELS[state.level].exit.light && !state.loading) {
     for (const x of exitCache.values()) if (x && x.L === floorAt(player.y) && Math.hypot(x.x - player.x, x.z - player.z) < 160) near.push(x);
     near.sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z));
   }
@@ -350,7 +351,7 @@ const clear = (x, y, z) => monster.clear(camera.position.x, camera.position.y, c
 function updateHappenings(dt, exitDist, quiet) {
   const h = happenings, was = h.name, p = player;
   h.update(dt, {
-    chunks, p, eye: camera.position, yaw: p.yaw, clear, toys: state.level === 5 ? toys : null, water, exitDist, music: sense.music, hum: sense.lightAmt,
+    chunks, p, eye: camera.position, yaw: p.yaw, clear, toys, water, exitDist, music: sense.music, hum: sense.lightAmt,
     chase: monster.chasing || monster.state === 'spot' || monster.panic > .05, free: monster.state === 'none',
     calm: !quiet && p.grounded && !p.swimming && !p.climber.on && !p.pit.under && !p.slide.on && !p.opening,
   });
@@ -403,24 +404,53 @@ function updateSense() {
   sense.music = tot ? Math.min(1, (mus / tot) * 1.6) : 0;
   sense.roomH = Math.min(12, player.roomH);
   // (an atrium's floor is not one it plays over, but it is all speakers up there)
-  sense.rooms = listen(chunks, player, state.level, (...a) => monster.clear(...a));
+  sense.rooms = listen(chunks, player, LEVELS[state.level].hears, (...a) => monster.clear(...a));
   if (sense.rooms.atrium) sense.music = Math.max(sense.music, .72*sense.rooms.atrium.v);
 }
 
-// what each level's floor layers sound like underfoot (anything not listed is hard)
-const SURFACE = [
-  { 0: 'carpet', 1: 'carpet', 7: 'lino', 10: 'carpet' },
-  {},
-  { 3: 'lino', 6: 'carpet', 14: 'wood', 10: 'metal', 13: 'metal' },
-  { 0: 'rubber', 1: 'grass', 2: 'wood', 3: 'sand', 7: 'rubber', 12: 'mat', 13: 'wood', 18: 'lino', 20: 'carpet', 23: 'rubber' },
-  { 0: 'asphalt', 14: 'asphalt', 16: 'asphalt', 7: 'grass', 12: 'grass', 13: 'carpet', 19: 'wood', 22: 'lino' },
-  { 0: 'mat', 1: 'carpet', 2: 'lino', 3: 'mat', 4: 'mat', 6: 'mat', 7: 'mat', 17: 'mat', 20: 'wood', 22: 'carpet', 23: 'rubber' },
-];
+// what the floor they are on sounds like
 function surfaceKind(surface = player.surface, depth = player.waterDepth) {
   if (player.pit.depth > .1) return 'balls';
   if (depth > 0.03) return 'water';
-  return SURFACE[state.level][surface] || 'hard';
+  return SURFACES[state.level].underfoot[surface] || 'hard';
 }
+
+// What the player's body does (its `events`), as it is heard
+const HEARD = {
+  step: (ev) => audio.step(surfaceKind(ev.surface, ev.depth), ev.run, ev.left, ev.depth, ev.force),
+  jump: (ev) => audio.step(surfaceKind(), ev.run, true, player.waterDepth, .72),
+  setDown: () => audio.setDown(),
+  pickUp: (ev) => audio.pickUp(ev),
+  crouch: (ev) => audio.crouch(surfaceKind(), ev.calm),
+  sigh: () => audio.sigh(),
+  kick: () => audio.kick(),
+  land: (ev) => { const kind = surfaceKind(); audio.land(kind === 'water' ? ev.v * 0.35 : ev.v, kind); },
+  splash: (ev) => audio.splash(ev.v),
+  swimIn: (ev) => audio.slipIn(ev.v),
+  stroke: (ev) => audio.stroke(ev.v, ev.left),
+  tread: () => audio.tread(),
+  breath: (ev) => audio.breath(ev.hard),
+  surface: (ev) => audio.surface(ev.held),
+  climb: () => audio.climbOut(),
+  haul: () => audio.climbOut(),
+  grab: (ev) => ev.steel ? audio.rung(1.5 * ev.v, ev.left) : audio.grab(ev.v),
+  hold: (ev) => ev.steel ? audio.rung(ev.v, ev.left) : audio.hold(ev.v, ev.left, ev.grip),
+  scuff: (ev) => ev.steel ? audio.rungFoot(ev.v, ev.left) : audio.scuff(ev.v, ev.left, ev.grip),
+  slip: (ev) => audio.slip(ev.v, ev.left, ev.steel),
+  mantle: () => audio.overEdge(),
+  knee: (ev) => audio.knee(ev.v),
+  letGo: (ev) => ev.steel ? audio.rung(.8 * ev.v, true, true) : audio.letGo(ev.v),
+  ballsIn: (ev) => { audio.ballsIn(ev.v); toys.spill(ev.x, ev.level, ev.z, ev.v, ballpit.mix); },
+  bottom: (ev) => audio.bottom(ev.v),
+  ballsUp: () => audio.surface(1),
+  ballsOut: () => audio.ballsOut(),
+  heave: (ev) => audio.heave(ev.v, ev.left),
+  slideIn: (ev) => audio.slideIn(ev.tube),
+  seam: (ev) => audio.seam(ev.v),
+  slideOut: (ev) => audio.slideOut(ev.v),
+  dive: (ev) => audio.dive(ev.v),
+  bubbles: (ev) => audio.bubbles(ev.n, ev.deep),
+};
 
 function finish() {
   state.mode = 'ending';
@@ -523,102 +553,50 @@ function prepare() {
   ahead.step(!chunks.inflight);
   if (waiting && ahead.ready) { const go = waiting; waiting = null; go(); }
 }
-function frame(now) {
-  requestAnimationFrame(frame);
-  const raw = (now - last) / 1000, dt = Math.min(0.05, raw);
-  last = now;
-  if (state.mode === 'dead') {
-    drawSnow(now); prepare();
-    if (!state.loading) chunks.update(player.x, player.z, FAR[1], player.y);
-    return;
+// a frame of footage: the operator moves, and is heard
+function play(dt) {
+  if (!state.played && player.opening) post.track(.45 + .4*Math.random(), 40 + 60*Math.random(), 1);   // the heads finding the start of a recording
+  state.played += dt;
+  player.boost += ((monster.chasing ? TUNE.playerBoost : 1) - player.boost) * Math.min(1, dt * 4);   // fear is fast
+  if (dev?.noclip) {
+    handheld.aim.advance(dt, player);
+    dev.fly(dt, keys);
+  } else {
+    // (on a touch screen: the arrows, running, jumps taken by themselves, but none over a gap by a way out)
+    const input = touch.on ? touch.input(player, keys, state.exitD < 30) : keys;
+    player.update(dt, input, monster.threat ** 2 * .011 + fear.jolt ** 2 * .09);
   }
-  if (!DEBUG) adapt(raw);
-  state.time += dt;
-  let extraFade = 0;
-
-  const playing = !state.loading && state.mode === 'play';
-  if (playing) {
-    if (!state.played && player.opening) post.track(.45 + .4*Math.random(), 40 + 60*Math.random(), 1);   // the heads finding the start of a recording
-    state.played += dt;
-    player.boost += ((monster.chasing ? TUNE.playerBoost : 1) - player.boost) * Math.min(1, dt * 4);   // fear is fast
-    if (dev?.noclip) {
-      handheld.aim.advance(dt, player);
-      dev.fly(dt, keys);
-    } else {
-      // (on a touch screen: the arrows, running, jumps taken by themselves, but none over a gap by a way out)
-      const input = touch.on ? touch.input(player, keys, state.exitD < 30) : keys;
-      player.update(dt, input, monster.threat ** 2 * .011 + fear.jolt ** 2 * .09);
-    }
-    keys.jumpPressed = false;
-    water.update(dt, player, (.12 + sense.lightAmt + .3*lamp.glow) * (1 - .85*monster.panic));
-    toys.update(dt, player);
-    for (const ev of toys.events) if (ev.type === 'tock') audio.tock(ev.v); else audio.squeak(ev.v);
-    const kind = surfaceKind();
-    for (const ev of player.events) {
-      if (ev.type === 'step') audio.step(surfaceKind(ev.surface, ev.depth), ev.run, ev.left, ev.depth, ev.force);
-      else if (ev.type === 'jump') audio.step(kind, ev.run, true, player.waterDepth, .72);
-      else if (ev.type === 'setDown') audio.setDown();
-      else if (ev.type === 'pickUp') audio.pickUp(ev);
-      else if (ev.type === 'crouch') audio.crouch(kind, ev.calm);
-      else if (ev.type === 'sigh') audio.sigh();
-      else if (ev.type === 'kick') audio.kick();
-      else if (ev.type === 'land') audio.land(kind === 'water' ? ev.v * 0.35 : ev.v, kind);
-      else if (ev.type === 'splash') audio.splash(ev.v);
-      else if (ev.type === 'swimIn') audio.slipIn(ev.v);
-      else if (ev.type === 'stroke') audio.stroke(ev.v, ev.left);
-      else if (ev.type === 'tread') audio.tread();
-      else if (ev.type === 'breath') audio.breath(ev.hard);
-      else if (ev.type === 'surface') audio.surface(ev.held);
-      else if (ev.type === 'climb' || ev.type === 'haul') audio.climbOut();
-      else if (ev.type === 'grab') ev.steel ? audio.rung(1.5 * ev.v, ev.left) : audio.grab(ev.v);
-      else if (ev.type === 'hold') ev.steel ? audio.rung(ev.v, ev.left) : audio.hold(ev.v, ev.left, ev.grip);
-      else if (ev.type === 'scuff') ev.steel ? audio.rungFoot(ev.v, ev.left) : audio.scuff(ev.v, ev.left, ev.grip);
-      else if (ev.type === 'slip') audio.slip(ev.v, ev.left, ev.steel);
-      else if (ev.type === 'mantle') audio.overEdge();
-      else if (ev.type === 'knee') audio.knee(ev.v);
-      else if (ev.type === 'letGo') ev.steel ? audio.rung(.8 * ev.v, true, true) : audio.letGo(ev.v);
-      else if (ev.type === 'ballsIn') { audio.ballsIn(ev.v); toys.spill(ev.x, ev.level, ev.z, ev.v, ballpit.mix); }
-      else if (ev.type === 'bottom') audio.bottom(ev.v);
-      else if (ev.type === 'ballsUp') audio.surface(1);
-      else if (ev.type === 'ballsOut') audio.ballsOut();
-      else if (ev.type === 'heave') audio.heave(ev.v, ev.left);
-      else if (ev.type === 'slideIn') audio.slideIn(ev.tube);
-      else if (ev.type === 'seam') audio.seam(ev.v);
-      else if (ev.type === 'slideOut') audio.slideOut(ev.v);
-      else if (ev.type === 'dive') audio.dive(ev.v);
-      else if (ev.type === 'bubbles') audio.bubbles(ev.n, ev.deep);
+  keys.jumpPressed = false;
+  water.update(dt, player, (.12 + sense.lightAmt + .3*lamp.glow) * (1 - .85*monster.panic));
+  toys.update(dt, player);
+  for (const ev of toys.events) if (ev.type === 'tock') audio.tock(ev.v); else audio.squeak(ev.v);
+  for (const ev of player.events) HEARD[ev.type]?.(ev);
+}
+// Every exit is a place you go through; the screen fades with how far through you are, then you are somewhere else.
+// Returns the nearest (e), how far it is (d), and that fade.
+function wayOut() {
+  if (!logic || state.loading) return { e: null, d: 1e9, fade: 0 };
+  let ex = nearestExit();
+  state.exitD = ex.d;
+  const pr = onFloor(floorAt(player.y)).exitProgress(ex.e, player.x, player.y, player.z);
+  if (!state.arriving && state.mode !== 'ending') state.white = pr.white ? 1 : 0;
+  const to = nextLevel(state.level);
+  if (to !== null && state.mode === 'play' && !state.switching) {   // on the way out? then have the next one ready
+    if (ex.d < SOON || pr.fade > 0) { ahead.want(to, SEED); ahead.hurry = pr.fade > 0; } else if (ex.d > LATER) ahead.drop();
+  }
+  if (pr.done && state.mode === 'play' && !state.switching) {
+    if (to === null) finish();
+    else {
+      const white = pr.white;
+      state.switching = true; state.fade = 1; state.fadeTo = 1; state.white = white ? 1 : 0; state.arriving = white;
+      loadLevel(to, { yaw: player.yaw, pitch: player.pitch }, null, passage()).then(() => { state.switching = false; state.fadeTo = 0; state.fadeRate = LEVELS[state.level].arrive ?? 0.45; });
+      if (!state.loading) ex = nearestExit();   // (they are there)
     }
   }
-  if (!state.loading) chunks.update(player.x, player.z, dev?.noclip ? Infinity : FAR[1], player.y);
-
-  let ex = { e: null, d: 1e9 };
-  if (logic && !state.loading) {
-    ex = nearestExit();
-    state.exitD = ex.d;
-    // every exit is a place you go through (down a pit, up a stair, down an escalator, into a
-    // lit room); the screen fades with how far through you are, then you are somewhere else
-    const pr = onFloor(floorAt(player.y)).exitProgress(ex.e, player.x, player.y, player.z);
-    extraFade = pr.fade;
-    if (!state.arriving && state.mode !== 'ending') state.white = pr.white ? 1 : 0;
-    const to = nextLevel(state.level);
-    if (to !== null && state.mode === 'play' && !state.switching) {   // on the way out? then have the next one ready
-      if (ex.d < SOON || pr.fade > 0) { ahead.want(to, SEED); ahead.hurry = pr.fade > 0; } else if (ex.d > LATER) ahead.drop();
-    }
-    if (pr.done && state.mode === 'play' && !state.switching) {
-      if (to === null) finish();
-      else {
-        const white = pr.white;
-        state.switching = true; state.fade = 1; state.fadeTo = 1; state.white = white ? 1 : 0; state.arriving = white;
-        loadLevel(to, { yaw: player.yaw, pitch: player.pitch }, null, passage()).then(() => { state.switching = false; state.fadeTo = 0; state.fadeRate = state.level === 1 ? 1.6 : 0.45; });
-        if (!state.loading) ex = nearestExit();   // (they are there)
-      }
-    }
-  }
-  prepare();
-
-  updateWhite(dt, ex.e);
-
-  // camera: a wider lens when running for your life, and it shakes when the thing is close (and
+  return { ...ex, fade: pr.fade };
+}
+function holdCamera(dt, playing) {
+  // a wider lens when running for your life, and it shakes when the thing is close (and
   // hard, for a moment, when a pause is torn away)
   const fovT = LENS.fov + monster.panic * (3 + (player.speed > 4 ? 4 : 0));
   fear.fov += (fovT - fear.fov) * Math.min(1, dt * 4);
@@ -635,18 +613,127 @@ function frame(now) {
     handheld.view(camera);
     audio.handling(dt, handheld, player);
   }
+}
+// what they look through: haze or water, how far there is a world, and what is on the lens
+function updateAir(dt) {
+  const look = LOOK[state.level], under = player.under && !state.loading;
+  const fd = under ? 0.16 : look.fogDen;
+  worldMat.uniforms.uFogDen.value += (fd - worldMat.uniforms.uFogDen.value) * Math.min(1, dt * 10);
+  waterMat.uniforms.uFogDen.value = worldMat.uniforms.uFogDen.value;
+  // under water the murk is lit from above: the deeper you are, the darker it is
+  const murk = under ? Math.exp(-Math.max(0, player.waterLevel - player.eyeY() - 2) * 0.13) : 1;
+  const fc = under ? [0.12 * murk, 0.5 * murk, 0.55 * murk] : look.fogCol;
+  worldMat.uniforms.uFogCol.value.set(...fc); waterMat.uniforms.uFogCol.value.set(...fc);
+  const range = worldMat.uniforms.uFar.value;
+  const far = Math.min(FAR[1], Math.max(2, chunks.horizon - 1), Math.max(32, range.y + 44 * dt));
+  range.set(FAR[0] * far / FAR[1], far);
+  waterMat.uniforms.uFar.value.copy(range);
+  if (dev && dev.noclip) dev.fog(worldMat, waterMat, FAR);
+  const pu = post.final.uniforms;
+  pu.uWet.value = under ? 0 : player.lensWet;
+  pu.uWash.value = water.wash;
+  pu.uUnder.value += ((under ? 1 : 0) - pu.uUnder.value) * Math.min(1, dt * 12);
+}
+// what a chase does to the lights, the picture and the tape
+function updateFear(dt, playing) {
+  // while it hunts, the lighting of the whole level fails in patches, a few times a second
+  const panic = worldMat.uniforms.uPanic.value;
+  panic.x = monster.panic;
+  fear.seedT -= dt;
+  if (fear.seedT <= 0) {
+    fear.seedT = 0.18 + Math.random() * 0.45;
+    panic.y = Math.random() * 40; panic.z = Math.random() * 40;
+    panic.w = Math.random() < 0.2 ? 0.62 : 0.3 + Math.random() * 0.18;
+    if (monster.panic > 0.3 && playing) { audio.tick(0.7 * monster.panic); flick.next = Math.min(flick.next, 0.2); }
+  }
+  // the picture goes in and out while it hunts: slow uneven waves, and now and then a near blackout
+  fear.wave += dt * (0.8 + 0.7 * monster.threat);
+  fear.dropT -= dt;
+  if (fear.dropT <= 0) { fear.dropT = 1.5 + Math.random() * 3.5; if (monster.panic > 0.5) fear.drop = 0.5 + Math.random() * 0.35; }
+  fear.drop = Math.max(0, fear.drop - dt * 2.2);
+  const wave = 0.5 + 0.5 * Math.sin(fear.wave * 2.1 + Math.sin(fear.wave * 0.77) * 2.0) * Math.sin(fear.wave * 0.53 + 1.3);
+  const dim = Math.min(0.9, monster.panic * (0.12 + 0.38 * wave * wave) + fear.drop * monster.panic);
+  post.final.uniforms.uFear.value.set(monster.panic, state.mode === 'caught' ? 0.3 : dim);
+  // and the camcorder, run with and knocked about, keeps losing lock: the tape breaks up, and its
+  // sound cuts out (post.js `breaks`, recording.js); never once the chase is over or you are caught
+  post.fear = playing && monster.chasing ? monster.panic : 0;
+  // the darkness the thing carries (it outlasts the body for a moment)
+  const dk = worldMat.uniforms.uDark.value, a = monster.aura;
+  dk.set(monster.auraPos.x, monster.auraPos.y, monster.auraPos.z, a);
+  waterMat.uniforms.uDark.value.copy(dk);
+  worldMat.uniforms.uDarkR.value = waterMat.uniforms.uDarkR.value = TUNE.aura;
+  const ft = worldMat.uniforms.uFeet.value;
+  for (let k = 0; k < ft.length; k++) ft[k].copy(monster.legs[k].foot);
+}
+function updateSound(dt, ex, playing) {
+  if (audio.ctx && logic && !state.loading) {
+    const { e } = ex, source = rel(e.x, e.z);
+    const depth = LEVELS[state.level].exit.deep ? Math.max(0, e.base - player.y) : 0;   // (down the pit, down to the light)
+    audio.update(dt, heard = {
+      exitDist: Math.max(0, ex.d - depth * 0.5),
+      exitFront: source.front,
+      lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear, pour: sense.pour ? { v: sense.pour.v, h: sense.pour.h, d: sense.pour.d, front: rel(sense.pour.x, sense.pour.z).front } : null, music: sense.music,
+      rooms: sense.rooms && Object.fromEntries(Object.entries(sense.rooms).map(([k, q]) => [k, placed(q)])),
+      what: happenings.sound && placed(happenings.sound, clear(happenings.sound.x, happenings.sound.y, happenings.sound.z)),
+      hush: happenings.hush, pa: happenings.pa, held: !!happenings.on,
+      under: player.under, swim: player.swimming, buried: ballpit.dark, slide: player.slide.on ? player.slide.v : 0, tube: player.slide.tube, brake: player.slide.braking, wade: player.pit.depth > .1 ? player.pit.depth * player.speed : 0, fall: player.grounded || player.slide.on ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
+    });
+  }
+  if (state.way && heard) {   // (still on the way there: it only goes on)
+    onTheWay(dt, state.way);
+    audio.update(dt, { ...heard, ...state.way });
+  }
+  const r = monster.active ? rel(monster.x, monster.z) : { d: 99, pan: 0, front: 1 };
+  voice.update(dt, { on: monster.chasing && !monster.camping && playing, camp: monster.camping && playing, dist: r.d, front: r.front, los: monster.los });
+  audio.pant(dt, monster.panic, monster.threat, handheld.effort, playing && !player.under && !player.swimming);
+}
+// the words on the picture: the deck's, which are not on the tape
+function updateDeck(raw, still) {
+  // the deck's page of controls: before the tape first plays, and a moment into a pause; the
+  // word that starts it blinks once it can
+  const page = state.mode === 'boot' || (state.mode === 'menu' && wall() - state.menuAt > .4) ? (touch.on ? 'touch' : 'keys') : null;
+  const blink = page && state.mode === 'menu' && wall() % 1.3 < .9;
+  osd.update(raw, state.played, still, {
+    page, go: blink ? (touch.on ? 'TAP' : 'CLICK') : null,
+    pad: touch.on && state.mode === 'play' ? touch.pad : null,
+    mark: touch.on && state.mode === 'play',
+    next: nextLevel(state.level) !== null,
+  });
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const raw = (now - last) / 1000, dt = Math.min(0.05, raw);
+  last = now;
+  if (state.mode === 'dead') {
+    drawSnow(now); prepare();
+    if (!state.loading) chunks.update(player.x, player.z, FAR[1], player.y);
+    return;
+  }
+  if (!DEBUG) adapt(raw);
+  state.time += dt;
+
+  const playing = !state.loading && state.mode === 'play';
+  if (playing) play(dt);
+  if (!state.loading) chunks.update(player.x, player.z, dev?.noclip ? Infinity : FAR[1], player.y);
+
+  const ex = wayOut();
+  prepare();
+  updateWhite(dt, ex.e);
+  holdCamera(dt, playing);
   if (playing) ballpit.update(dt, player, camera);
   // Sight tests and reflections use the pose we are about to draw.
   camera.updateMatrixWorld();
   updateLamp(dt, playing);
   if (playing) body.update(dt, player, camera, lamp.glow, !dev?.noclip);
 
-  if (playing && logic && !(dev && dev.noclip)) updateHappenings(dt, ex.d, state.switching || state.arriving || state.fade > .3 || extraFade > 0 || player.frozen);
+  // (neither happens while a level is changing, and both wait while a debugger flies about)
+  const live = playing && logic && !dev?.noclip, quiet = state.switching || state.arriving || state.fade > .3 || ex.fade > 0 || player.frozen;
+  if (live) updateHappenings(dt, ex.d, quiet);
   CIRCUIT.uOutBox.value.set(...happenings.out.box); CIRCUIT.uOutRun.value.set(...happenings.out.run); CIRCUIT.uOutAir.value.set(...happenings.out.air);
 
-  // the thing: it is not there while a level is changing, and does not turn up beside the way out
-  if (playing && logic && !(dev && dev.noclip)) {   // (it waits while a debugger flies about)
-    const quiet = state.switching || state.arriving || state.fade > 0.3 || extraFade > 0 || player.frozen;
+  // the thing does not turn up beside the way out
+  if (live) {
     // (it can only be seen as far as you can see: not far, under water)
     monster.update(dt, { player, camera, quiet, noSpawn: ex.d < 30 || happenings.hold, fogDen: Math.max(LOOK[state.level].fogDen, worldMat.uniforms.uFogDen.value) });
     monsterEvents();
@@ -665,104 +752,25 @@ function frame(now) {
   sense.timer -= dt;
   if (sense.timer <= 0 && !state.loading) { sense.timer = 0.2; updateSense(); }
   updateFlicker(dt);
-  // while it hunts, the lighting of the whole level fails in patches, a few times a second
-  const panic = worldMat.uniforms.uPanic.value;
-  panic.x = monster.panic;
-  fear.seedT -= dt;
-  if (fear.seedT <= 0) {
-    fear.seedT = 0.18 + Math.random() * 0.45;
-    panic.y = Math.random() * 40; panic.z = Math.random() * 40;
-    panic.w = Math.random() < 0.2 ? 0.62 : 0.3 + Math.random() * 0.18;
-    if (monster.panic > 0.3 && playing) { audio.tick(0.7 * monster.panic); flick.next = Math.min(flick.next, 0.2); }
-  }
-
   const tsec = state.time;
   worldMat.uniforms.uTime.value = tsec; waterMat.uniforms.uTime.value = tsec;
   worldMat.uniforms.uFlick.value = flick.v;
-  const look = LOOK[state.level], under = player.under && !state.loading;
-  const fd = under ? 0.16 : look.fogDen;
-  worldMat.uniforms.uFogDen.value += (fd - worldMat.uniforms.uFogDen.value) * Math.min(1, dt * 10);
-  waterMat.uniforms.uFogDen.value = worldMat.uniforms.uFogDen.value;
-  // under water the murk is lit from above: the deeper you are, the darker it is
-  const murk = under ? Math.exp(-Math.max(0, player.waterLevel - player.eyeY() - 2) * 0.13) : 1;
-  const fc = under ? [0.12 * murk, 0.5 * murk, 0.55 * murk] : look.fogCol;
-  worldMat.uniforms.uFogCol.value.set(...fc); waterMat.uniforms.uFogCol.value.set(...fc);
-  const range = worldMat.uniforms.uFar.value;
-  const far = Math.min(FAR[1], Math.max(2, chunks.horizon - 1), Math.max(32, range.y + 44 * dt));
-  range.set(FAR[0] * far / FAR[1], far);
-  waterMat.uniforms.uFar.value.copy(range);
-  if (dev && dev.noclip) dev.fog(worldMat, waterMat, FAR);
-  const pu = post.final.uniforms;
-  pu.uWet.value = under ? 0 : player.lensWet;
-  pu.uWash.value = water.wash;
-  pu.uUnder.value += ((under ? 1 : 0) - pu.uUnder.value) * Math.min(1, dt * 12);
-  // the picture goes in and out while it hunts: slow uneven waves, and now and then a near blackout
-  fear.wave += dt * (0.8 + 0.7 * monster.threat);
-  fear.dropT -= dt;
-  if (fear.dropT <= 0) { fear.dropT = 1.5 + Math.random() * 3.5; if (monster.panic > 0.5) fear.drop = 0.5 + Math.random() * 0.35; }
-  fear.drop = Math.max(0, fear.drop - dt * 2.2);
-  const wave = 0.5 + 0.5 * Math.sin(fear.wave * 2.1 + Math.sin(fear.wave * 0.77) * 2.0) * Math.sin(fear.wave * 0.53 + 1.3);
-  const dim = Math.min(0.9, monster.panic * (0.12 + 0.38 * wave * wave) + fear.drop * monster.panic);
-  pu.uFear.value.set(monster.panic, state.mode === 'caught' ? 0.3 : dim);
-  // and the camcorder, run with and knocked about, keeps losing lock: the tape breaks up, and its
-  // sound cuts out (post.js `breaks`, recording.js); never once the chase is over or you are caught
-  const chase = playing && monster.chasing ? monster.panic : 0;
-  post.fear = chase;
-  // the darkness the thing carries (it outlasts the body for a moment)
-  {
-    const dk = worldMat.uniforms.uDark.value, a = monster.aura;
-    dk.set(monster.auraPos.x, monster.auraPos.y, monster.auraPos.z, a);
-    waterMat.uniforms.uDark.value.copy(dk);
-    worldMat.uniforms.uDarkR.value = waterMat.uniforms.uDarkR.value = TUNE.aura;
-    const ft = worldMat.uniforms.uFeet.value;
-    for (let k = 0; k < ft.length; k++) ft[k].copy(monster.legs[k].foot);
-  }
-
-  if (audio.ctx && logic && !state.loading) {
-    const e = ex.e, source = rel(e.x, e.z);
-    const depth = state.level <= 1 || state.level === 5 ? Math.max(0, e.base - player.y) : 0;   // (down the pit, down to the light)
-    audio.update(dt, heard = {
-      exitDist: Math.max(0, ex.d - depth * 0.5),
-      exitFront: source.front,
-      lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear, pour: sense.pour ? { v: sense.pour.v, h: sense.pour.h, d: sense.pour.d, front: rel(sense.pour.x, sense.pour.z).front } : null, music: sense.music,
-      rooms: sense.rooms && Object.fromEntries(Object.entries(sense.rooms).map(([k, q]) => [k, placed(q)])),
-      what: happenings.sound && placed(happenings.sound, clear(happenings.sound.x, happenings.sound.y, happenings.sound.z)),
-      hush: happenings.hush, pa: happenings.pa, held: !!happenings.on,
-      under, swim: player.swimming, buried: ballpit.dark, slide: player.slide.on ? player.slide.v : 0, tube: player.slide.tube, brake: player.slide.braking, wade: player.pit.depth > .1 ? player.pit.depth * player.speed : 0, fall: player.grounded || player.slide.on ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
-    });
-  }
-  if (state.way && heard) {   // (still on the way there: it only goes on)
-    onTheWay(dt, state.way);
-    audio.update(dt, { ...heard, ...state.way });
-  }
-  {
-    const r = monster.active ? rel(monster.x, monster.z) : { d: 99, pan: 0, front: 1 };
-    voice.update(dt, { on: monster.chasing && !monster.camping && playing, camp: monster.camping && playing, dist: r.d, front: r.front, los: monster.los });
-    audio.pant(dt, monster.panic, monster.threat, handheld.effort, playing && !player.under && !player.swimming);
-  }
+  updateAir(dt);
+  updateFear(dt, playing);
+  updateSound(dt, ex, playing);
 
   // fades
   state.fade += Math.sign(state.fadeTo - state.fade) * Math.min(Math.abs(state.fadeTo - state.fade), dt * state.fadeRate);
   if (state.arriving && state.fade <= 0) state.arriving = false;
   // Fade the recorded image before the clock, tape and deck.
-  pu.uFade.value = (state.white ? 1 : -1) * Math.max(state.fade, extraFade);
+  post.final.uniforms.uFade.value = (state.white ? 1 : -1) * Math.max(state.fade, ex.fade);
 
-  // (paused, the deck shows a still frame under a bar of noise; before the tape first plays, nothing)
-  const still = state.mode === 'menu' && state.played > 0;
-  // the deck's page of controls: before the tape first plays, and a moment into a pause; the
-  // word that starts it blinks once it can
-  const page = state.mode === 'boot' || (state.mode === 'menu' && wall() - state.menuAt > .4) ? (touch.on ? 'touch' : 'keys') : null;
-  const blink = page && state.mode === 'menu' && wall() % 1.3 < .9;
-  osd.update(raw, state.played, still, {
-    page, go: blink ? (touch.on ? 'TAP' : 'CLICK') : null,
-    pad: touch.on && state.mode === 'play' ? touch.pad : null,
-    mark: touch.on && state.mode === 'play',
-    next: nextLevel(state.level) !== null,
-  });
+  const still = state.mode === 'menu' && state.played > 0;   // (paused, the deck shows a still frame under a bar of noise; before the tape first plays, nothing)
+  updateDeck(raw, still);
   post.paused = still;
   post.stir = playing && player.opening ? player.opening.stir : 0;
   post.render(scene, camera, tsec, dev?.clean ? dev.preview : null);
-  audio.record(dt, post.slip, chase, post.lost);
+  audio.record(dt, post.slip, post.fear, post.lost);
   if (dev && logic && !state.loading) dev.render(exitsAround());
 }
 
