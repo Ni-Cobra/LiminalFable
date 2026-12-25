@@ -65,6 +65,7 @@ export const TUNE = {
   campY: 0.9,             // ... so it camps: hovers this high over the water above the diver, as fast as it chases, never tiring ...
   campHold: 0.6,          // ... and on for this long (s) after the head is up again, if it is out of reach
   balls: [2.5, 20, 1.25], // someone wading in balls gets on slower than it does, so it comes slower too, as with someone on a wall: its full speed this far off (m, the second), down to this near (the first), where it makes so much (m/s)
+  shaky: [2.5, 16, 3.0],  // the same for someone on ice or trampolines, who has no hold on the floor to run by
   hush: 0.7,              // under them and this long (s) without moving, you are hidden from it ...
   sniff: [7, 5, 2.4],     // ... and it feels about where it last heard you for so long (s, random extra), this high over the balls (m), and then gives up
   legs: [[6.2, 7.0, 0.9], [5.0, 6.0, 0.82], [4.0, 4.8, 0.7]],    // three kinds of leg: length (m) and how far out it likes to reach
@@ -640,6 +641,10 @@ export class Monster {
       if (p.pit.depth > 0.5 && !this.camp) {
         const k = clamp((dist - TUNE.balls[0]) / (TUNE.balls[1] - TUNE.balls[0]), 0, 1);
         sp = Math.min(sp, TUNE.balls[2] + (sp - TUNE.balls[2]) * k);
+      }
+      if ((p.ice || p.bed.over) && !this.camp) {
+        const k = clamp((dist - TUNE.shaky[0]) / (TUNE.shaky[1] - TUNE.shaky[0]), 0, 1);
+        sp = Math.min(sp, TUNE.shaky[2] + (sp - TUNE.shaky[2]) * k);
       }
       if (this.hid) sp = Math.min(sp, 2.2);   // (feeling its way)
       this.giveUp = !this.camp && ((this.hid && this.sniffT <= 0) || this.stuckT > 4 || (!this.closing && (away > this.loseAt || (this.lostT > TUNE.loseSight[0] && away > TUNE.loseSight[1]) || (this.chaseT > TUNE.loseTime[0] && away > TUNE.loseTime[1]))));

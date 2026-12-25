@@ -638,9 +638,9 @@ function wallChase(seed, hang) {
   return null;
 }
 if (!ONLY && LVS.includes(3)) {
-  const up = [], hung = [];
-  for (let k = 0; k < Math.max(6, 2 * N); k++) { const r = wallChase(4000 + k * 29, false); if (r) up.push(r); }
-  for (let k = 0; k < Math.max(6, N); k++) { const r = wallChase(4000 + k * 29, true); if (r) hung.push(r); }
+  // (some worlds have no wall near the start that somebody would climb: on to the next)
+  const chases = (n, hang) => { const out = []; for (let k = 0; k < 4 * n && out.length < n; k++) { const r = wallChase(4000 + k * 29, hang); if (r) out.push(r); } return out; };
+  const up = chases(Math.max(5, 2 * N), false), hung = chases(Math.max(3, N), true);
   const got = up.filter((r) => r.up), away = up.filter((r) => r.up || r.outcome === 'escaped'), lost = hung.filter((r) => r.outcome !== 'caught');
   console.log(`L3 walls : chased up a wall ${up.length}x, got to the top ${got.length}x (or lost it on the way ${away.length - got.length}x), and away from there ${got.filter((r) => r.outcome !== 'caught').length}x; hung on it ${hung.length}x, caught ${hung.length - lost.length}`);
   if (up.length < 4) fail('L3 walls: found no walls to climb');

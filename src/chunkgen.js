@@ -2,7 +2,7 @@
 // the mesh: floor, ceiling and the wall strips wherever a neighbour's open space does not cover a cell's own, with the
 // light stored per vertex.
 // A cell has one open interval [F, C] and, on some levels, more above it (`decks`, genlib.js).
-import { B, CELL, LAYER, DOOR_H, NOWATER } from './genlib.js';
+import { B, CELL, LAYER, DOOR_H, NOWATER, BED } from './genlib.js';
 import { bake, PAD, BM, RW, T0, TW } from './bake.js';
 import { fitOut, INSTANCE_FLOATS } from './details.js';
 import { placesOf } from './places.js';
@@ -155,6 +155,16 @@ export function buildChunk(world, bi, bj) {
       inf.a[(fv + i) * 4 + 2] = (v + (pos.a[(fv + i) * 3 + 2] - z * CELL)) / rz;
     }
   };
+  // The bed of a trampoline (level 3): where on it each corner is, in metres from its middle (100 more: there is light under it)
+  const lit = world.zoneAt(bi, bj).under ? 100 : 0;
+  const bedding = (x, z, ri, k) => {
+    const same = (j) => LFM[k][j] === BED && LF[k][j] === LF[k][ri], run = (o) => { let n = 0; while (n < 14 && same(ri + (n + 1) * o)) n++; return n; };
+    const u = (run(-1) - run(1)) / 2 * CELL, v = (run(-RW) - run(RW)) / 2 * CELL;
+    for (let i = 0; i < 4; i++) {
+      inf.a[(fv + i) * 4 + 1] = u + pos.a[(fv + i) * 3] - wx0 - (x + .5) * CELL;
+      inf.a[(fv + i) * 4 + 2] = v + pos.a[(fv + i) * 3 + 2] - wz0 - (z + .5) * CELL + lit;
+    }
+  };
   const ends = [[2, 0], [1, 3], [0, 1], [3, 2]];
   const hot = ci => { const j = 4 * at[ci]; return upper[j] + upper[j + 1] + upper[j + 2] + upper[j + 3] > .01; };
   // wall strip for cell (x,z) facing direction d, from yb to yt
@@ -263,6 +273,7 @@ export function buildChunk(world, bi, bj) {
         vo(xa, a, za, 0, underProp[at[0]]); vo(xa, a, zb, 2, underProp[at[2]]);
         vo(xb, a, zb, 3, underProp[at[3]]); vo(xb, a, za, 1, underProp[at[1]]);
         if (stains && fit.damp?.includes(LFM[k][ri])) leak(bi * B + x, bj * B + z);
+        if (world.rock && LFM[k][ri] === BED) bedding(x, z, ri, k);
         face(LFM[k][ri] * 4, wl);
       }
       // walls: whatever part of [a, b] the neighbour's open space does not cover

@@ -293,7 +293,9 @@ are busy, so every reach, slip and pull goes straight into the picture. `climb.j
 **Landing** (`Player.land`). Anything harder than a jump down of a metre (`HARD`) goes into the knees: the eyes go down with it (`FOLD`, up to about
 half a metre) and come up again, slower the further the fall was, the case is thrown down and round, and the legs carry little until it
 is shaken off (`sink`, 0 to 1 at a drop of 15 m, `RECOVER` a second). In the sound: the knees, both hands on the floor and the
-breath knocked out (`audio.land`), after the air tearing at the sleeves on the way down. It never hurts them.
+breath knocked out (`audio.land`), after the air tearing at the sleeves on the way down. It never hurts them. A trampoline (`bounce.js`) takes
+all of it: body, feet and lens go down with the bed (`give`) and come up again, and the case is only thrown about a little (`bedIn`, `bedOut`). On ice
+the shoes go along with the body when it glides (`glides` in legs.js), and a foot going from under them (`skid`) tips the picture.
 
 ### The body in the picture (`body.js`, `figure.js`)
 

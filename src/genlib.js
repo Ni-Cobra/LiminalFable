@@ -48,6 +48,11 @@ export const wade = (depth) => Math.max(SWIM_SPEED, 1 - 0.5 * Math.min(1, depth 
 export const SINK = 1.0;
 export const ballPace = (depth) => Math.max(0.3, 1 - 0.7 * Math.min(1, depth / SINK));
 
+// Two finishes of the sports centre's floors that are more than a finish (its texture layers; there only, so whoever asks
+// looks first whether the level has `rock`). BED: a trampoline, which gives and throws you back (bounce.js). ICE: hardly any hold for
+// a shoe: the share of the push, and of the grip that stops you, that is left (legs.js)
+export const BED = 9, ICE = 19, SLIP = [.2, .045];
+
 // ------------------------------------------------------------------------------------------
 // The open spaces of a cell. A block (or a region, or a zone) has the first space of each of its
 // cells in F / C and, where a level has storeys, the ones above it in `decks`: a list of

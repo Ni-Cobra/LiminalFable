@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { LEVELS, nextLevel, prevLevel, B, CELL } from './worldgen.js';
 import { SURFACES } from './textures.js';
 import { Ahead } from './ahead.js';
-import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR, NGLOW, CIRCUIT } from './materials.js';
+import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR, NGLOW, CIRCUIT, SPRUNG } from './materials.js';
 import { Post } from './post.js';
 import { Water } from './water.js';
 import { FALL_FLOATS, landing } from './falls.js';
@@ -17,6 +17,7 @@ import { LENS } from './handheld.js';
 import { Body } from './body.js';
 import { BallPit } from './ballpit.js';
 import { Toys } from './toys.js';
+import { Skittles } from './skittles.js';
 import { Osd } from './osd.js';
 import { Touch } from './touch.js';
 import { Lamp, LAMP, brightness } from './lamp.js';
@@ -49,6 +50,7 @@ const ahead = new Ahead(renderer, chunks);   // the level that comes next
 post.reflection = new Reflection(chunks);
 const water = new Water(scene, chunks);
 const ballpit = new BallPit(scene, chunks, worldMat.uniforms), toys = new Toys(scene, chunks, worldMat.uniforms);   // (the playground's: they do nothing elsewhere)
+const skittles = new Skittles(scene, chunks, worldMat.uniforms);   // (the sports centre's bowling alleys)
 // the camcorder's clock in the picture, and the deck's words over it
 const osd = new Osd();
 osd.seed(SEED);
@@ -351,13 +353,15 @@ const clear = (x, y, z) => monster.clear(camera.position.x, camera.position.y, c
 function updateHappenings(dt, exitDist, quiet) {
   const h = happenings, was = h.name, p = player;
   h.update(dt, {
-    chunks, p, eye: camera.position, yaw: p.yaw, clear, toys, water, exitDist, music: sense.music, hum: sense.lightAmt,
+    chunks, p, eye: camera.position, yaw: p.yaw, clear, toys, skittles, water, exitDist, music: sense.music, hum: sense.lightAmt,
     chase: monster.chasing || monster.state === 'spot' || monster.panic > .05, free: monster.state === 'none',
     calm: !quiet && p.grounded && !p.swimming && !p.climber.on && !p.pit.under && !p.slide.on && !p.opening,
   });
   if (h.name !== was && h.on) { try { localStorage.setItem('liminal-fable-lately', JSON.stringify(h.memory)); } catch (e) { /* private window */ } }
-  for (const ev of h.events) { const r = rel(ev.x, ev.z); audio.rooms.event(ev, Math.hypot(r.d, ev.y - camera.position.y), r.front, clear(ev.x, ev.y, ev.z)); }
+  for (const ev of h.events) heardAt(ev);
 }
+// something that is heard once, from where it is
+function heardAt(ev) { const r = rel(ev.x, ev.z); audio.rooms.event(ev, Math.hypot(r.d, ev.y - camera.position.y), r.front, clear(ev.x, ev.y, ev.z)); }
 // a sound with a place, as audio.js wants it: how far, how far off the lens, and whether there is a wall between
 const placed = (q, open = q.open) => { const r = rel(q.x, q.z); return { ...q, d: Math.hypot(r.d, q.y - camera.position.y), front: r.front, open }; };
 
@@ -440,6 +444,7 @@ const HEARD = {
   mantle: () => audio.overEdge(),
   knee: (ev) => audio.knee(ev.v),
   letGo: (ev) => ev.steel ? audio.rung(.8 * ev.v, true, true) : audio.letGo(ev.v),
+  bedIn: (ev) => audio.bedIn(ev.v), bedOut: (ev) => audio.bedOut(ev.v), skid: (ev) => audio.skid(ev.v, ev.left),
   ballsIn: (ev) => { audio.ballsIn(ev.v); toys.spill(ev.x, ev.level, ev.z, ev.v, ballpit.mix); },
   bottom: (ev) => audio.bottom(ev.v),
   ballsUp: () => audio.surface(1),
@@ -569,6 +574,8 @@ function play(dt) {
   keys.jumpPressed = false;
   water.update(dt, player, (.12 + sense.lightAmt + .3*lamp.glow) * (1 - .85*monster.panic));
   toys.update(dt, player);
+  skittles.update(dt, player);
+  for (const ev of skittles.events) heardAt(ev);
   for (const ev of toys.events) if (ev.type === 'tock') audio.tock(ev.v); else audio.squeak(ev.v);
   for (const ev of player.events) HEARD[ev.type]?.(ev);
 }
@@ -722,6 +729,7 @@ function frame(now) {
   updateWhite(dt, ex.e);
   holdCamera(dt, playing);
   if (playing) ballpit.update(dt, player, camera);
+  player.bed.slots.forEach((s, i) => { SPRUNG.uBedAt.value[i].set(s.x0, s.z0, s.x1, s.z1); SPRUNG.uBedIn.value[i].set(s.x, s.z, s.d, s.y); });
   // Sight tests and reflections use the pose we are about to draw.
   camera.updateMatrixWorld();
   updateLamp(dt, playing);
@@ -809,7 +817,7 @@ function tp(x, z, yaw, pitch = 0, y = player.y) {
 }
 if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, post, state, nextLevel, prevLevel, loadLevel, tp, seed: () => SEED });
 window.__game = {
-  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, body, camera, renderer, scene, post, water, ballpit, toys, canvas, osd, lamp, ahead, happenings,
+  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, body, camera, renderer, scene, post, water, ballpit, toys, skittles, canvas, osd, lamp, ahead, happenings,
   get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,
   // put the thing `dist` metres ahead of (or behind) the player; it still has to be looked at
   summon: (dist, behind) => monster.summon({ player, camera }, dist, behind),

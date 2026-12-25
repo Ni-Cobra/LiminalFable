@@ -88,6 +88,8 @@ It has no reflection: no floor, water or mirror on a wall shows it (layer 1, `re
   1.25 m/s within 2.5 m (`TUNE.balls`), as with someone on a wall: standing or wading away does not save you, a head start does. With your eyes under
   them it sees nothing of you and you nothing of it. Lie still there for 0.7 s (`hush`) and it has lost you: it feels its way (2.2 m/s) to where it
   last heard you, circles over the place for 7–12 s (`sniff`) and is gone. Move, or work your way up, and it knows again, and has you if it is there.
+- **Trampolines and ice** (the sports centre) are plain floor to it, but whoever is on them has no hold to run by, so it comes slower there too (`TUNE.shaky`: down to 3 m/s within 2.5 m). It never turns up
+  while they are in the air.
 - **Slides are solid** to it (`pipes.js`): it goes over, under or round the tubes and chutes, puts its feet down on them, and is hidden by them.
 - **Frames**: routes there count going up and down as well as across (`tiers` in nav.js), or it would lose everybody by coming over the top.
 - **Slides**: it cannot take hold of somebody on one, and does not follow down it: it makes for the last place you stood, and learns where you are when you land.

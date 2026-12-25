@@ -55,6 +55,7 @@ export class Toys {
         c.things = [];
         for (let k = 0; k < c.toys.length; k += 5) {
           const kind = c.toys[k + 3];
+          if (kind > 2) continue;   // (skittles.js)
           c.things.push({ x: c.toys[k], y: c.toys[k + 1] + (kind === 0 ? RB : kind === 1 ? -TALL : 0), z: c.toys[k + 2], vx: 0, vy: 0, vz: 0, kind, colour: c.toys[k + 4], dx: 0, dz: 0, awake: false,
             seed: (k * .618 + c.bi * .37 + c.bj * .73) % 1, tilt: 0, tv: 0, mix: c.zone.mix, light: null });
         }

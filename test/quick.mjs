@@ -5,11 +5,11 @@ import { availableParallelism } from 'node:os';
 
 const JOBS = [
   ['gen', 3, '3', 1234], ['monster', 1, '3'], ['render'], ['monster', 1, '0,1,2'], ['monster', 1, '5'], ['nav', 1], ['climb', 25, 1234, 1],
-  ['gen', 4, '0,1,2,5', 1234], ['assist'], ['footage'], ['water'],
+  ['gen', 4, '0,1,2,5', 1234], ['assist'], ['footage'], ['water'], ['bounce'],
 ];
 const start = Date.now(), failed = [];
 const run = ([name, ...args]) => new Promise(done => {
-  const t = Date.now(), loader = name === 'monster' ? ['--import', './test/lib/three-loader.mjs'] : [];
+  const t = Date.now(), loader = name === 'monster' || name === 'bounce' ? ['--import', './test/lib/three-loader.mjs'] : [];
   const p = spawn(process.execPath, [...loader, `test/${name}.test.mjs`, ...args.map(String)], { cwd: new URL('..', import.meta.url) });
   let out = '';
   p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d);

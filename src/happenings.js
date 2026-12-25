@@ -287,6 +287,22 @@ export class Happenings {
       return seen > 5 || t > 60;
     };
   }
+  // ---- In a bowling alley: out of the dark, down the lane in front of you and the wrong way, a ball comes back
+  bowl(env) {
+    const { p, eye, yaw, skittles, chunks } = env;
+    if (!skittles?.pins.length) return null;
+    // (it comes from in front of where the pins are, so far off that nobody sees it begin)
+    const far = skittles.pins.filter((q) => q.a === 0 && Math.abs(q.y - p.y) < .5 && Math.hypot(q.x - p.x, q.z - p.z) > 40);
+    if (!far.length) return null;
+    const q = this.r.pick(far), ax = Math.abs(q.x - p.x) > Math.abs(q.z - p.z), s = Math.sign(ax ? q.x - p.x : q.z - p.z), d = (u) => (ax ? [q.x - s*u, q.z] : [q.x, q.z - s*u]);
+    if ((ax ? -Math.sin(yaw) : -Math.cos(yaw))*s < .6) return null;
+    const [x, z] = d(9), h = roomAt(chunks, x, p.y + .4, z);
+    if (!h || Math.abs(h.f - p.y) > .05 || Math.hypot(x - eye.x, z - eye.z) < 32 || h.lit > .3) return null;
+    for (let u = 9; u < 28; u += 1) { const [a, b] = d(u), g = roomAt(chunks, a, p.y + .4, b); if (!g || Math.abs(g.f - h.f) > .01) return null; }
+    const b = skittles.release(x, h.f, z, ax ? -s*3.6 : 0, ax ? 0 : -s*3.6);
+    let t = 0;
+    return (dt) => { t += dt; return !b.awake || t > 40; };
+  }
   // ---- A ball comes rolling out of a doorway, and stops
   ball(env) {
     const { p, yaw, chunks, toys } = env;

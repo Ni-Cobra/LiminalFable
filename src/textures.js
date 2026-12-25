@@ -338,7 +338,10 @@ function sports(L) {
     if (u > .76 && u < .88 && v > .4 && v < .485) return [.55, .56, .57];
     return mul([.12, .24, .36], .86 + .16 * tn(x, y, 4, 60, 458) + .06 * rnd(x, y, 459));
   };
-  L[9] = plaster([.03, .032, .036], 461, .5);
+  L[9] = (x, y) => {   // the bed of a trampoline: flat black tape, woven, 8 mm to a square, gone grey where it is trodden
+    const u = x % 16, v = y % 16, over = ((x >> 4) + (y >> 4)) & 1, across = over ? v : u, gap = Math.min(u, 15 - u) < 1 && Math.min(v, 15 - v) < 1;
+    return gap ? [.004, .004, .004] : mul([.085, .088, .094], (.62 + .5 * Math.sin((across + .5) / 16 * Math.PI)) * (.86 + .3 * rnd(x >> (over ? 5 : 0), y >> (over ? 0 : 5), 461)) * (.9 + .3 * tn(x, y, 5, 5, 460)));
+  };
   L[10] = () => [1, .98, .93];
   L[11] = boards(8, [.76, .765, .72], 462);                 // the house: clapboard
   L[12] = (x, y) => {   // crash mats: vinyl over foam, 2 m x 1 m, taped where they meet
@@ -348,7 +351,13 @@ function sports(L) {
     const dust = Math.max(0, tn(x + y, x - y, 9, 7, 466) - .55) * .45;
     return mix(mul([.085, .165, .36], Math.min(1, .74 + e / 90) * (1 - .8 * fold) * (.9 + .16 * slack + .06 * fbm(x, y, 6, 467) + .05 * rnd(x, y, 468))), [.6, .6, .6], dust * .45);
   };
-  L[13] = nuts([.67, .52, .345], 471, false);
+  L[13] = (x, y) => {   // padding: yellow vinyl over foam, a metre to a piece, stitched and rubbed
+    const q = S, fx = x % q, fy = y % q, ex = Math.min(fx, q - 1 - fx), ey = Math.min(fy, q - 1 - fy), e = Math.min(ex, ey);
+    if (e < 1.5) return [.2, .125, .025];
+    const stitch = e > 9 && e < 11 && (ex < ey ? y : x) % 9 < 5 ? .7 : 1, pull = ey < ex ? tn(x, y, 62, 5, 472) : tn(x, y, 5, 62, 472);
+    const rubbed = Math.max(0, tn(x, y, 7, 7, 473) - .56), fold = Math.max(0, pull - .52) * Math.exp(-e / 22);
+    return mix(mul([.64, .41, .07], stitch * Math.min(1, .74 + e / 120) * (1 - .8 * fold) * (.92 + .1 * fbm(x, y, 6, 474) + .04 * rnd(x, y, 475))), [.42, .4, .36], .8 * rubbed);
+  };
   L[14] = tiles(10, [.74, .78, .77], [.4, .42, .41], .06, 475);
   L[16] = (x, y) => {   // the house: roof tiles
     const h = S / 6, row = Math.floor(y / h), w = S / 5, xx = (x + (row & 1) * w * .5) % S, col = Math.floor(xx / w);
@@ -368,7 +377,15 @@ function sports(L) {
       return mul(base, bright * heel * (.8 + .32 * m + .06 * rnd(x, y, 481)));
     };
   })();
-  L[19] = nuts([.5, .34, .17], 491, true);
+  L[19] = (() => {   // ice: grey white over white paint, crossed by blades in long bends, a little snow in the cuts
+    const cut = (x, y, n, s) => { const v = y + 60 * (tn(x, y, 2, 2, s) - .5) + 24 * Math.sin(x / S * Math.PI * 2 + s), k = v / S * n, i = Math.floor(k); return rnd(((i % n) + n) % n, 0, s) > .5 ? Math.abs(k - i - .5) * S / n : 9; };
+    return (x, y) => {
+      const cloud = fbm(x, y, 3, 492), e = Math.min(cut(x, y, 31, 493), cut(y, x, 23, 494), cut((x + y) % S, (y - x + S) % S, 17, 495)), worn = tn(x, y, 6, 6, 496);
+      const base = mix([.60, .70, .755], [.75, .81, .835], cloud), snow = rnd(x, y, 497) > .93 && worn > .55 ? .1 : 0;
+      const c = mix(base, [.93, .95, .96], (e < .8 ? .5 * worn : 0) + snow);
+      return tn(x, y, 60, 60, 498) > .93 ? mul(c, .93) : c;   // (bubbles)
+    };
+  })();
   L[20] = carpet([.42, .36, .29], 495);
   L[21] = paper([.719, .665, .56], 496, 8, .142);
   L[22] = speckle([.42, .42, .405], .2, 497, .995);
@@ -585,10 +602,10 @@ export const SURFACES = [
     polished: mask([0, 1, 3, 14, 19, 20]),   // terrazzo, slabs, vinyl, wood, checker and quarry tile
     underfoot: { 3: 'lino', 6: 'carpet', 14: 'wood', 10: 'metal', 13: 'metal' } },
   { paint: sports,
-    scale: [1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 1, 0.5, 0.5, 1, 0.5, 0.5, 1, 1, 1, 1, 0.5, 0.5, 0.75, 1, 0.5, 1],
-    rough: [.9,.95,.26,.97,.8,.83,.62,.93,.42,.9,.75,.62,.47,.72,.27,.9,.78,.5,.36,.8,.95,.76,.88,.86],
-    polished: mask([2, 14, 18]),   // boards, wet room tile, corridor vinyl
-    underfoot: { 0: 'rubber', 1: 'grass', 2: 'wood', 3: 'sand', 7: 'rubber', 12: 'mat', 13: 'wood', 18: 'lino', 20: 'carpet', 23: 'rubber' } },
+    scale: [1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 1, 4, 0.5, 1, 0.5, 1, 1, 1, 1, 1, 0.5, 0.25, 0.75, 1, 0.5, 1],
+    rough: [.9,.95,.26,.97,.8,.83,.62,.93,.42,.74,.75,.62,.47,.44,.27,.9,.78,.5,.36,.13,.95,.76,.88,.86],
+    polished: mask([2, 14, 18, 19]),   // boards, wet room tile, corridor vinyl, ice
+    underfoot: { 0: 'rubber', 1: 'grass', 2: 'wood', 3: 'sand', 7: 'rubber', 9: 'bed', 12: 'mat', 13: 'mat', 18: 'lino', 19: 'ice', 20: 'carpet', 23: 'rubber' } },
   { paint: estate,
     scale: [1, 1, 1, 1, 0.5, 0.5, 1, 0.5, 1, 0.5, 0.5, 0.25, 0.5, 0.6, 1, 1, 1, 1, 1, 1, 0.5, 1, 1, 0.5],
     rough: [.78,.81,.62,.85,.82,.79,.69,.97,.45,.86,.75,.9,.97,.96,.78,.9,.78,.45,.51,.41,.76,.32,.43,.88],

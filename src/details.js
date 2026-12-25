@@ -300,7 +300,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
     const S = spaces[k], f = S.F[i], c = S.C[i], q = frand(seed, x, z, 1201 + k);
     // (on level ground, and with nothing overhead changing within a cell of it)
     const flat = (n, a, y) => { for (let v = -n; v <= n; v++) for (let u = -n; u <= n; u++) { const j = i + u + v * stride; if (a[j] !== y || occupied.has(j)) return false; } return true; };
-    const many = arch === 'stadium' || arch === 'lockers' ? .0062 : arch === 'final' ? .0016 : arch === 'weights' ? .0075 : .0044;
+    const many = arch === 'lockers' ? .0062 : arch === 'stadium' ? .0007 : arch === 'final' ? .0005 : arch === 'weights' ? .0075 : .0044;
     if (q < many && flat(1, S.F, f)) {
       const r = makeRng(hash(seed, x, z, 1211 + k)), t = r(), pool = arch === 'weights' ? IRON : LITTER;
       origin(X, f, Z, r.range(-PI, PI), i, k);
@@ -311,13 +311,14 @@ export function fitOut(world, reg, bi, bj, lighting) {
       else loose(r.pick(LODGED), 'floor', r, emit, 0, 0, 0, { show: .2 });
       return;
     }
-    if (q > .9994 && f < c - 2.4 && flat(1, S.F, f)) {   // a javelin that came down here
+    const bare = arch === 'stadium' || arch === 'final';
+    if (q > (bare ? .9999 : .9994) && f < c - 2.4 && flat(1, S.F, f)) {   // a javelin that came down here
       const r = makeRng(hash(seed, x, z, 1221 + k)), lean = r.range(.1, .5), a = r.range(-PI, PI);
       origin(X, f, Z, a, i, k);
       model('javelin', .03, .03, 2.3, r, (u, y, v, w, h, d, col, mat, yw, pt, round) => emit(0, Math.cos(lean) * (y - .22), Math.sin(lean) * (y - .22), w, h, d, col, mat, 0, lean, round));
       return;
     }
-    if (q > .9975 && q < .9994 && !S.emi[i] && c - f > 3.3 && flat(1, S.C, c)) {
+    if (!bare && q > .9975 && q < .9994 && !S.emi[i] && c - f > 3.3 && flat(1, S.C, c)) {
       const r = makeRng(hash(seed, x, z, 1231 + k));
       origin(X, c, Z, 0, i, k);
       loose(r.pick(r() < .5 ? HEAVY : LODGED), 'ceiling', r, emit, 0, 0, 0, { sink: .42 });

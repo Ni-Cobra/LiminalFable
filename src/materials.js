@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SURFACES, scales, NL } from './textures.js';
+import { BEDS } from './bounce.js';
 
 // sky: colour the SKY layer glows with by itself (black = it is an ordinary lit surface);
 // horizon: what that sky fades to with distance
@@ -75,6 +76,10 @@ float power(vec3 p){
 `;
 // (one set of them, for every material there is. uOutAir: from and to what height, how soft the edges, how dark)
 export const CIRCUIT = { uOutBox: { value: new THREE.Vector4() }, uOutRun: { value: new THREE.Vector4(1, 0, -1e5, 1e5) }, uOutAir: { value: new THREE.Vector4() } };
+
+// Trampolines (bounce.js): the ones that are moving. Where each is (x0, z0, x1, z1), and where in it it is pressed down, how far, and
+// the height it lies at. (one set of them, like CIRCUIT)
+export const SPRUNG = { uBedAt: { value: Array.from({ length: BEDS }, () => new THREE.Vector4()) }, uBedIn: { value: Array.from({ length: BEDS }, () => new THREE.Vector4(0, 0, 0, -1e4)) } };
 
 // The way out of the baths: the bottom of its pool is pure light. Up to two pools at a time (xz of
 // the centre, the floor, the half width; w = 0: none) and how deep they are; the shaft walls go
@@ -193,19 +198,29 @@ export function makeWorldMaterial() {
       // the thing: the light dies around its body (xyz, w: how much) and under each of its feet
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
       uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
-      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(), ...waveUniforms(), ...lampUniforms(), ...CIRCUIT,
+      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(), ...waveUniforms(), ...lampUniforms(), ...CIRCUIT, ...SPRUNG,
     },
     vertexShader: /* glsl */ `
+      uniform vec4 uBedAt[${BEDS}], uBedIn[${BEDS}]; varying float vDip;
       attribute vec4 aLight; attribute vec4 aInfo;
       attribute vec3 aIncident; varying vec3 vIncident;
       varying vec4 vLight; varying vec4 vInfo; varying vec3 vW; varying vec3 vV;
       void main(){
         vIncident = aIncident; vLight = aLight; vInfo = aInfo; vW = position;
-        vV = cameraPosition - position;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vDip = 0.;
+        if (abs(aInfo.x - 36.) < .5) for (int i = 0; i < ${BEDS}; i++) {   // (its layer: BED)
+          vec4 r = uBedAt[i], q = uBedIn[i];
+          if (q.z == 0. || abs(vW.y - q.w) > .02 || vW.x < r.x - .01 || vW.z < r.y - .01 || vW.x > r.z + .01 || vW.z > r.w + .01) continue;
+          vec2 d = vW.xz - q.xy, e = max(vec2(.05), abs(mix(r.xy, r.zw, step(0., d)) - q.xy));
+          float t = clamp(1. - max(abs(d.x) / e.x, abs(d.y) / e.y), 0., 1.);
+          vDip += q.z * min(1., t * (.5 + .8 * t));
+        }
+        vW.y -= vDip;
+        vV = cameraPosition - vW;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(vW, 1.0);
       }`,
     fragmentShader: /* glsl */ `
-      precision highp float; precision highp sampler2DArray;
+      precision highp float; precision highp sampler2DArray; varying float vDip;
       uniform sampler2DArray uTex, uSurface; uniform int uLevel, uPolished; varying vec3 vIncident; uniform vec2 uScale[${NL}]; uniform vec3 uSky; uniform vec3 uHorizon;
       uniform vec3 uFogCol; uniform float uFogDen; uniform float uFlick; uniform vec3 uFlickCol;
       uniform float uBase; uniform vec3 uBaseCol; uniform vec3 uWaterTint; uniform float uTime; uniform vec4 uPanic;
@@ -264,6 +279,8 @@ export function makeWorldMaterial() {
           if (high < edge) micro.b *= .72;
         }
         vec3 N = axis < .5 ? vec3(0.,sign(V.y),0.) : axis < 1.5 ? vec3(sign(V.x),0.,0.) : vec3(0.,0.,sign(V.z));
+        bool bed = uLevel == 3 && li == 9 && axis < .5 && N.y > .5;
+        if (bed && vDip != 0.) { N = normalize(cross(dFdx(vW), dFdy(vW))); if (N.y < 0.) N = -N; }
         vec2 slope = micro.rg * 2. - 1.;
         vec3 T = vec3(0.), U = vec3(0.), incident = vIncident;
         if (face) {   // flat: which way it faces is the way its picture lies in space. (T, U: tangents() in holds.js)
@@ -292,7 +309,7 @@ export function makeWorldMaterial() {
           else if (axis < .5) {
             // A brown tide mark around an old leak. The carpet has a softer,
             // darker patch directly below it. Reuse the grain to break the rim.
-            if (abs(vInfo.y) < 2. && abs(vInfo.z) < 2.) {
+            if (!bed && abs(vInfo.y) < 2. && abs(vInfo.z) < 2.) {
               float r = length(vInfo.yz) + .43*(runoff-.5) + .3*(damp-.5);
               if (N.y < 0.) {
                 float ring = 1. - smoothstep(.015,.106,abs(r-.87));
@@ -313,6 +330,18 @@ export function makeWorldMaterial() {
           if (uLevel == 0 && li == 2) {
             float roll = fract(uv.x * 2.);
             alb *= 1. - .24 * smoothstep(.989,1.,roll) * (1. - smoothstep(.005,.04,fwidth(uv.x)));
+          }
+        }
+        float through = 0.;
+        if (bed) {   // two red lines crossed in the middle of it, in a square; and the light that is under some of them, between the tapes
+          vec2 q = vec2(vInfo.y, vInfo.z > 50. ? vInfo.z - 100. : vInfo.z), a = abs(q), wd = .5 * fwidth(q) + .001;
+          float arm = max(step(a.x, .36) * smoothstep(.025 + wd.y, .025, a.y), step(a.y, .36) * smoothstep(.025 + wd.x, .025, a.x));
+          float ring = max(a.x, a.y); arm = max(arm, smoothstep(.022 + wd.x + wd.y, .022, abs(ring - .74)));
+          alb = mix(alb, vec3(.5,.045,.035) * (.7 + .5 * g), arm * .85);
+          if (vInfo.z > 50.) {
+            vec2 h = abs(fract(uv * 128.) - .5), fw = fwidth(uv) * 128.;
+            float hole = mix(smoothstep(.29, .36, min(h.x, h.y)), .1, smoothstep(.1, .42, max(fw.x, fw.y)));
+            through = hole * (1. - .7 * arm) * (.3 + .7 * clamp(V.y, 0., 1.)) * (1. + .9 * max(0., vDip)) * (.8 + .4 * vn(uv * .9)) * (.3 + 1.5 * exp(-dot(q, q) * .62));
           }
         }
         float wallish = face ? 0. : step(0.5, axis);
@@ -371,6 +400,11 @@ export function makeWorldMaterial() {
             vec3 reflected = mirror(slot, warp, .3 + r*4.);
             col = mix(col, reflected, rate) + reflected * .05 * wet * sheen;
           }
+        }
+        if (through > 0.) {
+          vec3 under = vec3(2.9, 3.2, 3.05) * through * power(vW);
+          if (uDark.w > 0.) under *= dark(vW, true);
+          col += under;
         }
         float wl = vInfo.w;
         if (vW.y < wl) {

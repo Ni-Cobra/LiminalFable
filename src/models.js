@@ -903,6 +903,70 @@ export function model(name, w, d, h, r, box) {
       break;
     }
     // small things, only ever loose
+    // the boards round a rink: `dasher` a straight piece of them along x, `dashbend` a quarter of a circle about a point off at -x, -z
+    case 'dasher': case 'dashbend': {
+      const seg = (x, z, len, a, n) => {
+        const at = (u, y, v, W, H, D, c, m) => box(x + Math.cos(a) * u + Math.sin(a) * v, y, z - Math.sin(a) * u + Math.cos(a) * v, W, H, D, c, m, a);
+        at(0, h / 2, 0, len - .008, h - .1, .15, 0xe4e6e3); at(0, .12, 0, len, .17, .165, 0xc9a02c); at(0, h - .025, 0, len + .02, .05, .19, 0x2c5796);
+        if (n % 3 === 0 && r() < .5) for (const s of pair) if (r() < .6) at(r.range(-.15, .15), h * .56, s * .0755, Math.min(len - .3, r.range(.8, 1.5)), .44, .004, r.pick([0xcfd3cf, 0xd8dcd8, 0xb9c4cc, 0xd6cfb4]));   // (where something used to be advertised)
+        at(0, h + .46, 0, len - .03, .92, .012, 0xaebfc2, 5);
+        at(-len / 2, h + .45, 0, .035, .95, .05, 0x8f9697, METAL);
+      };
+      if (name === 'dasher') { seg(0, .16, w, 0, r.int(0, 2)); break; }   // (at the outer edge of its cells: the ice comes right up to it)
+      const R = w + .16, n = Math.max(3, Math.round(R * Math.PI / 2 / 1.1)), p = Math.PI / 2 / n;
+      for (let k = 0; k < n; k++) { const a = (k + .5) * p; seg(-w / 2 - .25 + R * Math.sin(a), -d / 2 - .25 + R * Math.cos(a), 2 * R * Math.tan(p / 2) + .06, a, 1); }
+      break;
+    }
+    case 'resurfacer': {   // the machine that makes the ice new: a tank on wheels, a seat behind it, and a blade as wide as itself
+      const col = r.pick([0x2d5b9c, 0xb8bcb8, 0x9c3a30]), dark = 0x26292c;
+      box(0, .52, .05, w - .5, .3, d - .7, dark, METAL);
+      for (const a of pair) for (const z of [.95, -.75]) { rod(a * (w / 2 - .2), .36, z, .72, .26, rubber, PI / 2, PI / 2); rod(a * (w / 2 - .075), .36, z, .34, .03, 0xb9bcb8, PI / 2, PI / 2); }
+      box(0, 1.14, .62, w - .22, .92, 2.05, col, METAL); box(0, 1.66, .62, w - .16, .13, 2.12, 0xdadcd8, METAL); box(0, 1.03, .62, w - .2, .12, 2.07, 0xe6e6e0, METAL);
+      box(0, .84, -.95, w - .24, .42, 1.1, col, METAL); box(0, 1.08, -.95, w - .3, .06, 1.0, dark);
+      box(0, 1.22, -1.02, .5, .12, .46, ink, FABRIC); box(0, 1.5, -1.27, .5, .5, .1, ink, FABRIC, 0, -.1);
+      rod(0, 1.42, -.5, .04, .55, dark, -.5); rod(0, 1.66, -.63, .4, .03, ink, 1.05);
+      box(0, .3, -d / 2 + .2, w - .04, .42, .36, 0xb9bcb8, METAL); box(0, .06, -d / 2 + .12, w, .1, .1, dark, METAL); box(0, .04, -d / 2 + .02, w - .1, .06, .02, 0x6b7d86, FABRIC);
+      for (const s of pair) { rod(s * .62, .98, 1.665, .19, .05, 0xf0ead0, PI / 2); rod(s * .62, .98, 1.655, .23, .04, chrome, PI / 2); rod(s * (w / 2 - .14), 1.42, -.9, .035, .75, 0xc9a02c); }
+      rod(0, 1.8, -.9, .035, w - .25, 0xc9a02c, PI / 2, PI / 2);
+      rod(-w / 2 + .2, 1.95, -.2, .1, .5, dark);
+      break;
+    }
+    case 'chairs': {   // moulded seats in a row on one beam
+      const n = Math.round(w / .5), c = r.pick([0xb4612a, 0x3d6a70, 0xb09a3c, 0x7a3230]);
+      rod(0, .34, -.02, .05, w - .1, 0x54585a, PI / 2, PI / 2);
+      for (const s of pair) { rod(s * (w / 2 - .4), .18, -.02, .05, .34, 0x54585a); box(s * (w / 2 - .4), .02, 0, .06, .03, d - .06, 0x54585a, METAL); }
+      for (let k = 0; k < n; k++) { const x = (k - (n - 1) / 2) * .5; if (r() < .06) continue; box(x, .42, .04, .44, .045, .4, c, 0, 0, -.05); box(x, .66, -.19, .43, .42, .04, c, 0, 0, -.2); box(x, .46, -.155, .43, .1, .05, c, 0, 0, -.7); }
+      break;
+    }
+    case 'shoes': {   // hired out by the hour, two colours to a shoe, a size to a hole; and only ever the left one
+      const n = Math.round(w / .25), m = 5, ch = (h - .08) / m, c = r.pick([[0x9c3230, 0x2f4f86], [0x2f5a46, 0xb7a27a], [0x8f8a7c, 0x9c3230]]);
+      box(0, h / 2, -d / 2 + .02, w, h, .02, 0xb7a57e, WOOD);
+      for (let k = 0; k <= n; k++) box(-w / 2 + .01 + k * (w - .02) / n, h / 2, 0, .016, h, d - .06, 0xb7a57e, WOOD);
+      for (let k = 0; k <= m; k++) box(0, .04 + k * ch, 0, w, .018, d - .06, 0xb7a57e, WOOD);
+      for (let a = 0; a < n; a++) for (let b = 0; b < m; b++) if (r() < .84) {
+        const x = -w / 2 + (a + .5) * w / n, y = .05 + b * ch;
+        box(x, y + .012, .04, .085, .018, .27, 0xd9d3c0); box(x, y + .05, .1, .08, .06, .14, c[0], FABRIC); box(x, y + .065, -.03, .078, .09, .13, c[1], FABRIC);
+      }
+      break;
+    }
+    case 'ballreturn': {   // it comes up out of the floor under the hood, and waits in the ring
+      const c = r.pick([0x7c3a2c, 0x35505c, 0xa8a698]);
+      box(0, .16, 0, w - .22, .3, d - .1, 0x2b2e31, METAL);
+      box(0, .36, d / 2 - .5, w - .06, .5, .8, c); rod(0, .6, d / 2 - .5, w - .07, .8, c, PI / 2); box(0, .5, d / 2 - .1, w - .16, .26, .02, 0x0c0d0e);
+      for (const s of pair) { rod(s * .17, .5, -.35, .035, 1.5, chrome, PI / 2); rod(s * .09, .38, -.35, .03, 1.5, chrome, PI / 2); }
+      rod(0, .5, -d / 2 + .12, .035, .34, chrome, PI / 2, PI / 2);
+      for (let z = -d / 2 + .28; z < d / 2 - 1; z += .23) if (r() < .6) ball(BALLS[5], 0, .52, z, r.pick([0x24283a, 0x4a1c22, 0x1d3a2c, 0x15161a, 0x5a3a12]));
+      break;
+    }
+    case 'scores': {   // two sets side by side, hung from the ceiling (y = 0), their backs to the pins
+      for (const s of pair) {
+        const x = s * .62, y = -h + .36, on = r() < .16;
+        for (const t of pair) rod(x + t * .3, y / 2 + .16, .05, .03, -y - .3, 0x3a3d40);
+        box(x, y, .08, .92, .66, .3, 0x2a2c30); box(x, y, .26, .62, .46, .16, 0x232528); box(x, y, -.075, .84, .6, .02, 0x191b1e);
+        box(x, y + .01, -.088, .7, .5, .012, on ? 0xa8c4dc : 0x20292a, on ? OPAL : METAL);
+      }
+      break;
+    }
     case 'dumbbell': dumbbell(0, .07 * h / .15, 0, h / .15, 0); break;
     case 'kettlebell':
       ball(['', w, 24], 0, w / 2, 0, r.pick([0x26282b, 0x26282b, 0x7a2a26, 0x2a4a78]));

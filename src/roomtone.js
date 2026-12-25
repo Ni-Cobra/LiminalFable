@@ -111,7 +111,7 @@ export const LEVEL = { projector: .4, cooler: .42, dock: .75, atrium: .42, shaft
 const REACH = { bell: 12, shower: 8, treadmill: 9, ballast: 3 };
 const SEND = { projector: .3, cooler: .3, dock: .6, atrium: .9, shaft: .8, gym: 1, bell: .55, shower: .8, treadmill: .6, ballast: .2 };
 
-const LOUD = { cut: 2.4, strike: 4, tick: 6, lift: 1.3, valve: 1.5, spring: 2.4, tock: 2.4, plip: 1 };
+const LOUD = { cut: 2.4, strike: 4, tick: 6, lift: 1.3, valve: 1.5, spring: 2.4, tock: 2.4, plip: 1, pin: 1.7, knock: 1.6, roll: 1 };
 
 export class RoomTone {
   constructor(audio) { this.a = audio; this.on = {}; this.hushed = false; }
@@ -200,6 +200,14 @@ export class RoomTone {
       a.tone({ ...o, type: 'triangle', f, f2: f * 1.12, a: .07, d: .2, peak: .06 * ev.v, lp: 1900 });
       a.burst({ ...o, type: 'bandpass', f: 1700, f2: 2100, q: 7, a: .06, d: .16, peak: .07 * ev.v });
       a.tone({ ...o, f: 96, f2: 70, a: .01, d: .16, peak: .12 * ev.v });
+    } else if (ev.type === 'pin') {   // a bottle of maple, hit
+      const f = R(980, 1380);
+      a.tone({ ...o, type: 'triangle', f, f2: f * .94, a: .001, d: .07, peak: .1 * ev.v, lp: 3800 });
+      a.tone({ ...o, f: f * .43, a: .001, d: .06, peak: .06 * ev.v }); a.burst({ ...o, type: 'bandpass', f: 2600, q: 1.2, a: .001, d: .018, peak: .1 * ev.v });
+    } else if (ev.type === 'knock') { // seven kilos against, or onto, something
+      a.tone({ ...o, f: 118, f2: 72, a: .003, d: .16, peak: .22 * ev.v }); a.burst({ ...o, brown: true, type: 'bandpass', f: 420, q: 1, a: .002, d: .07, peak: .4 * ev.v });
+    } else if (ev.type === 'roll') {  // and going along boards: one of many short pieces, laid over one another
+      a.burst({ ...o, brown: true, type: 'bandpass', f: 95 + 130 * ev.v, q: .9, a: .09, d: .26, peak: .5 * ev.v });
     } else if (ev.type === 'plip') {
       const f = R(1350, 1700);
       a.tone({ ...o, f, f2: f * 1.5, ft: .05, a: .002, d: .09, peak: .08 }); a.tone({ ...o, f: f * .6, f2: f * .9, ft: .06, a: .002, d: .07, peak: .04, delay: .035 });

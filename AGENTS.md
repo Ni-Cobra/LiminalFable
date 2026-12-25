@@ -28,7 +28,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    the surface. To climb out, the operator sets the camcorder down on the edge and picks it up
    again. You can keep holding Space as you walk away. There is no time limit underwater.
    Balls hold you too, waist deep; a fall takes you under them, where they lock, and you heave yourself up again with Space or by walking
-   (`pit.js`). A slide takes you when you walk into it and lets go of you at its end (`slide.js`).
+   (`pit.js`). A trampoline throws you back, higher the better Space is timed (`bounce.js`), and ice hardly holds a shoe. A slide takes you when you walk into it and lets go of you at its end (`slide.js`).
    The body has weight, so the operator finds doors by themselves: headed for the wall right beside
    an opening, the feet take them through it (`doorway.js`; the view is never touched). The
    camcorder has a light on it that comes on by itself in the dark (`lamp.js`): no key, no battery.
@@ -78,7 +78,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    under water while it hunts you, it cannot follow you in, so it camps over you, and while it
    camps it does not give up. Surfacing within reach means getting caught (see
    [docs/creature.md](docs/creature.md)). Someone climbing is slower than it, so near a climbing wall it slows down too, and so it does near
-   someone wading in balls. Under balls, lying still, you are hidden from it; on a slide it cannot take hold of you. Fairness is enforced by test (`test/monster.test.mjs`), like walkability.
+   someone wading in balls, on trampolines or on ice. Under balls, lying still, you are hidden from it; on a slide it cannot take hold of you. Fairness is enforced by test (`test/monster.test.mjs`), like walkability.
 
 ## The docs
 
@@ -135,11 +135,11 @@ Two warnings that matter more than anything in the docs:
   `pipes.js` makes the slides solid to the creature.
 - **The operator**: `player.js` the walker and swimmer, `jump.js` the takeoff, `solid.js` the exact faces round them, `climb.js` the climber, `legs.js` the biped, `aim.js` the gaze,
   `opening.js` how a tape begins,
-  `pit.js` the body in balls, `slide.js` the body on a slide,
+  `pit.js` the body in balls, `bounce.js` on a trampoline, `slide.js` the body on a slide,
   `doorway.js` the feet finding a door, `handheld.js` the body holding the camera, `lamp.js` the
   light on it, `kinematics.js` their joints; `body.js` what the picture shows of them, `figure.js` / `sculpt.js` the shapes of that.
 - **Balls**: `heap.js` where every one lies and the ones that move, `balls.js` how they are drawn, `ballpit.js` the pit you
-  are in, `toys.js` the loose ones and the balloons.
+  are in, `toys.js` the loose ones and the balloons; `skittles.js` the pins and balls of the bowling alleys.
 - **The creature**: `monster.js` (all its numbers in `TUNE`), `voice.js`.
 - **What happens by itself**, now and then: `happenings.js`; `places.js` what in the world could make a sound.
 - **The picture**: `materials.js` shaders and per-level look, `textures.js` the painted layers,

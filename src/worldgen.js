@@ -161,7 +161,7 @@ export const LEVELS = [
     startArch: 'lockers', exitArch: 'final', exit: LAST_HOUSE, start: 'floor', post: (c, r) => dress(c, r, false),
     light: { ambient: [0.019, 0.02, 0.022], bounce: 0.44, gain: 0.36 },
     fit: { frames: 0x6b7378, openings: 0x6b7378, litter: true },
-    hears: gymNextDoor, happens: ['row', 'tube', 'still', 'shower', 'treadmill'],
+    hears: gymNextDoor, happens: ['row', 'tube', 'still', 'shower', 'treadmill', 'bowl'],
     palettes: [
       [{ floor: 0, floor2: 18, basin: 12, wall: 6, wall2: 5, ceil: 17, climb: 4 }, 40],
       [{ floor: 0, floor2: 12, basin: 12, wall: 5, wall2: 6, ceil: 17, climb: 4 }, 30],
