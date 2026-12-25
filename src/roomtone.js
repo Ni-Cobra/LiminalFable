@@ -192,6 +192,8 @@ const KNOCKS = {
   bounce(a, o, v) { a.tone({ ...o, f: 168, f2: 118, a: .002, d: .09, peak: .2 * v }); a.burst({ ...o, type: 'bandpass', f: 820, q: 1.2, a: .001, d: .03, peak: .1 * v }); },
 };
 
+const LASTS = { lift: 10, valve: 14, chime: 12 };   // how long what happens once goes on, if it is more than 3 s
+
 export class RoomTone {
   constructor(audio) { this.a = audio; this.on = {}; this.hushed = false; }
   // (audio.js has stopped everything that was kept: a level has ended)
@@ -238,7 +240,9 @@ export class RoomTone {
   event(ev, d, front, open = 1) {
     const { a } = this;
     if (!a.ctx || !a.amb || a.dead || a.ended) return;
-    const k = 1 / (1 + d / 7), g = LOUD[ev.type] || 1, o = { dest: a.out({ front, off: Math.min(1, d / 4), dry: (open ? 1 : .4) * k * g, send: .75 * Math.sqrt(k) * g }) };
+    // (one mic for all of it, taken away when it is over)
+    const from = (way) => { const to = a.out(way); a.after(a.ctx.currentTime + (LASTS[ev.type] || 3), to, ...to.rest); return to; };
+    const chime = ev.type === 'chime', k = 1 / (1 + d / 7), g = LOUD[ev.type] || 1, o = { dest: from(chime ? { front, off: .5, dry: .8, send: 1.1 } : { front, off: Math.min(1, d / 4), dry: (open ? 1 : .4) * k * g, send: .75 * Math.sqrt(k) * g }) };
     if (ev.type === 'cut') {          // a contactor letting go of a row of tubes, and the tubes
       a.burst({ ...o, brown: true, f: 700, f2: 160, a: .002, d: .11, peak: .55 });
       a.tone({ ...o, f: 118, f2: 58, a: .003, d: .2, peak: .16 });
@@ -259,9 +263,9 @@ export class RoomTone {
         a.burst({ ...o, type: 'bandpass', f: 1500, f2: 1100, q: 2.4, a: .45, d: 1, peak: .028, delay: at });
         a.tone({ ...o, f: 78, f2: 43, a: .004, d: .3, peak: .3, delay: at + 1.45 });
       }
-    } else if (ev.type === 'chime') { // out of a ceiling speaker
+    } else if (chime) { // out of a ceiling speaker
       const spk = filter(a.ctx, 'peaking', 1500, 1, 7), hp = filter(a.ctx, 'highpass', 380);
-      spk.connect(hp).connect(a.out({ front, off: .5, dry: .8, send: 1.1 }));
+      spk.connect(hp).connect(o.dest); a.after(a.ctx.currentTime + LASTS.chime, spk, hp);
       const q = { dest: spk };
       [783.99, 659.25, 523.25].forEach((f, i) => { a.tone({ ...q, f, a: .008, d: 1.8, peak: .085, delay: .3 + i * .62 }); a.tone({ ...q, f: f * 2.01, a: .006, d: .8, peak: .018, delay: .3 + i * .62 }); });
       a.burst({ ...q, brown: true, f: 900, a: .002, d: .06, peak: .35, delay: 3.6 });

@@ -251,7 +251,7 @@ up over its lip. On a roof a new press goes the way they look. Up a wall goes at
 `HURRY`); a roof is about 30% slower.
 
 - **Letting go** (`leave`) is immediate and keeps the momentum. Nothing else ends a hold: only getting over the top and coming down
-  onto a floor (`stand`). Where the wall runs out they stop. Don't add a way for the game to let go for them.
+  onto a floor (`stand`). Where the wall runs out they stop. Where no key can move them any more but there is a floor under their feet (`jam`), they stand on it. Don't add a way for the game to let go for them.
 - **Over the edge** (`getOver`): Space up before the weight is on the edge (`OVER`, about half way) drops them back down the wall;
   after that they are up whatever the key does.
 - **The press that got them to a floor is spent** (`spent`): held on, it neither jumps nor takes the next wall. So is one that kept them
@@ -260,7 +260,7 @@ up over its lip. On a roof a new press goes the way they look. Up a wall goes at
   `ARREST` (35 m/s²), sliding down the wall meanwhile, and only one slower than `CATCH` (10 m/s, a drop of 5 m); a press in a faster one is a slap at the wall (`slip`).
   Hands that have just let go need `AGAIN` (0.18 s) before they can take hold again.
 - **After a pause** (or when the window loses the keyboard) they hang on for `RESUME` (1.5 s), so the key can be found again (`wait`, called by main.js).
-- **On a touch screen** `keys.climb` stands for Space: a finger anywhere on the arrows, so sliding across their middle is not letting go. It takes a wall it walks them into for a quarter of a second, and nothing it only brushes past.
+- **On a touch screen** `keys.climb` stands for Space: a finger anywhere on the arrows, so sliding across their middle is not letting go. It takes a wall it walks them into for a quarter of a second (head on, or up to 40 degrees off: they slide along it then, but it counts), and nothing it only brushes past.
 
 - **Ladders** (the baths) are the same thing with rungs for holds, and only go up and down: the body squares itself to them, whichever way they look, and left and right do nothing.
   Swimming into one takes hold of it, with the Space that kept them afloat (`haul`: the water runs off them); climbing down into deep water they are swimming again as soon as

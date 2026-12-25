@@ -37,7 +37,29 @@ let SEED = params.has('seed') ? +params.get('seed') | 0 : newSeed();
 const DEBUG = params.has('debug');
 let stats = null;   // figures in the corner (stats.js), only with ?stats=1
 let dev = null;   // debug tools (devtools.js), only when the server runs with --debug
-const START = Math.max(0, Math.min(LEVELS.length - 1, +(params.get('level') || 0) | 0));
+// A tape that was cut off by the machine and not by anybody (`cutOff`): it goes on from there, paused
+const KEPT = 'liminal-fable-cut';
+const kept = (() => { try { const k = JSON.parse(sessionStorage.getItem(KEPT)); sessionStorage.removeItem(KEPT); return k && (k.lost || document.wasDiscarded) && LEVELS[k.level] ? k : null; } catch (e) { return null; } })();
+if (kept) SEED = kept.seed;
+const START = kept ? kept.level : Math.max(0, Math.min(LEVELS.length - 1, +(params.get('level') || 0) | 0));
+
+// What the picture and the player can do without: things that lie about, sounds, what happens by itself. Whatever goes wrong in one of those stays in it:
+// said once, tried again the next time round (`broken`: ?stats=1; test/play.mjs fails on it), and the frame goes on
+const broken = new Map();
+function aside(what, f) {
+  try { return f(); } catch (e) {
+    const n = (broken.get(what)?.n || 0) + 1; broken.set(what, { n, e });
+    if (n === 1) console.error(`${what}: left out, and tried again:`, e);
+  }
+}
+// (all that a thing does, whoever asks it to)
+function apart(what, o) {
+  for (const k of Object.getOwnPropertyNames(Object.getPrototypeOf(o))) {
+    const { value: f } = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(o), k);
+    if (k !== 'constructor' && typeof f === 'function') o[k] = (...a) => aside(what, () => f.apply(o, a));
+  }
+  return o;
+}
 
 const canvas = document.getElementById('c');
 const endEl = document.getElementById('end');
@@ -75,10 +97,10 @@ post.display.uniforms.tOsd.value = osd.deck.texture;
 const player = new Player(chunks, Math.random()*100);
 post.glass = player.glass;
 const handheld = player.body;
-const audio = new GameAudio();
+const audio = apart('sound', new GameAudio());
 const monster = new Monster(scene, chunks, worldMat.uniforms);
 monster.enabled = params.get('monster') !== '0';
-const voice = new MonsterVoice(audio);
+const voice = apart('voice', new MonsterVoice(audio));
 const lamp = new Lamp();   // the light on the camcorder
 // what happens now and then (happenings.js), and when each kind last did, on whichever tape
 const lately = (() => { try { return JSON.parse(localStorage.getItem('liminal-fable-lately')) || {}; } catch (e) { return {}; } })();
@@ -158,9 +180,32 @@ function fastForward() {
   touch.release();
   // (loading holds the page up for a moment: let the word and the black be drawn first)
   requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (state.mode === 'caught' || state.mode === 'dead') return;   // (it had them first)
     loadLevel(nextLevel(state.level), { yaw: player.yaw, pitch: player.pitch }).then(() => { state.switching = false; state.fadeTo = 0; state.fadeRate = .9; osd.say('PLAY'); });
   }));
 }
+// The machine takes things away: a phone short of memory throws out a page nobody looks at, or everything that was on its GPU. Of what was there
+// nothing is kept in main memory (chunks.js), so the page begins again, on the same tape, where they last stood on something.
+const foothold = { at: null, t: 0, lost: false };
+function stand(dt) {
+  const p = player;
+  if ((foothold.t -= dt) > 0 || !p.grounded || p.swimming || p.climb || p.climber.on || p.pit.depth > .1 || p.pit.out || p.ride.under || p.waterDepth > .4 || p.jump.airborne || p.wedge || boarding.on || state.switching) return;
+  foothold.t = 1; foothold.at = { x: p.x, y: p.y, z: p.z, yaw: p.yaw };
+}
+function cutOff(lost) {
+  if (state.mode === 'ending' || state.mode === 'boot' || foothold.lost) return;   // (a page that begins again is hidden first)
+  foothold.lost = lost;
+  try { sessionStorage.setItem(KEPT, JSON.stringify({ lost, seed: SEED, level: state.level, played: state.mode === 'dead' ? 0 : state.played, ...foothold.at, at: Date.now(), again: kept && Date.now() - kept.at < 60000 ? (kept.again || 0) + 1 : 0 })); } catch (e) { /* then it is another tape */ }
+}
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();   // (or it never comes back)
+  if (state.mode === 'ending') return;   // (there is only the card)
+  audio.suspend(true);
+  const again = () => { if (document.hidden) { document.addEventListener('visibilitychange', again, { once: true }); return; } cutOff(true); if (!(kept?.again > 2)) location.reload(); };
+  canvas.addEventListener('webglcontextrestored', again, { once: true });
+  setTimeout(() => { if (renderer.getContext().isContextLost()) again(); }, 6000);   // (or nobody says that it could)
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) cutOff(false); });
 window.addEventListener('mousedown', () => { if (state.loose) enter(); });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; touch.release(); player.climber.wait(); });
@@ -205,6 +250,8 @@ function resume() {
   if (state.mode !== 'play') { osd.say('PLAY'); audio.button(); }
   state.mode = 'play'; state.loose = false;
   audio.suspend(false);
+  // (a phone's screen goes dark by itself on somebody who only looks, and that would be a pause)
+  if (touch.on) navigator.wakeLock?.request('screen').catch(() => {});
 }
 // The button clicks, the deck says ERROR and nothing stops.
 function refuse() {
@@ -237,7 +284,7 @@ const beginning = (how) => (DEBUG ? params.get('opening') : how);
 // or white, until the next one is ready (ahead.js): if it is already, nothing here waits.
 async function loadLevel(level, view = null, tape = null, way = null) {
   state.loading = true;
-  ahead.want(level, SEED, paints, !logic && DEBUG ? place : null);
+  ahead.want(level, SEED, paints, !logic && (DEBUG || kept) ? place : null);
   ahead.hurry = true;
   if (!ahead.ready) { state.way = way; await new Promise((res) => { waiting = res; }); state.way = null; }
   const got = ahead.take(), { start } = got;
@@ -251,7 +298,7 @@ async function loadLevel(level, view = null, tape = null, way = null) {
   renderer.setClearColor(new THREE.Color(...k.clear), 1);
   logic = chunks.world;
   chunks.holdSeed = logic.seed;   // (the holds on a wall are where the mesher put them: holds.js)
-  exitCache.clear();
+  exitCache.clear(); foothold.at = null;
   audio.setLevel(level);
   boarding.reset(); voice.hush(); monster.reset(level); player.boost = 1; lamp.reset(); happenings.reset(SEED, level); worldMat.uniforms.uGone.value = 0;
   player.spawn(start);
@@ -269,8 +316,9 @@ async function loadLevel(level, view = null, tape = null, way = null) {
   chunks.update(player.x, player.z, player.y);
   sight(1e9);
 }
-// (?x=, ?z=, ?y=, ?yaw=: the first tape begins there)
+// (?x=, ?z=, ?y=, ?yaw=: the first tape begins there; or where one was cut off)
 function place(start) {
+  if (kept) { if (kept.x !== undefined) Object.assign(start, { x: kept.x, y: kept.y, z: kept.z, yaw: kept.yaw, falling: false }); return; }
   if (params.has('x')) { start.x = +params.get('x'); start.z = +params.get('z'); start.y = +(params.get('y') ?? start.y); start.falling = true; }
   if (params.has('yaw')) start.yaw = +params.get('yaw');
 }
@@ -568,7 +616,7 @@ function prepare() {
 // a frame of footage: the operator moves, and is heard
 function play(dt) {
   if (!state.played && player.opening) post.track(.45 + .4*Math.random(), 40 + 60*Math.random(), 1);   // the heads finding the start of a recording
-  state.played += dt;
+  state.played += dt; stand(dt);
   player.boost += ((monster.chasing ? TUNE.playerBoost : 1) - player.boost) * Math.min(1, dt * 4);   // fear is fast
   if (dev?.noclip) {
     handheld.aim.advance(dt, player);
@@ -579,16 +627,13 @@ function play(dt) {
     player.update(dt, input, monster.threat ** 2 * .011 + fear.jolt ** 2 * .09 + .06 * boarding.shake);
   }
   keys.jumpPressed = false;
-  water.update(dt, player, (.12 + sense.lightAmt + .3*lamp.glow) * (1 - .85*monster.panic));
-  toys.update(dt, player);
-  skittles.update(dt, player);
-  for (const ev of skittles.events) heardAt(ev);
-  loose.update(dt, player, monster);
-  for (const ev of loose.events) heardAt(ev);
-  cargo.update(dt, state.time, player);
+  aside('water', () => water.update(dt, player, (.12 + sense.lightAmt + .3*lamp.glow) * (1 - .85*monster.panic)));
+  aside('toys', () => { toys.update(dt, player); for (const ev of toys.events) if (ev.type === 'tock') audio.tock(ev.v); else audio.squeak(ev.v); });
+  aside('skittles', () => { skittles.update(dt, player); for (const ev of skittles.events) heardAt(ev); });
+  aside('loose things', () => { loose.update(dt, player, monster); for (const ev of loose.events) heardAt(ev); });
+  aside('cargo', () => cargo.update(dt, state.time, player));
   if (LEVELS[state.level].exit.boards) board(dt);
-  for (const ev of toys.events) if (ev.type === 'tock') audio.tock(ev.v); else audio.squeak(ev.v);
-  for (const ev of player.events) HEARD[ev.type]?.(ev);
+  for (const ev of player.events) aside('the body, heard', () => HEARD[ev.type]?.(ev));
 }
 // aboard (boarding.js): what happens there reaches the body, the sound and the light
 function board(dt) {
@@ -782,14 +827,14 @@ function frame(now) {
   prepare();
   updateWhite(dt, ex.e);
   holdCamera(dt, playing);
-  if (playing) ballpit.update(dt, player, camera);
+  if (playing) aside('balls', () => ballpit.update(dt, player, camera));
   // Sight tests and reflections use the pose we are about to draw.
   camera.updateMatrixWorld();
-  updateLamp(dt, playing);
+  aside('lamp', () => updateLamp(dt, playing));
 
   // (neither happens while a level is changing, and both wait while a debugger flies about)
   const live = playing && logic && !dev?.noclip, quiet = state.switching || state.arriving || state.fade > .3 || ex.fade > 0 || player.frozen || boarding.on;
-  if (live) updateHappenings(dt, ex.d, quiet);
+  if (live) aside('happenings', () => updateHappenings(dt, ex.d, quiet));
   CIRCUIT.uOutBox.value.set(...happenings.out.box); CIRCUIT.uOutRun.value.set(...happenings.out.run); CIRCUIT.uOutAir.value.set(...happenings.out.air); CIRCUIT.uBoards.value = happenings.flutter;
   if (boarding.on) { const z = player.z; CIRCUIT.uOutBox.value.set(player.x - 9, z - 50, player.x + 9, z + 50); CIRCUIT.uOutRun.value.set(1, 0, -1e5, 1e5); CIRCUIT.uOutAir.value.set(-1, 4, 2, boarding.dim); }   // (the cabin lights go down)
 
@@ -811,14 +856,14 @@ function frame(now) {
   }
 
   sense.timer -= dt;
-  if (sense.timer <= 0 && !state.loading) { sense.timer = 0.2; updateSense(); }
+  if (sense.timer <= 0 && !state.loading) { sense.timer = 0.2; aside('what is about', updateSense); }
   updateFlicker(dt);
   const tsec = state.time;
   worldMat.uniforms.uTime.value = tsec;
   worldMat.uniforms.uFlick.value = flick.v;
   updateAir(dt);
   updateFear(dt, playing);
-  updateSound(dt, ex, playing);
+  aside('sound', () => updateSound(dt, ex, playing));
 
   // fades
   state.fade += Math.sign(state.fadeTo - state.fade) * Math.min(Math.abs(state.fadeTo - state.fade), dt * state.fadeRate);
@@ -827,7 +872,7 @@ function frame(now) {
   post.final.uniforms.uFade.value = (state.white ? 1 : -1) * Math.max(state.fade, ex.fade);
 
   const still = state.mode === 'menu' && state.played > 0;   // (paused, the deck shows a still frame under a bar of noise; before the tape first plays, nothing)
-  updateDeck(raw, still);
+  aside('the deck', () => updateDeck(raw, still));
   post.paused = still;
   post.stir = playing && player.opening ? player.opening.stir : 0;
   // (inside a slide there is a wall all round, and the way on goes through it)
@@ -836,7 +881,7 @@ function frame(now) {
   audio.record(dt, post.slip, post.fear, post.lost);
   if (dev && logic && !state.loading) dev.render(exitsAround());
   pace.spent(performance.now() - began);
-  stats?.frame(now);
+  if (stats) aside('stats', () => stats.frame(now));
 }
 
 // ---------------------------------------------------------------- boot
@@ -848,13 +893,14 @@ function frame(now) {
   renderer.compile(all, camera); renderer.compile(scene, camera);
   renderer.setRenderTarget(null);
 }
-loadLevel(START, null, beginning('first')).then(() => {
+loadLevel(START, null, kept?.x !== undefined ? null : beginning('first')).then(() => {
+  if (kept) state.played = kept.played;
   state.mode = 'menu';
   state.fadeTo = 0; state.fadeRate = 0.5;
   if (DEBUG) { state.mode = 'play'; state.fade = 0; osd.say('PLAY'); }
   setTimeout(() => { audio.build(); voice.ensure(); }, 50);   // (while they read the deck's page: the sound is there with the first tap)
 });
-if (params.get('stats') === '1') import('./stats.js').then(({ Stats }) => { stats = new Stats({ renderer, post, pace, chunks, loose, ahead, player, state, audio, voice, seed: () => SEED, arch: () => chunks.get(chunks.pbi, chunks.pbj)?.zone?.arch }); });
+if (params.get('stats') === '1') import('./stats.js').then(({ Stats }) => { stats = new Stats({ renderer, post, pace, chunks, loose, ahead, player, state, audio, voice, broken, seed: () => SEED, arch: () => chunks.get(chunks.pbi, chunks.pbj)?.zone?.arch }); });
 requestAnimationFrame(frame);
 
 // debug / test hook: jump to the nearest standable spot around a world position
@@ -876,7 +922,7 @@ function tp(x, z, yaw, pitch = 0, y = player.y) {
 }
 if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, post, state, nextLevel, prevLevel, loadLevel, tp, seed: () => SEED });
 window.__game = {
-  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, skittles, loose, cargo, boarding, canvas, osd, lamp, ahead, happenings,
+  state, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, skittles, loose, cargo, boarding, canvas, osd, lamp, ahead, happenings, broken,
   get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,
   // put the thing `dist` metres ahead of (or behind) the player; it still has to be looked at
   summon: (dist, behind) => monster.summon({ player, camera }, dist, behind),

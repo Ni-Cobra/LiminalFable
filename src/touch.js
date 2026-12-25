@@ -41,9 +41,9 @@ export class Touch {
     return { x: (t.clientX - r.left) / r.width * W, y: (t.clientY - r.top) / r.height * H };
   }
   start(e) {
-    if (e.target.closest && e.target.closest('button')) return;
-    e.preventDefault();
     this.on = true; this.last = performance.now();
+    if (e.target.closest && e.target.closest('button')) return;   // (the click, and the mouse that comes with it, are made out of this by the browser)
+    e.preventDefault();
     const mode = this.hooks.mode();
     for (const t of e.changedTouches) {
       const p = this.local(t);
@@ -75,9 +75,10 @@ export class Touch {
     }
   }
   end(e) {
-    if (!this.touches.size) return;
-    e.preventDefault();
     this.last = performance.now();
+    // (not a finger on the button of the end card, though another may still lie on the arrows: that would be no click)
+    if (![...e.changedTouches].some((t) => this.touches.has(t.identifier))) return;
+    e.preventDefault();
     for (const t of e.changedTouches) {
       const o = this.touches.get(t.identifier);
       if (!o) continue;

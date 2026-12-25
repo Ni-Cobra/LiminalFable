@@ -70,7 +70,7 @@ export class Toys {
   // one ball on the floor at (x, y, z), rolling (happenings.js)
   release(x, y, z, vx, vz) {
     const c = this.chunks.cell(Math.floor(x/CELL), Math.floor(z/CELL), y);
-    this.spilt.push({ x, y: y + RB, z, vx, vy: 0, vz, kind: 0, colour: Math.floor(Math.random()*8), dx: 0, dz: 0, awake: true, seed: Math.random(), mix: c?.zone.mix || 0, light: null, spilt: true });
+    this.spilt.push({ x, y: y + RB, z, vx, vy: 0, vz, kind: 0, colour: Math.floor(Math.random()*8), dx: 0, dz: 0, awake: true, seed: Math.random(), mix: c?.zone?.mix || 0, light: null, spilt: true });
   }
   // balloons that somebody has just brushed past, or so you would think: k says how much they still move
   sway(list, dt, way, t, k) {

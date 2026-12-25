@@ -87,6 +87,7 @@ export class Stats {
       ctx ? `gaps ${a.gaps.n} (${n0(a.gaps.ms)} ms)  shed ${a.strain}  again ${a.clock.again || 0}` : '',
       ctx ? `sources ${a.amb?.srcs.length ?? 0}+${a.flying}  rooms ${Object.keys(a.rooms.on).join(' ') || '-'}  voice ${voice.out?.open ? 'on' : 'off'}  mic ${a.heard ? n0(20 * Math.log10(a.heard)) : '-'} dB` : '',
       `${PHONE ? 'touch' : 'mouse'}  cores ${navigator.hardwareConcurrency}  ${performance.memory ? `heap ${n0(performance.memory.usedJSHeapSize / 1048576)} MB` : ''}`,
+      this.g.broken?.size ? `BROKEN: ${[...this.g.broken].map(([k, { n, e }]) => `${k} ${n}x ${String(e?.message || e).slice(0, 50)}`).join('; ')}` : '',
     ].filter(Boolean);
   }
 }
