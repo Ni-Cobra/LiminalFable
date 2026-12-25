@@ -190,9 +190,6 @@ block its own stretch; the block a slide begins in sends the line along (`slides
 
 Kinds 3 and 4 of `toys` are the pins and balls of the bowling alleys: `skittles.js` has those.
 
-`BED` cells (trampolines) carry where on their bed they are, from its middle, in `aInfo.yz` (`bedding` in chunkgen.js; 100 added to the second when there is light under it: `zd.under`), and the
-vertex shader presses down whichever are in one of the `BEDS` slots of `SPRUNG` (materials.js).
-
 `places` is a list of what could make a sound (kind, x, y, z, yaw; places.js), found among the pieces of furniture, the shut doors and the parts the block is drawn from.
 
 ## Climbing holds and painted lines

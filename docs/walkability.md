@@ -122,19 +122,6 @@ its speed (`DRAG`). Feet end up 1.8 m down after half a metre, 2.2 after two, 2.
 they do not float you. None of this is a hard landing (`Player.land`: bent knees, lost pace): they slump, and if there is still speed left at the floor of the pit it is a thud. Space, or trying to walk, heaves you up at about half a metre a second. There is no time limit under them, and nothing over them
 but the open air, so nobody is ever trapped.
 
-**Trampolines** (`genlib.js` `BED`; `bounce.js`; the sports centre). To the model, the routes and the creature a bed is level floor: the player's `y` stays at it, and
-how far it has gone down (`bed.give`) only moves the body, the lens and the picture. A bed is a spring (about 0.3 s a bounce, up to 0.85 m deep); it gives back three quarters of what it gets, and the legs
-add to that while Space is held, more if it was pressed just as they landed. Held, that ends at 2.6 m up, in time at 4.8 m; without Space it dies in a few bounces. On a touch screen the arrows do it: whoever moves on one bounces, about as well as most people would
-(`AID`), except with the creature behind them, when they run. In the air off one they can lean (2.4 m/s), and
-throw themselves off the padding between two beds. So
-
-- no route may need one: what a bounce gets to (`BOUNCE` in arch-sports.js: 2.2 m for anybody, 3.8 m for who has learnt it) is never on the way to a doorway;
-- wherever it does get to, there must be a drop back down with two cells of level floor under it (the test asks that of every place there is).
-
-`test/bounce.test.mjs` sends a real body up into those rooms.
-
-**Ice** (`ICE`, `SLIP`; `legs.js`): a fifth of the push, and a twentieth of the grip to stop by. It changes nothing in the model.
-
 **Slides** (`slide.js`) are not in the model as ways. The test sends nobody down them for a route, but where one ends has to be somewhere the
 body can walk away from, like anywhere it can fall (`node test/gen.test.mjs` checks both ends). Their tubes are not cells: `Slide.fend` pushes a walker out
 from under or beside one.

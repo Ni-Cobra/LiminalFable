@@ -508,29 +508,6 @@ export class GameAudio {
     this.burst({ brown: true, f: 240, f2: 110, a: .03, d: .3, peak: .14, delay: .35, send: .3 });
     for (let i = 0; i < 12; i++) this.tock(.3 + .4 * Math.random(), .1 + .9 * Math.random());
   }
-  // into the bed of a trampoline (v: how fast), all its springs drawn out at once; and out of it, as they come home
-  bedIn(v) {
-    const k = Math.min(1, v / 9);
-    this.tone({ f: 96, f2: 41, a: .012, d: .34, peak: .2 * k + .05, send: .5 });
-    this.burst({ brown: true, f: 300, f2: 110, a: .012, d: .26, peak: .34 * k + .05, send: .4 });
-    for (let i = 0, n = 3 + Math.round(3 * k); i < n; i++) {
-      const f = 640 + 1500 * Math.random();
-      this.tone({ type: 'triangle', f, f2: f * (1.12 + .3 * k), a: .02, d: .12 + .16 * Math.random(), peak: (.004 + .009 * k) * (.4 + Math.random()), pan: Math.random() * .8 - .4, send: .5, lp: 3200, delay: .16 * Math.random() });
-    }
-    this.burst({ type: 'bandpass', f: 1500, f2: 2300, q: 3, a: .09, d: .16, peak: .012 * k, send: .4, delay: .03 });
-  }
-  bedOut(v) {
-    const k = Math.min(1, v / 9);
-    this.tone({ f: 48, f2: 88, a: .01, d: .2, peak: .11 * k, send: .5 });
-    for (const [f, l] of [[231, 1], [377, .6], [1205, .3]]) this.tone({ type: 'triangle', f: f * (.97 + .06 * Math.random()), a: .003, d: .16 + .3 * l * k, peak: .022 * l * k, send: .7, lp: 2600 });
-    this.burst({ type: 'bandpass', f: 520, f2: 1250, q: .8, a: .02, d: .2, peak: .035 * k, send: .35 });
-  }
-  skid(v, left) {   // a rubber sole going out from under somebody on ice
-    const pan = left ? -.12 : .12;
-    this.burst({ type: 'bandpass', f: 2700, f2: 1500, q: 1.1, a: .02, d: .16 + .2 * v, peak: .028 + .04 * v, pan, send: .9 });
-    this.burst({ type: 'highpass', f: 5200, a: .015, d: .1 + .1 * v, peak: .012 * v, pan, send: .6 });
-    this.burst({ dest: this.master, type: 'bandpass', f: 700, f2: 1050, q: 1.2, a: .03, d: .14, peak: .012 * v, delay: .05 });
-  }
   slideIn(tube) {
     this.burst({ brown: true, f: 330, f2: 120, a: .008, d: .2, peak: .26, send: tube ? .9 : .4 });
     this.tone({ f: 118, f2: 84, a: .004, d: .26, peak: .12, send: tube ? 1 : .4 });

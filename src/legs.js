@@ -1,7 +1,7 @@
 // Reduced biped dynamics. The walker owns the collision hull and gravity on
 // drops. Here the two legs exchange support under a moving centre of mass.
 // Each foot has a world-space contact, an unloaded return and a landing.
-import { CELL, STEP_UP, BODY, SLIP, storeyAt, floorOf, ceilOf, finishOf } from './genlib.js';
+import { CELL, STEP_UP, BODY, storeyAt, floorOf, ceilOf, finishOf } from './genlib.js';
 import { frand } from './rng.js';
 import { Doorway } from './doorway.js';
 import { groundAt, isRock } from './solid.js';
@@ -32,7 +32,7 @@ function place(p, target, x, z) {
     }
     const i = ch.ci, s = storeyAt(c, i, p.y, STEP), f = floorOf(c, i, s);
     if (f > p.y+STEP || f < p.y-STEP || ceilOf(c, i, s)-f < BODY) continue;
-    target.y = f + ANKLE - p.bed.give;   // (a trampoline goes down with them)
+    target.y = f + ANKLE;
     target.surface = finishOf(c, i, s);
     target.depth = s ? 0 : Math.max(0, c.wat[i]-f);
     return;
@@ -62,7 +62,6 @@ export class Legs {
     this.sag.reset(0);
     this.ax = this.az = this.brace = this.sway = this.running = this.cut = this.lean = 0;
     this.swing = null;
-    this.give = this.skid = 0; this.glides = false;
     this.doorway.reset();
     this.next = this.count = 0;
     this.support = 1;
@@ -128,18 +127,7 @@ export class Legs {
     this.az += (gz - this.az) * activation;
     // The push trails the centre of mass. When airborne between running
     // strides horizontal momentum carries through unchanged.
-    let load = wet ? 1 : air ? 0 : this.support;
-    // On ice they get a fraction of what they push for, and less than that to stop by: let go and they glide.
-    this.glides = p.ice && !air && amount === 0;
-    if (p.ice) {
-      const slip = error/Math.max(.6, Math.hypot(p.vx, p.vz) + .3);
-      load *= p.boost*(amount ? SLIP[0] : SLIP[1]);
-      // (the shoes going from under them: heard, and felt in the arms)
-      if (!air && error > 1.6 && slip > .7 && (this.skid -= dt) <= 0 && Math.hypot(p.vx, p.vz) > .8) {
-        this.skid = .5 + .6*frand(431, this.count, this.salt);
-        p.events.push({ type: 'skid', v: unit(error/6), left: frand(432, this.count, this.salt) < .5 });
-      }
-    }
+    const load = wet ? 1 : air ? 0 : this.support;
     p.vx += this.ax * load * dt;
     p.vz += this.az * load * dt;
     return amount > 0;
@@ -234,13 +222,6 @@ export class Legs {
 
   step(dt, p) {
     this.brace *= Math.exp(-dt*12);
-    if (p.bed.give !== this.give) {
-      const by = this.give - p.bed.give;
-      for (const f of this.feet) { f.plant.y += by; f.from.y += by; f.ankle.y += by; }
-      this.give = p.bed.give;
-    }
-    // (gliding, both shoes go along with them)
-    if (this.glides) for (const f of this.feet) if (f.down) { f.plant.x += p.vx*dt; f.plant.z += p.vz*dt; }
     this.running += (unit((p.speed-2.85)/1.9) - this.running) * (1-Math.exp(-dt*11));
     const yaw = this.twist.x;
     const wall = p.climber.on;
@@ -271,7 +252,7 @@ export class Legs {
       // Even after braking, bring the trailing foot in before settling.
       const offBalance = !stance.down || Math.hypot(stance.plant.x-p.x, stance.plant.z-p.z) > .235
         || Math.abs(wrap(yaw-stance.yaw)) > .55;
-      if (!this.swing && ((p.speed > .35 && !this.glides) || !f.down || reach > .235 || pivot > .55 || offBalance)) {
+      if (!this.swing && (p.speed > .35 || !f.down || reach > .235 || pivot > .55 || offBalance)) {
         this.swing = f;
         const stride = (.946 + .44*this.running) * (.94 + .12*frand(412,this.count,this.salt));
         this.period = clamp(stride / Math.max(p.speed,2.4), .22, .39);

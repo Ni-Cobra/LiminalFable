@@ -17,10 +17,6 @@ const floors = {
   sand:    { modes: [[118,.012,.017]],                   slap:  430, drag: .11,  grit: 58, send: .12 },
   // (hollow plastic, dozens of them, knocking together round a shin)
   balls:   { modes: [[610,.010,.034], [930,.007,.024], [1480,.005,.016]], slap: 1250, drag: .06, grit: 34, send: .4 },
-  // (tape strung between a hundred springs: a soft drum, and a little of them all)
-  bed:     { modes: [[58,.052,.075], [131,.034,.03], [1130,.03,.006], [1720,.022,.004]], slap: 390, drag: .05, grit: 0, send: .3 },
-  // (rubber on wet glass: no weight in it, and a long slip)
-  ice:     { modes: [[540,.006,.022], [2150,.004,.018]], slap: 3900, drag: .1, grit: 9, send: .8 },
   grass:   { modes: [[147,.011,.019]],                   slap:  540, drag: .072, grit: 32, send: .12 },
 };
 

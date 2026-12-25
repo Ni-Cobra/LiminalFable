@@ -1,6 +1,7 @@
 // What is loose in the bowling alleys of the sports centre (arch-sports.js `alley`): the pins, and the balls lying about. The
 // generator says where each stands or lies (`toys`, kinds PIN and BOWL); from then on it is wherever it has been knocked to, for as
-// long as the block is there. A ball that is walked into rolls: down a lane, and there is nothing to stop it until the pins, seventy metres on.
+// long as the block is there. A ball weighs seven kilos: whoever walks into one shoves it aside, and it stops after a few metres (nobody bowls here;
+// only the one that comes back by itself, happenings.js `bowl`, goes all the way).
 // The pins are lit, and seen from the shoes; so they are drawn from as far as anything is. Only what moves costs anything.
 import * as THREE from 'three';
 import { CELL, storeyAt, floorOf, ceilOf } from './genlib.js';
@@ -10,7 +11,7 @@ import { INSTANCE_FLOATS } from './details.js';
 export const PIN = 3, BOWL = 4;
 const PINS = 400, BALLS = 40, FAR = [112, 30];     // the most of each that are drawn, and how far off: in an alley, and from anywhere else (m)
 const TALL = .381, WIDE = .061, R = .108;    // a pin, how thick it is; a ball (m)
-const DRAG = .045;                           // what a lane takes of a ball's speed (1/s)
+const DRAG = [.045, .6];                     // what is taken of a ball's speed (1/s): of one that rolls by itself, and of one that was walked into
 const NEAR = .09 * 2 + R;                    // a ball this near the middle of a pin has it, or nearly (m)
 const COLOURS = [[.03, .035, .05], [.13, .02, .025], [.025, .07, .045], [.02, .022, .028], [.2, .1, .02], [.03, .05, .14]];
 
@@ -98,10 +99,10 @@ export class Skittles {
       const dx = t.x - p.x, dz = t.z - p.z, d = Math.hypot(dx, dz);
       if (d < .36 && pace > .4 && Math.abs(t.y - foot) < .4 && dx*p.vx + dz*p.vz > 0) {
         // walked into, it goes the way they were going, and a little off to its own side
-        const v = pace*(1.2 + .25*Math.random()), k = .16, l = Math.hypot(p.vx/pace + k*dx/d, p.vz/pace + k*dz/d) || 1;
+        const v = pace*(.4 + .15*Math.random()), k = .16, l = Math.hypot(p.vx/pace + k*dx/d, p.vz/pace + k*dz/d) || 1;
         t.vx = v*(p.vx/pace + k*dx/d)/l; t.vz = v*(p.vz/pace + k*dz/d)/l;
-        if (!t.awake || t.still) this.events.push({ type: 'knock', x: t.x, y: t.y, z: t.z, v: Math.min(1, v/6) });
-        t.awake = true;
+        if (!t.awake) this.events.push({ type: 'knock', x: t.x, y: t.y, z: t.z, v: Math.min(1, v/6) });
+        t.awake = true; t.drag = DRAG[1];
       }
       if (t.awake) { this.roll(dt, t); moved = true; }
     }
@@ -125,7 +126,7 @@ export class Skittles {
       if (!r) { t.awake = false; return; }
       t.vy -= 9.81*h; t.y += t.vy*h;
       if (t.y <= r.f) { if (t.vy < -1) this.events.push({ type: 'knock', x: t.x, y: t.y, z: t.z, v: .5 }); t.y = r.f; t.vy = 0; }
-      const e = Math.exp(-h*DRAG)*(v < .4 ? 1 - h : 1); t.vx *= e; t.vz *= e;
+      const e = Math.exp(-h*(t.drag ?? DRAG[0]))*(v < .4 ? 1 - h : 1); t.vx *= e; t.vz *= e;
       if (v > 1e-4) {   // which way round it is by now
         const a = v*h/R/2, s = Math.sin(a), qx = t.vz/v*s, qz = -t.vx/v*s, qw = Math.cos(a), [x, y, z, w] = t.q;
         t.q = [qw*x + qx*w - qz*y, qw*y + qz*x - qx*z, qw*z + qz*w + qx*y, qw*w - qx*x - qz*z];

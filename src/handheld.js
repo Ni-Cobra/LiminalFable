@@ -171,15 +171,6 @@ export class Handheld {
         this.rotation.z.v += 7*way*s;
         this.mount.y.v -= .5*s;
       }
-      if (e.type === 'bedIn') {   // it gives: no blow, but everything they carry wants to go on down
-        this.mount.y.v -= .09*e.v; this.rotation.x.v -= .16*e.v; this.spine.x.v -= .12*e.v;
-        this.rotation.z.v += (frand(425, legs.count + Math.round(97*e.v), this.salt) - .5)*.34*e.v;
-      }
-      if (e.type === 'bedOut') { this.mount.y.v += .05*e.v; this.rotation.x.v += .13*e.v; this.effort += .05*e.v/6; }
-      if (e.type === 'skid') {
-        this.rotation.z.v += (e.left ? 1 : -1)*(.8 + 1.6*e.v); this.rotation.x.v -= .7*e.v;
-        this.spine.z.v += (e.left ? -1 : 1)*(.4 + .9*e.v);
-      }
       if (e.type === 'bottom') impulse = Math.min(1.2, .2*e.v);
       if (e.type === 'heave') { impulse = .35; this.rotation.z.v += (e.left ? 1 : -1)*.7; }
       if (e.type === 'slideOut') this.rotation.x.v -= .12*e.v;

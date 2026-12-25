@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { LEVELS, nextLevel, prevLevel, B, CELL } from './worldgen.js';
 import { SURFACES } from './textures.js';
 import { Ahead } from './ahead.js';
-import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR, NGLOW, CIRCUIT, SPRUNG } from './materials.js';
+import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR, NGLOW, CIRCUIT } from './materials.js';
 import { Post } from './post.js';
 import { Water } from './water.js';
 import { FALL_FLOATS, landing } from './falls.js';
@@ -444,7 +444,6 @@ const HEARD = {
   mantle: () => audio.overEdge(),
   knee: (ev) => audio.knee(ev.v),
   letGo: (ev) => ev.steel ? audio.rung(.8 * ev.v, true, true) : audio.letGo(ev.v),
-  bedIn: (ev) => audio.bedIn(ev.v), bedOut: (ev) => audio.bedOut(ev.v), skid: (ev) => audio.skid(ev.v, ev.left),
   ballsIn: (ev) => { audio.ballsIn(ev.v); toys.spill(ev.x, ev.level, ev.z, ev.v, ballpit.mix); },
   bottom: (ev) => audio.bottom(ev.v),
   ballsUp: () => audio.surface(1),
@@ -729,7 +728,6 @@ function frame(now) {
   updateWhite(dt, ex.e);
   holdCamera(dt, playing);
   if (playing) ballpit.update(dt, player, camera);
-  player.bed.slots.forEach((s, i) => { SPRUNG.uBedAt.value[i].set(s.x0, s.z0, s.x1, s.z1); SPRUNG.uBedIn.value[i].set(s.x, s.z, s.d, s.y); });
   // Sight tests and reflections use the pose we are about to draw.
   camera.updateMatrixWorld();
   updateLamp(dt, playing);

@@ -114,8 +114,6 @@ export class Touch {
     // (holding on to a wall: a finger anywhere on the arrows, so that sliding it across them is not letting go)
     k.climb = moving; for (const o of this.touches.values()) if (o.role === 'pad') k.climb = true;
     if (p.swimming || p.climb) k.Space = k.Space || moving;
-    // (on a trampoline, whoever is going somewhere bounces, and well: but not with something behind them)
-    else if (moving && p.boost < 1.05 && (p.bed.over || p.bed.thrown)) k.Space = k.spring = true;
     else if (!k.Space && moving && autoJump(p, true, noGap)) k.jumpPressed = true;
     return k;
   }

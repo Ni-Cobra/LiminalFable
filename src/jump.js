@@ -127,7 +127,7 @@ export class Jump {
   // over its edge: lean onto it. Never faster than a slow walk, so a jump in the open goes where it was aimed.
   lean(dt, p, wx, wz) {
     const w = Math.hypot(wx, wz);
-    if (!this.airborne || w < .1 || p.bed?.wall) return;
+    if (!this.airborne || w < .1) return;
     const on = (p.vx*wx + p.vz*wz)/w;
     if (on < 1.5) { const k = Math.min(1.5 - on, 14*dt)/w; p.vx += wx*k; p.vz += wz*k; }
   }

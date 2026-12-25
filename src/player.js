@@ -7,7 +7,7 @@
 // at the surface, feet SWIM under it and head clear, at SWIM_SPEED; from there you haul yourself
 // out wherever you swim into an edge no more than CLIMB above the surface. Under water you still
 // get about a little slower. Time submerged only affects the gasp on surfacing.
-import { CELL, SWIM, CLIMB, STEP_UP, ICE, BODY as HEIGHT, wade, storeyAt, floorOf, ceilOf, finishOf } from './genlib.js';
+import { CELL, SWIM, CLIMB, STEP_UP, BODY as HEIGHT, wade, storeyAt, floorOf, ceilOf, finishOf } from './genlib.js';
 import { Handheld } from './handheld.js';
 import { LensWater } from './lens-water.js';
 import { Jump, GRAVITY } from './jump.js';
@@ -15,7 +15,6 @@ import { Climber } from './climb.js';
 import { Near, walkRock, isRock } from './solid.js';
 import { Pit } from './pit.js';
 import { Slide } from './slide.js';
-import { Bounce } from './bounce.js';
 import { Opening } from './opening.js';
 import { clamp, unit } from './kinematics.js';
 
@@ -45,8 +44,6 @@ export class Player {
     this.climber.salt = this.body.salt;
     this.pit = new Pit();           // in balls (pit.js)
     this.slide = new Slide();       // on a slide (slide.js)
-    this.bed = new Bounce();        // on a trampoline (bounce.js)
-    this.ice = false;               // on ice (genlib.js SLIP)
     this.near = new Near();         // the faces round them, where there is rock (solid.js)
     this.rocky = false; this.wedge = null;
     this.chunks = chunks;
@@ -72,7 +69,7 @@ export class Player {
     this.grounded = !s.falling; this.camFeet = s.y; this.camRise = this.stride = this.bob = this.speed = this.sink = 0;
     this.events.length = 0;
     this.jump.reset(); this.climber.reset(); this.near.forget(); this.rocky = false; this.wedge = null;
-    this.climb = this.opening = null; this.plunging = false; this.glass.reset(); this.pit.reset(); this.slide.reset(); this.bed.reset(); this.ice = false;
+    this.climb = this.opening = null; this.plunging = false; this.glass.reset(); this.pit.reset(); this.slide.reset();
     this.waterLevel = -1e4; this.waterDepth = this.gasp = 0; this.dryT = 9;
     this.wasInWater = false; this.swimming = false; this.haul = 0; this.wasUnder = false; this.under = false; this.held = 0;
     this.roof = 1e9; this.swimT = 0;
@@ -285,8 +282,6 @@ export class Player {
     this.roomH = ceilOf(here, hi, k) - floorOf(here, hi, k);
     this.waterDepth = Math.max(0, this.waterLevel - this.y);
     this.pit.sense(this, here, hi, k);
-    this.bed.sense(dt, this, here, hi, k, !!(keys.Space || keys.jumpPressed), keys.spring);
-    this.ice = !!this.chunks.rock && this.grounded && this.surface === ICE;
 
     if (this.opening) keys = this.opening.advance(dt, this, keys);
     const run = !!(keys.ShiftLeft || keys.ShiftRight), up = !!keys.Space;
@@ -314,7 +309,7 @@ export class Player {
     // An arm pulls hard as it enters and recovers during the glide.
     // The body's inertia filters the pulse before the next stroke.
     const stroke = this.swimming ? 1 + .14*Math.sin(this.stride*2*Math.PI) : 1;
-    const sp = (run ? RUN : WALK) * this.boost * wade(this.waterDepth) * this.pit.pace() * this.bed.pace() * (this.under ? UNDER : 1) * stroke * (1 - .75*unit(1.4*this.sink));
+    const sp = (run ? RUN : WALK) * this.boost * wade(this.waterDepth) * this.pit.pace() * (this.under ? UNDER : 1) * stroke * (1 - .75*unit(1.4*this.sink));
     const moving = this.body.legs.drive(dt, this, keys, sp);
     if (this.climber.prepare(dt, this, keys, this.body.legs.wishX, this.body.legs.wishZ)) {
       this.jump.down = true;
@@ -389,8 +384,8 @@ export class Player {
         if (Math.hypot(this.x - this.wedge.x, this.z - this.wedge.z) > .2 || ground >= this.wedge.y || this.jump.airborne) this.wedge = null;
         else ground = this.wedge.y;
       }
-      if (this.pit.fall(dt, this, ground, up, moving) || this.bed.fall(dt, this, ground, up)) {
-        // (balls hold them, or let them down; a trampoline throws them back)
+      if (this.pit.fall(dt, this, ground, up, moving)) {
+        // (balls hold them, or let them down)
       } else if (this.grounded && this.y - ground <= STEP) {
         this.y = ground; this.vy = 0;
       } else {
@@ -461,12 +456,10 @@ export class Player {
       this.follow(dt, this.spring);
     } else { this.camFeet = this.y; this.camRise = 0; }
     // (sitting down as they came off a slide: up again in a moment)
-    // (and on a trampoline all of them goes down with the bed)
-    const low = this.slide.low, give = this.bed.give;
-    this.camFeet -= low + give; this.y -= give;
+    const low = this.slide.low;
+    this.camFeet -= low;
     this.body.update(dt, this, firstEvent, shake);
-    this.camFeet += low + give; this.y += give;
-    this.bed.settle(dt, this, firstEvent);
+    this.camFeet += low;
     this.pit.settle(dt, this);
 
     // The length of a dive sets the strength of the gasp on surfacing.
