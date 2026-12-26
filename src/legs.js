@@ -68,6 +68,8 @@ export class Legs {
     this.replant(p);
   }
 
+  rand(i) { return frand(i, this.count, this.salt); }
+
   replant(p) {
     for (const f of this.feet) {
       offset(f.plant, p, this.twist.x, f.side * .108, ANKLE, 0);
@@ -230,7 +232,7 @@ export class Legs {
     // Small glances can be taken up by the neck and spine alone.
     const free = .36 * (1 - unit(p.speed/2));
     this.twist.drive(dt, yaw + turn - clamp(turn,-free,free), 14, .91);
-    const onFoot = p.grounded && !p.swimming && !p.climb && !wall;
+    const onFoot = p.grounded && !p.swimming && !p.climb && !p.getup.on && !wall;
     if (!onFoot) {
       this.swing = null;
       this.support = 0;

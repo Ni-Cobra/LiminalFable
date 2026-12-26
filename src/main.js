@@ -197,7 +197,7 @@ function fastForward() {
 const foothold = { at: null, t: 0, lost: false };
 function stand(dt) {
   const p = player;
-  if ((foothold.t -= dt) > 0 || !p.grounded || p.swimming || p.climb || p.climber.on || p.pit.depth > .1 || p.pit.out || p.ride.under || p.waterDepth > .4 || p.jump.airborne || p.wedge || boarding.on || state.switching) return;
+  if ((foothold.t -= dt) > 0 || !p.grounded || p.swimming || p.climb || p.climber.on || p.getup.on || p.pit.depth > .1 || p.pit.out || p.ride.under || p.waterDepth > .4 || p.jump.airborne || p.wedge || boarding.on || state.switching) return;
   foothold.t = 1; foothold.at = { x: p.x, y: p.y, z: p.z, yaw: p.yaw };
 }
 function cutOff(lost) {
@@ -438,7 +438,7 @@ function updateHappenings(dt, exitDist, quiet) {
   h.update(dt, {
     chunks, p, eye: camera.position, yaw: p.yaw, clear, toys, skittles, water, exitDist, music: sense.music, hum: sense.lightAmt,
     chase: monster.chasing || monster.state === 'spot' || monster.panic > .05, free: monster.state === 'none',
-    calm: !quiet && p.grounded && !p.swimming && !p.climber.on && !p.pit.under && !p.slide.on && !p.ride.on && !p.opening,
+    calm: !quiet && p.grounded && !p.swimming && !p.climber.on && !p.getup.on && !p.pit.under && !p.slide.on && !p.ride.on && !p.opening,
   });
   if (h.name !== was && h.on) { try { localStorage.setItem('liminal-fable-lately', JSON.stringify(h.memory)); } catch (e) { /* private window */ } }
   for (const ev of h.events) heardAt(ev);
@@ -514,9 +514,9 @@ const around = (ev) => ({ room: sense.roomH, puddle: puddle(ev.x ?? player.x, ev
 
 // What the player's body does (its `events`), as it is heard
 const HEARD = {
-  step: (ev) => audio.step(surfaceKind(ev.surface, ev.depth), ev.run, ev.left, ev.depth, ev.force, around(ev)),
-  jump: (ev) => audio.step(surfaceKind(), ev.run, true, player.waterDepth, .72, around(ev)),
-  setDown: () => audio.setDown(),
+  step: (ev) => { audio.step(surfaceKind(ev.surface, ev.depth), ev.run, ev.left, ev.depth, ev.force, around(ev)); if (ev.soggy) audio.soaked.shoe(ev.soggy, ev.left, ev.run); },
+  jump: (ev) => audio.step(surfaceKind(), ev.run, true, player.waterDepth, ev.hop ? .45 : .72, around(ev)),
+  setDown: (ev) => audio.setDown(ev.bare),
   pickUp: (ev) => audio.pickUp(ev),
   crouch: (ev) => audio.crouch(surfaceKind(), ev.calm),
   sigh: () => audio.sigh(),
@@ -528,14 +528,20 @@ const HEARD = {
   tread: () => audio.tread(),
   breath: (ev) => audio.breath(ev.hard),
   surface: (ev) => audio.surface(ev.held),
-  climb: () => audio.climbOut(),
-  haul: () => audio.climbOut(),
+  climb: (ev) => audio.soaked.out(ev.dry ? 1 : .7, ev.dry ? 'edge' : 'shelf'),
+  haul: (ev) => audio.soaked.out(ev.v ?? 1, ev.way || 'ladder'),
+  drain: (ev) => audio.soaked.drain(ev.v),
+  reach: (ev) => audio.reach(ev.v),
+  effort: (ev) => audio.effort(ev.v),
+  edge: (ev) => audio.edge(ev.v, ev.left, surfaceKind(ev.surface, 0)),
+  toe: (ev) => audio.toe(ev.v, ev.left, surfaceKind(ev.surface, 0)),
+  drag: (ev) => audio.drag(ev.v),
   grab: (ev) => ev.steel ? audio.rung(1.5 * ev.v, ev.left) : audio.grab(ev.v),
   hold: (ev) => ev.steel ? audio.rung(ev.v, ev.left) : audio.hold(ev.v, ev.left, ev.grip),
   scuff: (ev) => ev.steel ? audio.rungFoot(ev.v, ev.left) : audio.scuff(ev.v, ev.left, ev.grip),
   slip: (ev) => audio.slip(ev.v, ev.left, ev.steel),
   mantle: () => audio.overEdge(),
-  knee: (ev) => audio.knee(ev.v),
+  knee: (ev) => ev.quiet ? audio.kneel(ev.v, surfaceKind(ev.surface, 0)) : audio.knee(ev.v),
   letGo: (ev) => ev.steel ? audio.rung(.8 * ev.v, true, true) : audio.letGo(ev.v),
   ballsIn: (ev) => { audio.ballsIn(ev.v); toys.spill(ev.x, ev.level, ev.z, ev.v, ballpit.mix); },
   bottom: (ev) => audio.bottom(ev.v),

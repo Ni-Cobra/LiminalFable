@@ -9,7 +9,7 @@
 // let itself sink, as deep as the water goes; so nothing may come lower over deep water than a
 // swimmer's head, or a body swimming back up could be held under.
 import { World, LEVELS, B, STEP, PIT_DEPTH, NOWATER } from '../src/worldgen.js';
-import { SWIM, CLIMB, STOREYS, STEP_UP, JUMP_UP, BODY as EYE, SIDES, FLOOR, FLOOR_LOW, newStances, stances, sameSpaces, climbTop, holdOf } from '../src/genlib.js';
+import { SWIM, CLIMB, STOREYS, STEP_UP, LEDGE_UP, STOOP, BODY as EYE, SIDES, FLOOR, FLOOR_LOW, floorOf, ceilOf, newStances, stances, sameSpaces, climbTop, holdOf } from '../src/genlib.js';
 import { junction } from '../src/sections.js';
 import { under, onBelt } from '../src/belts.js';
 import { Player } from '../src/player.js';
@@ -37,7 +37,7 @@ function diveExit(w, e) {
   return { err: `never got there (fade ${fade.toFixed(2)}, stopped at ${(e.y - p.y).toFixed(1)} m under)` };
 }
 
-const UP = STEP_UP + 1e-3, LEAP = JUMP_UP + 1e-3;
+const UP = STEP_UP + 1e-3, LEAP = LEDGE_UP + .02;
 
 function analyze(world, zd) {
   const d = world.getData(zd);
@@ -89,8 +89,8 @@ function analyze(world, zd) {
     // along a wall you hang on, onto something beside it
     if (generous && dist === 1 && stand[b] > stand[a] + UP && head[a] >= stand[b] + EYE) for (const s of side < 2 ? [2, 3] : [0, 1]) if (held(a, s) && held(b, s)) return true;
     if (!sameSpaces(at[a], at[b], dx, dz)) return false;             // cannot change storey inside a cell
-    // (a jump, onto something next to them or a cell further on)
-    if (generous && !swim[a] && side >= 0 && stand[b] <= stand[a] + LEAP && head[a] >= stand[b] + EYE && head[b] > stand[a]) return true;
+    // (up with their hands: src/getup.js; onto something next to them or a cell further on)
+    if (generous && !swim[a] && side >= 0 && stand[b] <= stand[a] + LEAP && head[a] >= stand[b] + STOOP && head[b] > stand[a]) return true;
     const out = swim[a] && stand[b] <= leave[a];                     // climbing out of the water, or the balls, onto a ledge
     if (dist === 1) return generous ? out || stand[b] <= stand[a] + UP : (out || stand[b] <= stand[a] + UP) && head[b] >= stand[a] + EYE - 1e-3;
     if (generous) return (out || stand[b] <= stand[a] + UP) && (!reg.decks || head[b] > stand[a]);   // never through a deck
@@ -111,11 +111,38 @@ function analyze(world, zd) {
   const moves = [];
   for (const s of [1, 2]) SIDES.forEach(([dx, dz], k) => moves.push([dx * s, dz * s, s, k]));
   const gmoves = moves.concat([[1, 1, 2, -1], [1, -1, 2, -1], [-1, 1, 2, -1], [-1, -1, 2, -1]]);
+  // What is too thin to stand on in that model, a wall one cell thick, somebody can still get up on, go along and come down from on any side (src/getup.js): the
+  // tops of those, each with the places it can be got onto from (`up`) and those it leads down (or on up) to (`off`)
+  const thin = [], upTo = new Map(), offTo = new Map();
+  {
+    const at4 = (p, x, z, a) => (at[a] >> (((x - p % W) + 2 * (z - ((p / W) | 0))) * 4)) & 15, of = new Map(), note = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+    for (let z = 1; z < D - 1; z++) for (let x = 1; x < W - 1; x++) for (let k = 0, i = x + z * W, n = 1 + (reg.decks ? reg.decks.length : 0); k < n; k++) {
+      const f = floorOf(reg, i, k);
+      if (f > 5000) break;
+      if (ceilOf(reg, i, k) - f < EYE || wat[i] > f && !k || reg.bal && reg.bal[i] > f && !k) continue;
+      let wide = false;
+      for (const p of [i, i - 1, i - W, i - W - 1]) for (let a = p * STOREYS, e = a + count[p]; a < e; a++) if (valid[a] && at4(p, x, z, a) === k) wide = true;
+      if (wide) continue;
+      const t = { i, f, k, up: [], off: [], on: [] };
+      for (const [dx, dz] of [[1, 0], [1, -1], [-2, 0], [-2, -1], [0, 1], [-1, 1], [0, -2], [-1, -2]]) {
+        const p = i + dx + dz * W;
+        if (x + dx < 0 || z + dz < 0 || x + dx >= W - 1 || z + dz >= D - 1) continue;
+        for (let a = p * STOREYS, e = a + count[p]; a < e; a++) if (valid[a]) {
+          if (f <= stand[a] + LEAP && f > stand[a] - 1e-3 && head[a] >= f + STOOP && !swim[a]) { t.up.push(a); note(upTo, a, t); }
+          if (stand[a] <= f + LEAP && head[a] >= f + STOOP && (stand[a] <= f || ceilOf(reg, i, k) >= stand[a] + EYE)) { t.off.push(a); note(offTo, a, t); }
+        }
+      }
+      thin.push(t); note(of, i, t);
+    }
+    for (const t of thin) for (const d of [1, -1, W, -W]) for (const u of of.get(t.i + d) || []) if (u.f <= t.f + LEAP && ceilOf(reg, t.i, t.k) >= u.f + STOOP && ceilOf(reg, u.i, u.k) > t.f + .3) { t.on.push(u); (u.from ||= []).push(t); }
+  }
   const bfs = (starts, mv, generous, reverse) => {
-    const seen = new Uint8Array(NN), q = [];
+    const seen = new Uint8Array(NN), q = [], tops = new Set(), climb = [];
+    const over = (list) => { for (const t of list || []) if (!tops.has(t)) { tops.add(t); climb.push(t); } while (climb.length) { const t = climb.pop(); for (const a of reverse ? t.up : t.off) if (!seen[a]) { seen[a] = 1; q.push(a); } for (const u of (reverse ? t.from : t.on) || []) if (!tops.has(u)) { tops.add(u); climb.push(u); } } };
     for (const s of starts) if (!seen[s]) { seen[s] = 1; q.push(s); }
     while (q.length) {
       const a = q.pop(), ap = (a / STOREYS) | 0, ax = ap % W, az = (ap / W) | 0;
+      if (generous) over((reverse ? offTo : upTo).get(a));
       for (const [dx, dz, dist, side] of mv) {
         const bx = ax + dx, bz = az + dz;
         if (bx < 0 || bz < 0 || bx >= W - 1 || bz >= D - 1) continue;

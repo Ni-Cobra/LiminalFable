@@ -7,7 +7,8 @@
 // edge, and may climb a wall with holds on it (`climbTop`) onto a footprint up there. In water too deep to stand in it swims (genlib.js: it rests SWIM under the surface, goes
 // at SWIM_SPEED, so routes count those steps as longer) and may climb out onto any floor at most
 // CLIMB above the surface. So anything the player can walk or swim to, this can route to — and
-// nothing else.
+// nothing else, but for what is got up onto with the hands (getup.js): no way needs that, so it is only looked for with `{ ledges: true }`,
+// and is worth a long way round.
 //
 // Flying (`{ fly: true }`) is for a body that is carried through the air: a node is a 2x2
 // footprint with an open band at least GAP tall (on any storey), and it may move to the next
@@ -17,12 +18,13 @@
 //
 // In the gym of a level of rock (rock.js) every face too steep to walk on has holds on it, so with `{ climb: true }`
 // a walker may go up and down all of them there, but for those that lean out over it (there are ways round).
-import { CELL, SWIM, CLIMB, SWIM_SPEED, SINK, ballPace, STOREYS, BODY, STEP_UP, newStances, stances, sameSpaces, climbTop, openTo, floorOf, ceilOf } from './genlib.js';
+import { CELL, SWIM, CLIMB, SWIM_SPEED, SINK, ballPace, STOREYS, BODY, STEP_UP, LEDGE_UP, STOOP, newStances, stances, sameSpaces, climbTop, openTo, floorOf, ceilOf } from './genlib.js';
 import { pipesAt, swept } from './pipes.js';
 
 const WIDE = 256;                      // the search window, in cells (128 m square)
 const UP = STEP_UP + 1e-3;
 const CLIMBING = 3.4;                  // climbing half a metre of wall takes as long as walking this many cells
+const GETTING_UP = 16;                 // onto something as high as the chest: this many cells of going round it are no worse
 const IN_BALLS = ballPace(SINK);
 export const GAP = 1.3;                // the band a flying body needs
 export const RH = 0.3, RV = 0.4;       // ... and the box it is judged by: half-width, half-height
@@ -33,7 +35,7 @@ export class Nav {
   constructor(cells, opts = {}) {
     this.src = cells; this.J = 0;
     const WS = this.wide = opts.wide || WIDE, WN = WS * WS, NODES = WN * STOREYS;
-    this.fly = !!opts.fly; this.climbs = !!opts.climb; this.limit = opts.limit || 90000;   // (places looked at before it gives up)
+    this.fly = !!opts.fly; this.climbs = !!opts.climb; this.ledges = !!opts.ledges; this.limit = opts.limit || 90000;   // (places looked at before it gives up)
     this.spot = [0, 0, 0, null];
     this.known = this.tiers = false;
     this.lo = 0; this.hi = 0; this.wet = false;   // the band bandAt() found (wet: it starts at a water surface)
@@ -120,7 +122,7 @@ export class Nav {
     return !b || y < b[0] * 3 || y >= b[1] * 3;
   }
   // may a body on node a move to node b = a + move m? (b must exist) Returns how it gets there:
-  // 0 it can't, 1 walking (or dropping), 2 climbing
+  // 0 it can't, 1 walking (or dropping), 2 climbing, 3 up onto a ledge
   edge(a, b, m) {
     const [dx, dz, dist, side] = MOVES[m];
     if (this.fly) return Math.min(this.head[a], this.head[b]) - Math.max(this.stand[a], this.stand[b]) >= GAP ? 1 : 0;
@@ -128,9 +130,10 @@ export class Nav {
     if (this.climbs && dist === 1 && (Math.abs(to - from) > UP || this.steep[b]) && this.gym((a / STOREYS) | 0, from) && this.gym((b / STOREYS) | 0, to))
       return Math.min(this.head[a], this.head[b]) - Math.max(from, to) >= BODY ? 2 : 0;
     if (dist === 2 && to > (this.swim[a] ? this.out[a] : from + UP)) {   // (a ladder may stand in the water)
-      if (this.head[a] < to + BODY) return 0;
+      if (this.head[a] < to + (this.ledges ? STOOP : BODY)) return 0;
       const p = (a / STOREYS) | 0, top = climbTop(this.cells, this.ox + (p % this.wide), this.oz + ((p / this.wide) | 0), this.spaces[a], from, side);
-      return top !== null && Math.abs(top - to) <= UP ? 2 : 0;
+      if (top !== null && Math.abs(top - to) <= UP) return 2;
+      return this.ledges && !this.swim[a] && to <= from + LEDGE_UP + .02 && this.head[a] >= to + STOOP && !this.steep[b] ? 3 : 0;
     }
     if (!sameSpaces(this.spaces[a], this.spaces[b], dx, dz)) return 0;       // never change storey inside a cell
     if (this.swim[a] && to <= this.out[a]) return 1;                         // climbing out of the water, or the balls
@@ -213,7 +216,7 @@ export class Nav {
           const how = this.edge(a, b, m);
           if (!how) continue;
           // swimming is slower, and climbing a good deal slower
-          const g = this.g[a] + (how === 2 ? (this.steep[b] ? CLIMBING : dist) + Math.abs(this.stand[b] - this.stand[a]) / CELL * CLIMBING : !this.fly && this.swim[b] ? dist / (this.swim[b] === 2 ? IN_BALLS : SWIM_SPEED) : dist) + (this.tiers ? Math.abs(this.height(b) - this.height(a)) / CELL : 0);
+          const g = this.g[a] + (how === 3 ? GETTING_UP : how === 2 ? (this.steep[b] ? CLIMBING : dist) + Math.abs(this.stand[b] - this.stand[a]) / CELL * CLIMBING : !this.fly && this.swim[b] ? dist / (this.swim[b] === 2 ? IN_BALLS : SWIM_SPEED) : dist) + (this.tiers ? Math.abs(this.height(b) - this.height(a)) / CELL : 0);
           if (this.gs[b] === st && this.g[b] <= g) continue;
           this.gs[b] = st; this.closed[b] = 0; this.g[b] = g; this.from[b] = a; this.f[b] = g + this.h(b);
           this.push(b);

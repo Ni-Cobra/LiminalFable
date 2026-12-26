@@ -26,7 +26,7 @@ export class Doorway {
     return this.turn;
   }
   find(p, dx, dz) {
-    if (!p.grounded || p.swimming || p.climb || p.jump.loading || p.jump.airborne) { this.door = null; return 0; }
+    if (!p.grounded || p.swimming || p.climb || p.getup.on || p.jump.loading || p.jump.airborne) { this.door = null; return 0; }
     const through = this.commit(p, dx, dz);
     if (through !== null) return through;
     const wall = this.wall(p, dx, dz);

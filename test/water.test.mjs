@@ -25,21 +25,21 @@ const baths = new World(1,111);
 
 for (const fps of [20, 60, 144]) {
   const dt = 1/fps;
-  // A tap loads and releases one jump. Holding it across touchdown,
+  // Standing still, a tap is one small hop (getup.js is for what there is to get up on). Holding it across touchdown,
   // or pressing again while airborne, cannot start another one.
   for (const tap of [true,false]) {
     const p = player(() => floor);
     let low = 2, peak = 0, jumps = 0, lands = 0;
     for (let i = 0; i < fps*2; i++) {
-      p.update(dt, { Space: !tap || i === 0 || i === Math.floor(.63*fps) });
+      p.update(dt, { Space: !tap || i === 0 || i === Math.floor(.4*fps) });
       peak = Math.max(peak,p.y);
-      if (i*dt < .32) low = Math.min(low,p.eyeY());
-      if (events(p).includes('jump')) { jumps++; close((i+1)*dt,.36,dt); }
+      if (i*dt < .12) low = Math.min(low,p.eyeY());
+      if (events(p).includes('jump')) { jumps++; close((i+1)*dt,.12,dt); }
       if (events(p).includes('land')) lands++;
     }
     assert.equal(jumps,1); assert.equal(lands,1);
-    assert.ok(low < 1.53, 'knees flex before takeoff');
-    close(peak,.83,.012); close(p.y,0); close(p.z,0);
+    assert.ok(low > 1.5, 'hardly any wind-up');
+    close(peak,.25,.012); close(p.y,0); close(p.z,0);
   }
   for (const run of [false,true]) {
     const limit = run ? 4.6 : 3;

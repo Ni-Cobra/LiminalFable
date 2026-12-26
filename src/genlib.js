@@ -19,7 +19,9 @@ export const STOREYS = 12;    // the most open spaces a cell can have, one above
 // The body (player.js, nav.js, the tests): how tall it stands, and the highest thing it steps onto
 // without a jump or its hands. The generator's own stairs rise STEP at a time.
 export const BODY = 1.75, STEP_UP = 0.5;
-export const JUMP_UP = 0.8;       // ... and with a jump (jump.js)
+export const JUMP_UP = 0.8;       // ... with a jump at a walk or a run (jump.js)
+export const LEDGE_UP = 1.5;      // ... and with its hands, a knee and some time (getup.js)
+export const STOOP = 1.3;         // ... bent over: as much room over the edge as it needs where it comes from, and where it lets itself down
 // how steep a face of rock (rock.js) may be and still be walked on: the least its normal may point up.
 // Every steeper one, a wall, an overhang or a roof, has holds on it
 export const WALK_NY = 0.7;

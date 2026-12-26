@@ -191,6 +191,36 @@ A jump loads the knees and tips the trunk forward. At rest the hips dip by up to
 at a sprint 8.5 cm. The wrists lag as the legs extend and the knees absorb the landing.
 See [walkability.md](walkability.md) for the takeoff timing, range and water entry.
 
+### Stairs, kerbs and steps (`glide.js`)
+
+What a person carries does not go up and down with their feet. The feet are on a step at once and land on it (and are heard); the height the weight is carried at (`camFeet`) is
+the floor along the way they are going, as high as the walker would stand at each place, averaged under a bell that reaches 1 m ahead and behind at a walk, 1.5 m at a run
+(`LONG`). That is a function of where they are, not of time, so it lags behind nothing, is the same at any frame rate, begins and ends round a curve, and is flat to a pattern that repeats every tread.
+A critically damped spring that knows how fast the slope climbs (`rate`) takes up what is left (stopping, turning, landing: `spring`, `sink`). Standing still, the legs straighten on the step they are on.
+On a slope the arms also take up what the hips do (`taken`, in `level` and in the impulse of each step in handheld.js). Measured on level 0's and the baths' flights, walking up at 60 fps:
+
+| Lens, vertically | Before | Now | On the flat |
+| --- | --- | --- | --- |
+| Fastest (the slope itself: 1.08 m/s) | 1.68 m/s | 1.16 | 0.32 |
+| Acceleration, rms | 10.5 m/s² | 2.6 | 3.1 |
+| Jerk, rms | 407 m/s³ | 80 | 141 |
+
+At a run 10.0 m/s² became 4.9 (7.0 on the flat), and a single step of half a metre at a walk goes from 65 m/s² at worst to 9.5. `test/getup.test.mjs` holds this at 20 to 144 fps.
+
+### Up onto things (`getup.js`)
+
+`GetUp.prepare` looks at the whole way (`look`, `plan`) before it takes the body, and `advance` finishes it whatever the keys do; what can be reached is in [walkability.md](walkability.md).
+
+| Over the feet | How | Takes, about |
+| --- | --- | --- |
+| up to 0.75 m | one big step, a hand on the thigh | 0.6 s |
+| up to 1.1 m | a hand on the edge, a knee, up; the case in the other hand dips 30 cm and tips 7° | 1.1 s |
+| up to 1.5 m | the case is set down on it (`case`, held like the one at the edge of a pool: `rest`, `planPickup`), both hands push, a pause half way, a knee, and it is picked up again | 1.9 s |
+| over something thin | the same, and down the other side | 0.5 to 0.9 s more |
+
+Each differs by up to 20% from the last, and in fear takes two thirds of that and is rougher. Running, they carry on up to it before they begin (`'soon'`). It reports `reach`, `edge`, `toe`, `drag`,
+`effort`, `knee` (`quiet`), `step`, and `setDown` (`bare`) and `pickUp`. Hands and knees are only heard and felt.
+
 ### Leaving the pool
 
 `Player.grab` commits to a landing and `climbOut` advances the reach, pull and recovery on the
@@ -205,6 +235,10 @@ the timing of each grip and how far the wrists will turn. The first hand lifts a
 a spring takes the unequal load and rolls back as the grip settles. Sometimes the grip
 slips during the lift and the lens dips. The knees finish straightening at 1.63 s on
 every climb so the time to start running again stays consistent.
+
+The water in their clothes is `soaked.js`: two hands slapping wet tile, a grunt, wet cloth dragged over the edge and a knee; a sheet of water and a stream on either side; then drops, fifteen a second at first and
+fewer and fewer for some ten seconds; and shoes that squelch for a dozen steps, less each time. A ladder has it fall into the water, and walking up steps out of it a rush for every quarter of them that comes out (`drain`).
+`Player.soak` says how deep they were in it (`v`) and which steps are `soggy`. Only measured, never heard by whoever wrote it: over the edge is 5 dB louder than walking on wet tile for a second, a ladder about as loud, stairs 2 dB less.
 
 `audio.setDown`, `kick` and `pickUp` follow the shell knock, kick and grip. The second
 contact and any slip use the same timing as the hands. If caught, `release` starts with the actual
@@ -672,7 +706,8 @@ Runs, jumps and landings use the same rows. To compare floors, measure them behi
 | Holding on: catching a fall, taking hold again, the point of no return over an edge | `climb.js` | `CATCH`, `ARREST`, `AGAIN`, `OVER`, `RESUME` |
 | Landing from a drop | `player.js`, `handheld.js` | `HARD`, `FOLD`, `RECOVER`; the `land` event |
 | Climbing: speed, reach, slips, steering | `climb.js` | `PACE`, `HURRY`, `HAND`, `FOOT` (`lead`, `time`, `per`), `reach`, `land`, `getOver`, `steer` |
-| How quickly the picture goes up a step | `player.js` | `follow` |
+| How the picture goes up a stair | `glide.js` | `LONG`, `taken` |
+| Getting up onto things | `getup.js` | `STRIDE`, `KNEE`, `up` / `all` in `begin`, `deep` in `advance` |
 | Drift, holding the shot | `handheld.js` | `loose`, `driftYaw`, `driftPitch`, `hold` |
 | Weight shifts | `handheld.js` | `shiftT`, `weightGoal` |
 | Stride swing | `handheld.js` | `pump`, `swingYaw`, `swingRoll` |

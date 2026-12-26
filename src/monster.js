@@ -748,7 +748,7 @@ export class Monster {
       // not beside the way out, nor while something else is happening
       if (!this.enabled || env.quiet || env.noSpawn) { this.posts.length = 0; if (this.state === 'none' || !this.vis) { if (this.active) this.vanish([0, 0]); this.cool -= this.enabled && !env.quiet ? dt : 0; return; } }
       else if (this.state === 'none' && (this.cool -= dt) > 0) return;
-      else this.wait(dt, p, cam, !p.climber.on && !p.pit.under && !p.swimming && !p.ride.on && !p.slide.on);   // (nor while you hang on a wall, swim, lie under balls or are being carried)
+      else this.wait(dt, p, cam, !p.climber.on && !p.getup.on && !p.pit.under && !p.swimming && !p.ride.on && !p.slide.on);   // (nor while you hang on a wall, swim, lie under balls or are being carried)
       if (this.state === 'none') return;
     }
     const dx = p.x - this.x, dz = p.z - this.z, dist = Math.hypot(dx, dz);
@@ -825,7 +825,7 @@ export class Monster {
       // way out: it must not eat up on each of them what they gained on the flat. A head start is still
       // a head start up there (and hanging still is no way out)
       // (it is as long about it afterwards as they were up there, three times over: touching a wall is not climbing it)
-      this.wallT = p.climber.on ? Math.min(TUNE.wall[3], Math.max(.1, this.wallT) + 3 * dt) : Math.max(0, this.wallT - dt);
+      this.wallT = p.climber.on || p.getup.on ? Math.min(TUNE.wall[3], Math.max(.1, this.wallT) + 3 * dt) : Math.max(0, this.wallT - dt);
       // (nor go down a hole on top of them: it gathers itself at the edge of it first)
       if (p.grounded || p.swimming || p.climber.on || p.slide.on) {
         if (p.grounded && this.fell - p.y > TUNE.drop[0]) this.wallT = Math.max(this.wallT, Math.min(TUNE.drop[2], (this.fell - p.y) * TUNE.drop[1]));

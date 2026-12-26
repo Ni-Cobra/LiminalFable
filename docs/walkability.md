@@ -10,7 +10,7 @@ footprint; `sameSpaces`; `climbTop`), and shared by the test, `nav.js` and the p
 
 **Steps.** On foot the body goes up anything no higher than `STEP_UP` (0.5 m) without a jump, and down as
 much without falling. The generator's own stairs still rise 0.2 m a cell. The feet are on a step at
-once and the weight follows from rest (`Player.follow`), so the picture never snaps up it.
+once; the weight and the picture glide along the slope of the flight (`glide.js`, [camcorder.md](camcorder.md)).
 
 **Climbing walls in rooms** (`holds.js`, `climb.js`; levels with `climbs`). Each space of a cell has a mask of the sides
 on which its wall has holds (`hold`, bit per side in the order of `SIDES`: W, E, N, S). In the model a body on a footprint
@@ -33,12 +33,22 @@ from the rest. In a cleft too narrow to fall through, the body stands (`wedge` i
 `test/climb.test.mjs` sends the real operator up made-up shapes at every angle and up walls the generator counts on
 in real rooms, then lets one loose in the gym with random keys: neither the body nor the lens may ever be inside anything.
 
+**Getting up onto things** (`getup.js`, `LEDGE_UP`: 1.5 m). Space in front of anything more than a step high (from 0.3 m, in fact) with room on it, or on a touch
+screen walking into it for 0.3 s, and the body climbs onto it: one big step up to 0.75 m, a knee up to 1.1 m, both hands above that. It needs the same room on
+top as a footprint of the model, and over the place it comes from `STOOP` (1.3 m) above the edge: they go up bent over.
+Something one cell thick, too thin for a footprint, they climb over, and down the other side if that is no more than 1.75 m under its top; otherwise they stand on it.
+Not out of deep water (there it is `CLIMB`), nor across a gap, nor in balls, nor in the gym. No way through a zone may *need* it (`moves` in the test does not have it; `Nav` only with `{ ledges: true }`),
+but the test's generous moves do, thin walls included (`thin`): wherever somebody can get to like this, there must be a way back out, on foot or like this. So
+
+- anything that is to keep a body out for good is higher than 1.5 m, or goes up to the ceiling; a railing, a counter, a half wall is only something to go round or to climb over;
+- a place shut in by such things needs as much headroom on its inside as on its outside: under a lower ceiling the way in is one way.
+
 **Jumping** (`jump.js`, `player.js`). Routes remain walkable without jumping. One press of
-Space on foot starts a countermovement. It takes 0.36 s standing, about 0.30 s walking
-and 0.20 s sprinting. The last stride shortens at a drop. The operator looks along the
+Space on foot, with nothing to get up on, starts a countermovement. Standing still it is a hop: 0.12 s and 0.25 m. On the move it is a jump: about 0.30 s walking
+and 0.20 s sprinting (0.36 s from a stand with a gap ahead). The last stride shortens at a drop. The operator looks along the
 run-up for the far bank and aims a shoe-length onto it, keeping their pace over flat ground.
 The push gives a 0.83 m rise under 9.81 m/s² gravity, enough to get onto anything up to `JUMP_UP`
-(0.8 m); as they come over the edge they lean onto what they have just cleared (`Jump.lean`). Horizontal reach at takeoff height
+(0.8 m) that they come down on; as they come over the edge they lean onto what they have just cleared (`Jump.lean`). Horizontal reach at takeoff height
 is capped at 3 m, or 4.6 m sprinting. A lower floor leaves you in free fall with the same
 momentum. The normal step allowance is disabled during flight and the plunge, so a near
 miss cannot turn into a stair step. The lowest ceiling over the body limits the arc.
@@ -173,7 +183,8 @@ Things learned the hard way:
   from a cell that also faces a room wall: it would paint the whole wall), and do not let a deep
   cell face a tall wall (it draws all of it, dark): close a deep well with a parapet instead.
 - A wall you are meant to see over (`halfwalls`) must be higher than a jump (`JUMP_UP`, 0.8 m) and low enough to look
-  down past (1.1 m at most). The creature flies over it while you walk round, so give such a room more ways through than a
+  down past (1.1 m at most). You can climb over it (`getup.js`), in a second and a half; the creature flies over it, and slows down for that as for anybody climbing. Walking is still
+  the way: give such a room more ways through than a
   spanning tree: about half of the other walls have an opening too, some of them wide.
 - After touching `worldgen.js` or an `arch-*.js` file, run `npm test` (pass a larger radius, e.g. `node
   test/gen.test.mjs 14`, for more coverage) and dump a few zones to look at them (`TRAPS=1` shows

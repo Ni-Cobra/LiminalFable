@@ -17,6 +17,8 @@ import { Pit } from './pit.js';
 import { Slide } from './slide.js';
 import { Ride } from './ride.js';
 import { Opening } from './opening.js';
+import { Glide } from './glide.js';
+import { GetUp } from './getup.js';
 import { clamp, unit } from './kinematics.js';
 
 function ease(x) {
@@ -48,6 +50,8 @@ export class Player {
     this.ride = new Ride();         // on a belt (ride.js)
     this.deck = null;               // the floor they stand on moves, as an aircraft's does (boarding.js): { push (m/s2, along z), tilt (rad), jolt }
     this.bump = { x: 0, z: 0, keep: 1 };   // what walking into something has done to their speed: added, and how much of it is left (loose.js)
+    this.glide = new Glide();       // carrying what they hold smoothly over steps (glide.js)
+    this.getup = new GetUp();       // onto something as high as the chest (getup.js)
     this.near = new Near();         // the faces round them, where there is rock (solid.js)
     this.rocky = false; this.wedge = null;
     this.chunks = chunks;
@@ -61,7 +65,7 @@ export class Player {
     this.swimT = 0; this.dryT = 9; this.breathT = 2; this.treadT = 1; this.haul = 0; this.wasUnder = false;
     this.held = 0;           // seconds your eyes have been under water (0 at the surface)
     this.bubT = 1; this.roof = 1e9; this.cl = 1e9; this.gasp = 0;
-    this.speed = 0; this.surface = 0; this.frozen = false; this.fl = 0; this.storey = 0; this.roomH = 2.6;
+    this.speed = 0; this.airY = 0; this.sodden = this.shed = this.soggy = this.squelch = 0; this.surface = 0; this.frozen = false; this.fl = 0; this.storey = 0; this.roomH = 2.6;
     this.boost = 1;   // fear: main.js raises it while something is after you
     this.events = [];
     this.climb = this.ledge = this.opening = null; this.plunging = false;
@@ -73,11 +77,11 @@ export class Player {
     this.grounded = !s.falling; this.camFeet = s.y; this.camRise = this.stride = this.bob = this.speed = this.sink = 0;
     this.events.length = 0;
     this.jump.reset(); this.climber.reset(); this.near.forget(); this.rocky = false; this.wedge = null;
-    this.climb = this.opening = null; this.plunging = false; this.glass.reset(); this.pit.reset(); this.slide.reset(); this.ride.reset(); this.deck = null;
-    this.waterLevel = -1e4; this.waterDepth = this.gasp = 0; this.dryT = 9;
+    this.climb = this.opening = null; this.plunging = false; this.glass.reset(); this.pit.reset(); this.slide.reset(); this.ride.reset(); this.getup.reset(); this.deck = null;
+    this.waterLevel = -1e4; this.waterDepth = this.gasp = 0; this.dryT = 9; this.sodden = this.shed = this.soggy = this.squelch = 0;
     this.wasInWater = false; this.swimming = false; this.haul = 0; this.wasUnder = false; this.under = false; this.held = 0;
     this.roof = 1e9; this.swimT = 0;
-    this.body.reset(this);
+    this.body.reset(this); this.glide.reset(); this.airY = this.y;
   }
   // The tape begins with the camcorder out of their hands (opening.js). Not in the middle of a fall,
   // nor in water: those begin as they are. The pose is there at once, for the picture before PLAY.
@@ -198,7 +202,7 @@ export class Player {
     this.body.legs.hit(-L.dx, -L.dz, Math.hypot(this.vx, this.vz));
     this.body.legs.ax = this.body.legs.az = 0;
     this.vx = this.vy = this.vz = 0;   // the hands take the load
-    this.events.push({ type: 'climb', x: this.x, z: this.z, level: this.waterLevel });
+    this.events.push({ type: 'climb', dry, x: this.x, z: this.z, level: this.waterLevel });
     return true;
   }
   climbOut(dt, firstEvent, shake) {
@@ -251,13 +255,6 @@ export class Player {
   }
   // (how quickly the weight follows the feet, rad/s)
   get spring() { return 14 - 8*this.sink; }
-  // The feet are on a step at once; the weight follows them up it. A step can be half a metre, so it
-  // starts from rest and settles, and never snaps. w: how quickly (rad/s)
-  follow(dt, w) {
-    const off = this.camFeet - this.y, k = this.camRise + w*off, e = Math.exp(-w*dt);
-    this.camFeet = clamp(this.y + (off + k*dt)*e, this.y-.5, this.y+.5);
-    this.camRise = (this.camRise - w*k*dt)*e;
-  }
   update(dt, keys, shake = 0) {
     this.events.length = 0;
     this.body.impact = 0;
@@ -266,6 +263,21 @@ export class Player {
     if (dt <= 0) return;
     const n = Math.ceil(dt * 120);
     for (let i = 0; i < n; i++) this.advance(dt/n, keys, shake);
+    this.soak();
+  }
+  // The water they carry out in their clothes: how much of them was in it, and the steps their shoes are full of it for
+  soak() {
+    const d = this.swimming ? 1 : unit((this.waterDepth - .1)/1.1), hauled = this.events.some((e) => e.type === 'climb' || e.type === 'haul');
+    if (d > this.sodden) { this.sodden = d; this.shed = d; }
+    else if (!this.swimming && !this.climb && !this.climber.on && !this.getup.on && !hauled) {
+      if (d > 0 && d < this.shed - .22) { this.events.push({ type: 'drain', v: 2*(this.shed - d) }); this.shed = d; }
+      else if (!d && this.sodden && this.waterDepth < .04) {
+        if (this.shed && this.sodden > .12) this.events.push({ type: 'haul', way: 'stairs', v: .25 + .5*this.sodden, x: this.x, z: this.z, level: this.waterLevel > -1e3 ? this.waterLevel : this.y });
+        this.soggy = Math.round((6 + 9*this.body.legs.rand(431))*(.4 + .6*this.sodden)); this.squelch = this.soggy; this.sodden = this.shed = 0;
+      }
+    }
+    if (hauled) this.shed = 0;   // (that much of it is off them)
+    for (const e of this.events) if (e.type === 'step' && !(e.depth > .03) && this.squelch > 0) e.soggy = .35 + .65*this.squelch--/this.soggy;
   }
   advance(dt, keys, shake) {
     const b = this.bump;
@@ -323,6 +335,15 @@ export class Player {
       this.glass.advance(dt, this, firstEvent);
       return;
     }
+    if (this.getup.on) {
+      this.jump.down = this.climber.down = this.climber.spent = up || !!keys.jumpPressed;   // (that press is spent)
+      this.body.legs.drive(0, this, keys, WALK);   // (only to know which way they mean to go)
+      this.getup.advance(dt, this, keys, this.body.legs.wishX, this.body.legs.wishZ);
+      this.bob *= Math.exp(-dt*8);
+      this.body.update(dt, this, firstEvent, shake);
+      this.glass.advance(dt, this, firstEvent);
+      return;
+    }
     // An arm pulls hard as it enters and recovers during the glide.
     // The body's inertia filters the pulse before the next stroke.
     const stroke = this.swimming ? 1 + .14*Math.sin(this.stride*2*Math.PI) : 1;
@@ -340,7 +361,15 @@ export class Player {
       this.body.update(dt, this, firstEvent, shake);
       return;
     }
-    this.jump.prepare(dt, this, (up || !!keys.jumpPressed) && this.pit.depth < .6, run && moving);
+    const pressed = (up || !!keys.jumpPressed) && this.pit.depth < .6;
+    const ledge = this.getup.prepare(dt, this, keys, pressed && !this.jump.down, this.body.legs.wishX, this.body.legs.wishZ);
+    if (ledge) this.jump.down = true;
+    if (ledge === true) {
+      this.body.update(dt, this, firstEvent, shake);
+      this.glass.advance(dt, this, firstEvent);
+      return;
+    }
+    this.jump.prepare(dt, this, pressed, run && moving, moving);
     this.jump.lean(dt, this, this.body.legs.wishX, this.body.legs.wishZ);
     const travel = this.jump.travel(dt);
     const px = this.x, pz = this.z, fromY = this.y;
@@ -473,8 +502,12 @@ export class Player {
     } else this.bob *= Math.exp(-dt*8);
 
     if (this.grounded && !this.swimming) {
-      this.follow(dt, this.spring);
-    } else { this.camFeet = this.y; this.camRise = 0; }
+      this.glide.advance(dt, this, this.spring);
+    } else {   // (what the legs still had to give, given)
+      const off = (this.camFeet - this.airY)*Math.exp(-dt*9);
+      this.camFeet = this.y + (this.swimming ? 0 : off); this.camRise = 0; this.glide.on = 0;
+    }
+    this.airY = this.y;
     // (sitting down as they came off a slide: up again in a moment)
     const low = this.slide.low + this.ride.low;
     this.camFeet -= low;

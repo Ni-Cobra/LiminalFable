@@ -22,7 +22,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    in it; in a dim corner of an airport one gate is open, with a rush of air in it; in the middle of a dark stadium stands a house with every light on, the tune is coming from it, and somebody's coloured balls have rolled down its hallway).
 2. **Nothing video-gamey.** Exits are places, not objects: a hole in the carpet, a pool with
    light at the bottom. No glowing collectibles, inventory or health. On foot Space loads a small
-   jump, and in front of a wall with climbing holds it takes hold of it, for exactly as long as it is held (let go of
+   jump, gets the body up onto anything in front of it as high as the chest (a big step, a knee, or both hands with the camcorder set down on it: `getup.js`), and in front of a wall with climbing holds it takes hold of it, for exactly as long as it is held (let go of
    it and you drop): a body with two hands and two
    feet on holds that are really there, no stamina bar, no falling by bad luck (`climb.js`). A steel ladder (the baths) is climbed the same way, straight out of the water too. In deep water a fall carries you under and you sink. Hold Space to swim up and stay at
    the surface. To climb out, the operator sets the camcorder down on the edge and picks it up
@@ -142,7 +142,7 @@ Two warnings that matter more than anything in the docs:
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,
   `seen.js` what of it is not behind a wall, `ahead.js` has the next level ready before you get there, `paints.js` puts its surfaces on the GPU, `instances.js` draws the props, `nav.js` finds routes on foot and through the air,
   `pipes.js` makes the slides solid to the creature.
-- **The operator**: `player.js` the walker and swimmer, `jump.js` the takeoff, `solid.js` the exact faces round them, `climb.js` the climber, `legs.js` the biped, `aim.js` the gaze,
+- **The operator**: `player.js` the walker and swimmer, `glide.js` what they carry over steps, `getup.js` up onto things, `jump.js` the takeoff, `solid.js` the exact faces round them, `climb.js` the climber, `legs.js` the biped, `aim.js` the gaze,
   `opening.js` how a tape begins,
   `pit.js` the body in balls, `slide.js` the body on a slide, `ride.js` on a belt,
   `doorway.js` the feet finding a door, `handheld.js` the body holding the camera, `lamp.js` the
@@ -158,7 +158,7 @@ Two warnings that matter more than anything in the docs:
   `water.js` waves and spray, `falls.js` water going over an edge, `lens-water.js` drops and condensation, `reflection.js`,
   `post.js` and `tape.js` the camcorder and the tape, `osd.js` the words on it.
 - **Sound**: `ambience.js` what each level sounds like, music; `audio.js` microphone and body; `footsteps.js` one buffer per step;
-  `rush.js` the air going by somebody who falls; `roomtone.js` the rooms and happenings that are heard from somewhere; `recording.js` the camcorder's auto level, the tape and the deck it all plays back through.
+  `rush.js` the air going by somebody who falls; `soaked.js` somebody coming out of water; `roomtone.js` the rooms and happenings that are heard from somewhere; `recording.js` the camcorder's auto level, the tape and the deck it all plays back through.
 - **Time**: `clock.js` the footage's clock, which stands still while the tape is paused, and the room's, which does not; `deck.js` the deck's own sound.
 - **Glue**: `main.js` boot, input, pause, levels, exits, fades, chase effects, death; `touch.js`
   touch screens (the deck's arrows and fast-forward, drags and taps, turned into the same wishes);

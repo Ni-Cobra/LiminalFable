@@ -54,7 +54,7 @@ It has no reflection: neither floor nor water shows it (layer 1, `reflection.js`
   doorway, a corridor of flats) it has to fold itself through and goes at 75% (`cramped`), and at a turn sharper than some 50° it has
   its legs to bring round: 60% for a third of a second (`corner`), about what the corner cost you. After somebody who dropped more than 1.5 m
   and had to pick themselves up, it does not come down on top of them: it gathers itself at the edge and feels its way down, as after a climber, for up to
-  1.5 s (`drop`). All that is what keeps runners able to escape, in the open and in narrow places. **Someone on a climbing wall** goes up slower than
+  1.5 s (`drop`). All that is what keeps runners able to escape, in the open and in narrow places. **Someone on a climbing wall**, or getting up onto something with their hands (getup.js), goes up slower than
   anyone walks, and in the sports centre nearly every way out is up a wall, so it must not eat up on each what they gained on the flat: while you
   hang there, and after it for three times as long as that was (3 s at most: tapping at a wall buys nothing), it feels its way (`wall`), from its full speed 34 m off down to 1 m/s within 5 m. You climb at about 0.85 m/s,
   1.75 hurrying, so a head start stays one; hanging still does not save you, anywhere. In the climbing gym it goes through the open air as air.js has it, and distances there count

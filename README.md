@@ -24,11 +24,11 @@ There is no bundling step; `dist/` is just the files the browser needs, without 
 
 ## Controls
 
-`WASD` / `ZQSD` (or arrows) move · mouse look · `Shift` run · `Space` jump on foot · hold `Space`
+`WASD` / `ZQSD` (or arrows) move · mouse look · `Shift` run · `Space` jump, or get up onto something · hold `Space`
 to climb a wall with holds, or to swim up · click to enter, `Esc` to release the mouse.
 
-Allow a moment for the knees to bend. A jump gets you onto anything up to 0.8 m high and can carry you
-up to 3 m across a gap, or 4.6 m at a sprint. Falling into deep water takes you under even with
+In front of anything up to the height of your chest (1.5 m), `Space` gets you up onto it, or over it. Otherwise it is a jump: standing still
+a small hop, on the move up to 3 m across a gap, or 4.6 m at a sprint. Falling into deep water takes you under even with
 Space held. You can stay underwater as long as you like. Hold Space to come back up,
 swim into a low edge and keep moving to climb out. You can keep Space held until
 you're on dry ground. Release it and press again to jump.

@@ -258,14 +258,14 @@ assert.ok(climb(4, {}, { KeyW: true, climb: true }).ok, 'a finger on the arrows'
   assert.ok(wall.y === 0 && wall.x > 0, 'and no more than that');
 }
 console.log('OK: holds, reaches, limb lengths, up, along, down, rest, letting go, steps of half a metre');
-// ---- a jump gets them 0.8 m up, and no more
-for (const fps of [30, 60, 144]) for (const [T, ok] of [[.6, true], [.8, true], [.95, false]]) {
+// ---- with their hands they get 1.5 m up, and no more (test/getup.test.mjs has the rest of it)
+for (const fps of [30, 60, 144]) for (const [T, ok] of [[.6, true], [1.5, true], [1.65, false]]) {
   const p = at(T, { held: false, x: 1.2 });
   let k = 0;
   run(p, 2.5, { KeyW: true }, fps, () => { k++; return p.x > .75; });
   run(p, .1, { KeyW: true, Space: true }, fps);
-  run(p, 1.5, { KeyW: true }, fps);
-  assert.equal(Math.abs(p.y - T) < .01, ok, `a jump at ${T} m (${fps} fps): at ${p.y.toFixed(2)}`);
+  run(p, 2.6, { KeyW: true }, fps);
+  assert.equal(Math.abs(p.y - T) < .01, ok, `Space at ${T} m (${fps} fps): at ${p.y.toFixed(2)}`);
 }
 // ---- at any angle: up, out, over, and never into it
 for (const [name, [T, ...solids]] of Object.entries(SHAPES)) for (const fps of [30, 60, 144]) for (const sprint of [false, true]) {

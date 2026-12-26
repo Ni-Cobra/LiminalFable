@@ -91,6 +91,7 @@ export class Pilot {
     if (from < 0) return 'nowhere to begin';
     nav.begin(p.x, p.y, p.z, nav.wx(id), nav.stand[id], nav.wz(id));
     while (nav.step(50000) === 'busy');
+    if (nav.state === 'fail' && !this.bound) { nav.ledges = true; nav.begin(p.x, p.y, p.z, nav.wx(id), nav.stand[id], nav.wz(id)); while (nav.step(50000) === 'busy'); nav.ledges = false; }   // (up on something, then)
     if (nav.state !== 'done' && this.bound) this.bound += .3;
     if (nav.state !== 'done') return `no way from here (${nav.spent} looked at)`;
     this.route = nav.path; this.best = -1; this.idle = 0;

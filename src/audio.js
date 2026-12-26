@@ -17,6 +17,7 @@ import { Deck } from './deck.js';
 import { Rush } from './rush.js';
 import { wall, soon } from './clock.js';
 import { RoomTone } from './roomtone.js';
+import { Soaked } from './soaked.js';
 import { SOUND, tuneBehind } from './ambience.js';
 import { PHONE } from './cores.js';
 
@@ -44,6 +45,7 @@ export class GameAudio {
     this.flickWas = 1; this.ended = false; this.dead = false;
     this.panT = 0; this.fear = 0; this.hiss = null;
     this.alc = { g: 1, hold: 0 }; this.paused = false;
+    this.soaked = new Soaked(this);   // the water in their clothes
     this.rooms = new RoomTone(this); this.hushed = 0;   // (what is somewhere, and not all round)
     this.flying = 0;        // how many sounds there are that end by themselves
     this.strain = 0;        // 0..STRAIN: how much is left out because the machine cannot keep up (`shed`)
@@ -225,6 +227,7 @@ export class GameAudio {
   // through the lit house: its tune once more, out of the door they have just come through
   behind() { if (this.awake) tuneBehind(this); }
   setLevel(level) {
+    this.soaked.dry();
     this.pending = level;
     if (!this.ctx) return;
     if (PHONE && this.gaps.n - this.forgiven > 3 && this.slack < SLACK[1]) { this.slack *= 2; this.forgiven = this.gaps.n; this.clock.rebuilt = undefined; this.rebuild(); return; }
@@ -511,12 +514,13 @@ export class GameAudio {
   }
   // The recorder itself touches the tile. The shell knock couples
   // straight into the mic, with a smaller latch rattle on the rebound.
-  setDown() {
+  setDown(bare) {
     this.burst({ dest: this.master, brown: true, f: 420, f2: 90, a: .002, d: .23, peak: .33 });
     this.tone({ f: 345, f2: 156, a: .001, d: .105, peak: .14, send: .55 });
     for (const delay of [.006, .029, .054]) this.burst({ dest: this.master, type: 'bandpass',
       f: 2450, f2: 1250, q: 1.8, a: .001, d: .055, peak: .135*Math.exp(-32*delay), delay });
     // Heave a knee onto the edge while the case is still on the floor.
+    if (bare) return;   // (getup.js says when)
     this.burst({ f: 390, f2: 160, a: .016, d: .3, peak: .12, delay: .39, send: .48 });
     this.burst({ type: 'bandpass', f: 610, f2: 1050, a: .08, d: .44, peak: .054, delay: .16 });
   }
@@ -558,15 +562,34 @@ export class GameAudio {
     this.burst({ type: 'bandpass', f: 260, f2: 660, a: .012, d: .32, peak: .09, send: .58 });
     this.burst({ type: 'highpass', f: 1700, f2: 3100, a: .055, d: .5, peak: .038, delay: .034, send: .72 });
   }
-  // hauling yourself out: a sheet of water runs off you, then it drips for a while
-  climbOut() {
-    this.burst({ type: 'bandpass', f: 700, f2: 1800, q: 0.6, a: 0.05, d: 0.9, peak: 0.065, send: 0.6 });
-    this.burst({ type: 'lowpass', f: 500, f2: 200, a: 0.02, d: 0.3, peak: 0.05, send: 0.3 });   // your weight on the edge
-    this.burst({ type: 'highpass', f: 2600, a: 0.1, d: 1.2, peak: 0.016, send: 0.7, delay: 0.2 });
-    for (let i = 0; i < 14; i++) {
-      const f = 1400 + Math.random() * 1800;
-      this.tone({ f, f2: f * 0.6, ft: 0.07, a: 0.002, d: 0.08, peak: 0.004 + Math.random() * 0.01, pan: Math.random() * 0.8 - 0.4, dry: 0.8, send: 0.9, delay: 0.4 + Math.pow(Math.random(), 1.6) * 3.5 });
-    }
+  // ------------------------------------------------------------------ up onto something (getup.js), dry. (Out of water: soaked.js)
+  // what it costs: the breath held and let go with a sound in it (v: how much)
+  effort(v, delay = 0) {
+    if (!this.awake) return;
+    const len = .16 + .2 * v + .06 * Math.random(), m = .94 + .14 * Math.random();
+    this.huff({ delay, len, peak: .05 + .13 * v, body: .3, glide: .86, curve: this.shape(len, (k) => (k < .12 ? k / .12 : Math.exp(-2.1 * (k - .12))) * (k > .8 ? (1 - k) / .2 : 1)),
+      formants: [[430 * m, 1.6, 1], [900 * m, 1.9, .5], [1900 * m, 2, .12]], voice: v > .45 ? { type: 'sawtooth', f: 118 + 26 * Math.random(), f2: .8, amount: .05 + .07 * v } : null });
+  }
+  reach(v) { this.burst({ type: 'bandpass', f: 620, f2: 1050, q: .8, a: .06, d: .2, peak: .035 * v, send: .2 }); }
+  // a hand coming down flat on the edge of it
+  edge(v, left, kind) {
+    const soft = SOFT.has(kind), pan = left ? -.26 : .26;
+    this.burst({ type: 'bandpass', f: soft ? 460 : 1150 + 300 * Math.random(), f2: soft ? 240 : 560, q: .8, a: .002, d: .06, peak: (soft ? .09 : .1) * v, pan, send: soft ? .2 : .55 });
+    this.burst({ type: 'lowpass', f: 300, f2: 130, a: .003, d: .08, peak: .09 * v, pan, send: .35 });
+  }
+  // the toe of a shoe finding something to push off, down the side of it
+  toe(v, left, kind) {
+    const soft = SOFT.has(kind), pan = left ? -.13 : .13;
+    this.burst({ type: 'bandpass', f: soft ? 640 : 1200 + 400 * Math.random(), f2: soft ? 420 : 700, q: 1, a: .02, d: .09 + .06 * Math.random(), peak: .05 * v, pan, send: .35 });
+    this.burst({ type: 'lowpass', f: 240, f2: 110, a: .004, d: .08, peak: .08 * v, pan, send: .4, delay: .02 });
+  }
+  // sleeves and the front of a coat over it
+  drag(v) { this.burst({ type: 'bandpass', f: 520, f2: 980, q: .8, a: .12, d: .32, peak: .045 * v, send: .25 }); }
+  // a knee put down (kind: on what), with nothing said
+  kneel(v, kind) {
+    const soft = SOFT.has(kind);
+    this.tone({ f: soft ? 74 : 92, f2: 46, a: .004, d: .15, peak: .12 * v, send: .45 });
+    this.burst({ type: 'bandpass', f: soft ? 320 : 700, f2: soft ? 170 : 330, q: .7, a: .004, d: .09, peak: .09 * v, send: .4 });
   }
   // ------------------------------------------------------------------ climbing (climb.js)
   // The wall is plywood on a frame: whatever touches it, the whole panel answers, a different one
@@ -790,6 +813,7 @@ export class GameAudio {
     A.cueOn.set(cg, now, 0.4); this.sweep(now);
     // the rooms that have a sound of their own, and what is happening in them
     this.rooms.update(dt, this.strain > 1 ? null : s.rooms, s.what);
+    this.soaked.update(dt, s.swim);
     if (A.deepOn) A.deepOn.set(this.strain ? 0 : level.deep(s.rooms), now, 0.6);
     const hush = s.hush || 0;
     if (hush !== this.hushed) {
@@ -933,6 +957,7 @@ export class GameAudio {
   }
   // the recording stops: everything goes at once, and only tape hiss is left
   cut() {
+    this.soaked.dry();
     if (!this.ctx) return;
     const ctx = this.ctx, now = ctx.currentTime;
     this.dead = true;

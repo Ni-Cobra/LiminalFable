@@ -141,7 +141,8 @@ export class Handheld {
       if (e.type === 'climb') impulse = 1.6;
       if (e.type === 'grab') impulse = 1.1*e.v;
       if (e.type === 'hold') { impulse = .42*e.v; this.rotation.z.v += (e.left ? 1 : -1)*.34*e.v; }
-      if (e.type === 'scuff') impulse = .3*e.v;
+      if (e.type === 'scuff' || e.type === 'toe') impulse = .3*e.v;
+      if (e.type === 'edge') impulse = .5*e.v;
       if (e.type === 'knee') impulse = 1.1*e.v;
       if (e.type === 'mantle') impulse = .8;
       if (e.type === 'slip') {
@@ -150,8 +151,9 @@ export class Handheld {
         this.rotation.x.v -= 1.1*e.v;
       }
       if (e.type === 'jump') {
-        this.mount.y.v -= .44;
-        this.rotation.x.v += .74;
+        const k = e.hop ? .4 : 1;
+        this.mount.y.v -= .44*k;
+        this.rotation.x.v += .74*k;
       }
       if (e.type === 'land') {
         legs.rise.v -= .36*e.v;
@@ -191,9 +193,11 @@ export class Handheld {
       // No two steps land the same: the trunk takes each one a little
       // differently, and the case swings off its line with it.
       const n = legs.count, odd = frand(416, n, this.salt) - .5, twist = frand(417, n, this.salt) - .5;
-      this.spine.x.v -= impulse*(.36 + .14*odd);
-      this.spine.z.v += ((e.left ? 1 : -1)*(.24 - .08*odd) + .14*twist)*impulse;
-      this.mount.y.v -= impulse*.16;
+      // (on a stair the knees give with it, and little of it gets as far as the hands)
+      const soft = e.type === 'step' && !e.stumble ? 1 - .7*p.glide.taken : 1;
+      this.spine.x.v -= impulse*soft*(.36 + .14*odd);
+      this.spine.z.v += ((e.left ? 1 : -1)*(.24 - .08*odd) + .14*twist)*impulse*soft;
+      this.mount.y.v -= impulse*soft*.16;
       this.rotation.y.v += twist*impulse*(.22 + .5*legs.running);
       if (e.stumble) {
         // A foot caught on something: the whole body lurches, the hands
@@ -269,7 +273,8 @@ export class Handheld {
     // near the face while the front element arcs around it during a pan.
     const sideways = mount.x.drive(dt, .51*(x*cy-z*sy), 19, .77, -.43*side);
     const along = mount.z.drive(dt, .42*(-x*sy-z*cy+.048) + .5*(right.reach.x+left.reach.x), 20, .78, -.57*forward);
-    const level = p.swimming ? p.bob : rise + .46*(this.head.y-p.camFeet-1.624);
+    // (on a stair the arms take up what the hips do: glide.js)
+    const level = p.swimming ? p.bob : (rise + .46*(this.head.y-p.camFeet-1.624))*(1 - .85*p.glide.taken);
     const height = mount.y.drive(dt, level, 24, .79);
     const swim = p.swimming ? .024*activity*Math.sin(p.stride*Math.PI) : 0;
     const previous = Math.abs(r.y.v);
@@ -277,9 +282,9 @@ export class Handheld {
     // stops the wrists still have momentum and settle under their own load.
     const desired = gaze + .006*neck.y.v + .075*(yaw-gaze) + .55*pull + .0036*noise(2,.73) + driftYaw + swingYaw;
     const v = r.y.drive(dt, desired + .004*noise(4,2) + tremor*noise(5,16), 39, .79);
-    const pitch = r.x.drive(dt, p.pitch - (p.opening ? p.opening.droop : 0) + .16*lean + .19*rise + .002*(1 + 2*this.effort)*breath + .004*noise(6,.9) + driftPitch
+    const pitch = r.x.drive(dt, p.pitch - (p.opening ? p.opening.droop : 0) + p.getup.nod + .16*lean + .19*rise + .002*(1 + 2*this.effort)*breath + .004*noise(6,.9) + driftPitch
       + tremor*noise(9,18) - .009*Math.abs(angularLoad) + tuck*(wall.nod + .012*noise(15,.61)), 38, .77, 5*mount.y.v);
-    const cant = r.z.drive(dt, twist*(1-.6*tuck) + .17*bank + swim + swingRoll + (.009 + .4*loose + .02*tuck)*noise(10,.49) + tuck*wall.tilt, 23, .71);
+    const cant = r.z.drive(dt, twist*(1-.6*tuck) + .17*bank + swim + swingRoll + (.009 + .4*loose + .02*tuck)*noise(10,.49) + tuck*wall.tilt + p.getup.tilt, 23, .71);
     // Keep room for the near plane even while leaning against a jamb.
     const radius = .112*(.65 + .35*Math.cos(pitch)) + clamp(along,-.034,.024);
     offset(this.lens, p, v, clamp(.018+sideways,-.048,.048), 0, radius);
@@ -298,7 +303,7 @@ export class Handheld {
     // Reach over the coping, then settle the case on its base. Resolve
     // yaw once per reach so a turn through pi can't flip the case.
     // (At the beginning of a tape it is lying there already, or hangs in a hand: opening.js.)
-    const c = p.climb || p.opening;
+    const c = p.climb || p.getup.case || p.opening;
     this.rest = c?.dry ? c : null;
     if (this.rest) {
       const t = c.contact;
