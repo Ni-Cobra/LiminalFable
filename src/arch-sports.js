@@ -33,8 +33,9 @@ const q2 = (v) => Math.round(v / STEP) * STEP;
 // ------------------------------------------------------------------------------------------
 // The lie of the land. In squares of 4x4 blocks: some are one stadium, some hold a stadium of 3x3 and
 // what is left round it, some have a bowling alley along one row; the rest, 2x2 blocks at a time, is rooms and gym. Gym comes up
-// where a slow noise is high (a chasm a hundred metres across, now and then), in nearly every square in one group of its own, and
-// in one in every region of 8x8 whatever else happens, so that the way to the other floors is never far. It is a good third of all blocks. Gym blocks are zones of their own, with nothing in them but the doorways
+// where a slow noise is high (a chasm a hundred metres across, now and then), in one group of its own in about half the squares, and
+// in one in every region of 8x8 whatever else happens, so that the way to the other floors is never far. It is a good quarter of all blocks.
+// The square you wake in has a stadium of 3x3 with the block of the start at a corner of it. Gym blocks are zones of their own, with nothing in them but the doorways
 // of their neighbours: what is there is rock (rock.js).
 // ------------------------------------------------------------------------------------------
 const ROOMS = [['weights', 24], ['lockers', 22], ['passages', 26], ['service', 18], ['courts', 12]];
@@ -47,7 +48,10 @@ export function sportsPlan(world, bi, bj) {
 // the group of 2x2 blocks that is gym whatever else happens, one to a region (never in the square of the exit)
 function chasm(world, x0, z0) {
   const n = world.rg, rx = Math.floor(x0 / n), rz = Math.floor(z0 / n), h = hash(world.seed, rx, rz, 617), e = sportsExit(world, rx, rz);
-  const k = (((e[0] - rx * n) >> 2) + ((e[1] - rz * n) >> 1) + 1 + h % 3) % 4;   // (which square of the four)
+  const out = ((e[0] - rx * n) >> 2) + ((e[1] - rz * n) >> 1), [sx, sz] = world.startBlock;   // (which square of the four: not the exit's,
+  const home = !world.L && Math.floor(sx / n) === rx && Math.floor(sz / n) === rz ? ((sx - rx * n) >> 2) + 2 * ((sz - rz * n) >> 2) : -1;   // nor, on floor 0, the start's)
+  let k = (out + 1 + h % 3) % 4;
+  while (k === home || k === out) k = (k + 1) % 4;
   return x0 === rx * n + 4 * (k & 1) && z0 === rz * n + 4 * (k >> 1) ? [2 * ((h >>> 8) & 1), 2 * ((h >>> 9) & 1)] : null;
 }
 function lay(world, x0, z0) {
@@ -55,23 +59,21 @@ function lay(world, x0, z0) {
   const put = (x, z, w, d, arch) => { const p = { bx: x0 + x, bz: z0 + z, bw: w, bh: d, arch }; for (let b = z; b < z + d; b++) for (let a = x; a < x + w; a++) out[a + b * 4] = p; };
   if (world.isExit(x0, z0)) { put(0, 0, 4, 4, 'final'); return out; }
   const [sx, sz] = world.startBlock, home = !world.L && sx >= x0 && sz >= z0 && sx < x0 + 4 && sz < z0 + 4, k = r();
-  let deep = chasm(world, x0, z0);
+  const deep = chasm(world, x0, z0);
   if (!home && !deep && k < 0.08) { put(0, 0, 4, 4, 'stadium'); return out; }
   if (!home && !deep && k < 0.25) put(r.int(0, 1), r.int(0, 1), 3, 3, 'stadium');
-  if (home) {
-    put(sx - x0, sz - z0, 1, 1, 'lockers');
-    if (deep) deep = [2 - ((sx - x0) & 2), 2 - ((sz - z0) & 2)];   // (at the far corner from where they wake)
-  }
+  // (where they wake: the block of the start is at a corner of the field, so that the length of it is in front of them)
+  if (home) put([0, 1, 0, 1][sx - x0], [0, 1, 0, 1][sz - z0], 3, 3, 'stadium');
   // a bowling alley needs three or four blocks in a row, clear of the group that is gym
   if (!home && !out.some((q) => q) && r() < 0.24) {
     const up = r() < 0.5, k = deep ? 2 - deep[up ? 0 : 1] + r.int(0, 1) : r.int(0, 3), n = r() < 0.55 ? 4 : 3, o = r.int(0, 4 - n);
     put(up ? k : o, up ? o : k, up ? 1 : n, up ? n : 1, 'alley');
   }
-  // and in most squares one more group of it, so that few walks are all rooms
-  const more = r() < 0.95 ? [2 * r.int(0, 1), 2 * r.int(0, 1)] : null;
+  // and in many squares one more group of it, so that few walks are all rooms
+  const more = r() < 0.65 ? [2 * r.int(0, 1), 2 * r.int(0, 1)] : null;
   for (let b = 0; b < 4; b += 2) for (let a = 0; a < 4; a += 2) {
     // (gym only ever as whole groups: a shaft one block wide would be stopped up by the ground before its doors)
-    const whole = [0, 1, 4, 5].every((q) => !out[a + b * 4 + q]), gym = whole && ((deep && deep[0] === a && deep[1] === b) || (more && more[0] === a && more[1] === b) || vnoise(world.seed + 613, (x0 + a) / 5.3, (z0 + b) / 5.3) > 0.53);
+    const whole = [0, 1, 4, 5].every((q) => !out[a + b * 4 + q]), gym = whole && ((deep && deep[0] === a && deep[1] === b) || (more && more[0] === a && more[1] === b) || vnoise(world.seed + 613, (x0 + a) / 5.3, (z0 + b) / 5.3) > 0.6);
     const shape = r();
     if (whole && !gym && shape > 0.92) { put(a, b, 2, 2, r.weighted([['weights', 30], ['lockers', 26], ['passages', 44]])); continue; }
     for (let v = 0; v < 2; v++) for (let u = 0; u < 2; u++) {
@@ -142,7 +144,7 @@ function raise(c, x, z, y, h) {
 const KIT = {
   bench: [3, 1, 0.45], lockers: [6, 1, 1.9], press: [4, 3, 1.1], squat: [3, 3, 2.3], treadmill: [2, 4, 1.3], bike: [1, 2, 1.15],
   cable: [3, 2, 2.2], legpress: [3, 4, 1.4], dumbbells: [5, 1, 1.0], pulldown: [3, 3, 2.1], hurdle: [2, 1, 0.8], box: [2, 2, 0.75],
-  chairs: [5, 1, 0.8], foldchairs: [5, 1, 0.85], shoes: [5, 1, 1.5],
+  chairs: [5, 1, 0.8], shoes: [5, 1, 1.5],
   cart: [3, 2, 1.0], vault: [3, 2, 1.15], mats: [4, 3, 0.6], scoreboard: [6, 1, 2.0], beam: [8, 1, 0.95],
 };
 // Stand a piece on level ground at height y, its front towards side `s`, if two clear cells are left
@@ -261,7 +263,8 @@ function floodlights(c, r, pitch, p, o) {
 SPORTS.stadium = {
   H: (r, lv, size) => (size > 9 ? r.pick([15, 17.4, 20]) : r.pick([12.2, 14, 16.4])),
   gen(c, r) {
-    const { W, D, base } = c, main = r.pick(FIELD), kind = r.weighted([['flat', 38], ['bowl', 27], ['dunes', main === BOARDS || main === COURT ? 0 : 24], ['trenches', 11]]);
+    const { W, D, base } = c, main = r.pick(FIELD), home = c.zd.isStart;
+    const kind = home ? 'flat' : r.weighted([['flat', 38], ['bowl', 27], ['dunes', main === BOARDS || main === COURT ? 0 : 24], ['trenches', 11]]);
     c.fm.fill(main); c.wm.fill(r() < 0.5 ? BLOCK : c.pal.wall2);
     if (kind === 'bowl') {
       c.ring(r.int(3, 5));
@@ -290,7 +293,8 @@ SPORTS.stadium = {
     // (nothing holds the roof up, and there is next to nothing under it: one thing or two, and all the room in the world round them)
     scribble(c, r, r.int(2, 8) * c.zd.bw * c.zd.bh);
     const pit = kind === 'bowl' ? Math.min(...c.F) : base, here = [W >> 2, D >> 2, W - (W >> 2), D - (D >> 2)];
-    const odd = r.shuffle(kind === 'flat' ? ['stand', 'stand', 'hurdles', 'goals', 'alone', 'audience'] : ['hurdles', 'goals', 'alone', 'alone']).slice(0, r() < 0.6 ? 1 : 2);
+    // (where they wake there is one thing out on the field at most)
+    const odd = home ? [r.pick(['goals', 'alone', 'none'])] : r.shuffle(kind === 'flat' ? ['stand', 'stand', 'hurdles', 'goals', 'alone'] : ['hurdles', 'goals', 'alone', 'alone']).slice(0, r() < 0.6 ? 1 : 2);
     if (odd.includes('stand')) for (let k = 0, n = c.props.length; k < 30; k++) { const was = c.F.slice(); bleacher(c, r, r.int(4, Math.min(8, Math.floor((c.H - 2.4) / 0.4)))); if (c.F.some((f, i) => f !== was[i]) || c.props.length > n) break; }
     if (odd.includes('goals')) for (let k = r.pick([1, 1, 2]), n = c.props.length, t = 0; c.props.length < n + k && t < 60; t++) goal(c, r, pit, here);
     if (odd.includes('alone')) for (let t = 0; t < 60; t++) if (stand(c, r, r.pick(['bench', 'bench', 'scoreboard', 'vault', 'cart', 'treadmill']), r.int(here[0], here[2]), r.int(here[1], here[3]), r.int(0, 3), pit)) break;
@@ -298,24 +302,16 @@ SPORTS.stadium = {
       const s = r.int(0, 3), gap = r.int(5, 9), v = r.int(s < 2 ? here[1] : here[0], s < 2 ? here[3] : here[2]);
       for (let u = 6; u < (s < 2 ? W : D) - 6; u += gap) stand(c, r, 'hurdle', s < 2 ? u : v, s < 2 ? v : u, s, pit);
     }
-    if (odd.includes('audience')) audience(c, r, pit, here);
     if (main === SAND || main === TRACK || r() < 0.25) for (let k = r.int(1, 2); k > 0; k--) steps(c, r);
     floodlights(c, r, r.pick([9, 11, 13]), c.zd.lightP);
+    if (home) wake(c);
   },
 };
-// Seats for a hundred, put out in rows somewhere in the middle of the field, and what they face: one more, or nothing. There is a lamp for them
-function audience(c, r, y, box) {
-  const s = r.int(0, 3), rows = r.int(4, 7), wide = r.int(2, 3), W = wide * 7, D = rows * 4, w = s < 2 ? D : W, d = s < 2 ? W : D;
-  for (let t = 0; t < 40; t++) {
-    const x0 = r.int(box[0], Math.max(box[0], box[2] - w)), z0 = r.int(box[1], Math.max(box[1], box[3] - d));
-    let got = 0;
-    for (let a = 0; a < rows; a++) for (let b = 0; b < wide; b++) if (stand(c, r, 'foldchairs', x0 + (s < 2 ? a * 4 : b * 7), z0 + (s < 2 ? b * 7 : a * 4), s, y, false, 5)) got++;
-    if (!got) continue;
-    const [fx, fz] = SIDES[s], cx = x0 + (w >> 1), cz = z0 + (d >> 1), u = cx + fx * ((D >> 1) + 7), v = cz + fz * ((D >> 1) + 7);
-    if (r() < 0.6) stand(c, r, r.pick(['bench', 'box', 'scoreboard']), u, v, s ^ 1, y, false, 0);
-    c.panel(cx, cz, { size: [4, 4], E: 1.2, stay: true, flick: false }); c.panel(u, v, { size: [2, 4], E: 0.9, stay: true });
-    return;
-  }
+// Where somebody wakes in the stadium: a few metres in from the walls of the corner the block of the start is at, looking across to the far one
+function wake(c) {
+  const { W, D, zd, base } = c, [sx, sz] = c.world.startBlock;
+  const x = sx - zd.bx < zd.bw / 2 ? (sx - zd.bx) * B + 9 : (sx - zd.bx + 1) * B - 10, z = sz - zd.bz < zd.bh / 2 ? (sz - zd.bz) * B + 9 : (sz - zd.bz + 1) * B - 10;
+  c.spawn = { x: (c.gx0 + x + .5) * CELL, z: (c.gz0 + z + .5) * CELL, y: base, yaw: Math.atan2(-(W / 2 - x), -(D / 2 - z)) };
 }
 // The way somebody went, over the field: from near a wall out to the middle, and there it stops. Or it turns, further out, and comes back
 function steps(c, r) {
@@ -417,7 +413,7 @@ function alcoves(c, r, names, turn) {
 SPORTS.lockers = {
   H: (r) => r.pick([2.6, 2.8, 3.0]),
   gen(c, r) {
-    const { W, D, base } = c, rooms = [], kind = c.zd.isStart ? 'plan' : r.weighted([['plan', 56], ['banks', 24], ['stalls', 20]]);
+    const { W, D, base } = c, rooms = [], kind = r.weighted([['plan', 56], ['banks', 24], ['stalls', 20]]);
     c.fm.fill(r.pick([VINYL, TILE, TILE])); c.wm.fill(c.pal.wall);
     if (kind !== 'plan') { (kind === 'banks' ? banks : stalls)(c, r); return; }
     // (walls on odd cells and openings two or three wide: clear of anything that stands against them)

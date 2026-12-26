@@ -173,8 +173,9 @@ export const LEVELS = [
     // rooms, a rock without end in any direction (rock.js), and `plan` says which blocks are rooms
     rock: true, plan: sportsPlan, bounds: sportsBounds, finish: rockFinish, rg: 8,
     exitAt: sportsExit, exitSize: 4,   // the way out is a house in the middle of a stadium of 4x4 blocks
-    startArch: 'lockers', exitArch: 'final', exit: LIT_HOUSE, start: 'floor', post: (c, r) => dress(c, r, false),
+    startArch: 'stadium', exitArch: 'final', exit: LIT_HOUSE, start: 'field', post: (c, r) => dress(c, r, false),
     light: { ambient: [0.019, 0.02, 0.022], bounce: 0.44, gain: 0.36 },
+    lamps(zd) { if (zd.isStart) { zd.lightP = 0.85; zd.deadP = 0.03; zd.flickP = 0; } },   // (they wake where it can all be seen)
     fit: { frames: 0x6b7378, openings: 0x6b7378, litter: true },
     hears: gymNextDoor, happens: ['row', 'tube', 'still', 'shower', 'treadmill', 'bowl'],
     palettes: [
@@ -754,7 +755,7 @@ export class World {
     if (this.cfg.start === 'hall') return hallStart(this, bi, bj, d);   // in the middle of a hallway, facing down it
     // in a house, or before the door of a small one, wherever the archetype put you (`face`: looking the way it says, whichever
     // way you were looking before)
-    if ((this.cfg.start === 'house' || this.cfg.start === 'belt') && d.spawn) return { ...d.spawn, falling: false, face: true };
+    if (['house', 'field', 'belt'].includes(this.cfg.start) && d.spawn) return { ...d.spawn, falling: false, face: true };
     const free = (x, z) => x > 0 && z > 0 && x < d.W && z < d.D && Math.abs(d.F[x + z * d.W] - zd.base) < 0.01 && d.C[x + z * d.W] - zd.base >= 2.2;
     const ok = (x, z) => {
       for (let b = -1; b < 3; b++) for (let a = -1; a < 3; a++) if (!free(x + a, z + b)) return false;

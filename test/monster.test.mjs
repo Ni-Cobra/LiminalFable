@@ -672,6 +672,13 @@ function wallChase(seed, hang) {
   seedRandom(seed);
   const sim = new Sim(3, seed), m = sim.monster, p = sim.player, nav = sim.nav;
   nav.recentre(p.x, p.z);
+  // (they wake in a stadium, with no wall for a long way: go and stand somewhere out among the rooms and the gym, some way off it)
+  for (let k = 0; k < 12; k++) {
+    const a = (seed + k) * 2.4, id = nav.nodeAt(p.x + 60 * Math.sin(a), p.y, p.z + 60 * Math.cos(a), 10, 12);
+    if (id < 0) continue;
+    p.spawn({ x: nav.wx(id), y: nav.stand[id], z: nav.wz(id), yaw: 0, falling: false }); sim.cells.follow(p.y); nav.recentre(p.x, p.z);
+    break;
+  }
   for (let k = 0; k < 40; k++) {
     if (!sim.plan()) continue;
     // (a face of the gym is climbed in many steps: from the last place to stand under it to the first over it)

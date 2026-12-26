@@ -124,16 +124,6 @@ export const TRACES = {
     for (let x = -w / 2 + 1.25; x < w / 2; x += 1.25) box(x, .215, z + .023, .012, .42, .004, ink);
     for (let k = r.int(14, 34); k > 0; k--) { const a = r.range(.05, .13); box((r() + r() - 1) * w * .46, .6 + (h - 1.4) * r() * r(), z + .003, a, a * r.range(.7, 1.3), .002, dirt, TRACE); }
   },
-  foldchairs(w, d, h, r, box, rod) {   // five of the grey ones that fold, side by side, for a public
-    const c = 0x5d6265, n = Math.round(w / .5);
-    for (let k = 0; k < n; k++) {
-      if (r() < .05) continue;
-      const x = (k - (n - 1) / 2) * .5 + r.range(-.03, .03), a = r.range(-.09, .09), z = r.range(-.03, .03), ca = Math.cos(a), sa = Math.sin(a);
-      const put = (u, y, v, W, H, D, p = 0, m = METAL) => box(x + ca * u + sa * v, y, z + ca * v - sa * u, W, H, D, c, m, a, p);
-      put(0, .445, .03, .4, .025, .38, .03); put(0, .74, -.19, .4, .2, .02, -.12);
-      for (const s of pair) { put(s * .21, .42, -.02, .024, .9, .024, -.42); put(s * .185, .22, -.02, .024, .5, .024, .5); }
-    }
-  },
   // ---- the mall
   // (OPAL glows as far as the light where it hangs lets it: the ones that are on have a ghost light in front of them)
   vending(w, d, h, r, box, rod) {   // it is on, or it is not; there is nothing in it, and nothing to say what there was

@@ -108,7 +108,7 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
   4×4 blocks holds one exit near the start, two from 8 blocks (192 m) off it, and four from 14
   (336 m) (`_thickened`; a pure function of the seed, the coordinates and the start). The exit block and the start block are
   forced to be 1×1 zones (the sports centre's exit is 4×4: `exitSize`) with dedicated archetypes (`pitroom`/`descent`/`escalator`/`final`/`home` and
-  `maze`/`startpool`/`hallway`/`lockers`/`wake`). `exitSpot` / `exitInfo` are pure, so the main thread
+  `maze`/`startpool`/`hallway`/`stadium`/`wake`). `exitSpot` / `exitInfo` are pure, so the main thread
   knows exit positions without generating, and `World.exitProgress(exit, x, y, z)` says how far
   through the exit a body is (fade amount, white or black, done) so `main.js` has no per-level
   exit code (each kind of exit is an object in exits.js).
