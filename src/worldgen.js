@@ -187,6 +187,8 @@ export const LEVELS = [
       [{ floor: 0, floor2: 18, basin: 12, wall: 6, wall2: 5, ceil: 17, climb: 4 }, 40],
       [{ floor: 0, floor2: 12, basin: 12, wall: 5, wall2: 6, ceil: 17, climb: 4 }, 30],
       [{ floor: 12, floor2: 0, basin: 0, wall: 6, wall2: 5, ceil: 5, climb: 4 }, 30],
+      [{ floor: 0, floor2: 18, basin: 12, wall: 14, wall2: 6, ceil: 17, climb: 4 }, 16],   // (tiled to the ceiling)
+      [{ floor: 19, floor2: 18, basin: 12, wall: 13, wall2: 5, ceil: 5, climb: 4 }, 12],   // (lined with plywood)
     ],
     lightCols: [[0.95, 1.0, 1.04], [1.0, 0.92, 0.76], [0.8, 1.02, 0.9], [1, 1, 1], [1.0, 0.7, 0.4], [1.0, 0.76, 0.46]],   // (the last: the lamps in the house)
     lightColW: [[0, 66], [1, 22], [2, 12]],

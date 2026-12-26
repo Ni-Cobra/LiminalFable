@@ -57,8 +57,8 @@ for (const level of levels) {
       for (const o of loose.awake) { assert.ok([o.x, o.y, o.z, o.a, o.turn].every(Number.isFinite), what); const c = cells.cell(Math.floor(o.x / CELL), Math.floor(o.z / CELL)); assert.ok(c.F[cells.ci] < o.y + .08 || o.g.way === SWAY, what + ': went into something'); }
     }
     (tried[name] ||= [0, 0])[0]++; 
-    // (what stops them, if anything does, is the building)
-    const s = -Math.sin(from.yaw), q = -Math.cos(from.yaw), held = far < 3.6 && p.speed < .3 && ![-.25, 0, .25].some((o) => { const c = cells.cell(Math.floor((p.x + s * .4 + q * o) / CELL), Math.floor((p.z + q * .4 - s * o) / CELL)); return c.F[cells.ci] > p.y + .5; });
+    // (what stops them, if anything does, is the building; and whoever has got up onto a desk or a chair by themselves, getup.js, is not being held)
+    const s = -Math.sin(from.yaw), q = -Math.cos(from.yaw), held = far < 3.6 && p.speed < .3 && p.y < from.y + .5 && ![-.25, 0, .25].some((o) => { const c = cells.cell(Math.floor((p.x + s * .4 + q * o) / CELL), Math.floor((p.z + q * .4 - s * o) / CELL)); return c.F[cells.ci] > p.y + .5; });
     assert.ok(!held || GIVES[name].way === SWAY || GIVES[name].on, what + ': held them'); if (far >= 3.6) tried[name][1]++;
     moved[name] = Math.max(moved[name] || 0, Math.hypot(t.x - x0, t.z - z0));
     p.spawn({ ...from, x: from.x, z: from.z });

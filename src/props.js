@@ -29,6 +29,10 @@ export const GIVES = {
   case: { way: ROLL, half: [.23, .14], high: .7, heft: .1, sound: 'castor' },
   cartons: { way: SHOVE, high: .84, heft: .4, sound: 'carton' }, shapes: { way: SHOVE, high: .6, heft: .25, sound: 'foam' },
   rocker: { way: SWAY, high: .75, heft: 0, sound: 'spring', far: .3, stiff: 90, drag: 1.5 }, ropes: { way: SWAY, high: .95, heft: 0, sound: 'post', far: .07, stiff: 260, drag: 3.2 },
+  gymrack: { way: ROLL, high: 1.1, heft: .3, sound: 'cage' }, gymbin: { way: ROLL, high: .95, heft: .22, sound: 'castor' }, gymscrub: { way: SHOVE, high: 1.1, heft: .5, sound: 'scrape' },
+  playstack: { way: SHOVE, half: [.2, .2], high: 1, heft: .18, sound: 'scrape' }, playdress: { way: SHOVE, high: .7, heft: .3, sound: 'carton' }, playeasel: over(.2, 1.1, { half: [.34, .2], sound: 'wood', round: false, flat: true }),
+  playboat: { way: SWAY, high: .6, heft: .1, sound: 'spring', far: .12, stiff: 60, drag: 1.2 },
+  airchair: { way: ROLL, half: [.34, .4], high: .95, heft: .16, sound: 'castor' }, airbin: over(.21, .85, { sound: 'hollow' }), airscrub: { way: SHOVE, high: 1.05, heft: .6, sound: 'scrape' },
   // (hang: it hangs from so far up, m)
   swingseat: { way: SWAY, half: [.24, .12], high: 1.5, heft: 0, sound: 'chain', far: .62, stiff: 5.2, drag: .45, hang: 2.2 },
   cafechair: { way: SHOVE, half: [.2, .21], high: .8, heft: .1, sound: 'scrape' },

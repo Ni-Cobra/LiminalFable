@@ -2,7 +2,7 @@
 // everything is; here it is built, lowest first: the tunnels and the station (metro-station.js), then the stairs up from it, the ticket hall and the
 // corridors, which go over the rails on a floor of their own (a cell may have several spaces: `lay2`). It is older than what is over it, and nobody has
 // wiped it down: tiles, paving worn down the middle, few lamps and not all of them on, and never much room over anybody's head.
-import { frand } from './rng.js';
+import { frand, hash } from './rng.js';
 import { Part } from './part.js';
 import { districtAt, TICKET, PLATFORM } from './airport-plan.js';
 import { metroPlan, middle, PITCH, WELL, DOWN } from './metro-plan.js';
@@ -27,6 +27,7 @@ METRO.underground = {
     for (const s of plan.stubs) stub(M, r, s, look);
     for (const s of plan.rooms) service(M, r, s);
     walls(M, r, plan);
+    bands(M, plan, look);
     c.keep.fill(0);
   },
 };
@@ -69,6 +70,10 @@ function hall(M, r, plan, look) {
   for (const s of [0, 1]) for (let u = 2, on = r() < .7; u + 2 < W - 1 && on; u += 2) if (Math.abs(u - m) > 4 && r() < .55) standAt(P, y, 'ticketmachine', u, s ? D - 1 : 0, 2, 1, [0, s ? -1 : 1], 1.8);
   for (let u = 6; u + 3 < W - 3; u += 11) for (const v of D > 22 ? [6, D - 8] : [(D >> 1) - 1]) if (Math.abs(u - m) > 4 && !P.anyKeep(u - 2, v - 2, u + 4, v + 4) && r() < .8) for (let k = 0; k < 4; k++) { const i = P.i(u + (k & 1), v + (k >> 1)), s = spaceAt(P, i, y); if (s && s.up === 0) P.setSolid(u + (k & 1), v + (k >> 1)); }
   P.piece('overhead', [m - 6, 1], [m - 6, D - 2], [1, 0], y, Math.min(h, 3.6), null);
+  for (let k = 0, n = hash(plan.seed, 1, 0, 872) % 4; k < 12 && n > 0; k++) {
+    const q = hash(plan.seed, k, 1, 873), u = 2 + q % Math.max(1, W - 6), v = 2 + (q >>> 8) % Math.max(1, D - 6), [name, a, b, t] = [['airbin', 1, 1, .85], ['airbench', 6, 1, .45], ['airchair', 2, 2, .95], ['airscale', 2, 2, 1.3]][(q >>> 16) % 4];
+    if (Math.abs(u - m) > 4 && standAt(P, y, name, u, v, a, b, [0, q & 1 ? 1 : -1], t, 1)) n--;
+  }
   for (let v = 4; v + 1 < D; v += 7) for (let u = 3; u + 4 < W; u += 8) if (r() >= look.dead * .7) lampAt(P, y, u, v, 4, 1, { col: look.col, E: look.E * 1.1, stay: r() < .35, flick: r() < .05 });
 }
 
@@ -129,6 +134,24 @@ function service(M, r, s) {
   else if (kind === 'store') { for (let t = 0; t < 16; t++) { const n = r.pick(['cartons', 'cartons', 'shelf', 'rollcage']), [u, v] = r.pick([[0, r.int(3, 8)], [8, r.int(3, 8)], [r.int(0, 8), 8]]); if (n === 'shelf') put('shelf', Math.min(u, 6), 9, 4, 1, [0, -1], 1.9); else put(n, u, v, 2, n === 'cartons' ? 1 : 2, [0, -1], n === 'cartons' ? .84 : 1.7); } if (r() < .6) put('rollcage', 4, 5, 2, 2, [0, -1], 1.7); }
   else if (kind === 'rest') { put('lockers', 0, 9, 2, 1, [0, -1], 1.9); put('lockers', 2, 9, 2, 1, [0, -1], 1.9); put('table', 4, 5, 3, 2, [0, 1], .75); put('chair', 5, 7, 2, 2, [0, -1], .46); put('bench', 0, 3, 1, 4, [1, 0], .45); }
   lampAt(P, F, 4, 5, 2, 1, { col: r() < .5 ? COLD : WARM, E: .8, dead: kind === 'dark' || r() < .25, flick: r() < .1 });
+}
+
+// ---- a district's own colour, in a band of small tiles along every corridor, so that somebody who has been in one knows that this is another. (Some have none)
+function bands(M, plan, look) {
+  const tint = hash(plan.seed, 0, 0, 871) % 6;
+  if (tint === 5 || look.wall === CONCRETE) return;
+  for (const { a, b, w } of plan.ways) {
+    if (plan.up(...a) !== plan.up(...b)) continue;
+    const y = TICKET + plan.up(...a), du = b[0] - a[0], u = Math.min(middle(a[0]), middle(b[0])), v = Math.min(middle(a[1]), middle(b[1]));
+    for (const s of [0, 1]) {
+      const P = du ? M.part(u, v - w / 2, u + PITCH, v + w / 2, s ? 'v1' : 'v0') : M.part(u - w / 2, v, u + w / 2, v + PITCH, s ? 'u1' : 'u0');
+      for (let k = 0, from = -1; k <= PITCH; k++) {
+        const on = k < PITCH && P.inb(k, -1) && wallAt(P, k, -1, y + .8) && wallAt(P, k, -1, y + 1.2) && !!spaceAt(P, P.i(k, 0), y);
+        if (on && from < 0) from = k;
+        if (!on && from >= 0) { if (k - from > 1) P.piece('airband' + tint, [from, 0], [k - 1, 0], [0, 1], y + .8, .42, null); from = -1; }
+      }
+    }
+  }
 }
 
 // ---- what is on the walls: frames with somebody's poster in them, or what was behind it; a plan of the line with nothing written on it; pipes, a bench

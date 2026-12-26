@@ -1,11 +1,11 @@
 // The last thing done to a district of the airport: what stands about in it is put down one piece at a time, each clear of the last, but three or four of them
 // may still shut in a square metre of floor between them that somebody could jump into and not walk out of. Here such pockets are looked for, with the
 // same body as everywhere (genlib.js `stances`), and one piece round each is taken away again. Pure.
-import { stances, newStances, sameSpaces, STOREYS, BODY, STEP_UP, JUMP_UP } from './genlib.js';
+import { stances, newStances, sameSpaces, STOREYS, BODY, STEP_UP, JUMP_UP, LEDGE_UP } from './genlib.js';
 import { GIVES } from './props.js';
 
 // what may be taken away: furniture, and nothing the place is built of
-const LOOSE = new Set([...Object.keys(GIVES), 'gateseats', 'podium', 'checkdesk', 'bench', 'vending', 'trolleys', 'planter', 'dolly', 'shelf', 'control', 'table', 'desk', 'files', 'lockers', 'chairs', 'counter', 'basin', 'cubicle', 'ticketmachine', 'ticketbooth', 'cabinet', 'pump']);
+const LOOSE = new Set([...Object.keys(GIVES), 'gateseats', 'podium', 'checkdesk', 'bench', 'vending', 'trolleys', 'planter', 'dolly', 'shelf', 'control', 'table', 'desk', 'files', 'lockers', 'chairs', 'counter', 'basin', 'cubicle', 'ticketmachine', 'ticketbooth', 'cabinet', 'pump', 'airwrap', 'airmats', 'airscale', 'airpost', 'airbench', 'airfount', 'rack', 'cartons', 'chair']);
 const STRAIGHT = [1, 2].flatMap((n) => [[n, 0], [-n, 0], [0, n], [0, -n]]), ANY = [...STRAIGHT, [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 export function tidy(c) {
@@ -30,6 +30,14 @@ function once(c) {
   // ... and the places there is none from, but one into
   const shut = [];
   for (let i = 0; i < W * D; i++) for (let k = 0; k < count[i]; k++) { const a = i * STOREYS + k; if (back[a] === 1) each(a, ANY, (b, up) => { if (!back[b] && y[b] <= y[a] + up) { back[b] = 2; shut.push(b); } }); }
+  // ... and on top of a piece low enough to get up onto with their hands (getup.js), any place there is none from, however they got there: the way up
+  // may be over something too thin to stand on, which is not followed here
+  for (const p of c.props) {
+    if (p.floor == null || !LOOSE.has(p.name) || p.h > LEDGE_UP + .02) continue;
+    const u0 = p.x - c.gx0, v0 = p.z - c.gz0;
+    for (let v = Math.max(0, v0 - 1); v < Math.min(D, v0 + p.d); v++) for (let u = Math.max(0, u0 - 1); u < Math.min(W, u0 + p.w); u++)
+      for (let k = 0; k < count[u + v * W]; k++) { const b = (u + v * W) * STOREYS + k; if (!back[b] && Math.abs(y[b] - p.y - p.h) < .01) { back[b] = 2; shut.push(b); } }
+  }
   if (!shut.length) return 0;
   const gone = new Set();
   for (const b of shut) {

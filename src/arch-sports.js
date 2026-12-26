@@ -146,7 +146,48 @@ const KIT = {
   cable: [3, 2, 2.2], legpress: [3, 4, 1.4], dumbbells: [5, 1, 1.0], pulldown: [3, 3, 2.1], hurdle: [2, 1, 0.8], box: [2, 2, 0.75],
   chairs: [5, 1, 0.8], shoes: [5, 1, 1.5],
   cart: [3, 2, 1.0], vault: [3, 2, 1.15], mats: [4, 3, 0.6], scoreboard: [6, 1, 2.0], beam: [8, 1, 0.95],
+  gymrack: [3, 1, 1.1], gymstack: [3, 2, 1.02], gymhorse: [3, 2, 1.15], gymbin: [2, 2, 0.95], gymscrub: [2, 3, 1.1], gymcouch: [4, 2, 0.75],
+  rack: [3, 1, 1.35], vending: [2, 2, 1.9],
 };
+// What hangs on a wall (models-gym.js): [how high up its foot, how tall]; null: from the floor to the ceiling, or (ducts) under it
+const WALLS = {
+  gymboard: [2.0, 1.2], gymaid: [1.15, 0.4], gymstretcher: [0.8, 0.8], gymhose: [0.5, 1.15], gymext: [0.4, 1.3], gymstencil: [1.05, 0.5],
+  gymrun: [0, 2.2], gymfuses: null, gymvalves: null, gymduct: null,
+};
+// Hang `count` of them, each `n` cells long, wherever there is that much wall by floor at height f, within [x0, z0, x1, z1)
+function hang(c, r, name, n, count, f = c.base, box = [1, 1, c.W, c.D]) {
+  const hung = c.hung || (c.hung = new Set()), spaces = [c, ...c.decks], [x0, z0, x1, z1] = box;
+  for (let t = 0; count > 0 && t < 120 + 60 * count; t++) {
+    const s = r.int(0, 3), ax = s < 2 ? 0 : 1, az = 1 - ax, x = r.int(x0, x1 - 1), z = r.int(z0, z1 - 1), [dx, dz] = SIDES[s];
+    let ok = true, low = 0, hi = 0, top = 1e9;
+    for (let k = 0; k < n && ok; k++) {
+      const u = x + ax * k, v = z + az * k;
+      if (u < 1 || v < 1 || u >= x1 || v >= z1 || u + dx < 0 || v + dz < 0 || u + dx >= c.W || v + dz >= c.D) { ok = false; break; }
+      const i = c.i(u, v), j = c.i(u + dx, v + dz), q = spaces.find((q) => Math.abs(q.F[i] - f) < 0.01);
+      if (!q || c.keep[i] || hung.has(`${u},${v},${f}`) || (q.hold && q.hold[i])) { ok = false; break; }
+      top = Math.min(top, q.C[i] - f);
+      const [y, h] = WALLS[name] || (name === 'gymduct' ? [q.C[i] - f - 0.42, 0.4] : [0.4, q.C[i] - f - 0.4]);
+      low = y; hi = y + h;
+      if (hi > q.C[i] - f + 0.001 || spaces.some((p) => p.F[j] < f + hi && p.C[j] > f + low)) ok = false;
+    }
+    if (!ok || (!WALLS[name] && (top > 5 || top < 2.3))) continue;
+    for (let k = 0; k < n; k++) hung.add(`${x + ax * k},${z + az * k},${f}`);
+    const base = name === 'gymfuses' || name === 'gymvalves' || name === 'gymrun' ? f : f + low;
+    piece(c, name, [x, z], [x + ax * (n - 1), z + az * (n - 1)], [-dx, -dz], base, name === 'gymrun' ? 2.2 : name === 'gymfuses' || name === 'gymvalves' ? top : hi - low, null);
+    count--;
+  }
+}
+// what is on the walls of any room of the building: now and then something for when somebody got hurt, or something was on fire
+function fixtures(c, r, f = c.base, more = 1) {
+  const big = c.zd.bw * c.zd.bh;
+  hang(c, r, 'gymext', 1, Math.round(2 * big * more), f);
+  hang(c, r, 'gymaid', 1, Math.round(r.int(0, 2) * big * more), f);
+  hang(c, r, 'gymhose', 2, Math.round(r.int(0, 2) * big * more), f);
+  if (r() < 0.45) hang(c, r, 'gymstretcher', 5, big, f);
+}
+// which of its ways a room is (by its own hash: what the rest of it is stays as it was)
+const variant = (c, n) => hash(c.zd.seed, 0, 0, 3301) % n;
+const dressing = (c) => makeRng(hash(c.zd.seed, 0, 0, 3311));
 // Stand a piece on level ground at height y, its front towards side `s`, if two clear cells are left
 // all round it (its back may be against a wall: `wall`), none of them in a doorway (which is 2.2 high).
 // (x, z): its corner. Returns whether it did.
@@ -376,8 +417,9 @@ SPORTS.weights = {
       strew(c, r, ['treadmill', 'bike', 'bike', 'bench', 'box'], 5 * c.zd.bw * c.zd.bh, f);
     }
     const low = (n) => KIT[n][2] + 0.4 < H, big = ['press', 'squat', 'cable', 'legpress', 'pulldown', 'treadmill', 'treadmill', 'bike'].filter(low), s = r.int(0, 3), along = s < 2 ? D : W, across = s < 2 ? W : D;
-    const kind = r.weighted([['mixed', 40], ['one', 24], ['alcoves', H > 5.5 ? 0 : 36]]);
+    const kind = r.weighted([['mixed', 40], ['one', 22], ['alcoves', H > 5.5 ? 0 : 32], ['away', 16]]);
     if (kind === 'alcoves') alcoves(c, r, big, s < 2);
+    else if (kind === 'away') putAway(c, r, big, s);
     else {
       // (`one`: somebody ordered three hundred of the same, and they all face the wall)
       const same = kind === 'one' ? r.pick(['treadmill', 'treadmill', 'bike', 'bike', 'press', 'legpress']) : null, t0 = r.int(3, 6), step = r.int(3, 5), side = r.int(2, 3);
@@ -387,10 +429,31 @@ SPORTS.weights = {
         v += deep + (same ? step : r.int(3, 5));
       }
     }
-    if (kind === 'mixed') strew(c, r, ['dumbbells', 'dumbbells', 'bench', 'box', 'mats'], 6 * c.zd.bw * c.zd.bh, base);
+    if (kind === 'mixed') strew(c, r, ['dumbbells', 'dumbbells', 'bench', 'box', 'mats', 'gymrack', 'gymhorse', 'gymbin', 'gymstack'], 7 * c.zd.bw * c.zd.bh, base);
+    else if (kind === 'one') strew(c, r, ['gymbin', 'gymrack', 'gymscrub'], r.int(0, 2), base);
+    const d = dressing(c), many = c.zd.bw * c.zd.bh;
+    hang(c, d, 'gymboard', 5, d.int(1, 2) * many);
+    hang(c, d, 'gymstencil', d.int(5, 10), d.int(0, 3) * many);
+    hang(c, d, 'gymduct', 12, H < 4 ? d.int(0, 3) * many : 0);
+    fixtures(c, d);
     c.lightGrid(r, r.pick([7, 8, 9]), r.pick([7, 8, 9]), c.zd.lightP);
   },
 };
+
+// Everything has been pushed up to one end, as tight as it goes, and over the rest of the floor are the shapes of where it stood
+function putAway(c, r, names, s) {
+  const along = s < 2 ? c.D : c.W, across = s < 2 ? c.W : c.D, at = (v, t) => (s < 2 ? [v, t] : [t, v]), far = s & 1, to = (v, d = 0) => (far ? across - v - d : v);
+  for (let v = 3; v < across * 0.3; v += 4) for (let t = r.int(3, 5); t < along - 6;) {
+    const name = r.pick([...names, 'gymstack', 'gymhorse', 'mats', 'vault']), [n, deep] = KIT[name];
+    stand(c, r, name, ...at(to(v + r.int(0, 1), deep), t), r.int(s < 2 ? 0 : 2, s < 2 ? 1 : 3), c.base);
+    t += n + r.int(0, 2);
+  }
+  for (let v = Math.round(across * 0.42); v < across - 7; v += 8) for (let t = 4; t < along - 6; t += 5) if (r() < 0.8) {
+    const [x0, z0] = at(to(v, 4), t), [x1, z1] = at(to(v, 4) + 4, t + 2), col = 0x3c3a36;
+    stroke(c, x0, z0, x1, z0, 0.05, col); stroke(c, x1, z0, x1, z1, 0.05, col); stroke(c, x1, z1, x0, z1, 0.05, col); stroke(c, x0, z1, x0, z0, 0.05, col);
+  }
+  strew(c, r, ['gymscrub', 'gymbin', 'bench'], r.int(1, 3), c.base);
+}
 
 // Walls with a bay either side of them every few metres, and in every bay the one machine, its back to the
 // wall. (x, z swapped if `turn`)
@@ -415,7 +478,14 @@ SPORTS.lockers = {
   gen(c, r) {
     const { W, D, base } = c, rooms = [], kind = r.weighted([['plan', 56], ['banks', 24], ['stalls', 20]]);
     c.fm.fill(r.pick([VINYL, TILE, TILE])); c.wm.fill(c.pal.wall);
-    if (kind !== 'plan') { (kind === 'banks' ? banks : stalls)(c, r); return; }
+    if (kind !== 'plan') {
+      (kind === 'banks' ? banks : stalls)(c, r);
+      const d = dressing(c), many = c.zd.bw * c.zd.bh;
+      strew(c, d, ['gymbin'], d.int(1, 4) * many, base);
+      hang(c, d, 'gymstencil', d.int(4, 9), d.int(1, 4) * many);
+      fixtures(c, d, base, 0.6);
+      return;
+    }
     // (walls on odd cells and openings two or three wide: clear of anything that stands against them)
     const cut = (x0, z0, x1, z1, depth) => {
       const w = x1 - x0, d = z1 - z0, vert = w > d * 1.15 || (w > d * 0.85 && r() < 0.5), len = vert ? w : d;
@@ -435,7 +505,8 @@ SPORTS.lockers = {
       if (vert) { cut(x0, z0, at, z1, depth + 1); cut(at + 1, z0, x1, z1, depth + 1); } else { cut(x0, z0, x1, at, depth + 1); cut(x0, at + 1, x1, z1, depth + 1); }
     };
     cut(1, 1, W, D, 0);
-    for (const q of rooms) fit(c, r, q, r.weighted([['lockers', 58], ['showers', 22], ['bare', 12], ['store', 8]]));
+    for (const q of rooms) fit(c, r, q, r.weighted([['lockers', 54], ['showers', 20], ['bare', 8], ['store', 8], ['laundry', 9], ['aid', 6]]));
+    fixtures(c, dressing(c));
   },
 };
 // what is in a room [x0, z0, x1, z1) of a plan, and its lamps
@@ -463,7 +534,16 @@ function fit(c, r, [x0, z0, x1, z1], kind) {
       if (r() < 0.6 && v + 4 < across - 2) { const [bx, bz] = at(3); stand(c, r, 'bench', bx, bz, s, base, false, Math.min(m, 5)); }
     }
     for (let k = 0; k < 6; k++) stand(c, r, 'lockers', r.int(x0, x1 - 1), r.int(z0, z1 - 1), r.int(0, 3), base, true, r.int(3, 6));
-  } else if (kind === 'store') strew(c, r, ['mats', 'cart', 'vault', 'box', 'hurdle', 'beam'], 3, base, x0 + 2, z0 + 2, x1 - 2, z1 - 2);
+  } else if (kind === 'store') strew(c, r, ['mats', 'cart', 'vault', 'box', 'hurdle', 'beam', 'gymstack', 'gymrack', 'gymhorse'], 4, base, x0 + 2, z0 + 2, x1 - 2, z1 - 2);
+  else if (kind === 'laundry') {   // where the towels went: bins of them in no order, and the rail the shirts were on
+    strew(c, r, ['gymbin', 'gymbin', 'gymbin', 'rack', 'bench'], Math.max(3, Math.round(w * d / 24)), base, x0 + 1, z0 + 1, x1 - 1, z1 - 1);
+  } else if (kind === 'aid') {     // a couch, and what else there was for somebody who had fallen
+    floor(VINYL);
+    strew(c, r, ['gymcouch'], w * d > 120 ? 2 : 1, base, x0 + 1, z0 + 1, x1 - 1, z1 - 1);
+    strew(c, r, ['bench', 'gymbin'], 2, base, x0 + 1, z0 + 1, x1 - 1, z1 - 1);
+    hang(c, r, 'gymaid', 1, 2, base, [x0, z0, x1, z1]);
+    hang(c, r, 'gymstretcher', 5, 1, base, [x0, z0, x1, z1]);
+  }
   else if (kind === 'studio') {   // boards, and nothing on them but a beam or two
     floor(BOARDS);
     if (r() < 0.6) strew(c, r, ['beam', 'bench'], 2, base, x0 + 2, z0 + 2, x1 - 2, z1 - 2);
@@ -522,6 +602,8 @@ SPORTS.passages = {
     };
     const xs = plan(W), zs = plan(D), cells = (l, len) => { const e = [1]; for (const [a, b] of l) e.push(a, b); e.push(len); const out = []; for (let k = 0; k < e.length; k += 2) out.push([e[k], e[k + 1], k > 0, k + 2 < e.length]); return out; };
     const kind = same ? r.pick(['lockers', 'studio', 'bare', 'gym']) : null, rooms = [];
+    // (what stands about in the passages themselves: what there is no room for behind the doors, or somewhere to sit and drink, or nothing but paint)
+    const lies = variant(c, 3), about = [['gymstack', 'gymrack', 'gymbin', 'gymscrub', 'cart', 'lockers'], ['bench', 'bench', 'vending', 'gymbin', 'lockers'], ['bench', 'lockers', 'lockers', 'cart']][lies];
     for (const [z0, z1, n, s] of cells(zs, D)) for (const [x0, x1, w, e] of cells(xs, W)) {
       const small = x1 - x0 < 8 || z1 - z0 < 8, what = r();
       if (small) { if (what < 0.8 && !c.anyKeep(x0, z0, x1, z1)) c.fillSolid(x0, z0, x1, z1); continue; }   // (nothing there at all, or a bay)
@@ -535,14 +617,14 @@ SPORTS.passages = {
         const t0 = same ? (a + b - g) >> 1 : r.int(a + 1, b - g - 1);
         for (let t = t0; t < t0 + g; t++) c.single(up ? at : t, up ? t : at, base, base + 2.2);
       }
-      rooms.push([inner, kind || r.weighted([['lockers', 24], ['studio', 20], ['store', 16], ['gym', 14], ['mats', 10], ['showers', 8], ['bare', 14]])]);
+      rooms.push([inner, kind || r.weighted([['lockers', 24], ['studio', 20], ['store', 16], ['gym', 14], ['mats', 10], ['showers', 8], ['bare', 12], ['laundry', 7], ['aid', 5]])]);
     }
     for (const [q, k] of rooms) fit(c, r, q, k);   // (once all the doors are where they are)
     // along the passages: lamps in a row, a line or two on the floor, now and then lockers against the wall
     const run = (up, [a, b], len) => {
       const at = (t, v) => (up ? [v, t] : [t, v]), mid = (a + b) >> 1, gap = r.int(7, 10);
       for (let t = r.int(4, 8); t < len - 2; t += gap) if (r() < c.zd.lightP + 0.1) c.panel(...at(t, mid), { E: 0.8 });
-      for (let k = 0; k < 7; k++) stand(c, r, r.pick(['lockers', 'lockers', 'lockers', 'bench', 'cart']), ...at(r.int(3, len - 6), r.pick([a, b - 1])), r.int(0, 3), base, true, 0);
+      for (let k = 0; k < 9; k++) stand(c, r, r.pick(about), ...at(r.int(3, len - 6), r.pick([a, b - 1])), r.int(0, 3), base, true, 0);
       return at;
     };
     for (const q of xs) run(true, q, D);
@@ -551,6 +633,12 @@ SPORTS.passages = {
       const [xa] = r.pick(xs), [za] = r.pick(zs), o = 0.7 + 0.35 * k, col = r.pick(PAINT), x = xa + o, z = za + o, [p, q] = [r.range(3, W - 3), r.range(3, D - 3)];
       stroke(c, p, z, x, z, 0.09, col, k); stroke(c, x, z, x, q, 0.09, col, k);
     }
+    const d = dressing(c), many = c.zd.bw * c.zd.bh;
+    hang(c, d, 'gymstencil', d.int(5, 9), (lies === 2 ? 14 : 2) * many);
+    hang(c, d, 'gymduct', 12, d.int(0, 4) * many);
+    if (lies === 0) { hang(c, d, 'gymrun', 8, d.int(2, 6) * many); hang(c, d, 'gymfuses', 2, d.int(1, 3) * many); }
+    hang(c, d, 'gymboard', 5, d.int(0, 1) * many);
+    fixtures(c, d, base, 1.3);
   },
 };
 
@@ -564,6 +652,7 @@ SPORTS.courts = {
     const { W, D, base } = c, turn = W === D ? r() < 0.5 : D > W, along = turn ? D : W, across = turn ? W : D, at = (u, v) => (turn ? [v, u] : [u, v]);
     c.fm.fill(BOARDS); c.wm.fill(WHITE); c.cm.fill(r.pick([ROOF, DECK, WHITE]));
     const low = r.pick([2.6, 2.8, 3.2]), floor = r.pick([VINYL, RUBBER, CONCRETE]), RED = 0xa8322a, LONG = 19, WIDE = 15, fronts = [];
+    const lies = variant(c, 3), stores = [];   // (0: courts that have become store rooms; 1: somebody has painted on the walls of the passages)
     // to a block: a row of three, a passage 3.5 m wide, a row of three
     for (let v = 1; v < across; v += B) {
       const p0 = v + LONG, p1 = p0 + 8;   // the passage is between these two walls
@@ -591,7 +680,8 @@ SPORTS.courts = {
           fronts.push([u, e, sg > 0 ? q1 - 1 : q0, sg]);
           const on = r() < (lit ? 0.85 : 0.2);
           for (const t of [4, 11]) for (const h of [5, 14]) c.panel(...at(u + t, q0 + h), { size: turn ? [2, 4] : [4, 2], E: 0.6, dead: on ? undefined : true });
-          if (r() < 0.12) stand(c, r, r.pick(['bench', 'cart', 'mats', 'vault', 'treadmill']), ...at(m, q0 + 9), r.int(0, 3), base);
+          if (r() < 0.12) stand(c, r, r.pick(['bench', 'cart', 'mats', 'vault', 'treadmill', 'gymrack', 'gymhorse', 'gymbin']), ...at(m, q0 + 9), r.int(0, 3), base);
+          if (lies === 0) stores.push([...at(u + 1, q0 + 2), ...at(u + WIDE - 1, q0 + LONG - 2)]);
         }
       }
     }
@@ -602,6 +692,14 @@ SPORTS.courts = {
       for (let t = u; t < e && plain; t++) { const [x, z] = at(t, q + sg); if (x > 0 && z > 0 && x < W && z < D && !c.sol(x, z)) plain = false; }
       if (plain) piece(c, 'courtwall', a, b, turn ? [-sg, 0] : [0, -sg], base, c.H);
     }
+    const d = dressing(c), many = c.zd.bw * c.zd.bh;
+    for (const [ax, az, bx, bz] of stores) if (d() < 0.4) {   // (one thing over and over, in no order)
+      const what = d.pick(['gymstack', 'mats', 'gymrack', 'gymbin', 'vault']);
+      strew(c, d, [what, what, what, 'gymhorse'], d.int(3, 7), base, Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz));
+    }
+    hang(c, d, 'gymstencil', d.int(5, 9), (lies === 1 ? 14 : 3) * many);
+    hang(c, d, 'gymboard', 5, d.int(0, 2) * many);
+    fixtures(c, d, base, 1.2);
   },
 };
 
@@ -631,6 +729,12 @@ SPORTS.alley = {
       if ((v - v0) % 3) c.fm[i] = BOARDS; else { c.F[i] = base - STEP; c.fm[i] = CONCRETE; c.wm[i] = CONCRETE; }
       if (u === deck - 1) c.wm[i] = mask;
       if (u >= deck) { c.C[i] = base + 1.1; c.cm[i] = WHITE; c.wm[i] = WHITE; if (!((v - v0) % 3)) c.setSolid(...at(u, v)); }   // (nobody gets through there)
+    }
+    // over the end of each lane, the boards that hide the machinery
+    const du = [0, 1].map((q) => at(1, 0)[q] - at(0, 0)[q]), paints = 'gymmask' + hash(c.zd.seed, 0, 0, 3321) % 4;
+    for (let k = 0; k < n; k++) {
+      const a = at(deck - 1, v0 + 3 * k + 1), b = at(deck - 1, v0 + 3 * k + 3);
+      piece(c, paints, a, b, [-du[0], -du[1]], base + 1.14, c.H - 1.2, null);
     }
     // what is left standing at the end of each
     const lit = r.int(0, n - 1);   // (one of them always)
@@ -814,6 +918,17 @@ SPORTS.service = {
       }
     });
     // ---- light and lockers along the way
+    // ---- what is on their walls, and left along them: a run of corridors belongs to the pipes and the wires, or to whoever painted signs for the
+    // way round it, or is where things are put that have nowhere else to go
+    const lies = variant(c, 3), d = dressing(c), all = c.zd.bw * c.zd.bh;
+    levels.forEach((f) => {
+      hang(c, d, 'gymfuses', 2, (lies === 0 ? 4 : 1) * all, f);
+      hang(c, d, 'gymrun', d.int(6, 10), (lies === 0 ? 7 : 2) * all, f);
+      if (lies === 0) { hang(c, d, 'gymvalves', 2, 3 * all, f); hang(c, d, 'gymrun', 4, 5 * all, f); }
+      else if (lies === 1) { hang(c, d, 'gymstencil', 7, 8 * all, f); hang(c, d, 'gymstencil', 3, 6 * all, f); }
+      else for (let t = 0, n = 0; t < 120 && n < 4 * all; t++) if (stand(c, d, d.pick(['gymstack', 'gymbin', 'gymrack', 'mats', 'gymhorse', 'gymscrub']), d.int(2, W - 4), d.int(2, D - 4), d.int(0, 3), f, true)) n++;
+      fixtures(c, d, f, 0.5);
+    });
     levels.forEach((f, k) => {
       const lit = [];
       for (let z = 1; z < N; z++) for (let x = 1; x < M; x++) {

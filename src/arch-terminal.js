@@ -111,7 +111,8 @@ function furnish(T, r, w) {
   } else if (wide >= 20) for (let v = r.int(10, 16); v + 14 < len; v += r.int(20, 30)) island(P, r, w, v);
   // along its walls: a seat here and there, somebody's trolleys, a machine
   for (let v = r.int(4, 10); v + 6 < len; v += r.int(9, 18)) {
-    const s = r() < .5, name = r.pick(['bench', 'bench', 'vending', 'trolleys', 'planter', 'gateseats']), f = [s ? 1 : -1, 0], [d, l, h] = { bench: [1, 4, .45], vending: [2, 2, 1.9], trolleys: [2, 5, .95], planter: [2, 2, .7], gateseats: [1, 6, .45] }[name], u = s ? 0 : wide - d;
+    const s = r() < .5, name = r.pick(['bench', 'bench', 'vending', 'trolleys', 'planter', 'gateseats', 'airbench', 'airbench', 'airpost', 'airbin', 'airbin', 'airfount', 'airchair', 'airscrub', 'airmats']), f = [s ? 1 : -1, 0];
+    const [d, l, h] = { bench: [1, 4, .45], vending: [2, 2, 1.9], trolleys: [2, (v & 1) ? 12 : 5, .95], planter: [2, 2, .7], gateseats: [1, 6, .45], airbench: [1, 6, .45], airpost: [1, 1, 1.25], airbin: [1, 1, .85], airfount: [1, 1, .9], airchair: [2, 2, .95], airscrub: [3, 2, 1.05], airmats: [1, 3, 1.5] }[name], u = s ? 0 : wide - d;
     let wall = true; for (let k = -1; k <= l; k++) if (!P.sol(s ? -1 : wide, v + k)) wall = false;
     if (wall && wide >= 10) stand(P, name, u, v, d, l, name === 'trolleys' ? [0, 1] : f, h);
   }

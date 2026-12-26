@@ -15,7 +15,7 @@
 // just end over them; and there are slides (`slides`: a line through the air, slide.js takes a body along it). None
 // of those lead back up, so none of them counts as a way through: everything can be walked as well.
 import { piece } from './setpieces.js';
-import { hash, frand, vnoise } from './rng.js';
+import { hash, frand, vnoise, makeRng } from './rng.js';
 import { B, CELL, STEP, LAYER, distField } from './genlib.js';
 import { noted } from './threshold.js';
 import { plant, GRASS } from './growth.js';
@@ -537,7 +537,8 @@ PLAY.shafts = {
 // ------------------------------------------------------------------------------------------
 export const KIT = {
   pegs: [6, 1, 0.3], cubbies: [4, 1, 0.9], laid: [7, 2, 0.55], laid2: [11, 2, 0.55], rocker: [2, 1, 0.75], shapes: [3, 2, 0.6], trough: [4, 1, 0.55], toadstool: [2, 2, 0.5], tower: [2, 2, 1.3], cartons: [2, 1, 0.84],
-  parkbench: [4, 1, 0.45], seesaw: [5, 1, 0.5], lowlockers: [6, 1, 0.95], toyshelf: [4, 1, 1.05], wallbars: [4, 1, 0.6], mess: [7, 3, 0.62], teacher: [4, 2, 0.74], pupil: [2, 1, 0.6], smallchair: [1, 1, 0.64], cake: [2, 2, 0.6],
+  playstack: [1, 1, 1.05], playtheatre: [5, 2, 1.9], playsand: [3, 2, 0.55], playshoes: [4, 1, 0.8], playboat: [4, 2, 0.6], playsink: [4, 1, 0.6], playchange: [3, 2, 0.85], playdress: [2, 2, 0.7], playeasel: [2, 1, 1.1], playrolls: [3, 2, 0.6],
+  rack: [3, 1, 1.35], parkbench: [4, 1, 0.45], seesaw: [5, 1, 0.5], lowlockers: [6, 1, 0.95], toyshelf: [4, 1, 1.05], wallbars: [4, 1, 0.6], mess: [7, 3, 0.62], teacher: [4, 2, 0.74], pupil: [2, 1, 0.6], smallchair: [1, 1, 0.64], cake: [2, 2, 0.6],
 };
 // Stand a piece at (x, z), its front towards side s (0 W, 1 E, 2 N, 3 S), if there are two clear cells round it; with its back
 // to a wall if `wall`, which must go on past both its ends
@@ -608,9 +609,9 @@ PLAY.party = {
     for (const [v, s, a, w] of doors) for (let t = -1; t <= w; t++) for (let k = -4; k <= 4; k++) { const x = v ? s + k : a + t, z = v ? a + t : s + k; if (c.inb(x, z)) near[c.i(x, z)] = 1; }
     for (const m of out) {
       const w = m.x1 - m.x0, d = m.z1 - m.z0, cx = (m.x0 + m.x1) >> 1, cz = (m.z0 + m.z1) >> 1;
-      const kind = m.hall ? 'hall' : w * d < 90 ? r.pick(['wash', 'store', 'cloak']) : r.weighted([['party', 44], ['waiting', 9], ['cakes', 8], ['play', 18], ['balloons', 12], ['cloak', 10], ['balls', 14]]);
-      const fm = { hall: LINO, wash: WET, store: LINO, cloak: LINO, party: LINO, waiting: FELT, cakes: LINO, play: ROADS, balloons: MATS, balls: MATS }[kind];
-      const wm = { hall: PAINT, wash: WET, store: LAYER.PLASTER, cloak: PAINT, party: PARTY, waiting: PARTY, cakes: PARTY, play: MURAL, balloons: PARTY, balls: r.pick(PADS) }[kind];
+      const kind = m.hall ? 'hall' : w * d < 90 ? r.pick(['wash', 'store', 'cloak', 'change']) : r.weighted([['party', 38], ['waiting', 8], ['cakes', 7], ['play', 14], ['balloons', 10], ['cloak', 8], ['balls', 12], ['puppets', 9], ['paint', 10], ['nap', 7], ['away', 7]]);
+      const fm = { hall: LINO, wash: WET, store: LINO, cloak: LINO, party: LINO, waiting: FELT, cakes: LINO, play: ROADS, balloons: MATS, balls: MATS, change: WET, puppets: FELT, paint: LINO, nap: FELT, away: LINO }[kind];
+      const wm = { hall: PAINT, wash: WET, store: LAYER.PLASTER, cloak: PAINT, party: PARTY, waiting: PARTY, cakes: PARTY, play: MURAL, balloons: PARTY, balls: r.pick(PADS), change: WET, puppets: r.pick(PADS), paint: PAINT, nap: PAINT, away: LAYER.PLASTER }[kind];
       for (let z = m.z0; z < m.z1; z++) for (let x = m.x0; x < m.x1; x++) { const i = c.i(x, z); if (c.F[i] > 5000) continue; c.fm[i] = fm; c.wm[i] = wm; c.cm[i] = TILES; }
       const lit = kind !== 'waiting' && r() < c.zd.lightP + 0.1;
       if (m.hall) { for (let t = 4; t < (m.hall === 1 ? d : w) - 2; t += 8) if (r() < c.zd.lightP + 0.2) m.hall === 1 ? c.panel(cx, m.z0 + t, { size: [2, 2] }) : c.panel(m.x0 + t, cz, { size: [2, 2] }); }
@@ -634,10 +635,27 @@ PLAY.party = {
         const deep = q2(r.range(0.6, 1.2));
         for (let z = m.z0 + 1; z < m.z1 - 1; z++) for (let x = m.x0 + 1; x < m.x1 - 1; x++) { const i = c.i(x, z); if (!onFloor(c, i) || near[i] || c.keep[i]) continue; c.F[i] = base - deep; c.bal[i] = base - 0.12; c.fm[i] = FLOOR; }
       } else if (kind === 'play') {
-        for (let k = 0; k < 4; k++) stand(c, r.pick(['shapes', 'tower', 'rocker', 'toadstool', 'rocker']), r.int(m.x0 + 2, m.x1 - 5), r.int(m.z0 + 2, m.z1 - 5), r.int(0, 3));
+        for (let k = 0; k < 7; k++) stand(c, r.pick(['shapes', 'tower', 'rocker', 'toadstool', 'rocker', 'playboat', 'playsand', 'playdress']), r.int(m.x0 + 2, m.x1 - 5), r.int(m.z0 + 2, m.z1 - 5), r.int(0, 3));
+      } else if (kind === 'puppets') {   // a theatre at one end, its curtain shut, and every chair turned to it
+        const long = w > d, len = long ? w : d, across = long ? d : w, back = r() < 0.5, at = (u, v) => [m.x0 + (long ? (back ? len - 1 - u : u) : v), m.z0 + (long ? v : (back ? len - 1 - u : u))];
+        const toward = long ? (back ? 1 : 0) : back ? 3 : 2, mid = across >> 1;
+        const [tx, tz] = at(2, mid - 2), [ux, uz] = at(3, mid + 2);
+        stand(c, 'playtheatre', Math.min(tx, ux), Math.min(tz, uz), toward ^ 1);
+        for (let u = 8; u < len - 3; u += 3) for (let v = 2; v < across - 2; v += 2) if (r() < 0.9) stand(c, 'smallchair', ...at(u, v), toward);
+      } else if (kind === 'paint') {
+        for (let z = m.z0 + 3; z + 3 < m.z1; z += 5) for (let x = m.x0 + 3; x + 3 < m.x1; x += 5) if (r() < 0.8) stand(c, r.pick(['playeasel', 'playeasel', 'playeasel', 'playsand']), x, z, r.int(0, 1) + 2);
+        lineWalls(c, r, ['playsink'], 4);
+      } else if (kind === 'nap') {   // the mats out, one beside the next, with room between for somebody to walk round and look
+        const col = r.pick([BLUE, RED, GREEN]);
+        for (let z = m.z0 + 2; z + 4 < m.z1; z += 6) for (let x = m.x0 + 2; x + 2 < m.x1; x += 4) if (r() < 0.93) for (let v = z; v < z + 4; v++) for (let u = x; u < x + 2; u++) { const i = c.i(u, v); if (onFloor(c, i)) c.fm[i] = col; }
+        lineWalls(c, r, ['playrolls', 'playrolls', 'playshoes'], 4);
+      } else if (kind === 'away') {   // tables gone, chairs put one on another
+        for (let k = 0; k < Math.round(w * d / 26); k++) stand(c, r.pick(['playstack', 'playstack', 'playstack', 'playrolls', 'cartons', 'playdress']), r.int(m.x0 + 2, m.x1 - 4), r.int(m.z0 + 2, m.z1 - 4), r.int(0, 3));
+      } else if (kind === 'change') {
+        stand(c, 'playchange', cx - 1, cz - 1, r.int(0, 3)); stand(c, 'playsink', cx - 2, m.z0 + 2, 3);
       }
     }
-    lineWalls(c, r, ['pegs', 'pegs', 'cubbies', 'trough', 'cartons', 'shapes'], 9 * c.zd.bw * c.zd.bh);
+    lineWalls(c, r, ['pegs', 'pegs', 'cubbies', 'trough', 'cartons', 'shapes', 'playshoes', 'playstack', 'playsink', 'playchange', 'playdress'], 13 * c.zd.bw * c.zd.bh);
     strays(c, r);
   },
 };
@@ -645,17 +663,19 @@ PLAY.party = {
 PLAY.cloaks = {
   H: () => 3.2,
   gen(c, r) {
-    const { out } = rooms(c, r, 13, LINO);
+    const { out } = rooms(c, r, 13, LINO), pick = (m) => hash(c.zd.seed, m.x0, m.z0, 3401) % 4;   // (0, 1: pegs, as ever; 2: where the shoes went; 3: the dressing-up)
     for (const m of out) {
-      for (let z = m.z0; z < m.z1; z++) for (let x = m.x0; x < m.x1; x++) { const i = c.i(x, z); if (c.F[i] < 5000) { c.wm[i] = m.hall ? PAINT : MURAL; c.cm[i] = TILES; c.fm[i] = m.hall ? LINO : MATS; } }
+      const k = m.hall ? 0 : pick(m);
+      for (let z = m.z0; z < m.z1; z++) for (let x = m.x0; x < m.x1; x++) { const i = c.i(x, z); if (c.F[i] < 5000) { c.wm[i] = m.hall ? PAINT : [MURAL, MURAL, PAINT, PARTY][k]; c.cm[i] = TILES; c.fm[i] = m.hall ? LINO : [MATS, MATS, LINO, FELT][k]; } }
       for (let z = m.z0 + 4; z < m.z1 - 1; z += 8) for (let x = m.x0 + 4; x < m.x1 - 1; x += 8) c.panel(x, z, { size: [2, 2] });
     }
     playhouse(c, r);
     for (const m of out) {
       if (m.hall) continue;
-      for (let z = m.z0 + 4; z + 3 < m.z1; z += 5) for (let x = m.x0 + 3; x + 8 < m.x1; x += 9) stand(c, r() < 0.6 ? 'cubbies' : 'pegs', x, z, 3);
+      const k = pick(m), names = [['cubbies', 'cubbies', 'pegs', 'pegs', 'pegs'], ['cubbies', 'pegs', 'pegs', 'playrolls'], ['playshoes', 'playshoes', 'playshoes', 'cubbies'], ['playdress', 'playdress', 'rack', 'smallchair', 'playtheatre']][k];
+      for (let z = m.z0 + 4; z + 3 < m.z1; z += 5) for (let x = m.x0 + 3; x + 8 < m.x1; x += 9) stand(c, r.pick(names), x, z, 3);
     }
-    lineWalls(c, r, ['pegs', 'pegs', 'pegs', 'cubbies'], 12);
+    lineWalls(c, r, ['pegs', 'pegs', 'pegs', 'cubbies', 'playshoes', 'playstack'], 16);
     strays(c, r, 2);
     for (let k = 0; k < 3; k++) balloons(c, r, r.int(8, 40), r.int(8, 40), 2, 2, 0.4);
   },
@@ -701,8 +721,9 @@ PLAY.burrow = {
   H: (r) => r.pick([2.8, 3.2]),
   gen(c, r) {
     const { W, D, base } = c, S = 9, nx = Math.floor((W - 6) / S), nz = Math.floor((D - 6) / S), hue = colours(r);
+    const lies = hash(c.zd.seed, 0, 0, 3411) % 4, one = hue[0];   // (1: all of it one colour; 2: things were carried in and left; 3: two colours, a band of each)
     c.fillSolid(1, 1, W, D);
-    const X = (i) => 5 + i * S + ((W - 6 - nx * S) >> 1), Z = (j) => 5 + j * S + ((D - 6 - nz * S) >> 1), tint = (x, z) => hue[hash(c.zd.seed, Math.floor(x / 11), Math.floor(z / 11), 3) % 5];
+    const X = (i) => 5 + i * S + ((W - 6 - nx * S) >> 1), Z = (j) => 5 + j * S + ((D - 6 - nz * S) >> 1), tint = (x, z) => (lies === 1 ? one : lies === 3 ? hue[Math.floor((x + z) / 5) & 1] : hue[hash(c.zd.seed, Math.floor(x / 11), Math.floor(z / 11), 3) % 5]);
     const carve = (x0, z0, x1, z1, h, sink = 0) => {
       for (let z = Math.max(1, z0); z < Math.min(D, z1); z++) for (let x = Math.max(1, x0); x < Math.min(W, x1); x++) {
         const i = c.i(x, z), was = c.F[i] < 5000;
@@ -748,6 +769,12 @@ PLAY.burrow = {
     const dip = (x, z) => c.inb(x, z) && c.F[c.i(x, z)] < base - 0.1, thin = [];
     for (let z = 1; z < D; z++) for (let x = 1; x < W; x++) if (dip(x, z) && ![[0, 0], [-1, 0], [0, -1], [-1, -1]].some(([a, b]) => dip(x + a, z + b) && dip(x + a + 1, z + b) && dip(x + a, z + b + 1) && dip(x + a + 1, z + b + 1))) thin.push(c.i(x, z));
     for (const i of thin) { c.F[i] = base; c.bal[i] = -1e4; c.fm[i] = c.wm[i]; }
+    // (in some of the chambers, something somebody pushed in there: it was not small enough to take out again)
+    const d = makeRng(hash(c.zd.seed, 0, 0, 3412));
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) if (size[i + j * nx] > 4 && d() < (lies === 2 ? 0.85 : 0.22)) {
+      const what = d.pick(['shapes', 'playboat', 'playdress', 'rocker', 'playstack', 'playrolls', 'toadstool']);
+      stand(c, what, X(i) - 1, Z(j) - 1, d.int(0, 3));
+    }
     strays(c, r, 0.8);
   },
 };
@@ -758,9 +785,20 @@ PLAY.burrow = {
 PLAY.splash = {
   H: (r) => r.pick([3.2, 4, 5]),
   gen(c, r) {
-    const { W, D, base } = c, S = r.pick([13, 15, 17]), hue = colours(r);
+    const { W, D, base } = c, S = r.pick([13, 15, 17]), hue = colours(r), lies = hash(c.zd.seed, 0, 0, 3421) % 4;   // (1: troughs, long and straight; 2: drained, and the boats left in them)
     c.fm.fill(WET);
-    if (r() < 0.25) {   // one of them, for all of the children there are
+    if (lies === 1) {   // long straight ones side by side, the walks between them
+      const turn = hash(c.zd.seed, 0, 0, 3422) & 1, along = turn ? D : W, across = turn ? W : D, wide = r.int(5, 8);
+      for (let v = 6; v + wide < across - 5; v += wide + r.int(5, 7)) for (let u0 = r.int(5, 9); u0 + 8 < along - 5;) {
+        const len = Math.min(r.int(16, 34), along - 5 - u0), at = (u, q) => (turn ? [q, u] : [u, q]), dry = r() < 0.15;
+        const [ax, az] = at(u0, v), [bx, bz] = at(u0 + len, v + wide);
+        if (!c.anyKeep(ax - 2, az - 2, bx + 2, bz + 2)) for (let z = az; z < bz; z++) for (let x = ax; x < bx; x++) {
+          const i = c.i(x, z); if (!onFloor(c, i)) continue;
+          c.F[i] = base - 0.3; c.fm[i] = c.wm[i] = AQUA; if (!dry) c.wat[i] = base - 0.08;
+        }
+        u0 += len + r.int(5, 8);
+      }
+    } else if (r() < 0.25) {   // one of them, for all of the children there are
       const src = c.keep.slice(); for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) if (x < 2 || z < 2 || x >= W - 1 || z >= D - 1) src[c.i(x, z)] = 1;
       const far = distField(W, D, src, true), i = far.reduce((b, f, k) => (f > far[b] ? k : b), 0), a = Math.min(20, far[i] / 1.08 - 3.5), cx = i % W, cz = (i / W) | 0, n = Math.ceil(a) + 2;
       for (let v = -n; v < n; v++) for (let u = -n; u < n; u++) if (Math.hypot(u + 0.5, v + 0.5) < a) { const q = c.i(cx + u, cz + v); c.F[q] = base - 0.4; c.fm[q] = c.wm[q] = AQUA; c.wat[q] = base - 0.1; }
@@ -768,18 +806,19 @@ PLAY.splash = {
     } else for (let z = 7; z + 5 < D; z += S) for (let x = 7; x + 5 < W; x += S) {
       const a = r.range(3.2, S / 2 - 1.6), cx = x + r.int(0, 3), cz = z + r.int(0, 3), n = Math.ceil(a) + 2, dry = r() < 0.2;
       if (cx - n < 3 || cz - n < 3 || cx + n > W - 3 || cz + n > D - 3 || c.anyKeep(cx - n, cz - n, cx + n, cz + n)) continue;
-      const deep = r() < 0.75 ? 0.3 : 0.45, ring = r.int(0, 3);
+      const deep = r() < 0.75 ? 0.3 : 0.45, ring = r.int(0, 3), empty = dry || lies === 2;
       for (let v = -n; v < n; v++) for (let u = -n; u < n; u++) {
         const e = Math.hypot(u + 0.5, v + 0.5), i = c.i(cx + u, cz + v);
-        if (e < a) { c.F[i] = base - deep; c.fm[i] = AQUA; c.wm[i] = AQUA; if (!dry) c.wat[i] = base - 0.08; }
+        if (e < a) { c.F[i] = base - deep; c.fm[i] = AQUA; c.wm[i] = AQUA; if (!empty) c.wat[i] = base - 0.08; }
       }
+      if (lies === 2 && a > 4) stand(c, hash(c.zd.seed, cx, cz, 3423) % 3 ? 'playboat' : 'playdress', cx - 2, cz - 1, ring);
       // the ring blown up round it: only to look at, you step over it
       c.props.push({ name: 'inflated', x: c.gx0 + cx - n, z: c.gz0 + cz - n, w: 2 * n, d: 2 * n, yaw: ring * Math.PI / 2, y: base, h: a * CELL });
       if (r() < 0.35) toy(c, SUNK, cx, base - deep, cz, r.int(0, 5));
     }
-    for (let k = 0; k < 24; k++) stand(c, r.pick(['toadstool', 'rocker', 'shapes']), r.int(4, W - 6), r.int(4, D - 6), r.int(0, 3));
+    for (let k = 0; k < 24; k++) stand(c, r.pick(['toadstool', 'rocker', 'shapes', 'playsand', 'playboat']), r.int(4, W - 6), r.int(4, D - 6), r.int(0, 3));
     lamps(c, r, r.pick([8, 10]));
-    benches(c, r, 5 * c.zd.bw * c.zd.bh);
+    lineWalls(c, r, ['pegs', 'cubbies', 'pegs', 'playshoes', 'playshoes', 'playchange'], 7 * c.zd.bw * c.zd.bh);
     strays(c, r, 1.5);
   },
 };
@@ -801,8 +840,24 @@ PLAY.blocks = {
       }
       for (let z = z0 - 1; z <= z1; z++) for (let x = x0 - 1; x <= x1; x++) if (c.inb(x, z) && onFloor(c, c.i(x, z)) && c.decks[0].F[c.i(x, z)] > 5000) c.wm[c.i(x, z)] = hu;
     };
-    const way = r();
-    if (way < 0.2) {          // put away: every one the same size, the same way round and as far from the next; and one that is not
+    const way = r(), lies = hash(c.zd.seed, 0, 0, 3431) % 4;   // (1: walls, to chest and higher, going nowhere; 2: gates, one behind another)
+    if (lies === 1) {
+      for (let k = 0; k < 16 * big; k++) {
+        const flat = r() < 0.5, len = r.int(8, 22), x = r.int(4, W - 6), z = r.int(4, D - 6), a = flat ? len : 3, b = flat ? 3 : len;
+        if (!free(x, z, x + a, z + b, 3)) continue;
+        mark(x, z, x + a, z + b); block(x, z, x + a, z + b, 0, r.pick([1.2, 1.6, 2, 2.4]), r.pick(hue));
+      }
+    } else if (lies === 2) {
+      const flat = r() < 0.5, x = r.int(6, W >> 1), z = r.int(6, D >> 1), hu = r.pick(hue);
+      for (let k = 0; k < 7 * big; k++) {
+        const u = flat ? x + k * 6 : x, v = flat ? z : z + k * 6, a = flat ? 3 : 14, b = flat ? 14 : 3;
+        if (u + a > W - 4 || v + b > D - 4) break;
+        if (!free(u, v, u + a, v + b, 1)) continue;
+        mark(u, v, u + a, v + b);
+        for (const o of [0, 11]) block(flat ? u : u + o, flat ? v + o : v, flat ? u + 3 : u + o + 3, flat ? v + o + 3 : v + 3, 0, 3, hu);
+        block(u, v, u + a, v + b, 2.2, 3, hue[(k & 1) + 1]);
+      }
+    } else if (way < 0.2) {          // put away: every one the same size, the same way round and as far from the next; and one that is not
       const s = r.pick([4, 5, 6]), step = s + r.pick([3, 4]), all = [];
       for (let z = 4; z + s < D - 3; z += step) for (let x = 4; x + s < W - 3; x += step) if (free(x, z, x + s, z + s, 1)) all.push([x, z]);
       const odd = r.int(0, Math.max(0, all.length - 1));
@@ -832,7 +887,7 @@ PLAY.blocks = {
         for (let e = 0; e < n2; e++) if ((e + 1) * 0.4 < H - 2) block(v ? x + e * 2 : x, v ? z : z + e * 2, v ? x + e * 2 + 2 : x + a, v ? z + b : z + e * 2 + 2, 0, (e + 1) * 0.4, hue[e % 4]);
       }
     }
-    for (let k = 0; k < 10 * big; k++) stand(c, r.pick(['shapes', 'tower', 'toadstool']), r.int(4, W - 6), r.int(4, D - 6), r.int(0, 3));
+    for (let k = 0; k < 10 * big; k++) stand(c, r.pick(['shapes', 'tower', 'toadstool', 'playrolls', 'playstack']), r.int(4, W - 6), r.int(4, D - 6), r.int(0, 3));
     lamps(c, r, r.pick([9, 11, 13]));
     strays(c, r, 3);
     if (r() < 0.4) balloons(c, r, W / 2, D / 2, 6 * big, W / 2.4, 0.2);

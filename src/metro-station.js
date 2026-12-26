@@ -48,9 +48,10 @@ function furnish(M, r, plan, look) {
     for (let u = u0 + 7; u + 6 < u1; u += 12) if (!M.anyKeep(u - 2, mid - 1, u + 4, mid + 3)) for (let k = 0; k < 4; k++) M.setSolid(u + (k & 1), mid + (k >> 1));
     for (let u = u0 + 3; u + 6 < u1; u += r.int(8, 13)) {
       const q = r();
-      if (island) { if (q < .6) standAt(M, y, 'bench', u, mid + (r() < .5 ? -2 : 3), 4, 1, [0, 1], .45); continue; }
+      const seat = plan.seed % 3 ? 'bench' : 'airbench';
+      if (island) { if (q < .6) standAt(M, y, seat, u, mid + (r() < .5 ? -2 : 3), 4, 1, [0, 1], .45); else if (q < .72) standAt(M, y, 'airbin', u, mid + (u & 1 ? -2 : 3), 1, 1, [0, 1], .85); continue; }
       if (M.anyKeep(u - 1, Math.min(back, back + f[1]), u + 5, Math.max(back, back + f[1]) + 1)) continue;
-      if (q < .4) standAt(M, y, 'bench', u, back, 4, 1, f, .45); else if (q < .5) standAt(M, y, 'vending', u, back + (f[1] > 0 ? 0 : -1), 2, 2, f, 1.9); else if (q < .62) M.piece('linemap', [u, back], [u + 5, back], f, y + .9, 1.3, null);
+      if (q < .36) standAt(M, y, seat, u, back, 4, 1, f, .45); else if (q < .4) standAt(M, y, 'airbin', u, back, 1, 1, f, .85); else if (q < .5) standAt(M, y, 'vending', u, back + (f[1] > 0 ? 0 : -1), 2, 2, f, 1.9); else if (q < .62) M.piece('linemap', [u, back], [u + 5, back], f, y + .9, 1.3, null);
       else { M.piece(r() < .7 ? 'metroposter' : 'posterbare', [u, back], [u + 3, back], f, y, 2.4, null); if (r() < .5) M.light(u + 1, back + f[1], 2, 1, { ghost: true, y: y + 1.4, E: .13, col: COLD }); }
     }
     for (let u = u0 + 14; u + 6 < u1; u += r.int(24, 34)) M.piece('overhead', [u, p.v0 + (island ? 5 : 3)], [u, p.v1 - (island ? 6 : 4)], [1, 0], y, 3.45, null);
