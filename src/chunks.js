@@ -93,7 +93,8 @@ export class Chunks {
       if (m.type === 'init') { L.world = new World(m.level, m.seed); L.mesher = L.world.rock && new L.RockMesher(L.world); }
       else if (m.type === 'start') this.onMsg({ type: 'start', run: m.run, start: L.world.findStart() });
       else if (L.world) {
-        const c = m.type === 'rock' ? L.mesher.build(m.I, m.J, m.K) : L.buildChunk(L.world.floor(m.L), m.bi, m.bj);
+        let c;
+        try { c = m.type === 'rock' ? L.mesher.build(m.I, m.J, m.K) : L.buildChunk(L.world.floor(m.L), m.bi, m.bj); } catch (e) { this.onMsg({ ...m, type: 'lost', what: m.type, error: e.stack }); return; }
         delete c.transfer;
         this.onMsg({ type: m.type, run: m.run, from: 0, L: m.L, ...c });
       }
@@ -180,6 +181,7 @@ export class Chunks {
     this.inflight = Math.max(0, this.inflight - 1);
     this.busy[m.from || 0]--;
     if (this.rock) this.ask();
+    if (m.type === 'lost') { console.error(`block ${m.bi ?? m.I},${m.bj ?? m.K} of level ${this.level}, seed ${this.seed}, cannot be made: ${m.error}`); return; }
     if (!c || c.F || c.in) return;
     if (rock) {
       this.rock.know(m.I, m.J, m.K, m.values);

@@ -92,11 +92,11 @@ export function fitOut(world, reg, bi, bj, lighting) {
   };
   // Something that gives when it is walked into (props.js GIVES): whatever `make` puts there. (x, z, width, depth: the cells it is solid in, if any)
   const loosened = [], KINDS = [boxes, rods, balls], far = () => KINDS.map((a) => a.length / INSTANCE_FLOATS);
-  const gives = (name, make, at = [px, py, pz, yaw], solid = null) => {
+  const gives = (name, make, at = [px, py, pz, yaw], solid = null, size = null) => {
     const g = GIVES[name], from = far();
     make();
     if (!g) return;
-    const to = far(), half = g.half || [solid[4] / 2 - .06, solid[5] / 2 - .06];
+    const to = far(), [w, d] = size || solid?.slice(4) || [.5, .5], half = g.half || [w / 2 - .06, d / 2 - .06];
     loosened.push([GIVING.indexOf(name), ...at, half[0], half[1], ...(solid ? solid.slice(0, 4) : [0, 0, 0, 0]), solid ? solid[6] : 0, solid ? solid[7] : 0, from, to]);
   };
   // the same for a small thing standing on the floor of its own. False if there is no room for it
@@ -121,7 +121,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
       origin(x * CELL, p.y, z * CELL, p.yaw, i, spaceAt(i, p.y + p.h));
       const width = side ? p.d : p.w, depth = side ? p.w : p.d;
       const rng = makeRng(hash(seed, p.x, p.z, p.y * 10));
-      if (p.floor == null) { graded = { w: width * CELL, dim: p.dim || [1, 1] }; const make = () => model(p.name, width * CELL, depth * CELL, p.h, rng, emit); if (GIVES[p.name]) { graded = null; gives(p.name, make); } else make(); graded = null; }
+      if (p.floor == null) { graded = { w: width * CELL, dim: p.dim || [1, 1] }; const make = () => model(p.name, width * CELL, depth * CELL, p.h, rng, emit); if (GIVES[p.name]) { graded = null; gives(p.name, make, undefined, null, [width * CELL, depth * CELL]); } else make(); graded = null; }
       else {
         // Sample along the supporting row so a long run of drawers or
         // shelves can pass from one pool of light into another.

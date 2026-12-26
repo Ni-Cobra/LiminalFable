@@ -22,7 +22,9 @@ self.onmessage = (e) => {
   }
   if (m.run !== run) return;
   if (m.type === 'start') { self.postMessage({ type: 'start', run, start: world.findStart() }); return; }
-  const c = m.type === 'rock' ? mesher.build(m.I, m.J, m.K) : buildChunk(world.floor(m.L), m.bi, m.bj);
+  let c;
+  // (one that cannot be made is a hole, and no reason for all the others to be made on the main thread: chunks.js)
+  try { c = m.type === 'rock' ? mesher.build(m.I, m.J, m.K) : buildChunk(world.floor(m.L), m.bi, m.bj); } catch (e) { self.postMessage({ ...m, type: 'lost', what: m.type, run, error: e.stack || String(e) }); return; }
   const transfer = c.transfer;
   delete c.transfer;
   self.postMessage({ type: m.type, run, from: m.from, L: m.L, ...c }, transfer);

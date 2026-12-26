@@ -468,7 +468,8 @@ function shops(c, r, o) {
   });
   const part = (k, x, z) => (leaves[k].part ? leaves[k].part(x, z) : 0);
   // where two shops share a stretch of wall
-  const shared = new Map();
+  // (in one piece: between two shops beside a room's counters there can be two of those, and a door over the gap would be none)
+  const shared = new Map(), stretches = [];
   for (let z = 1; z < D - 1; z++) for (let x = 1; x < W - 1; x++) {
     const i = x + z * W;
     if (id[i] >= 0) continue;
@@ -478,14 +479,15 @@ function shops(c, r, o) {
       if (pa < 0 || pb < 0) continue;
       const key = Math.min(a, b) + ',' + Math.max(a, b) + (vert ? 'v' : 'h') + pa + ',' + pb;
       let s = shared.get(key);
-      if (!s) shared.set(key, (s = { a, b, cells: [] }));
+      if (s) { const [lx, lz] = s.cells.at(-1); if (Math.abs(lx - x) + Math.abs(lz - z) > 1) s = null; }
+      if (!s) { shared.set(key, (s = { a, b, cells: [] })); stretches.push(s); }
       s.cells.push([x, z]);
     }
   }
   // a random spanning tree of doorways, and a few more; windows in some of the walls left
   const uf = leaves.map((_, k) => k);
   const find = (a) => { while (uf[a] !== a) a = uf[a] = uf[uf[a]]; return a; };
-  const list = r.shuffle([...shared.values()]).sort((p, q) => (q.cells.length >= 4) - (p.cells.length >= 4));
+  const list = r.shuffle(stretches).sort((p, q) => (q.cells.length >= 4) - (p.cells.length >= 4));
   const cut = (s, kind) => {
     const L = s.cells.length, A = leaves[s.a].style, Bs = leaves[s.b].style, lo = Math.min(A.h, Bs.h);
     let w, t0, hdr;

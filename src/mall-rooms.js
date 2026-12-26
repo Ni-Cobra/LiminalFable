@@ -60,7 +60,8 @@ function place(r, lo, hi, bad) {
 // there is not the room round it
 function stand(c, f, name, u0, v0, u1, v1, front, h, gap = 2) {
   const base = c.F[f.I(u0, v0)];
-  let ok = f.clear(u0 - 2, v0 - 2, u1 + 2, v1 + 2);
+  // (nor where the room is not even as long as that: a foyer can be 15 cells deep)
+  let ok = base < 5000 && u0 > 0 && v0 > 0 && u1 < f.L && v1 < f.M && f.clear(u0 - 2, v0 - 2, u1 + 2, v1 + 2);
   if (ok) f.each(u0 - gap, v0 - gap, u1 + gap, v1 + gap, (i) => { if (Math.abs(c.F[i] - base) > 0.01) ok = false; });
   if (!ok) return false;
   f.piece(name, u0, v0, u1, v1, front, base, h, c.fm[f.I(u0, v0)]);
@@ -191,7 +192,7 @@ export function cinema({ c, r, split, wall, hits, leaves }) {
       }
       // ---- the foyer: ropes for a queue, frames on the walls, a counter, bulbs in the ceiling
       const queue = (vb - va > 20 ? [(va + vb) >> 1] : []);
-      for (const m of queue) for (let k = -1; k <= 1; k++) stand(c, f, 'ropes', uf - 15 + (k & 1), m + 4 * k, uf - 4, m + 4 * k + 1, f.V, 0.98);
+      for (const m of queue) for (let k = -1; k <= 1; k++) stand(c, f, 'ropes', Math.max(2, uf - 15 + (k & 1)), m + 4 * k, uf - 4, m + 4 * k + 1, f.V, 0.98);
       const wallAt = (u, v, w) => { for (let q = -1; q <= w; q++) if (c.F[f.I(u, v + q)] < 5000) return false; return true; };
       for (let v = 3; v < M - 5; v += 5) if (wallAt(uf, v, 3) && !doors.some((d) => v + 3 > d - 2 && v < d + 5)) {
         f.piece('poster', uf - 1, v, uf, v + 3, f.nU, base + 0.55, 1.95);
