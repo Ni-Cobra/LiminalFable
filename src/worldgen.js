@@ -102,7 +102,7 @@ export const LEVELS = [
     lamps(zd, r) { zd.lsize = r.pick([[2, 2], [2, 2], [1, 4], [4, 1], [2, 4]]); },
     fit: {
       frames: 0x705038, wood: true, openings: 0x755a3c, skirting: 0x604832, indoors: true, lived: true, clutter: 0.008, sunk: 0.055, windows: true, stained: true, silhouettes: true,
-      damp: [0, 1], tiles: 4, papered: [2, 3], beams: { arcade: .25, pillars: .85, nested: 0 },
+      damp: [0, 1, 11, 12], tiles: 4, papered: [2, 3], beams: { arcade: .25, pillars: .85, nested: 0 },
     },
     hears: stairwell, happens: ['row', 'tube', 'still', 'phone', 'lift'],
     palettes: [
@@ -110,6 +110,8 @@ export const LEVELS = [
       [{ floor: 1, floor2: 0, basin: 0, wall: 3, wall2: 6, ceil: 4 }, 24],
       [{ floor: 7, floor2: 0, basin: 1, wall: 5, wall2: 6, ceil: 4 }, 14],
       [{ floor: 0, floor2: 7, basin: 1, wall: 6, wall2: 2, ceil: 5 }, 16],
+      [{ floor: 11, floor2: 1, basin: 1, wall: 14, wall2: 5, ceil: 4 }, 16],
+      [{ floor: 12, floor2: 0, basin: 1, wall: 13, wall2: 6, ceil: 4 }, 16],
     ],
     lightCols: [[1.0, 0.93, 0.72], [0.82, 1.0, 0.88], [1.0, 0.7, 0.42], [1, 1, 1]],
     lightColW: [[0, 74], [1, 16], [2, 10]],
@@ -137,6 +139,8 @@ export const LEVELS = [
       [{ floor: 7, floor2: 0, basin: 1, wall: 3, wall2: 2, ceil: 4 }, 18],
       [{ floor: 6, floor2: 0, basin: 6, wall: 6, wall2: 2, ceil: 5 }, 14],
       [{ floor: 0, floor2: 1, basin: 3, wall: 2, wall2: 1, ceil: 2 }, 26],
+      [{ floor: 0, floor2: 11, basin: 11, wall: 2, wall2: 11, ceil: 4 }, 18],
+      [{ floor: 12, floor2: 0, basin: 1, wall: 2, wall2: 12, ceil: 4 }, 14],
     ],
     lightCols: [[0.9, 1.0, 1.1], [0.25, 0.95, 0.85], [1.0, 0.8, 0.55], [1, 1, 1]],
     lightColW: [[0, 70], [2, 18], [1, 12]],

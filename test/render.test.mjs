@@ -391,7 +391,7 @@ for (let x = 54.75; x > 52.3; x -= .1) {
 }
 const office = mirrors(0);
 assert.deepEqual(office(180, 1.58, -37, 4.91, -.22), [], 'carpet');
-assert.ok(office(1, 2.78, 1, -2.36, -.4).includes(120), 'office linoleum');
+assert.ok(office(99.25, .38, 51.25, -2.36, -.4).includes(-120), 'office linoleum');
 assert.deepEqual(mirrors(2)(-11.75, 1.58, 155.75, Math.PI / 2, -.09), [0], 'mall concourse');
 console.log('OK: reflections across weirs, resurfacing, doorways and floor finishes');
 

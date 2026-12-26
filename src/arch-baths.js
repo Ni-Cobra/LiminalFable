@@ -481,10 +481,18 @@ BATHS.lanes = {
       }
     }
     ensure(c, P, 3, (v) => v >= 10);
+    // (now and then they have been drained: shelves of tile down to a flat bottom, and nothing in them)
+    const drained = r() < 0.22;
     build(c, P, (i, val) => {
       c.F[i] = base; c.C[i] = base + c.H; c.fm[i] = c.pal.floor2;
       if (val >= 10) pool(c, i, halls[val - 10].dN);
     });
+    if (drained) {
+      const dry = new Uint8Array(W * c.D);
+      for (let i = 0; i < dry.length; i++) dry[i] = c.wat[i] > c.F[i] ? 0 : 1;
+      const out = distField(W, c.D, dry, false);
+      for (let i = 0; i < dry.length; i++) if (!dry[i]) { c.F[i] = base - Math.min(8, out[i]) * STEP; c.wat[i] = NOWATER; }
+    }
     // the floor of each pool: lane lines, a shallow end; light wells along the water
     halls.forEach((h, k) => {
       if (!h.pw) return;
@@ -492,14 +500,14 @@ BATHS.lanes = {
       for (let u = h.u0; u < h.u1; u++) for (let t = 0; t < h.pw; t++) {
         const i = idx(u, h.v0 + h.da + t);
         if (P.m[i] !== 10 + k || c.keep[i]) continue;
-        if (h.shallow) { const L = Math.min(h.dN, 3 + (h.u1 - 1 - u)); if (L <= SHELF) c.F[i] = base - L * STEP; else if (L < h.dN) c.F[i] = base - h.dN * STEP; }
+        if (h.shallow && !drained) { const L = Math.min(h.dN, 3 + (h.u1 - 1 - u)); if (L <= SHELF) c.F[i] = base - L * STEP; else if (L < h.dN) c.F[i] = base - h.dN * STEP; }
         const lane = Math.floor(((t + 0.5) * lanes) / h.pw), mid = Math.floor(((lane + 0.5) * h.pw) / lanes);
         if (t === mid && u >= h.u0 + 3 && u < h.u1 - 3) c.fm[i] = DARK;
         if ((u === h.u0 + 3 || u === h.u1 - 4) && Math.abs(t - mid) <= 1) c.fm[i] = DARK;
       }
       for (let u = h.u0 + r.int(3, 6); u < h.u1 - 4; u += r.int(7, 10)) {
         if (r() < c.zd.lightP) alongX ? c.light(u, vm - 1, 4, 2, { well: r.pick([1.2, 1.6]), E: 1.2 }) : c.light(vm - 1, u, 2, 4, { well: r.pick([1.2, 1.6]), E: 1.2 });
-        else if (r() < 0.3) alongX ? c.light(u, vm - 1, 2, 2, { floor: true, col: 1, E: 1.1, well: 0, stay: true }) : c.light(vm - 1, u, 2, 2, { floor: true, col: 1, E: 1.1, well: 0, stay: true });
+        else if (r() < 0.3 && !drained) alongX ? c.light(u, vm - 1, 2, 2, { floor: true, col: 1, E: 1.1, well: 0, stay: true }) : c.light(vm - 1, u, 2, 2, { floor: true, col: 1, E: 1.1, well: 0, stay: true });
       }
       // a lamp now and then over each deck
       for (const dv of [h.v0 + (h.da >> 1), h.db ? h.v0 + h.da + h.pw + (h.db >> 1) : -1]) {
@@ -528,6 +536,10 @@ BATHS.rings = {
     const ringIn = (k) => core + wt + k * (cw + wt), outer = ringIn(nr - 1) + cw / 2;
     const dN = deepN(r), dome = new Float32Array(n);
     const sys = hubs(c, r, 2);
+    // (now and then they are not rings at all, but squares one inside the other)
+    const square = r() < 0.3;
+    const span = (x, z) => (square ? Math.max(Math.abs(x), Math.abs(z)) : Math.hypot(x, z));
+    const round = (h, rm, a) => { const k = square ? 1 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) : 1; return [h.cx + Math.cos(a) * rm * k, h.cz + Math.sin(a) * rm * k]; };
     for (const h of sys) {
       const cx = h.x + 0.5, cz = h.z + 0.5;
       // openings: angle and half-width (radians) for each wall, the core's wall (k = 0) to the last ring's inner one
@@ -540,7 +552,7 @@ BATHS.rings = {
       }
       const R0 = ringIn(nr - 1) + cw + wt;
       for (let z = Math.floor(cz - R0) - 1; z <= cz + R0 + 1; z++) for (let x = Math.floor(cx - R0) - 1; x <= cx + R0 + 1; x++) {
-        const d = Math.hypot(x + 0.5 - cx, z + 0.5 - cz), a = Math.atan2(z + 0.5 - cz, x + 0.5 - cx);
+        const d = span(x + 0.5 - cx, z + 0.5 - cz), a = Math.atan2(z + 0.5 - cz, x + 0.5 - cx);
         if (d >= R0 - wt) continue;   // the outer wall, and solid beyond it
         let v = 0;
         if (d < core) v = kind === 'solid' ? 0 : kind === 'pool' ? 5 : kind === 'sump' ? 6 : 4;
@@ -558,7 +570,7 @@ BATHS.rings = {
       h.cx = cx; h.cz = cz; h.R = R0;
     }
     // from each doorway, and from block to block, straight in as far as the outer ring
-    const outside = (x, z) => sys.every((h) => Math.hypot(x - h.cx, z - h.cz) > outer);
+    const outside = (x, z) => sys.every((h) => span(x - h.cx, z - h.cz) > outer);
     const lane = (x0, z0, x1, z1) => {
       const len = Math.hypot(x1 - x0, z1 - z0), steps = Math.ceil(len * 3);
       for (let j = 0; j <= steps; j++) {
@@ -585,7 +597,7 @@ BATHS.rings = {
       for (let k = 0; k < nr; k++) {
         const rm = ringIn(k) + cw / 2, cnt = Math.max(3, Math.round((2 * Math.PI * rm) / r.pick([9, 12, 15]))), a0 = r() * 6.283;
         for (let j = 0; j < cnt; j++) {
-          const a = a0 + (j / cnt) * 6.283, x = h.cx + Math.cos(a) * rm, z = h.cz + Math.sin(a) * rm;
+          const [x, z] = round(h, rm, a0 + (j / cnt) * 6.283);
           if (k === moat) { if (r() < 0.3) lamp(c, x, z, { floor: true, col: 1, E: 1.0, well: 0, stay: true }); }
           else if (r() < c.zd.lightP) lamp(c, x, z);
         }
@@ -613,6 +625,8 @@ BATHS.cubicles = {
     const ue0 = 2 + aw, ue1 = Lu - 2 - aw;   // the end aisles
     // 1 aisle, 2 cubicle, 3 shower, 4 low cubicle, 5 footbath
     const aisles = [], fittings = [];
+    // (changing rooms with lockers where the cubicles would be; or nothing but showers)
+    const kind = r.weighted([['', 60], ['lockers', 25], ['showers', 15]]), stands = [];
     let v = 2;
     for (;;) {
       put(2, v, Lu - 2, v + aw, 1);
@@ -624,9 +638,15 @@ BATHS.cubicles = {
         for (let u = ue0 + 1; u + cwid <= ue1 - 1; u += cwid + 1, k++) {
           if (k % (every + 1) === every) { put(u, v + aw, u + 3, v + aw + 2 * cd + 1, 1); u -= cwid - 2; continue; }   // a cross aisle
           const t = r();
-          const type = t < .12 ? 3 : t < .25 ? 4 : 2;
-          put(u, r0, u + cwid, r1, type);
+          const type = kind === 'showers' ? (t < .85 ? 3 : 2) : t < .12 ? 3 : t < .25 ? 4 : 2;
           const dir = r0 === v + aw ? -1 : 1;
+          if (kind === 'lockers') {   // a bank of them, its back to the wall between the two rows
+            const front = dir < 0 ? r0 : r1 - 1;
+            put(u, front, u + cwid, front + 1, 6);
+            stands.push({ u, v: front, dir });
+            continue;
+          }
+          put(u, r0, u + cwid, r1, type);
           if (type === 3 || t > .48) fittings.push({ u, v: dir < 0 ? r1 - 1 : r0, dir, type });
         }
       }
@@ -662,6 +682,15 @@ BATHS.cubicles = {
       const i = idx(u, v);
       piece(c, type === 3 ? 'shower' : 'hooks', xy(u, v), xy(u + cwid - 1, v), xy(0, dir),
         c.F[i], c.C[i] - c.F[i], null);
+    }
+    for (const { u, v, dir } of stands) {
+      const xy = (a, b) => (alongX ? [a, b] : [b, a]);
+      // (only in a nook that is shut at its back and both ends: a way in that was cut to reach it must not end against a locker)
+      let ok = c.F[idx(u - 1, v)] > 5000 && c.F[idx(u + cwid, v)] > 5000;
+      for (let a = u; a < u + cwid; a++) { const i = idx(a, v); if (P.m[i] !== 6 || c.F[i] > 5000 || c.keep[i] || c.F[idx(a, v - dir)] < 5000) ok = false; }
+      if (!ok || r() < .06) continue;
+      piece(c, 'lockers', xy(u, v), xy(u + cwid - 1, v), xy(0, dir), base, 1.9, c.pal.floor);
+      for (let a = u; a < u + cwid; a++) c.F[idx(a, v)] = base + 1.9;
     }
     // lamps down the aisles, and in a few cubicles
     for (const av of aisles) for (let u = r.int(4, 9); u < Lu - 4; u += r.int(6, 10)) if (r() < c.zd.lightP) alongX ? lamp(c, u, av + aw / 2) : lamp(c, av + aw / 2, u);

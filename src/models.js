@@ -6,6 +6,7 @@ import { MODELS } from './models-terminal.js';
 import { METROMODELS } from './models-metro.js';
 import { PLAYMODELS } from './models-play.js';
 import { TRACES } from './models-traces.js';
+import { LIVED } from './models-lived.js';
 
 const WOOD = 1, METAL = 2, FABRIC = 3, OPAL = 4, NET = 9;
 const ink = 0x242729, rubber = 0x141519, chrome = 0xb7bbb8, enamel = 0xd4cfc0;
@@ -23,6 +24,7 @@ export function model(name, w, d, h, r, box) {
   if (Object.hasOwn(METROMODELS, name)) { METROMODELS[name](w, d, h, r, box, rod); return; }   // (the metro's under it)
   if (Object.hasOwn(PLAYMODELS, name)) { PLAYMODELS[name](w, d, h, r, box, rod); return; }   // (the playground's gardens and school)
   if (Object.hasOwn(TRACES, name)) { TRACES[name](w, d, h, r, box, rod); return; }   // (what is left of what there was, and what bathers leave)
+  if (Object.hasOwn(LIVED, name)) { LIVED[name](w, d, h, r, box, rod); return; }   // (what the offices, the baths and the mall have been left with)
   const wood = r.pick([oak, walnut, 0x86563d, 0x906645]);
   const cloth = r.pick([0x704744, 0x536663, 0x484658, 0x786754, 0x585644]);
   const legs = (height, size, color) => {

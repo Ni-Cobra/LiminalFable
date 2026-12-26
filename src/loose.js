@@ -196,6 +196,8 @@ export class Loose {
       const u = k === 4 ? 0 : (k & 1 ? 1 : -1) * f.w * .92, v = k === 4 ? 0 : (k & 2 ? 1 : -1) * f.d * .92, r = this.room(x + dx + u * f.c + v * f.s, t.y, z + dz - u * f.s + v * f.c);
       if (!r || this.floor(t, r) > t.y + .06 || r.bal > r.f || (r.wat > r.f && !t.g.floats) || (!small && r.f < t.y - .06)) return false;
     }
+    // (what has gone over is drawn from the edge it went over, a little way off the shape it lies in)
+    if (t.g.way === TIP && t.a > .7) { const r = this.room(x, t.y, z); if (!r || this.floor(t, r) > t.y + .06) return false; }
     return true;
   }
   slide(t, h) {

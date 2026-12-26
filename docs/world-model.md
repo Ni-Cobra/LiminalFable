@@ -245,7 +245,7 @@ make another prop give, add it there; if it is not a `piece`, wrap its `model` o
 
 ## What is left
 
-`furnish` (worldgen.js) runs last of all over a zone: `officeTraces`, `bathers` and `shopThings` (traces.js) put a few things into the plainest rooms: what has been taken out of them, or what somebody left. Three ways, all of them in `Room`:
+`furnish` (worldgen.js) runs last of all over a zone: `officeTraces`, `bathers` and `shopThings` (traces.js), and after each of them the ordinary things of extras.js ([levels.md](levels.md), The same rooms, not the same), put a few things into the plainest rooms: what has been taken out of them, or what somebody left. Three ways, all of them in `Room`:
 
 - `mark` and `hang`: drawn, and nothing else (a piece with no `floor`). Patches in a carpet and on a wall have the finish TRACE (27, drawn with the glass): a little of one colour, soft at its edge, so that the pattern under it goes on.
   A `mark` whose name is in `GIVES` gives when it is walked into.

@@ -36,7 +36,7 @@ export const MALL = {};
 // music where it sees them)
 const TERRAZZO = 0, SLABS = 1, PANEL = 2, VINYL = 3, TILE = 4, CARPET = 6, CONCRETE = 7;
 const GOODS = 12, METAL = 13, WOOD = 14, SHUTTER = 16, TEAL = 17, CORAL = 18, CHECKER = 19;
-const PLASTER = LAYER.PLASTER, DARK = LAYER.DARK, TREAD = LAYER.SPECIAL;
+const PLASTER = LAYER.PLASTER, DARK = LAYER.DARK, TREAD = LAYER.SPECIAL, INSET = 11;
 export const HALL_FLOORS = [TERRAZZO, SLABS];
 // light colours (LEVELS[2].lightCols)
 const WARM = 0, COOL = 1, PINK = 2, WHITE = 3, GREEN = 4, BLUE = 5, AMBER = 6;
@@ -155,27 +155,30 @@ function mouths(c) {
 // Shops: kinds, finishes, fixtures
 // ------------------------------------------------------------------------------------------
 const KIND = {
-  market:    { fl: [VINYL], wl: [PLASTER, TEAL, PANEL], ce: [TILE], col: [COOL, COOL, WHITE], h: [3.6, 4.0, 4.4] },
+  market:    { fl: [VINYL, VINYL, INSET], wl: [PLASTER, TEAL, PANEL], ce: [TILE], col: [COOL, COOL, WHITE], h: [3.6, 4.0, 4.4] },
   clothes:   { fl: [WOOD, CARPET, CHECKER], wl: [CORAL, PLASTER, TEAL], ce: [TILE, DARK], col: [WARM, PINK, WARM], h: [3.0, 3.2, 3.6] },
   books:     { fl: [CARPET, WOOD], wl: [PLASTER, PANEL, TEAL], ce: [TILE, PLASTER], col: [WARM], h: [3.0, 3.2, 3.6] },
   shoes:     { fl: [CARPET, WOOD], wl: [CORAL, TEAL, PLASTER], ce: [TILE], col: [WARM, WHITE, PINK], h: [3.0, 3.2] },
   tech:      { fl: [CARPET, VINYL], wl: [TEAL, PLASTER], ce: [DARK, TILE], col: [BLUE, COOL], h: [3.2, 3.6] },
-  cafe:      { fl: [CHECKER, WOOD, VINYL], wl: [CORAL, TEAL, PANEL], ce: [TILE, PLASTER], col: [AMBER, WARM], h: [3.0, 3.4] },
-  pharmacy:  { fl: [VINYL], wl: [PLASTER, TEAL], ce: [TILE], col: [GREEN, COOL], h: [3.0, 3.2] },
+  cafe:      { fl: [CHECKER, WOOD, VINYL, INSET], wl: [CORAL, TEAL, PANEL], ce: [TILE, PLASTER], col: [AMBER, WARM], h: [3.0, 3.4] },
+  pharmacy:  { fl: [VINYL, INSET], wl: [PLASTER, TEAL], ce: [TILE], col: [GREEN, COOL], h: [3.0, 3.2] },
   furniture: { fl: [CARPET, WOOD], wl: [PLASTER, CORAL, PANEL], ce: [TILE, PLASTER], col: [WARM, AMBER], h: [3.2, 3.6] },
   court:     { fl: [CHECKER, VINYL], wl: [PANEL, CORAL, TEAL], ce: [TILE], col: [AMBER, WARM, WHITE], h: [4.0, 4.4] },
   stock:     { fl: [CONCRETE], wl: [CONCRETE, PLASTER], ce: [PLASTER], col: [COOL, WARM], h: [3.6, 4.0] },
   empty:     { fl: [CONCRETE], wl: [PLASTER], ce: [TILE, PLASTER], col: [COOL, WARM], h: [3.0, 3.4, 3.8] },
+  luggage:   { fl: [CARPET, INSET, WOOD], wl: [PANEL, PLASTER, TEAL], ce: [TILE], col: [WARM, WHITE], h: [3.0, 3.2, 3.6] },
+  closing:   { fl: [VINYL, CARPET, INSET], wl: [PLASTER, CORAL, TEAL], ce: [TILE], col: [COOL, WHITE, WARM], h: [3.0, 3.2, 3.6] },
+  refit:     { fl: [CONCRETE], wl: [PLASTER], ce: [PLASTER, DARK], col: [COOL, WARM], h: [3.0, 3.2, 3.6] },
   service:   { fl: [CONCRETE], wl: [CONCRETE, PLASTER], ce: [PLASTER], col: [COOL, WARM], h: [3.0] },
 };
-const UNIT_KINDS = [['clothes', 14], ['shoes', 12], ['books', 10], ['tech', 10], ['pharmacy', 9], ['cafe', 10], ['empty', 18]];
+const UNIT_KINDS = [['clothes', 14], ['shoes', 12], ['books', 10], ['tech', 10], ['pharmacy', 9], ['cafe', 10], ['empty', 14], ['luggage', 6], ['closing', 9], ['refit', 6]];
 
 function leafKind(r, L) {
   const w = L.x1 - L.x0, d = L.z1 - L.z0, a = w * d, m = Math.min(w, d);
   if (L.cor || m < 7) return 'service';
   if (a >= 1100 && m >= 22) return r.weighted([['market', 30], ['furniture', 18], ['court', 16], ['stock', 12], ['clothes', 10], ['empty', 14]]);
-  if (a >= 450) return r.weighted([['clothes', 16], ['books', 12], ['tech', 12], ['market', 10], ['cafe', 10], ['shoes', 8], ['pharmacy', 8], ['stock', 8], ['furniture', 6], ['empty', 14]]);
-  return r.weighted([['shoes', 14], ['cafe', 12], ['pharmacy', 12], ['tech', 10], ['books', 10], ['clothes', 12], ['empty', 22], ['service', 6]]);
+  if (a >= 450) return r.weighted([['clothes', 16], ['books', 12], ['tech', 12], ['market', 10], ['cafe', 10], ['shoes', 8], ['pharmacy', 8], ['stock', 8], ['furniture', 6], ['empty', 10], ['luggage', 6], ['closing', 9], ['refit', 5]]);
+  return r.weighted([['shoes', 14], ['cafe', 12], ['pharmacy', 12], ['tech', 10], ['books', 10], ['clothes', 12], ['empty', 16], ['luggage', 6], ['closing', 7], ['refit', 5], ['service', 6]]);
 }
 
 // finishes, light and mood of one shop: after hours, about a third are lit, a third dim, a third dark
@@ -208,16 +211,16 @@ function furnish(c, r, S) {
   const wallish = (x, z) => !c.inb(x, z) || c.F[c.i(x, z)] > 5000;
   const kept = (x, z) => c.inb(x, z) && !!c.keep[c.i(x, z)];
   // The collision plinth also supplies the dimensions of the rendered model.
-  const fix = (ax, az, bx, bz, h, top, side) => {
+  const fix = (ax, az, bx, bz, h, top, side, as) => {
     ax = Math.max(ax, x0); az = Math.max(az, z0); bx = Math.min(bx, x1); bz = Math.min(bz, z1);
     if (bx <= ax || bz <= az || c.anyKeep(ax - 2, az - 2, bx + 2, bz + 2)) return false;
     for (let z = az; z < bz; z++) for (let x = ax; x < bx; x++) { const i = c.i(x, z); c.F[i] = base + h; c.fm[i] = top; }
-    if (st.kind === 'tech') {
+    if (st.kind === 'tech' && !as) {
       // The emissive worktop stays in the bake. The displays stand on top.
       piece(c, 'display', [ax, az], [bx - 1, bz - 1], bz - az > bx - ax ? [1, 0] : [0, 1], base + h, .55, null);
       for (let z = az - 1; z <= bz; z++) for (let x = ax - 1; x <= bx; x++) if (floor(x, z)) c.wm[c.i(x, z)] = side;
     } else {
-      const name = st.kind === 'empty' ? 'ladder' : h === .45 ? 'bench' : h === .5 ? 'sofa' :
+      const name = as ? as : st.kind === 'empty' ? 'ladder' : h === .45 ? 'bench' : h === .5 ? 'sofa' :
         h === .55 ? 'bed' : h === .75 || h === .8 ? 'table' : h === 2 && st.kind === 'furniture' ? 'wardrobe' :
         st.kind === 'clothes' ? 'rack' : side === GOODS ? 'shelf' : 'counter';
       const alongZ = name === 'bed' ? bz - az < bx - ax : bz - az > bx - ax;
@@ -295,13 +298,13 @@ function furnish(c, r, S) {
     }
   };
   // a centred grid of bw x bd blocks with gx, gz between
-  const grid = (bw, bd, gx, gz, h, top, side, each) => {
+  const grid = (bw, bd, gx, gz, h, top, side, each, as) => {
     const nx = Math.floor((ix1 - ix0 + gx) / (bw + gx)), nz = Math.floor((iz1 - iz0 + gz) / (bd + gz));
     if (nx < 1 || nz < 1) return;
     const ox = ix0 + ((ix1 - ix0 - (nx * bw + (nx - 1) * gx)) >> 1), oz = iz0 + ((iz1 - iz0 - (nz * bd + (nz - 1) * gz)) >> 1);
     for (let b = 0; b < nz; b++) for (let a = 0; a < nx; a++) {
       const x = ox + a * (bw + gx), z = oz + b * (bd + gz);
-      if (fix(x, z, x + bw, z + bd, h, top, side) && each) each(x, z, a, b);
+      if (fix(x, z, x + bw, z + bd, h, top, side, typeof as === 'function' ? as() : as) && each) each(x, z, a, b);
     }
   };
   // ceiling lights over clear floor, about `sp` apart
@@ -397,6 +400,28 @@ function furnish(c, r, S) {
       shelves(st.h - 1.0, METAL, GOODS, 1);
       runs(2, 3, st.h - 1.0, METAL, GOODS, r.int(12, 16), ax);
       lamps(7, ax ? 4 : 1, ax ? 1 : 4, 0.6);
+      break;
+    }
+    case 'luggage': {  // suitcases, on stands and on the shelves' feet
+      shelves(1.8, WOOD, GOODS, 0.5);
+      grid(ax ? 4 : 2, ax ? 2 : 4, 3, 3, 0.8, WOOD, WOOD, null, 'casestack');
+      lamps(6, 2, 2, 0.7);
+      break;
+    }
+    case 'closing': {  // half of it gone: what is left of the shelving, boxes packed and waiting
+      shelves(2.0, METAL, GOODS, 0.35);
+      grid(4, 1, 3, 3, 0.87, PLASTER, PLASTER, null, 'archive');
+      lamps(7, 2, 2, 0.65);
+      break;
+    }
+    case 'refit': {    // never finished: a ladder, tiles for a floor that was not laid, paint
+      for (let k = Math.floor(((x1 - x0) * (z1 - z0)) / 50); k > 0; k--) {
+        const x = r.int(x0, x1 - 1), z = r.int(z0, z1 - 1), i = c.i(x, z);
+        if (floor(x, z)) { c.C[i] = c.base + st.h + 0.5; c.cm[i] = DARK; }
+      }
+      grid(2, 2, 4, 4, 0.4, CONCRETE, CONCRETE, null, () => (r() < .55 ? 'tilestack' : 'paintpots'));
+      if (ix1 - ix0 >= 2 && iz1 - iz0 >= 2) for (let k = r.int(1, 2); k > 0; k--) { const x = r.int(ix0, ix1 - 1), z = r.int(iz0, iz1 - 1); if (floor(x, z)) fix(x, z, x + 1, z + 1, 1.5, METAL, METAL, 'ladder'); }
+      lamps(7, 2, 2, 0.55);
       break;
     }
     case 'empty': {    // to let: bare, a ladder left behind, tiles missing from the ceiling

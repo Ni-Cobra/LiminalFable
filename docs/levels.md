@@ -27,6 +27,16 @@ level that lays out its own plan: `forced` (the archetype of blocks it places it
 zones), `portal` (decides every block edge, instead of the portal table), `exitAt` (the exit block
 of a region) and `startable` (where the start may be).
 
+## The same rooms, not the same (levels 0, 1, 2)
+
+The three levels walked longest vary their commonest rooms, by hash, within the archetype:
+
+- **Offices.** `offices` is sometimes a floor of identical cells back to back off straight corridors, a desk in each facing the same way (`cells`, arch-carpet.js); `maze` may have rooms far longer one way than the other; `pillars` may have short fins or columns in pairs; `records` may be a typing pool, or packed into boxes. And a zone may be left in a **state** (`officeFinish`, extras.js, before anything stands in it): being moved out of, half repainted, soaked in patches, or never finished (bare screed and plaster).
+- **Baths.** `lanes` may be drained (shelves of tile down to a dry bottom, never more than a riser at a time), `rings` may be squares, `cubicles` may be rows of lockers or nothing but showers. The dry kinds (`corridors`, `cubicles`, `rings`, `meander`) may have a band or a chequer of tile in the floor, be under repair, or (`corridors`) have lockers along the walls (`bathFinish`).
+- **Mall.** Besides its old kinds a shop may sell suitcases (`luggage`), be half closed down (`closing`) or never fitted out (`refit`). A concourse block may be in the middle of being cleaned, or cleared for something that has not come (folded tables, boxes, cut-outs) (`mallThings`).
+
+The loose things of all this (`mallThings`, `bathThings`, `officeThings`) go down like the traces do (`Room`, [world-model.md](world-model.md)): solid only with a clear way round, and what is flat on the floor or on castors gives when walked into (`GIVES` in props.js).
+
 ## The aircraft
 
 A single-aisle airliner to measure, made of boxes and drawn by one thing from first to last (`fuselage.js` builds it, `wreck.js` draws it): there is no

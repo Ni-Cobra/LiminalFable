@@ -185,6 +185,24 @@ function offices(L) {
     const c = L[0](x, y);
     return mul(c, 0.22 + 0.3 * fbm(x, y, 4, 91));
   };
+  // carpet squares of 50 cm, every other one laid across, so that the light takes them differently
+  const slate = carpet([.27, .31, .37], 92);
+  L[11] = (x, y) => {
+    const q = S / 2, a = (Math.floor(x / q) + Math.floor(y / q)) & 1, edge = Math.min(x % q, q - x % q, y % q, q - y % q);
+    return mul(a ? slate(y, x) : slate(x, y), (a ? .9 : 1.07) * (edge < 1.5 ? .66 : 1) * (.95 + .1 * rnd(Math.floor(x / q), Math.floor(y / q), 93)));
+  };
+  // rust brown, with a small lozenge every hand's breadth
+  const rust = carpet([.43, .25, .15], 94);
+  L[12] = (x, y) => {
+    const q = S / 8, row = Math.floor(y / q), u = (x + (row & 1) * q / 2) % q - q / 2, v = y % q - q / 2, d = Math.abs(u) + Math.abs(v), c = rust(x, y);
+    return d < 7 ? mul(c, d < 3 ? .6 : 1.75) : c;
+  };
+  L[13] = paper([.62, .43, .38], 95, 5, .22);   // dusty rose
+  L[14] = (x, y) => {   // woodchip under a coat of paint that was white
+    const chip = rnd(x >> 2, y >> 2, 96) > .84 ? 1.11 : rnd(x >> 1, y >> 2, 97) > .93 ? .86 : 1;
+    return mul([.66, .67, .62], chip * (.93 + .1 * fbm(x, y, 4, 98) + .03 * rnd(x, y, 99)));
+  };
+  L[16] = speckle([.43, .42, .38], .2, 100, .994);   // the screed, where nothing was ever laid on it
 }
 // how much one tile differs from the next is up to the shader: it never repeats
 function baths(L) {
@@ -198,6 +216,8 @@ function baths(L) {
   L[7] = tiles(4, [0.86, 0.87, 0.85], [0.5, 0.55, 0.56], -0.04, 108, [0.3, 0.58, 0.66]);
   L[9] = plaster([0.03, 0.035, 0.04], 109, 0.5);
   L[10] = () => [0.97, 0.97, 0.97];
+  L[11] = tiles(24, [0.3, 0.5, 0.38], [0.66, 0.7, 0.66], 0.3, 110);   // green mosaic, no two alike
+  L[12] = tiles(6, [0.72, 0.55, 0.32], [0.5, 0.46, 0.38], 0.05, 111, [0.62, 0.36, 0.22]);   // ochre and terracotta, chequered
 }
 // after hours (0 and 1 are only ever the hallways' floors)
 function mall(L) {
@@ -241,6 +261,12 @@ function mall(L) {
   L[10] = (x, y) => {  // escalator tread: ribbed steel
     const rib = ((x >> 2) & 1) ^ ((y >> 5) & 1) ? 1 : 0.62;
     return mul([0.34, 0.35, 0.37], rib * (0.9 + 0.2 * rnd(x >> 2, y >> 2, 216)));
+  };
+  L[11] = (x, y) => {   // cream tiles of 30 cm with a little dark one where four meet, set on the cross
+    const q = S / 4, fx = x % q, fy = y % q, ex = Math.min(fx, q - fx), ey = Math.min(fy, q - fy), d = ex + ey;
+    if (d < 17) return mul([.2, .17, .15], .9 + .2 * fbm(x, y, 6, 270));
+    if (Math.min(ex, ey) < 1.3 || d < 19.5) return [.36, .33, .28];
+    return mul([.75, .71, .6], (.93 + .09 * rnd(Math.floor(x / q), Math.floor(y / q), 271)) * (.9 + .18 * fbm(x, y, 5, 272)) * (.98 + .04 * rnd(x, y, 273)));
   };
   L[13] = (x, y) => mul([0.56, 0.57, 0.59], 0.9 + 0.09 * tn(x, y, 3, 170, 218) + 0.07 * tn(x, y, 2, 47, 219) + 0.05 * fbm(x, y, 3, 221));   // brushed metal
   L[14] = wood([.62, .46, .27], 8, 252, true);
@@ -678,19 +704,19 @@ const panel = (tubes) => (x, y) => {
 const mask = (layers) => layers.reduce((m, l) => m | (1 << l), 0);
 export const SURFACES = [
   { paint: offices, tubes: true,
-    scale: [0.75, 0.75, 1, 1, 1, 0.5, 1, 1, 1, 0.5, 0.6],
-    rough: [.95,.96,.78,.82,.91,.84,.48,.41,.53,.9,.51],
+    scale: [0.75, 0.75, 1, 1, 1, 0.5, 1, 1, 1, 0.5, 0.6, 1, 0.75, 1, 0.75, 1, 0.5],
+    rough: [.95,.96,.78,.82,.91,.84,.48,.41,.53,.9,.51,.95,.96,.8,.86,.9,.88],
     polished: mask([7]),   // lino
-    underfoot: { 0: 'carpet', 1: 'carpet', 7: 'lino', 10: 'soaked' } },
+    underfoot: { 0: 'carpet', 1: 'carpet', 7: 'lino', 10: 'soaked', 11: 'carpet', 12: 'carpet', 16: 'concrete' } },
   { paint: baths, relief: .57,
-    scale: [1, 1, 1, 1, 0.5, 0.5, 1, 1, 1, 0.5, 0.5],
-    rough: [.28,.23,.22,.23,.84,.79,.19,.28,.8,.9,.39],
-    polished: mask([0, 1, 2, 3, 6, 7]),   // tile
-    underfoot: { 0: 'wet', 1: 'wet', 2: 'wet', 3: 'wet', 6: 'wet', 7: 'wet' } },
+    scale: [1, 1, 1, 1, 0.5, 0.5, 1, 1, 1, 0.5, 0.5, 1, 1],
+    rough: [.28,.23,.22,.23,.84,.79,.19,.28,.8,.9,.39,.24,.33],
+    polished: mask([0, 1, 2, 3, 6, 7, 11, 12]),   // tile
+    underfoot: { 0: 'wet', 1: 'wet', 2: 'wet', 3: 'wet', 6: 'wet', 7: 'wet', 11: 'wet', 12: 'wet' } },
   { paint: mall,
     scale: [0.5, 0.5, 1, 1, 1, 0.5, 0.8, 0.5, 1, 0.5, 2, 1, 0.8, 1, 1, 1, 1, 1, 1, 1, 1, 0.5, 0.5, 1],
-    rough: [.28,.23,.46,.39,.84,.78,.98,.85,.39,.93,.35,.9,.51,.27,.39,.9,.32,.4,.36,.38],
-    polished: mask([0, 1, 3, 14, 19, 20]),   // terrazzo, slabs, vinyl, wood, checker and quarry tile
+    rough: [.28,.23,.46,.39,.84,.78,.98,.85,.39,.93,.35,.28,.51,.27,.39,.9,.32,.4,.36,.38],
+    polished: mask([0, 1, 3, 11, 14, 19, 20]),   // terrazzo, slabs, vinyl, wood, checker and quarry tile
     underfoot: { 3: 'lino', 6: 'carpet', 14: 'wood', 7: 'concrete', 10: 'metal', 13: 'metal' } },
   { paint: sports,
     scale: [1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 1, 0.5, 0.5, 1, 0.5, 0.5, 1, 1, 1, 1, 0.5, 0.5, 0.75, 1, 0.5, 1],

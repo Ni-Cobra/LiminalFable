@@ -45,6 +45,15 @@ export const GIVES = {
   mug: { ...slides(.045, .045, .1, 'china'), on: true }, pencils: { ...slides(.045, .045, .14, 'hollow'), on: true }, deskphone: { ...slides(.11, .13, .15, 'tin'), on: true },
   deskflask: over(.061, .32, { sound: 'tin', on: true }), deskbottle: over(.037, .24, { sound: 'hollow', on: true }),
   sheet: slides(.12, .15, .02, 'paper'),
+  // (what the offices, the baths and the mall have been left with: models-lived.js)
+  whiteboard: { way: ROLL, half: [1, .24], high: 1.9, heft: .3, sound: 'castor' }, posttrolley: { way: ROLL, high: 1, heft: .3, sound: 'cage' },
+  laundrycart: { way: ROLL, high: .95, heft: .3, sound: 'cage' }, lanereel: { way: ROLL, high: 1.1, heft: .45, sound: 'cage' }, scrubber: { way: ROLL, high: 1.1, heft: .55, sound: 'cage' },
+  mopbucket: { way: ROLL, half: [.17, .23], high: .5, heft: .14, sound: 'castor' },
+  partitions: { way: SHOVE, high: 1.5, heft: .35, sound: 'scrape' }, archive: { way: SHOVE, high: 1.15, heft: .45, sound: 'carton' }, tileboxes: { way: SHOVE, high: .65, heft: .55, sound: 'carton' },
+  kickboards: { way: SHOVE, high: .65, heft: .2, sound: 'foam' }, shopbaskets: { way: SHOVE, half: [.2, .15], high: .9, heft: .15, sound: 'hollow' },
+  coatstand: over(.19, 1.75, { half: [.16, .16], sound: 'post', round: false, heft: .1 }), deadplant: over(.15, .9, { half: [.17, .17], sound: 'hollow', heft: .12 }), fakeplant: over(.18, 1.35, { half: [.2, .2], sound: 'hollow', round: false, heft: .12 }),
+  standee: over(.12, 1.35, { half: [.25, .14], sound: 'foam', round: false, flat: true }),
+  shopbasket: slides(.21, .14, .3, 'hollow'), binders: slides(.3, .3, .1, 'carton', .1), paintpots: slides(.38, .3, .2, 'tin', .2),
   football: ball(.11), basketball: ball(.12), tennis: ball(.033), volleyball: ball(.105), medicine: ball(.15, .15), bowling: ball(.108, .15),
 };
 export const GIVING = Object.keys(GIVES);

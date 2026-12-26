@@ -10,6 +10,7 @@ import { relief } from './relief.js';
 import { STEP, LAYER, PIT_DEPTH, distField, lines } from './genlib.js';
 import { piece } from './setpieces.js';
 import { officeTraces, stood } from './traces.js';
+import { officeFinish, officeThings } from './extras.js';
 
 export const CARPET = {};
 
@@ -20,7 +21,9 @@ CARPET.maze = {
   gen(c, r) {
     const { W, D, base } = c;
     const smin = r.pick([4, 4, 5, 6]), smax = smin + r.pick([2, 4, 6]);
-    const xs = lines(r, W, smin, smax), zs = lines(r, D, smin, smax);
+    // (now and then every room is far longer one way than the other)
+    const long = r() < 0.24 ? r.int(1, 2) : 0;
+    const xs = long === 1 ? lines(r, W, smin * 3, smax * 3) : lines(r, W, smin, smax), zs = long === 2 ? lines(r, D, smin * 3, smax * 3) : lines(r, D, smin, smax);
     const nx = xs.length - 1, nz = zs.length - 1;
     const rid = (i, j) => i + j * nx;
     const edges = [];
@@ -83,8 +86,15 @@ CARPET.pillars = {
     const md = (v, o) => (((v - o) % P) + P) % P;
     if (beams) for (let z = 1; z < D; z++) for (let x = 1; x < W; x++)
       if (md(x, ox) < s || md(z, oz) < s) c.C[c.i(x, z)] -= drop;
-    for (let z = oz; z < D - s - 1; z += P) for (let x = ox; x < W - s - 1; x += P)
-      if (!c.anyKeep(x - 1, z - 1, x + s + 1, z + s + 1)) c.fillSolid(x, z, x + s, z + s);
+    // columns; or short fins of wall all turned one way; or columns two by two, a body's width between them
+    const kind = r.weighted([['', 64], ['fins', 20], ['pairs', 16]]), across = r() < 0.5;
+    const long = kind === 'fins' ? Math.max(s + 2, P - r.int(4, 5)) : kind === 'pairs' && P >= 12 ? 2 * s + 3 : s;
+    const lx = across ? long : s, lz = across ? s : long;
+    for (let z = oz; z < D - lz - 1; z += P) for (let x = ox; x < W - lx - 1; x += P) {
+      if (c.anyKeep(x - 1, z - 1, x + lx + 1, z + lz + 1)) continue;
+      c.fillSolid(x, z, x + lx, z + lz);
+      if (kind === 'pairs' && long > s) for (let q = z + (across ? 0 : s); q < z + (across ? lz : lz - s); q++) for (let u = x + (across ? s : 0); u < x + (across ? lx - s : lx); u++) { const i = c.i(u, q); c.F[i] = c.base; c.C[i] = c.base + c.H - (beams ? drop : 0); }
+    }
     const h = P >> 1;
     for (let z = oz - h; z < D - 2; z += P) for (let x = ox - h; x < W - 2; x += P)
       if (x > 2 && z > 2 && r() < c.zd.lightP) c.panel(x + (s >> 1), z + (s >> 1));
@@ -196,6 +206,7 @@ CARPET.offices = {
   H: (r) => r.pick([2.6, 2.6, 2.8]),
   gen(c, r) {
     const { W, D, base } = c;
+    if (W >= 46 && D >= 46 && r() < 0.2) return cells(c, r);
     const MIN = 5;
     const doors = [], rooms = [];
     const wallLine = (vert, s, a0, a1, extra) => {
@@ -261,6 +272,44 @@ CARPET.offices = {
     }
   },
 };
+
+// The same small office over and over: rows of them back to back off straight corridors, one door each, a desk in every one of
+// them facing the same way (but now and then one that has been cleared out), and a way round the lot of them.
+function cells(c, r) {
+  const { W, D, base, pal } = c;
+  const rw = r.int(6, 8), rd = r.int(6, 7), cw = r.int(3, 4), ring = 5, glaze = r() < 0.4, door = r.int(0, rw - 2);
+  const unit = 2 * rd + 3 + cw, x0 = ring, x1 = W - ring - 1;
+  const cols = Math.floor((x1 - x0 - 1) / (rw + 1));
+  if (cols < 2) return;
+  const X = x0 + ((x1 - x0 - cols * (rw + 1) - 1) >> 1);
+  const rooms = [];
+  for (let z = ring; z + 2 * rd + 3 <= D - ring; z += unit) {
+    const walls = [z, z + rd + 1, z + 2 * rd + 2];
+    for (const s of walls) for (let x = X; x <= X + cols * (rw + 1); x++) c.setSolid(x, s);
+    for (let k = 0; k <= cols; k++) for (let q = z; q <= walls[2]; q++) c.setSolid(X + k * (rw + 1), q);
+    for (let k = 0; k < cols; k++) for (const [from, way, at] of [[walls[0] + 1, -1, walls[0]], [walls[1] + 1, 1, walls[2]]]) {
+      const rx = X + k * (rw + 1) + 1, wm = r() < 0.12 ? pal.wall2 : pal.wall;
+      for (let q = from; q < from + rd; q++) for (let x = rx; x < rx + rw; x++) { const i = c.i(x, q); c.C[i] = base + c.H; c.wm[i] = wm; c.fm[i] = pal.floor; }
+      for (let t = door; t < door + 2; t++) { const i = c.i(rx + t, at); c.F[i] = base; c.C[i] = base + 2.2; c.fm[i] = pal.floor; c.wm[i] = wm; }
+      if (glaze && door > 2) for (let t = 0; t < door - 1; t++) { const i = c.i(rx + t, at); c.F[i] = base + 1.0; c.C[i] = base + 2.0; c.fm[i] = LAYER.PLASTER; }
+      else if (glaze && rw - door > 4) for (let t = door + 3; t < rw; t++) { const i = c.i(rx + t, at); c.F[i] = base + 1.0; c.C[i] = base + 2.0; c.fm[i] = LAYER.PLASTER; }
+      rooms.push({ x: rx, z: from, way });
+      if (r() < c.zd.lightP * 0.8) c.panel(rx + (rw >> 1), from + (rd >> 1), { size: [2, 2] });
+    }
+  }
+  for (let x = 3; x < W - 3; x += 8) for (const z of [3, D - 3]) if (r() < c.zd.lightP) c.panel(x, z, { size: [2, 2] });
+  for (let z = 11; z < D - 10; z += 8) for (const x of [3, W - 3]) if (r() < c.zd.lightP) c.panel(x, z, { size: [2, 2] });
+  // (against the wall across from the door)
+  for (const m of rooms) {
+    const t = r();
+    if (t < 0.14) continue;
+    const dz = m.way < 0 ? rd - 2 : 0, x = m.x + ((rw - 4) >> 1), z = m.z + dz;
+    if (c.anyKeep(x - 1, z - 1, x + 5, z + 3)) continue;
+    const name = t < 0.24 ? 'cartons' : 'desk', w = name === 'desk' ? 4 : 2, h = name === 'desk' ? 0.8 : 0.84;
+    piece(c, name, [x, z], [x + w - 1, z + 1], [0, m.way], base, h, pal.floor);
+    for (let q = z; q < z + 2; q++) for (let u = x; u < x + w; u++) c.F[c.i(u, q)] = base + h;
+  }
+}
 
 // Walls pierced by a rhythm of arches, optionally with stepped vaults between them.
 CARPET.arcade = {
@@ -434,19 +483,22 @@ CARPET.records = {
   gen(c, r) {
     const across = r() < .5, A = across ? c.D : c.W, D = across ? c.W : c.D;
     const at = (u, v) => across ? [v, u] : [u, v];
-    const spacing = r.int(7, 10), length = r.int(3, 5) * 2;
+    const kind = r.weighted([['files', 56], ['typing', 22], ['boxes', 22]]);
+    const spacing = r.int(7, 10), length = kind === 'typing' ? 4 : r.int(3, 5) * 2;
     const front = across ? [1, 0] : [0, 1];
     for (let v = 5; v + 5 < D; v += spacing) {
       for (let u = 2; u < A; u++) c.C[c.i(...at(u, v))] -= .35;
-      for (let u = 4; u + length < A - 3; u += length + 4) {
+      for (let u = 4; u + length < A - 3; u += length + (kind === 'typing' ? 3 : 4)) {
         const a = at(u, v), b = at(u + length - 1, v + 1);
         c.light(...at(u + 1, v + 3), across ? 1 : 4, across ? 4 : 1, { E: .78 });
         if (c.anyKeep(a[0] - 1, a[1] - 1, b[0] + 2, b[1] + 2)) continue;
         if (r() < .18) { piece(c, stood(c.pal.floor), a, b, front, c.base, .1, null); continue; }   // (these have gone, and left the carpet as it was)
-        const desk = r() < .14;
+        const desk = kind === 'typing' || r() < .14;
         const end = desk ? at(u + 3, v + 1) : b;
-        const h = desk ? .8 : r.pick([1.36, 1.98, 1.98]);
-        piece(c, desk ? 'desk' : 'files', a, end, front, c.base, h, c.pal.floor);
+        // (packed: the cabinets gone, and what was in them in boxes)
+        const boxed = kind === 'boxes' && !desk;
+        const h = desk ? .8 : boxed ? r.pick([.87, 1.16]) : r.pick([1.36, 1.98, 1.98]);
+        piece(c, desk ? 'desk' : boxed ? 'archive' : 'files', a, end, front, c.base, h, c.pal.floor);
         for (let z = a[1]; z <= end[1]; z++) for (let x = a[0]; x <= end[0]; x++) c.F[c.i(x, z)] += h;
       }
     }
@@ -455,7 +507,7 @@ CARPET.records = {
 
 // Keep a flat two-cell bypass around every piece. Only the back edge may abut a wall,
 // and only if it continues past BOTH ends. Don't stand in a light or beside a door.
-export function officeFurniture(c, r) { furniture(c, r); officeTraces(c, r); }
+export function officeFurniture(c, r) { const state = officeFinish(c, r); furniture(c, r); officeThings(officeTraces(c, r), state); }
 function furniture(c, r) {
   const { W, D, base, zd } = c;
   if (!['maze', 'offices', 'pillars', 'arcade', 'halfwalls'].includes(zd.arch)) return;

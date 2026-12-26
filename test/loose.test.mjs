@@ -35,7 +35,7 @@ for (const level of levels) {
     const c = cells.block(sx + (n * 7) % 13 - 6, sz + (n * 5) % 11 - 5);
     for (const t of c.loose || loose.things(c)) { const name = GIVING[GIVES[GIVING.find((k) => GIVES[k] === t.g)] ? GIVING.findIndex((k) => GIVES[k] === t.g) : 0]; (found[name] ||= []).push(t); }
   }
-  for (const [name, list] of Object.entries(found)) for (const t of [...new Set(list)].slice(0, EACH)) for (const run of [false, true]) {
+  for (const [name, list] of Object.entries(found)) for (const t of [...new Set(list)].filter((_, i, all) => !(i % Math.max(1, Math.floor(all.length / EACH)))).slice(0, EACH)) for (const run of [false, true]) {   // (of each kind, some from all over: not all out of the same room)
     // somewhere two or three metres off with nothing in between
     const cx = t.cells ? (t.cells[0] + t.cells[2] / 2) * CELL : t.x, cz = t.cells ? (t.cells[1] + t.cells[3] / 2) * CELL : t.z;
     let from = null; const ground = t.g.on ? t.y - t.h : t.y;   // (what stands on a desk is met at the desk)
@@ -44,6 +44,8 @@ for (const level of levels) {
       if (clear) from = { x: cx + s * 3, y: ground, z: cz + q * 3, yaw: Math.atan2(s, q), falling: false };
     }
     if (!from) continue;
+    // (not beside a sill half a metre up: running at one of those can throw them back a quarter of a metre with nothing loose about)
+    if (t.cells && [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].some((u) => [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].some((v) => { const c = cells.cell(Math.floor(cx / CELL) + u, Math.floor(cz / CELL) + v); return Math.abs(c.F[cells.ci] - ground - .5) < .01; }))) continue;
     const p = new Player(cells, 1), keys = { KeyW: true, ShiftLeft: run }, x0 = t.x, z0 = t.z, what = `level ${level}: ${name} at ${t.x.toFixed(1)}, ${t.z.toFixed(1)}${run ? ', running' : ''}`;
     p.spawn(from); loose.look = 0;
     let far = 0;

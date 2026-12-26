@@ -76,6 +76,8 @@ One row per file: what it owns and the names worth knowing. Keep it in step with
 | `src/models-metro.js` | The metro's (`METROMODELS`): barriers, ticket machines, rails, the front of a train, bulkheads, cabinets, posters. |
 | `src/traces.js` | What is left of what was there, and what somebody left behind (`furnish` of levels 0, 1 and 2, last of all over a zone): `officeTraces`, `bathers`, `shopThings`, and `Room`, which knows where there is room for a thing. |
 | `src/models-traces.js` | What traces.js puts down, for `model` (`TRACES`, by name): patches in a carpet and on a wall, floor sockets, pictures; loungers, floats, wet-floor signs; vending machines, freezers, a dress form, trolleys. |
+| `src/extras.js` | More of the ordinary in levels 0 to 2, run by the same `furnish` hooks: the state a zone has been left in (`officeFinish`, `bathFinish`) and the things about (`officeThings`, `bathThings`, `mallThings`). |
+| `src/models-lived.js` | What extras.js and the mall's shops put down, for `model` (`LIVED`, by name): a water cooler, a whiteboard, laundry carts, a lane reel, gumball machines, a coin-operated horse, a photo booth and the like. |
 | `src/models-play.js` | The furniture of the playground's gardens and school, for `model` (`PLAYMODELS`, by name). `trunk` and `post` draw nothing: they are only what is solid. |
 | `src/props.js` | Rotations for the fit-out. `GIVES` lists the ones that move when walked into. `loose` poses an entire object, measures its rotated parts and seats it on a surface or partly inside it. |
 | `src/worker.js` | Thin worker shell around the generator (`init`, `start`: where a level begins, `chunk`, `rock`) and the painter (`paint`: one layer of a level's surfaces). |

@@ -6,15 +6,16 @@
 //   mall     in shops where no light works any more: a machine that is still on, a lamp in a room set, a freezer, a form for pinning dresses on
 //   baths    a chair, a row of loungers, a sign on the floor, a towel, a float in the water. Next to nothing, and never at the way out
 import { piece } from './setpieces.js';
+import { bathFinish, bathThings, mallThings } from './extras.js';
 
 const SIDE = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 const HALLS = ['void', 'plinths', 'terrace', 'hills', 'pillars', 'arcade'];
 
 // (what a floor and a wall of the offices were like when they were new: models-traces.js)
-export const stood = (floor) => (floor === 1 ? 'stoodcool' : 'stood');
-const hung = (wall) => (wall === 3 ? 'hungcool' : wall === 6 ? 'hungwarm' : 'hung');
+export const stood = (floor) => (floor === 1 || floor === 11 ? 'stoodcool' : 'stood');
+const hung = (wall) => (wall === 3 ? 'hungcool' : wall === 6 || wall === 13 ? 'hungwarm' : 'hung');
 
-class Room {
+export class Room {
   constructor(c, r) {
     this.c = c; this.r = r; this.lamps = new Uint8Array(c.W * c.D); this.used = new Uint8Array(c.W * c.D);
     for (const l of c.pending) for (let z = l.z; z < l.z + l.d; z++) for (let x = l.x; x < l.x + l.w; x++) if (c.inb(x, z)) this.lamps[c.i(x, z)] = 1;
@@ -109,7 +110,7 @@ function plan(R) {
 }
 export function officeTraces(c, r) {
   const { W, D, zd } = c, R = new Room(c, r), size = zd.bw * zd.bh, hall = HALLS.includes(zd.arch);
-  if (zd.isExit) return;
+  if (zd.isExit) return R;
   if (hall) {
     const kind = r.weighted([['desks', 34], ['phones', 14], ['plan', 24], ['none', zd.arch === 'void' ? 8 : 28]]);
     if (kind === 'plan') plan(R); else if (kind !== 'none') desks(R, kind);
@@ -135,12 +136,14 @@ export function officeTraces(c, r) {
     }
     k++;
   }
+  return R;
 }
 
 // ------------------------------------------------------------------------------------------ the baths
 export function bathers(c, r) {
   const { W, D, zd } = c, R = new Room(c, r), size = zd.bw * zd.bh;
   if (zd.isExit) return;
+  const state = bathFinish(c, r);
   const some = (n, f, goes = 80) => { for (let t = 0; n > 0 && t < goes; t++) if (f(r.int(2, W - 3), r.int(2, D - 3), r.int(0, 3))) n--; };
   const count = (p) => { let n = 0; for (let k = 0; k < size; k++) if (r() < p) n++; return n; };
   const deep = (x, z) => c.inb(x, z) && c.F[c.i(x, z)] < 5000 && c.wat[c.i(x, z)] > c.F[c.i(x, z)] + 1;
@@ -164,6 +167,7 @@ export function bathers(c, r) {
   some(count(1), (x, z) => { if (!lay('slipper', x, z, .06)) return false; if (r() < .6) lay('slipper', x + r.int(0, 1), z + 1, .06); return true; });
   some(count(.45), (x, z) => R.floor(x - 1, z - 1, x + 2, z + 2) !== null && lay('bucket', x, z, .27));
   some(count(1.6), (x, z) => { const i = c.i(x, z); if (!deep(x, z) || c.wat[i] < c.zd.base - 9) return false; R.mark('float', [x, z], [x, z], SIDE[0], c.wat[i] - .012, .04, r.range(-3.1, 3.1)); return true; }, 200);
+  bathThings(R, state);
 }
 
 // ------------------------------------------------------------------------------------------ the mall
@@ -207,4 +211,5 @@ export function shopThings(c, r) {
       else if (near.has('ladder') && R.floor(x, z, x + 1, z + 1) !== null && R.free(x, z, x + 1, z + 1)) { R.mark('bucket', [x, z], [x, z], SIDE[s], zd.base, .27, r.range(-3, 3)); R.take(x, z, x + 1, z + 1); some--; }
     }
   }
+  mallThings(R);
 }
