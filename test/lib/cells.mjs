@@ -24,7 +24,7 @@ export class Cells {
     let c = this.map.get(key);
     if (!c) {
       const w = L ? this.world.floor(L) : this.world, r = w.fillRegion(bi * B, bj * B, B, B);
-      c = { F: r.F, C: r.C, wat: r.wat, fm: r.fm, hold: r.hold, decks: r.decks, bal: r.bal, zone: { base: w.zoneAt(bi, bj).base } };
+      c = { F: r.F, C: r.C, wat: r.wat, fm: r.fm, soft: r.soft, G: r.G, hold: r.hold, decks: r.decks, bal: r.bal, zone: { base: w.zoneAt(bi, bj).base } };
       const side = B / 2, at = (s) => Math.floor(s.pts[0] / side) === bi && Math.floor(s.pts[2] / side) === bj;
       c.slides = w.getData(w.zoneAt(bi, bj)).slides.filter(at);
       if (r.shut) { const d = w.getData(w.zoneAt(bi, bj)); c.shut = r.shut; c.belts = d.belts.filter((b) => crosses(b, bi, bj)); c.flaps = d.flaps; }

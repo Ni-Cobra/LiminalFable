@@ -25,6 +25,7 @@
 // Archetypes live in arch-carpet.js / arch-baths.js / arch-mall.js / arch-sports.js / arch-estate.js / arch-play.js / arch-terminal.js / arch-metro.js.
 
 import { hash, frand, makeRng, vnoise } from './rng.js';
+import { settle } from './relief.js';
 import { CELL, B, STEP, RG, SOLID, NOWATER, FLOOR, PIT_DEPTH, CLIMB_OVER, Ctx } from './genlib.js';
 import { MALL, HALL_FLOORS, mallForced, mallPortal, mallExit, mallStartable, mallPost, hallStart } from './arch-mall.js';
 import { CARPET, officeFurniture } from './arch-carpet.js';
@@ -610,12 +611,13 @@ export class World {
     if (fd) fakeDoors(c, r, fd);
     if (cfg.furnish) cfg.furnish(c, makeRng(hash(zd.seed, 842)));
     const lights = this._lights(c, r);
+    if (c.soft) settle(c);
     let upto;
     if (c.decks) { upto = 0; while (upto < c.decks.length && c.decks[upto].F.some((f) => f < 5000)) upto++; }
     return {
       upto, zd, W, D, gx0: c.gx0, gz0: c.gz0, F: c.F, C: c.C, fm: c.fm, wm: c.wm, cm: c.cm, wat: c.wat, emi: c.emi, emc: c.emc, dd: c.dd,
       hold: c.hold, decks: c.decks,
-      keep: c.keep, lights, props: c.props, marks: c.marks, falls: c.falls, bal: c.bal, slides: c.slides, grown: c.grown, toys: c.toys, belts: c.belts, flaps: c.flaps, shut: c.shut, ports, H: c.H, spawn: c.spawn || null,
+      keep: c.keep, lights, props: c.props, marks: c.marks, falls: c.falls, bal: c.bal, slides: c.slides, grown: c.grown, toys: c.toys, belts: c.belts, flaps: c.flaps, shut: c.shut, soft: c.soft, G: c.G, ports, H: c.H, spawn: c.spawn || null,
     };
   }
 
@@ -682,7 +684,7 @@ export class World {
       emc: new Uint8Array(n), hold: climbs ? new Uint8Array(n) : null,
     });
     const out = {
-      x0, z0, w, h, props: [], marks: [], belts: [], ...space(), shut: this.cfg.belts ? new Uint8Array(n) : null, wat: new Float32Array(n), dd: new Uint8Array(n), bal: this.cfg.balls ? new Float32Array(n) : null,
+      x0, z0, w, h, props: [], marks: [], belts: [], ...space(), shut: this.cfg.belts ? new Uint8Array(n) : null, soft: null, G: null, wat: new Float32Array(n), dd: new Uint8Array(n), bal: this.cfg.balls ? new Float32Array(n) : null,
       decks: this.cfg.layers > 1 ? Array.from({ length: this.cfg.layers - 1 }, space) : null,
     };
     // (most zones have nothing upstairs: `upto`, how many decks there is anything in)
@@ -699,6 +701,7 @@ export class World {
         const s = xa - d.gx0 + (z - d.gz0) * d.W, t = xa - x0 + (z - z0) * w;
         for (const k of LAYERED) if (out[k]) out[k].set(d[k].subarray(s, s + len), t);
         out.wat.set(d.wat.subarray(s, s + len), t); if (out.bal) out.bal.set(d.bal.subarray(s, s + len), t); if (out.shut) out.shut.set(d.shut.subarray(s, s + len), t); out.dd.set(d.dd.subarray(s, s + len), t);
+        if (d.soft) { if (!out.soft) { out.soft = new Uint8Array(n); out.G = new Float32Array(n * 4); } out.soft.set(d.soft.subarray(s, s + len), t); out.G.set(d.G.subarray(s * 4, (s + len) * 4), t * 4); }
         if (out.decks) for (let q = 0; q < d.upto; q++) for (const k of LAYERED) if (out.decks[q][k]) out.decks[q][k].set(d.decks[q][k].subarray(s, s + len), t);
       }
     }

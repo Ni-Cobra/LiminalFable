@@ -14,6 +14,7 @@ function drop(p, dx, dz, distance) {
   const c = p.chunks.cell(Math.floor((p.x + dx*distance)/CELL), Math.floor((p.z + dz*distance)/CELL), p.y + .9);
   if (!c) return false;
   const i = p.chunks.ci;
+  if (c.soft?.[i]) return false;   // (going down a slope is no gap: relief.js)
   return floorOf(c, i, storeyAt(c, i, p.y, HEIGHT)) < p.y - STEP_UP;
 }
 
@@ -34,7 +35,7 @@ export function autoJump(p, run, noGap = false) {
     const c = p.chunks.cell(Math.floor((p.x + dx*d)/CELL), Math.floor((p.z + dz*d)/CELL), p.y + .9);
     if (!c) return null;
     const i = p.chunks.ci, k = storeyAt(c, i, p.y, HEIGHT), f = floorOf(c, i, k);
-    return f > 5000 ? null : { f, c: ceilOf(c, i, k) };
+    return f > 5000 ? null : { f: c.soft?.[i] ? p.y : f, c: ceilOf(c, i, k) };
   };
   // ground covered while the knees load
   const lead = v * (run ? .2 : .36 - .06*unit(v/2.7));

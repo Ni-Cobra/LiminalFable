@@ -12,6 +12,7 @@
 // most are dark, many are sealed, and one, somewhere, has every light on. You wake in another
 // one, in the dark.
 import { piece } from './setpieces.js';
+import { relief } from './relief.js';
 import { hash, makeRng, vnoise } from './rng.js';
 import { B, CELL, RG, STEP, SOLID, LAYER, distField, walkable } from './genlib.js';
 
@@ -990,6 +991,7 @@ ESTATE.park = {
     }
     walkable(h, W, D);
     for (let i = 0; i < n; i++) if (!c.keep[i] && c.fm[i] === GRASS) c.F[i] = lawn + Math.round(h[i] / STEP) * STEP;
+    relief(c, (i) => c.fm[i] === GRASS, h.map((v) => lawn + v));
     for (let z = cz - 3; z < cz + 3; z++) for (let x = cx - 4; x < cx + 4; x++) {
       const i = c.i(x, z), post = (x === cx - 4 || x === cx + 3) && (z === cz - 3 || z === cz + 2);
       if (post) { c.single(x, z, lawn + 2.8, top); c.fm[i] = ROOF; continue; }

@@ -250,6 +250,7 @@ export class Chunks {
     c.gives = m.gives; c.giving = m.giving; c.given = m.given;   // what gives when somebody walks into it (loose.js)
     c.bal = m.bal; c.slides = m.slides; c.toys = m.toys;   // balls (how high in each cell), slides that begin here, loose things
     this._lc = null; this._lbi = NaN;
+    c.soft = m.soft; c.G = m.G;   // ground that bends (relief.js)
     c.F = m.F; c.C = m.C; c.wat = m.wat; c.fm = m.fm; c.lights = m.lights; c.zone = m.zone;
     c.lit = m.lit; c.hold = m.hold;   // baked brightness per cell, and the walls with holds on them
     c.decks = m.decks;   // the storeys above, where there are any: { F, C, fm, lit, hold } each (genlib.js)

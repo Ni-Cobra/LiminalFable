@@ -153,7 +153,8 @@ Things learned the hard way:
   beside it, one cell thick (nobody can stand on it), under a sloping coping (`coping`).
 - For free-form height, make the field 1-step Lipschitz (see the min-plus envelope in
   `CARPET.hills`) or derive it from a distance field (`CARPET.terrace`); both are walkable by
-  construction.
+  construction. If it is meant to be ground and not steps, hand it to `relief` (relief.js): it is averaged after that, so it stays under one riser a cell.
+- On such ground a body stands on what is under the middle of it (`Player.collide`); an edge counts only if it is higher than a slope could be there (`RAMP`). It is never a gap, nor a ledge.
 - Round shapes: give each ring of a dome or pool one riser (`ceil(R - dist)`), which is
   walkable by construction. Free-form water or sunken areas can use `fillTraps` to fill back
   anything a 2×2 footprint could not leave.

@@ -32,6 +32,7 @@
 // you are: it comes to where it last heard you, feels about over it for a while, and goes. Move,
 // and it hears them roll. And nothing can take hold of somebody going down a slide.
 import * as THREE from 'three';
+import { groundOf } from './relief.js';
 import { LEVELS } from './worldgen.js';
 import { CELL, wade, openTo, ballPace, storeyAt } from './genlib.js';
 import { Nav, RV, GAP } from './nav.js';
@@ -364,7 +365,7 @@ export class Monster {
     if (!c) return false;
     const i = this.air.ci, L = pipesAt(this.air, c, Math.floor(x / CELL), Math.floor(z / CELL));
     if (L && within(L, x, y, z)) return false;
-    if (y >= c.F[i] && y <= c.C[i]) return !wet || (y >= c.wat[i] && !(c.bal && y < c.bal[i]));
+    if (y >= groundOf(c, i, x, z) && y <= c.C[i]) return !wet || (y >= c.wat[i] && !(c.bal && y < c.bal[i]));
     return openTo(c, i, y, y);
   }
   // is there water at (x, y, z)?

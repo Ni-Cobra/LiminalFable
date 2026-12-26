@@ -23,6 +23,7 @@ node test/footage.test.mjs                              # the operator's body, s
 node test/water.test.mjs                                # takeoff, landing, plunge, buoyancy, climb, wet lens, waves and spray
 node test/climb.test.mjs [n] [seeds] [minutes]          # climbing: made-up shapes, n real walls per seed, minutes of random keys in the gym per seed
 node test/getup.test.mjs [n]                             # up onto things, the hop, the picture on stairs; n places in real rooms of every level
+node test/ground.test.mjs                               # ground that bends: closed, drawn as walked, no jolts
 node test/airport.test.mjs [seeds] [minutes]            # the airport: the body on its belts, the slide it comes by, its way out, the announcer
 node --import ./test/lib/three-loader.mjs test/loose.test.mjs [seed] [n] [levels]   # walking into things: n of every kind that gives
 node test/seen.test.mjs [views]                         # nothing that can be seen is left out of what is drawn; the pace on made-up devices

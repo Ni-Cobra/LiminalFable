@@ -99,6 +99,7 @@ export class Air {
       for (let k = lo; k < n; k++) {
         const o = layer(k - lo);
         o.F[i] = f[k]; o.C[i] = c[k]; o.lit[i] = g[k];
+        if (src[k] >= 0 && !(src[k] & 15)) { const r = rooms[src[k] >> 4][1]; if (r.soft?.[i]) { if (!o.soft) { o.soft = new Uint8Array(BB); o.G = new Float32Array(BB * 4); } o.soft[i] = 1; o.G.set(r.G.subarray(i * 4, i * 4 + 4), i * 4); } }
         if (src[k] >= 0) { const r = rooms[src[k] >> 4][1], d = src[k] & 15 ? r.decks[(src[k] & 15) - 1] : r; o.fm[i] = d.fm[i]; if (d.hold) o.hold[i] = d.hold[i]; }
       }
     }

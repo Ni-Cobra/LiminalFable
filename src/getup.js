@@ -61,6 +61,7 @@ export class GetUp {
       was = gx; wz = gz;
       const c = p.chunks.cell(gx, gz, y + .9), i = p.chunks.ci;
       if (!c || c.F[i] > 5000 || isRock(p.chunks, gx, gz, y + .9)) return null;
+      if (c.soft?.[i]) { if (Math.abs(c.F[i] - y) > 1) return null; continue; }   // (a slope is only walked up)
       // the lowest floor over their feet that there is room to be on; none if they can walk in under it
       let f = null;
       for (let k = 0, n = 1 + (c.decks ? c.decks.length : 0); k < n && f === null; k++) {

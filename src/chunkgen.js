@@ -163,6 +163,19 @@ export function buildChunk(world, bi, bj) {
       inf.a[(fv + i) * 4 + 2] = (v + (pos.a[(fv + i) * 3 + 2] - z * CELL)) / rz;
     }
   };
+  // Ground that bends (relief.js): how high corner q of cell i is, and which of its corners is that of the cell on side d of it
+  const { soft, G } = reg, ACROSS = [[1, , 3, ], [, 0, , 2], [2, 3, , ], [, , 0, 1]], own = [0, 0, 0, 0];
+  const high = (i, q) => (soft && soft[i] ? G[i * 4 + q] : F[i]);
+  // which way it leans at a vertex, and what that does to the light there: more on the side towards the lamps, less behind it
+  const lean = (v, vx, vz) => {
+    let w = 0, e = 0, n = 0, s = 0, any = 0, m = 0, o = 0;
+    for (let k = 0; k < 4; k++) { const i = vx - 1 + PAD + (k & 1) + (vz - 1 + PAD + (k >> 1)) * RW; if (F[i] > 5000) { o++; continue; } if (soft[i]) any = 1; m = Math.max(m, F[i]); if (k & 1) e += F[i]; else w += F[i]; if (k > 1) s += F[i]; else n += F[i]; }
+    if (!any || o) return 1;
+    const gx = (e - w) / 2 / CELL, gz = (s - n) / 2 / CELL;
+    if (Math.abs(gx) > 1 || Math.abs(gz) > 1) return 1;
+    const x = angles[v * 3], y = Math.max(.3, angles[v * 3 + 1]), z = angles[v * 3 + 2];
+    return Math.max(.5, Math.min(1.35, ((y - gx * x - gz * z) / y) / Math.hypot(1, gx, gz) - .12 * Math.hypot(gx, gz)));
+  };
   const ends = [[2, 0], [1, 3], [0, 1], [3, 2]];
   const hot = ci => { const j = 4 * at[ci]; return upper[j] + upper[j + 1] + upper[j + 2] + upper[j + 3] > .01; };
   // wall strip for cell (x,z) facing direction d, from yb to yt
@@ -174,20 +187,23 @@ export function buildChunk(world, bi, bj) {
   };
   // (each strip is a millimetre bigger than its part of the wall all round: beside stairs the next one begins at another
   // height, and where edges do not meet corner to corner, dots of whatever is behind the wall shine through)
+  // (ta, tb: how much higher the ground is than its cell at either end of the foot of this wall)
+  let ta = 0, tb = 0;
   const lap = (xa, za, xb, zb, a, b, code, yb, yt, hb, ht, cb, ct, mb, mt, wl) => {
     const ex = Math.sign(xb - xa) * .001, ez = Math.sign(zb - za) * .001;
     xa -= ex; za -= ez; xb += ex; zb += ez; yb -= .001; yt += .001;
-    vl(xa, yb, za, a, mb, hb, cb); vl(xb, yb, zb, b, mb, hb, cb);
+    vl(xa, yb + ta, za, a, mb, hb, cb); vl(xb, yb + tb, zb, b, mb, hb, cb);
     // Only subdivide where a nearby panel can actually reach the wall.
     if (ct === 0 && cb > 2.01 && (hot(a) || hot(b))) {
       const y = yt - 2, h = ht === 100 ? 100 : ht - 2;
-      vl(xb, y, zb, b, mt, h, 2); vl(xa, y, za, a, mt, h, 2);
+      vl(xb, y, zb, b, mt, over(h, tb), 2); vl(xa, y, za, a, mt, over(h, ta), 2);
       face(code, wl);
-      vl(xa, y, za, a, mt, h, 2); vl(xb, y, zb, b, mt, h, 2);
+      vl(xa, y, za, a, mt, over(h, ta), 2); vl(xb, y, zb, b, mt, over(h, tb), 2);
     }
-    vl(xb, yt, zb, b, mt, ht, ct); vl(xa, yt, za, a, mt, ht, ct);
+    vl(xb, yt, zb, b, mt, over(ht, tb), ct); vl(xa, yt, za, a, mt, over(ht, ta), ct);
     face(code, wl);
   };
+  const over = (h, t) => (h === 100 ? h : h - t);
   const NB = [[-1, 0], [1, 0], [0, -1], [0, 1]];
   const lcol = cfg.lightCols;
   // a wall this far down into a hole is a shaft, and this far up over a door is lost in the dark
@@ -268,8 +284,10 @@ export function buildChunk(world, bi, bj) {
         vert(xb, a, zb, er, eg, eb, ea, 100, 100); vert(xb, a, za, er, eg, eb, ea, 100, 100);
         face(LAYER.LIGHT * 4, wl);
       } else {
-        vo(xa, a, za, 0, underProp[at[0]]); vo(xa, a, zb, 2, underProp[at[2]]);
-        vo(xb, a, zb, 3, underProp[at[3]]); vo(xb, a, za, 1, underProp[at[1]]);
+        if (soft && !k) for (let q = 0; q < 4; q++) { own[q] = high(ri, q); if (own[q] < yMin) yMin = own[q]; } else own.fill(a);
+        const lit = (q) => underProp[at[q]] * (soft && !k ? lean(at[q], x + (q & 1), z + (q >> 1)) : 1);
+        vo(xa, own[0], za, 0, lit(0)); vo(xa, own[2], zb, 2, lit(2));
+        vo(xb, own[3], zb, 3, lit(3)); vo(xb, own[1], za, 1, lit(1));
         if (stains && fit.damp?.includes(LFM[k][ri])) leak(bi * B + x, bj * B + z);
         face(LFM[k][ri] * 4, wl);
       }
@@ -280,11 +298,24 @@ export function buildChunk(world, bi, bj) {
         const rj = ri + NB[d][0] + NB[d][1] * RW;
         cd = d; crj = rj; csolid = F[rj] > 5000;
         let s = a;
+        // (between two floors of which one bends, there is a riser only as far as their edges do not meet)
+        const bent = soft && !k && (soft[ri] || soft[rj]);
+        if (bent && !csolid && F[rj] < b && C[rj] > a) {
+          const [p, q] = ends[d], pa = high(ri, p), qa = high(ri, q), pb = Math.max(pa, high(rj, ACROSS[d][p])), qb = Math.max(qa, high(rj, ACROSS[d][q]));
+          if (pb - pa > 2e-3 || qb - qa > 2e-3) {
+            const X = (o) => wx0 + (x + (o & 1)) * CELL, Z = (o) => wz0 + (z + (o >> 1)) * CELL, code = LFM[0][rj] * 4 + (d < 2 ? 1 : 2);
+            vl(X(p), pa - .001, Z(p), p, .9, 100, 100); vl(X(q), qa - .001, Z(q), q, .9, 100, 100); vl(X(q), qb + .001, Z(q), q, 1, 100, 100); vl(X(p), pb + .001, Z(p), p, 1, 100, 100);
+            face(code, wl);
+          }
+          s = C[rj];
+        }
+        if (soft && !k && soft[ri]) { ta = high(ri, ends[d][0]) - a; tb = high(ri, ends[d][1]) - a; }
         if (!csolid) for (let q = 0; q < NL && s < b - 1e-3; q++) {
           const Fn = LF[q][rj], Cn = LC[q][rj];
           if (Fn < b && Cn > s) { if (Fn > s + 1e-3) wall(s, Fn, q); if (Cn > s) s = Cn; }
         }
-        if (s < b - 1e-3) wall(s, b, -1);
+        if (s < b - 1e-3) { if (s > a + 1e-3) ta = tb = 0; wall(s, b, -1); }
+        ta = tb = 0;
       }
       // water surface
       if (wl > a + 0.02) {
@@ -409,6 +440,7 @@ export function buildChunk(world, bi, bj) {
     for (let z = 0; z < B; z++) { const q = PAD + (z + PAD) * RW; o.set(a.subarray(q, q + B), z * B); }
     return o;
   };
+  const crop4 = (a) => { const o = new Float32Array(n * 4); for (let z = 0; z < B; z++) { const q = (PAD + (z + PAD) * RW) * 4; o.set(a.subarray(q, q + B * 4), z * B * 4); } return o; };
   // how bright each cell is (0..255 for 0..1; a flickering light counts for half): the camcorder's
   // lamp comes on by it (lamp.js)
   const glow = (k) => {
@@ -432,7 +464,7 @@ export function buildChunk(world, bi, bj) {
     // Even with the extra wall strips, most blocks fit in short indices.
     index: nv < 65536 ? new Uint16Array(idx.a.subarray(0, idx.n)) : idx.done(),
     wpos: wpos.done(), wlight: wlig.done(), windex: widx.done(),
-    ...spaces[0], wat: crop(wat), decks: top ? spaces.slice(1) : null, lights: lg,
+    ...spaces[0], soft: soft ? crop(soft) : null, G: soft ? crop4(G) : null, wat: crop(wat), decks: top ? spaces.slice(1) : null, lights: lg,
     belts: belts.map(({ plinth, ...b }) => b), flaps: home.flaps.filter((f) => inBlock(f.x, f.z)), shut: reg.shut ? crop(reg.shut) : null,
     bal: bal ? crop(bal) : null, bpos: bpos.done(), blight: blig.done(), bindex: bidx.done(), bcell,
     solid, reach: overhang([boxes, rods, glass, leaves, holds, balls], wx0, wz0, crowns),
@@ -442,6 +474,7 @@ export function buildChunk(world, bi, bj) {
   };
   out.transfer = [gives.buffer, giving.buffer, given.buffer, holds.buffer, balls.buffer, leaves.buffer, glass.buffer, out.direction.buffer, boxes.buffer, rods.buffer, out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, out.wat.buffer, lg.buffer, solid.buffer];
   out.transfer.push(out.bpos.buffer, out.blight.buffer, out.bindex.buffer, out.toys.buffer, out.falls.buffer, out.places.buffer);
+  if (out.soft) out.transfer.push(out.soft.buffer, out.G.buffer);
   if (reg.shut) out.transfer.push(out.shut.buffer);
   if (bal) out.transfer.push(out.bal.buffer, bcell.buffer);
   for (const d of spaces) for (const a of Object.values(d)) if (a) out.transfer.push(a.buffer);

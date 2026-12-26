@@ -8,6 +8,7 @@
 import { CELL, STEP_UP, BODY, floorOf, ceilOf } from './genlib.js';
 import { clamp, unit } from './kinematics.js';
 import { isRock } from './solid.js';
+import { groundNear, RAMP } from './relief.js';
 
 const R = .28, STEP = STEP_UP + .02;
 const EVERY = .125, MOST = 13;          // a reading every so far (m), and so many of them each way
@@ -24,17 +25,21 @@ export class Glide {
   // How high they would stand at (x, z), coming from a floor at height h; null: not at all, or they would fall
   tread(p, x, z, h) {
     const ch = p.chunks;
-    let best = -1e9;
+    // (ground that bends: the middle of them; and only edges beside that: Player.collide)
+    let best = -1e9, middle = null;
+    { const gx = Math.floor(x/CELL), gz = Math.floor(z/CELL), c = ch.cell(gx, gz, p.y + .9), i = ch.ci; if (c?.soft?.[i]) { const f = groundNear(c, i, gx, gz, x, z); if (f <= h + STEP && c.C[i] - Math.max(f, h) >= BODY) best = middle = f; } }
     for (let gz = Math.floor((z - R)/CELL); gz <= Math.floor((z + R)/CELL); gz++) for (let gx = Math.floor((x - R)/CELL); gx <= Math.floor((x + R)/CELL); gx++) {
       const ax = x - clamp(x, gx*CELL, gx*CELL + CELL), az = z - clamp(z, gz*CELL, gz*CELL + CELL), d = ax*ax + az*az;
       if (d >= R*R*.98) continue;
       const c = ch.cell(gx, gz, p.y + .9), i = ch.ci;
       let f = null;
-      if (c && c.F[i] < 5000 && !isRock(ch, gx, gz, p.y + .9)) for (let k = 0, n = 1 + (c.decks ? c.decks.length : 0); k < n; k++) {
+      if (c?.soft?.[i]) { const g = groundNear(c, i, gx, gz, x, z); if (g <= h + STEP && c.C[i] - Math.max(g, h) >= BODY) f = g; if (f !== null && middle !== null && f <= middle + RAMP*Math.sqrt(d) + .02) continue; }
+      else       if (c && c.F[i] < 5000 && !isRock(ch, gx, gz, p.y + .9)) for (let k = 0, n = 1 + (c.decks ? c.decks.length : 0); k < n; k++) {
         const g = floorOf(c, i, k);
         if (g > h + STEP) break;
         if (ceilOf(c, i, k) - Math.max(g, h) >= BODY) f = g;
       }
+      if (middle !== null && f !== null && f <= middle + RAMP*Math.sqrt(d) + .02) continue;
       if (f === null) { if (d === 0) return null; } else if (f > best) best = f;
     }
     return best < h - STEP ? null : best;

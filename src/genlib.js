@@ -203,6 +203,7 @@ export class Ctx {
     this.pending = [];
     this.props = [];
     this.marks = [];   // lines painted on the floor: { x0, z0, x1, z1 (global cells), w (metres), colour, lift }
+    this.soft = this.G = null;   // ground that bends: which cells, and the heights of their corners (relief.js)
     this.hold = this.cfg.climbs || this.cfg.joints ? new Uint8Array(n) : null;
     this.falls = [];   // water going over an edge: { x, z (cell corner it begins at), ax, w, nx, nz, y, to, spout } (sections.js, falls.js)
     this.bar = this.cfg.joints ? new Uint8Array(n) : null;   // what the archetype may not touch (sections.js)

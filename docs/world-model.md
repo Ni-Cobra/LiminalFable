@@ -42,6 +42,19 @@ neighbours are level with each other, and about three block edges between zones 
 - Portals on such an edge carry `level` (the height of the doorway's floor), `stair`, `held` (is it this zone that holds it) and `view`. All of it is a pure function of the two zones'
   properties, never of what is generated in them.
 
+**Ground that bends** (`relief.js`). Most heights in a room are cells side by side, and sharp: steps, terraces, platforms. Where the relief is meant to be ground (level 0's `hills`, and the half of its
+`terrace`s whose treads are all as narrow as a stair's; the dunes of a stadium; the lawns and the hollows in the groves of level 5; the estate's green), the archetype calls `relief(c, which cells, their heights before rounding)`
+once the ground is there and before anything is put on it. The last thing done to a zone is `settle`: every cell of it that still is what it was gets the heights of its four corners (`G`, 4 numbers a cell, and `soft`, which cells),
+each the average of what lies within 2.6 cells of that corner; or, where a level floor meets it there (a doorway, the pad under a piece of furniture, a path), the height of that. So cells side by side share their corners, a zone
+is one closed sheet, and it is a pure function of the zone.
+
+- `groundOf(cells, i, x, z)` is the height at a point, for everybody: the walker, the feet, the glide of the picture, `roomAt` (loose things, toys), the creature's feet, the lines painted on it.
+- Its F is the middle of its four corners. Whatever goes by whole cells (the walkability model, routes, the baked light, haze) uses that, and is 10 to 20 cm out at most.
+- The mesher draws the corners, a riser only where two edges do not meet, walls down to the slope with their skirting along it, and gives the floor more light on the side towards the lamps and less behind it (`lean`).
+- Whoever adds an archetype with ground in it: `relief` before the furniture; furniture asks for level cells as anywhere, and gets a pad. Ceilings that follow the ground stay in steps.
+
+`test/ground.test.mjs` holds all this. Meshing such a block takes no longer than it did (fewer risers), making the zone about 3 ms a block more.
+
 **Floors.** On top of that, whole plans of zones lie over one another. `world.floor(L)` is a `World` of its own (own hash, so own
 zones, portals and exits) with every height lifted by `L * FLOOR` (48 m); floor 0 is the world itself, where you start. Floor L
 owns the heights from 48L − 18 (`FLOOR_LOW`) to 48L + 30, and no room may leave them (`sportsBounds`). So anything that asks for a cell must

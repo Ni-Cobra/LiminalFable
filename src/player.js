@@ -19,6 +19,7 @@ import { Ride } from './ride.js';
 import { Opening } from './opening.js';
 import { Glide } from './glide.js';
 import { GetUp } from './getup.js';
+import { groundNear, RAMP } from './relief.js';
 import { clamp, unit } from './kinematics.js';
 
 function ease(x) {
@@ -98,6 +99,9 @@ export class Player {
     if (isRock(this.chunks, gx, gz, feet + .9)) { this.fl = -1e9; this.cl = 1e9; return false; }   // (its faces are what stops a body there)
     const i = this.chunks.ci, rise = this.jump.airborne || this.plunging ? .02 : this.grounded ? STEP : .26;
     if (c.F[i] > 5000) return true;
+    // (ground that bends has no edge to stop at: relief.js)
+    this.bends = !!c.soft && c.soft[i] === 1;
+    if (this.bends) { const f = groundNear(c, i, gx, gz, this.x, this.z), h = c.C[i]; this.fl = f; this.cl = h; return f > feet + STEP || h - Math.max(f, feet) < HEIGHT; }
     for (let k = 0, n = 1 + (c.decks ? c.decks.length : 0); k < n; k++) {
       const f = floorOf(c, i, k), h = ceilOf(c, i, k);
       if (f > feet + rise) return true;
@@ -156,7 +160,7 @@ export class Player {
       }
       if (!hit) break;
     }
-    let ground = -1e9, roof = 1e9;
+    let ground = -1e9, roof = 1e9, near = 0, bends = false;
     this.face = null;
     if (this.chunks.rock) {
       const faces = this.near.gather(this.chunks, this.x, this.y + 1, this.z);
@@ -167,13 +171,18 @@ export class Player {
     }
     const gx0 = Math.floor((this.x - R) / CELL), gx1 = Math.floor((this.x + R) / CELL);
     const gz0 = Math.floor((this.z - R) / CELL), gz1 = Math.floor((this.z + R) / CELL);
+    // what they stand on: the ground under the middle of them, and any edge that is under a part of them. (A slope is no edge)
+    const mx = Math.floor(this.x / CELL), mz = Math.floor(this.z / CELL);
+    if (!this.blocked(mx, mz, feet) && this.fl > ground) { ground = this.fl; bends = this.bends; this.face = null; }
+    const middle = ground;
     for (let gz = gz0; gz <= gz1; gz++) for (let gx = gx0; gx <= gx1; gx++) {
       const ax = gx * CELL, az = gz * CELL;
       const cx = Math.max(ax, Math.min(this.x, ax + CELL)), cz = Math.max(az, Math.min(this.z, az + CELL));
       const dx = this.x - cx, dz = this.z - cz;
-      if (dx * dx + dz * dz >= R * R * 0.98) continue;
+      near = dx * dx + dz * dz;
+      if (near >= R * R * 0.98) continue;
       if (this.blocked(gx, gz, feet)) continue;
-      if (this.fl > ground) { ground = this.fl; this.face = null; }
+      if (this.fl > ground && !((bends || this.bends) && this.fl <= middle + RAMP * Math.sqrt(near) + .02)) { ground = this.fl; this.face = null; }
       if (this.cl < roof) roof = this.cl;
     }
     this.roof = roof;

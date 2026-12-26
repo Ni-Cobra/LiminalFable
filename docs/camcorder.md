@@ -205,6 +205,9 @@ On a slope the arms also take up what the hips do (`taken`, in `level` and in th
 | Acceleration, rms | 10.5 m/s² | 2.6 | 3.1 |
 | Jerk, rms | 407 m/s³ | 80 | 141 |
 
+The airport's metro (817 flights, two worlds; steps of 0.25 m, 4, 17 or 22 of them, bare or a stopped escalator's): 3.0 m/s² up and 3.5 down at a walk, 6.1 and 5.3 at a run, and
+7.0 and 6.0 with a finger on a phone that makes its pictures unevenly, 20 to 60 a second; never over 1.5 m/s walking, where the slope is 1.35.
+
 At a run 10.0 m/s² became 4.9 (7.0 on the flat), and a single step of half a metre at a walk goes from 65 m/s² at worst to 9.5. `test/getup.test.mjs` holds this at 20 to 144 fps.
 
 ### Up onto things (`getup.js`)

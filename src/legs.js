@@ -5,6 +5,7 @@ import { CELL, STEP_UP, BODY, storeyAt, floorOf, ceilOf, finishOf } from './genl
 import { frand } from './rng.js';
 import { Doorway } from './doorway.js';
 import { groundAt, isRock } from './solid.js';
+import { groundOf } from './relief.js';
 import { Joint, bend, clamp, offset, point, unit, wrap } from './kinematics.js';
 
 const STEP = STEP_UP + .02;
@@ -30,7 +31,7 @@ function place(p, target, x, z) {
       target.y = g.y + ANKLE; target.surface = g.f.finish; target.depth = 0;
       return;
     }
-    const i = ch.ci, s = storeyAt(c, i, p.y, STEP), f = floorOf(c, i, s);
+    const i = ch.ci, s = storeyAt(c, i, p.y, STEP), f = s ? floorOf(c, i, s) : groundOf(c, i, target.x, target.z);
     if (f > p.y+STEP || f < p.y-STEP || ceilOf(c, i, s)-f < BODY) continue;
     target.y = f + ANKLE;
     target.surface = finishOf(c, i, s);

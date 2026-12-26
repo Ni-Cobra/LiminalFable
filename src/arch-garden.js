@@ -6,6 +6,7 @@
 //   grove      a ceiling as low as an office's, and trunks going up through the tiles of it in rows
 // Down is easy here too: a terrace is a drop, or a bank to slide down, and up is by steps, which are somewhere else.
 import { piece } from './setpieces.js';
+import { relief } from './relief.js';
 import { hash, vnoise } from './rng.js';
 import { CELL, STEP, LAYER, distField, walkable } from './genlib.js';
 import { noted } from './threshold.js';
@@ -264,6 +265,7 @@ const GROUNDS = {
       for (let i = 0; i < h.length; i++) h[i] = Math.max(0, far[i] < 3 ? 0 : Math.min((far[i] - 2) * .1, high * 1.9 * (vnoise(sd, (i % W) / 13, ((i / W) | 0) / 13) - .34)));
       walkable(h, W, D);
       for (let i = 0; i < h.length; i++) c.F[i] = base + q2(h[i]);
+      relief(c, () => true, h.map((v) => base + v));
     }
     const tries = (n, f) => { for (let t = 0; t < 50 && n > 0; t++) if (f(r.int(6, W - 18), r.int(6, D - 18))) n--; };
     tries(big, (x, z) => pond(c, r, x + 6, z + 6, r.range(3.4, 5.6), r.int(0, 3)));
@@ -280,6 +282,7 @@ const GROUNDS = {
     // a hollow in the middle of it, a step at a time
     const sink = r() < .55 ? r.range(1, 2) : 0;
     if (sink) for (let i = 0; i < far.length; i++) if (far[i] > 6) c.F[i] = base - Math.min(q2(sink), STEP * Math.floor((far[i] - 5) / 2 + .01));
+    if (sink) relief(c, () => true);
     let n = 0;
     for (let z = o, k = 0; z < D - 3; z += step, k++) for (let x = o + (k & 1) * dx; x < W - 3; x += step) {
       const q = hash(c.zd.seed, x, z, 5) % 100;

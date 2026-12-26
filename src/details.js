@@ -1,6 +1,7 @@
 // Final fit-out after walls and lights have been resolved. All decisions use absolute
 // cells, including at a seam. A whole assembly belongs to the block under its centre.
 import { B, CELL, LAYER, SIDES } from './genlib.js';
+import { groundOf } from './relief.js';
 import { frand, hash, makeRng } from './rng.js';
 import { model, BALLS } from './models.js';
 import { rotation, compose, loose, GIVES, GIVING, HEAD } from './props.js';
@@ -311,6 +312,17 @@ export function fitOut(world, reg, bi, bj, lighting) {
       continue;
     }
     const at = (u, v) => Math.floor(u) - x0 + (Math.floor(v) - z0) * stride, i = at(x, z), f = F[i];
+    if (reg.soft && [0, .5, 1].some((t) => reg.soft[at(m.x0 + (m.x1 - m.x0) * t, m.z0 + (m.z1 - m.z0) * t)])) {   // (over ground that bends, bit by bit)
+      const g = (u, v) => groundOf(reg, at(u, v), u * CELL, v * CELL), long = Math.hypot(m.x1 - m.x0, m.z1 - m.z0), n = Math.max(1, Math.ceil(long / .8));
+      for (let e = 0; e < n; e++) {
+        const u0 = m.x0 + (m.x1 - m.x0) * e / n, w0 = m.z0 + (m.z1 - m.z0) * e / n, u1 = m.x0 + (m.x1 - m.x0) * (e + 1) / n, w1 = m.z0 + (m.z1 - m.z0) * (e + 1) / n, p = g(u0, w0), q = g(u1, w1);
+        if (Math.max(p, q) > 5000 || Math.abs(p - q) > .5) continue;
+        const dx = (u1 - u0) * CELL, dz = (w1 - w0) * CELL, up = Math.atan2(q - p, Math.hypot(dx, dz)), mx = (u0 + u1) / 2, mz = (w0 + w1) / 2;
+        origin(mx * CELL, Math.max((p + q) / 2, g(mx, mz)), mz * CELL, -Math.atan2(dz, dx), at(mx, mz), 0);
+        emit(0, .008 + m.lift * .0012, 0, Math.hypot(dx, dz, q - p) + m.w * .5, .002, m.w, m.colour, m.soft ? 27 : 8, 0, 0, false, [0, 0, Math.sin(up / 2), Math.cos(up / 2)]);
+      }
+      continue;
+    }
     if (f > 5000 || [[m.x0, m.z0], [m.x1, m.z1]].some(([u, v]) => Math.abs(F[at(u, v)] - f) > .001)) continue;
     const dx = (m.x1 - m.x0) * CELL, dz = (m.z1 - m.z0) * CELL;
     origin(x * CELL, f, z * CELL, 0, i, 0);
@@ -393,6 +405,11 @@ export function fitOut(world, reg, bi, bj, lighting) {
   const slope = (i, a) => { const f = S.F[i], p = S.F[i - a] - f, q = S.F[i + a] - f; return Math.abs(Math.abs(q) - .2) < .01 && Math.abs(p + q) < .01 ? Math.sign(q) : 0; };
   // The skirting of one cell. Along a flight it is one sloping board, as long as the flight or as eight stairs
   const skirt = (at, holds, y, high, z, d, color, mat) => {
+    if (reg.soft && !k && reg.soft[i]) {   // (on ground that bends it lies along the edge of it)
+      const [p, q] = [[2, 0], [1, 3], [0, 1], [3, 2]][s], u = reg.G[i * 4 + p], v = reg.G[i * 4 + q], up = Math.atan2(v - u, CELL);
+      emit(0, y + (u + v) / 2 - f, z, Math.hypot(CELL, v - u) + .012, high, d, color, mat, 0, 0, false, [0, 0, Math.sin(up / 2), Math.cos(up / 2)]);
+      return;
+    }
     const up = cfg.stairs ? slope(i, along) : 0;
     if (!up) { rail(y, z, high, d, color, mat); return; }
     const goes = (t) => holds(t) && slope(i + t * along, along) === up;

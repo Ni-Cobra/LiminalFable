@@ -6,6 +6,7 @@
 //              door in it standing up on its own, and still have to walk round
 // and the furniture that goes into them once they are drawn (officeFurniture).
 import { hash, frand, vnoise } from './rng.js';
+import { relief } from './relief.js';
 import { STEP, LAYER, PIT_DEPTH, distField, lines } from './genlib.js';
 import { piece } from './setpieces.js';
 import { officeTraces, stood } from './traces.js';
@@ -124,6 +125,8 @@ CARPET.terrace = {
       if (cmode === 'follow') c.C[i] = c.F[i] + H0;
       else c.C[i] = Math.max(base + H0 + Math.round(Math.max(0, -L) * 0.5) * STEP, c.F[i] + 2.6);
     }
+    // (where every step of it would be as narrow as a stair, all round the room, half of them are no steps but a slope: a carpeted bowl, or a bank)
+    if (Math.max(...tw) < 3 && c.zd.seed & 1024) relief(c, () => true);
     const P = r.pick([8, 10, 12]);
     c.lightGrid(r, P, P, c.zd.lightP);
   },
@@ -298,7 +301,7 @@ CARPET.arcade = {
 };
 
 // A walkable stepped landscape: noise (or waves) forced to be 1-step Lipschitz so every cell
-// can be walked onto from its neighbours. Carpeted dunes.
+// can be walked onto from its neighbours, and then drawn and walked as what it is (relief.js). Carpeted dunes.
 CARPET.hills = {
   H: (r) => r.pick([3.0, 3.4, 4.0]),
   gen(c, r) {
@@ -333,10 +336,10 @@ CARPET.hills = {
       const k = Math.round(h[i] / STEP);
       c.F[i] = base + k * STEP;
       if (k > maxH) maxH = k;
-      if (k < -1) c.fm[i] = c.pal.basin;
     }
     if (follow) for (let i = 0; i < n; i++) c.C[i] = c.F[i] + H0;
     else { c.H = H0 + maxH * STEP; c.C.fill(base + c.H); }
+    relief(c, () => true, h.map((v) => base + v));
     const P = r.pick([8, 10, 12]);
     c.lightGrid(r, P, P, c.zd.lightP);
   },

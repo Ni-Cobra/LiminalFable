@@ -15,6 +15,7 @@
 //
 // `service` works on a grid of 1 m (two cells), so that anything it leaves open is wide enough for a body.
 import { piece } from './setpieces.js';
+import { relief } from './relief.js';
 import { litHouse, litPlan, HOME } from './arch-estate.js';
 import { noted } from './threshold.js';
 import { hash, frand, vnoise, makeRng } from './rng.js';
@@ -273,10 +274,11 @@ SPORTS.stadium = {
       const h = new Float32Array(W * D), s = r.range(7, 15), tall = r.range(0.8, 2.6);
       for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
         const v = 0.7 * vnoise(c.zd.seed + 3, x / s, z / s) + 0.3 * vnoise(c.zd.seed + 4, x / s * 2.3, z / s * 2.3);
-        h[x + z * W] = c.keep[x + z * W] ? 0 : Math.max(0, q2((v - 0.34) * tall * 2));
+        h[x + z * W] = c.keep[x + z * W] ? 0 : Math.max(0, (v - 0.34) * tall * 2);
       }
       walkable(h, W, D);
-      for (let i = 0; i < W * D; i++) c.F[i] = base + h[i];
+      for (let i = 0; i < W * D; i++) c.F[i] = base + q2(h[i]);
+      relief(c, () => true, h.map((v) => base + v));
     } else if (kind === 'trenches') {   // long pits for jumping into, a step at a time
       for (let k = r.int(2, 5) * c.zd.bw * c.zd.bh; k > 0; k--) {
         const long = r() < 0.5, w = long ? r.int(10, 26) : r.int(5, 9), d = long ? r.int(5, 9) : r.int(10, 26), x0 = r.int(4, Math.max(4, W - w - 4)), z0 = r.int(4, Math.max(4, D - d - 4));

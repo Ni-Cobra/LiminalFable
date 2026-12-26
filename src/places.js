@@ -3,6 +3,7 @@
 // asks a few times a second which rooms are near enough to hear (`listen`). What they sound like is roomtone.js; the
 // things that only happen now and then are happenings.js.
 import { B, CELL, storeyAt, floorOf, ceilOf } from './genlib.js';
+import { groundOf } from './relief.js';
 import { unit } from './kinematics.js';
 
 export const PLACE_FLOATS = 5;   // kind, x, y, z, yaw (m; y: where the sound comes out)
@@ -133,6 +134,6 @@ export function roomAt(chunks, x, y, z, out = {}, rise = .4) {
   const i = chunks.ci;
   if (c.F[i] > 5000) return null;
   const k = storeyAt(c, i, y, rise);
-  out.f = floorOf(c, i, k); out.c = ceilOf(c, i, k); out.wat = k ? -1e4 : c.wat[i]; out.lit = ((k ? c.decks[k - 1] : c).lit?.[i] ?? 255) / 255; out.bal = !k && c.bal ? c.bal[i] : -1e4;
+  out.f = k ? floorOf(c, i, k) : groundOf(c, i, x, z); out.c = ceilOf(c, i, k); out.wat = k ? -1e4 : c.wat[i]; out.lit = ((k ? c.decks[k - 1] : c).lit?.[i] ?? 255) / 255; out.bal = !k && c.bal ? c.bal[i] : -1e4;
   return out;
 }
