@@ -9,12 +9,11 @@ float bar(float v, float every, float wide, float aa){   // 1 on a bar that wide
   return (1. - smoothstep(wide - aa, wide + aa, d)) * min(1., wide / max(aa, .001));
 }
 vec2 up(vec3 o, vec3 d, float h){ return o.xz + d.xz * ((h - o.y) / max(d.y, .012)); }
-uniform float uRoof;   // how much light there is in it, all of it at once: 1, or less while the building is dark
+uniform float uRoof;   // how much light there is in it, all of it at once: 1, or none while the building is dark (updateFailing in main.js)
 // the roof, looking from o along d (haze: what it goes to, far away)
-vec3 roof(vec3 o, vec3 d, vec3 haze, vec4 panic){
+vec3 roof(vec3 o, vec3 d, vec3 haze){
   float far = (34. - o.y) / max(d.y, .012), clearness = exp(-far * far * .00002);
-  vec2 p = up(o, d, 34.); float lit = uRoof * power(vec3(p.x, uOutAir.x + .5, p.y));
-  if (panic.x > 0.) lit *= mix(1., mix(.22, 1., smoothstep(panic.w - .06, panic.w + .06, vn(p * .05 + panic.yz))), panic.x);
+  vec2 p = up(o, d, 34.); float lit = power(vec3(p.x, uOutAir.x + .5, p.y));
   if (clearness < .01) return haze * mix(.25, 1., lit);
   // (how wide a pixel is up there: no derivatives, which jump where a pattern does)
   float aa = far * .0011 / max(.12, d.y);
@@ -33,6 +32,6 @@ vec3 roof(vec3 o, vec3 d, vec3 haze, vec4 panic){
   col = mix(col, vec3(.30, .315, .325) * (.7 + .3 * lit), s * .9);
   vec2 r = up(o, d, 27.);
   col = mix(col, vec3(.36, .375, .385) * (.7 + .3 * lit), max(max(bar(r.x + 1.1, 12., .2, aa), bar(r.x - 1.1, 12., .2, aa)), bar(r.y, 36., .34, aa)));
-  return mix(haze * mix(.25, 1., lit), col * mix(.12, 1., lit), clearness);
+  return mix(haze * mix(.25, 1., lit), col * (uRoof * mix(.12, 1., lit)), clearness);
 }
 `;

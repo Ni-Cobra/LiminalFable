@@ -74,15 +74,15 @@ Read this before changing anything; most "obvious improvements" violate one of t
    coming down from its ceiling speakers (clear only out in the hallways, through the walls in the
    shops, gone during a chase), the level 0 tune heard clearly, coming from the lit house
    in the middle of a dark stadium, once more out of the door behind you on the other side of it, and then never again, and the musical box down in the playground's last slide. The creature's voice is the one loud thing in the game, and only during a
-   chase, but for the last ten seconds of it all, when an aircraft comes apart round you and then there is no sound (when it opens its eyes the building goes quiet, and there is something small and wet).
+   chase, but for the last ten seconds of it all, when an aircraft comes apart round you and then there is no sound (when it has been seen the building goes quiet, and there is something small and wet).
 8. **Frightening, but fair.** The creature may be in several places, all round you, 20 to 50 m off, wherever there is light to see it by; but these
    are only places, and the first you look at is the one it was in: there is one on the picture and never a sign of another. (The next room, round
-   the next corner, across the pool, or where you had not looked yet.) It never comes from behind
+   the next corner, across the pool, in the far corner of the room you are heading for: never where you have looked in the last while.) It never comes from behind
    you, never comes into view by itself, never moves before it is seen, is never first
    seen from nearer than 20 m, and does nothing until you have looked at it
-   (any of it: one leg is enough). Then it opens its eyes and goes to the middle of your picture, coming no nearer than 23 m (or than it was), for two seconds at most and
+   (any of it: one leg is enough). Then white lights come on where a face would be, round ones that wander, never eyes, and it goes to the middle of your picture (the middle half of it will do), coming no nearer than 23 m (or than it was), for two seconds at most and
    less the straighter you look at it, and then it comes: it moves, never the camera. It is (after one short lunge) always slower than you, and when it
-   gives up it is gone while nothing of it is on screen. One deliberate exception: if you go
+   gives up it is gone while nothing of it is on screen. Lamps fail round you while it hunts, or the whole building goes dark for some seconds, but the light on the camcorder never does. One deliberate exception: if you go
    under water while it hunts you, it cannot follow you in, so it camps over you, and while it
    camps it does not give up. Surfacing within reach means getting caught (see
    [docs/creature.md](docs/creature.md)). Someone climbing is slower than it, so near a climbing wall it slows down too, and so it does near
@@ -153,7 +153,7 @@ Two warnings that matter more than anything in the docs:
   are in, `toys.js` the loose ones and the balloons; `skittles.js` the pins and balls of the bowling alleys.
 - **What gives when walked into**: `loose.js` (which props do, and how: `GIVES` in `props.js`).
 - **The creature**: `monster.js` (all its numbers in `TUNE`), `voice.js`.
-- **What happens by itself**, now and then: `happenings.js`; `places.js` what in the world could make a sound.
+- **What happens by itself**, now and then: `happenings.js`; `places.js` what in the world could make a sound. What the lamps do in a chase: `failing.js`.
 - **The picture**: `materials.js` shaders and per-level look, `haze.js` the one haze everything drawn is seen through, `textures.js` the painted layers,
   `water.js` waves and spray, `falls.js` water going over an edge, `lens-water.js` drops and condensation, `reflection.js`,
   `post.js` and `tape.js` the camcorder and the tape, `osd.js` the words on it.

@@ -17,7 +17,7 @@ uniform vec3 uFarCol; uniform vec2 uFar;
 float farFog(float dist){ return smoothstep(uFar.x, uFar.y, dist); }
 `;
 // `haze(p, dist, left)`: its colour in front of what is at p (rgb), and how much of it there is (a). left: what is left of the light at p
-// where a circuit has gone or the creature stands (materials.js `power` and `dark`). `inHaze` is all of it at once. Wants uPanic.
+// where a circuit has gone or the creature stands (materials.js `power` and `dark`). `inHaze` is all of it at once.
 export const HAZE = /* glsl */ `
 ${FARFOG}
 uniform vec3 uFogCol, uAirPer; uniform float uFogDen, uMilk;
@@ -27,7 +27,7 @@ vec4 haze(vec3 p, float dist, float left){
   if (f < .002) return vec4(0.);
   // (most of what is in the way is nearer to it than to the eye. In solid there is no light and no weight either: what counts is the air beside it)
   vec2 a = .6 * textureLod(uAir, p * uAirPer, 0.).rg + .4 * textureLod(uAir, mix(p, cameraPosition, .45) * uAirPer, 0.).rg;
-  float l = (a.r + .008) / (a.g + .016); l *= l * left * (1. - .27 * uPanic.x);
+  float l = (a.r + .008) / (a.g + .016); l *= l * left;
   return vec4(mix(uFogCol * (.036 + .67 * l), vec3(1.5), uMilk), f);
 }
 vec3 inHaze(vec3 col, vec3 p, float dist, float left){

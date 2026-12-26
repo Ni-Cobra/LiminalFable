@@ -9,8 +9,12 @@
 // places (`posts`: a few numbers each): a moment before you could see one, it is there, with all its
 // legs. The first that you see is the one it was in, and there never were any others.
 //
-// Then it moves, sideways, until it stands in the middle of what you are looking at; its eyes open;
-// and it comes. The less you look at it, the longer that takes (two seconds at most).
+// None of them is anywhere you have had in the picture in the last while (`shown`): what you have just looked
+// at and found empty stays empty. Rather they are in the corners of the rooms you are heading for.
+//
+// Then lights come on in the front of it, round and white and in no order; it moves, sideways, until it stands
+// somewhere about the middle of what you are looking at; and it comes. The less you look at it, the longer that
+// takes (two seconds at most).
 //
 // It is meant to be fair (see TUNE): it never comes into view by itself, it is never first seen
 // from close by, it never comes from behind you (it is where you have just looked), it does nothing until
@@ -42,8 +46,10 @@ export const TUNE = {
   lurk: [20, 50],         // ... this far from you (m): never first seen from closer, and unseen it is not there any more if you come closer
   stroll: [14, 9],        // ... each to be seen from somewhere you could be in a moment: so far from here (m), and on round a corner from there
   heading: 5,             // the way you have been going and looking is that of the last so many seconds: most of them are that way
+  recall: 12,             // none of them anywhere that was in the picture in the last so many seconds ...
+  nook: [0.75, 1.4, 9],   // ... and this often it is pushed into the corner of wherever it is: so far from its walls (m), if there are any within so far (m)
   bright: 0.45,           // so much of the baked light (0..1) on it and behind it is as good as any: it is black, and that is what shows it
-  hunger: 12,             // ... but it takes darker places too, any at all when nobody has seen it for so long (s)
+  hunger: 25,             // ... but it takes darker places too, any at all when nobody has seen it for so long (s)
   stale: 40,              // a place is good for so long (s)
   lead: [0.5, 1.0],       // it is there with all its legs when you could see it from where you will be in so long (s) ...
   turning: [0.35, 0.3],   // ... and when it is so near the edge of the picture (rad), or as near as you turn in so long (s)
@@ -51,8 +57,8 @@ export const TUNE = {
   nest: 0.6,              // where rooms are nested in rooms, how often it is in the innermost
   notice: 0.2,            // seconds in view (any of it) before it counts as seen
   stare: [2, 0.25],       // then this long before it comes: nobody looks its way, or it is looked straight at
-  gaze: [0.1, 0.36],     // ... straight at is within so much (rad) of the middle of the picture; from the second on it is not looking
-  centre: [15, 26],       // meanwhile it goes to the middle of the picture: this fast (m/s), at most so far (m) ...
+  middle: [0.5, 0.8],     // ... straight at is anywhere in the middle of the picture, so much of its width and of its height; outside of so much it is not looking at all
+  centre: [15, 26],       // meanwhile it goes to that part of the picture: this fast (m/s), at most so far (m) ...
   keep: 23,               // ... never nearer to you than it was, or than this (m)
   rear: 0.2,              // it screams first, then it comes
   approach: [25, 8, 12],  // seen from further than this, it first closes in at this speed (m/s), for at most so long (s)
@@ -89,10 +95,11 @@ const SIZE = 1.25;        // the body
 export const WIDE = 0.06;
 // (at half and all of it, across and up: a leg can show through a gap narrower than WIDE)
 const SWAY = [[1, 0], [-1, 0], [0, 1], [0, -1], [.5, 0], [-.5, 0], [0, .5], [0, -.5], [.7, .7], [-.7, .7], [.7, -.7], [-.7, -.7]];
-// where to stand to be in the middle of the picture: how much of the way there is left, and so much nearer or further off (m)
-const MARKS = [0, .12, .25, .4, .55, .75, 1].flatMap((f) => [0, 2, -2, 5, -5, 9, 14, -9].map((r) => [f, r]));
-// The eyes: x, y on the front of it, radius, and when it opens (0..1). Two that find you, and the others
-const EYES = [[-.185, .07, .042, .1], [.17, .105, .052, 0], [.27, -.03, .026, .45], [-.265, -.03, .023, .6], [.02, .215, .021, .35], [-.1, .2, .015, .7], [.075, -.13, .02, .5], [-.07, -.2, .016, .8]];
+// where to stand to be in the middle of the picture (0: where that part of it begins, -1: right in the middle, 1: no nearer to it than it is), and so
+// much nearer or further off (m)
+const MARKS = [-.3, -1, .15, .4, .7, 1].flatMap((f) => [0, 2, -2, 5, -5, 9, 14, -9].map((r) => [f, r]));
+// The lights in the front of it: so many, and how large each is (m, at its largest). The first few can be seen from anywhere
+const LIGHTS = [.1, .068, .082, .05, .06, .036, .043, .028, .038, .022, .031, .018, .025, .016];
 const HAZE = 3.0;         // the dark air around it (radius, m)
 const rnd = (a, b) => a + Math.random() * (b - a);
 const wrap = (a) => a - Math.round(a / (Math.PI * 2)) * Math.PI * 2;
@@ -180,50 +187,52 @@ function hazeMaterial(fog) {
   });
 }
 
-// The eyes: flat, facing whoever looks, dull and yellowish from close by, and from far off the one bright thing about it. The two that
-// matter are never smaller than a dot of the picture (uDot: rad), or nobody would see them from 30 m on a telephone.
-// uOpen: 0 shut, 1 open, more is wide
-function eyes(fog) {
-  const n = EYES.length, at = [], q = [], r = [], index = [];
-  EYES.forEach(([x, y, size, late], k) => {
-    // (on whichever of the two masses is in front there, just clear of its skin)
-    const on = (cy, cz, a, b, c) => cz - c * Math.sqrt(Math.max(0, 1 - (x / a) ** 2 - ((y - cy) / b) ** 2));
-    const z = Math.min(on(0, 0, .4, .328, .52), Math.hypot(x / .24, (y + .2) / .288) < 1 ? on(-.2, -.36, .24, .288, .24) : 0) - .03;
-    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { at.push(x, y, z); q.push(a, b); r.push(size, late, k < 2 ? 1 : 0); }
+// What it has instead of a face: round lights, plain white, all sizes, that wander over the front of it, each on a slow way of its own, over one
+// another and apart again; some swell while others go out. Never an eye, nor two that belong together. Flat, facing whoever looks, and all of
+// it worked out in the shader. The first few are never smaller than a dot of the picture (uDot: rad), or nobody would see them from 45 m on a telephone.
+// uOpen: 0 dark, 1 lit, more is wide
+function face(fog) {
+  const q = [], r = [], w = [], index = [];
+  LIGHTS.forEach((size, k) => {
+    const h = [rnd(0, 6.283), rnd(0, 6.283), rnd(.55, 1.25), rnd(.55, 1.25)], late = k ? rnd(.05, .7) : 0;
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { q.push(a, b, 0); r.push(size, late, Math.max(0, 1 - k * .13)); w.push(...h); }
     index.push(4 * k, 4 * k + 1, 4 * k + 2, 4 * k, 4 * k + 2, 4 * k + 3);
   });
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('q', new THREE.Float32BufferAttribute(q, 2)); g.setAttribute('r', new THREE.Float32BufferAttribute(r, 3));
+  g.setAttribute('position', new THREE.Float32BufferAttribute(q, 3)); g.setAttribute('r', new THREE.Float32BufferAttribute(r, 3)); g.setAttribute('w', new THREE.Float32BufferAttribute(w, 4));
   g.setIndex(index);
   const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
-    uniforms: { uOpen: { value: 0 }, uTime: { value: 0 }, uDot: { value: .0027 }, uFar: fog.uFar || { value: new THREE.Vector2(...FAR) }, uFarCol: fog.uFarCol || { value: new THREE.Vector3() } },
+    transparent: true, depthWrite: false,
+    uniforms: { uOpen: { value: 0 }, uTime: { value: 0 }, uDot: { value: .0021 }, uFar: fog.uFar || { value: new THREE.Vector2(...FAR) } },
     vertexShader: /* glsl */ `
-      attribute vec2 q; attribute vec3 r; uniform float uOpen, uTime, uDot; varying vec3 vE; varying vec2 vF;
+      attribute vec3 r; attribute vec4 w; uniform float uOpen, uTime, uDot; varying vec4 vC; varying float vD;
       void main(){
-        vec4 c = viewMatrix * modelMatrix * vec4(position, 1.);
-        float d = length(c.xyz), k = position.x * 40.;
-        // each opens in its own time, and none of them is ever quite still
-        float lid = clamp((uOpen - r.y * .7) / .3, 0., 1.) * (.86 + .14 * sin(uTime * 9. + k)) * (1. + max(0., uOpen - 1.));
-        float R = max(r.x * 1.25 * (1. + .5 * max(0., uOpen - 1.)), r.z * uDot * d);
-        vE = vec3(q, lid); vF = vec2(d, r.x * 1.25 / R);
-        c.xy += (q + .1 * vec2(sin(uTime * 13. + k), sin(uTime * 17. - k))) * R * 1.15;
-        c.xyz *= 1. - .05 / d;
-        gl_Position = lid > 0. ? projectionMatrix * c : vec4(2., 2., 2., 1.);
+        float t = uTime * .55;
+        // where it has wandered to, on the front of the two masses, whichever is in front there, just clear of its skin
+        vec2 p = vec2(sin(t * w.z + w.x) + .55 * sin(t * w.w * 1.9 + w.y * 2.), sin(t * w.w + w.y) + .55 * sin(t * w.z * 1.7 - w.x * 2.)) / 1.05;
+        p /= max(1., length(p)); p = vec2(.31 * p.x, -.07 + .32 * p.y);
+        vec2 a = p / vec2(.4, .328), b = (p + vec2(0., .2)) / vec2(.24, .288);
+        float z = -.52 * sqrt(max(0., 1. - dot(a, a)));
+        if (dot(b, b) < 1.) z = min(z, -.36 - .24 * sqrt(1. - dot(b, b)));
+        vec4 c = viewMatrix * modelMatrix * vec4(p, z - .04 - .14 * max(0., uOpen - 1.), 1.);
+        float d = length(c.xyz), swell = sin(t * 1.3 * w.w + w.x * 3.) + .5 * sin(t * 2.9 * w.z + w.y);
+        // (each comes on in its own time; and later on some go out, and come again somewhere else)
+        float on = clamp((uOpen - r.y * .7) / .3, 0., 1.), size = mix(max(.72, .8 + .2 * swell), smoothstep(-1.2, .3, swell) * (.85 + .1 * swell), step(r.z, .5));
+        float R = max(r.x * size * (1. + .7 * max(0., uOpen - 1.)), r.z * uDot * d) * smoothstep(0., .6, on), soft = 2.6;
+        vC = vec4(position.xy * soft, on * smoothstep(.05, .4, size), min(.45, .0011 * d / max(R, .001))); vD = d;
+        c.xy += position.xy * R * soft;
+        c.xyz *= 1. - .13 / d;
+        gl_Position = on * size > .01 ? projectionMatrix * c : vec4(2., 2., 2., 1.);
       }`,
     fragmentShader: /* glsl */ `
-      precision highp float; uniform vec2 uFar; uniform vec3 uFarCol; varying vec3 vE; varying vec2 vF;
+      precision highp float; uniform vec2 uFar; varying vec4 vC; varying float vD;
       void main(){
-        // (a lens-shaped gap between two lids, as wide as it is open)
-        vec2 p = vE.xy * 1.15;
-        float a = max(length(p), abs(p.y) / max(min(vE.z, .82) * (1. - .7 * p.x * p.x), .02)), near = smoothstep(16., 5., vF.x);
-        if (a > 1.) discard;
-        // close by, a dull thing with a slit across it, like a goat's; far off, only the light in it
-        float slit = smoothstep(.0, .3, length(vec2(max(0., abs(p.x) - .34), p.y * 1.5)) - .1), ring = .55 + .45 * sin(length(p * vec2(1., 1.6)) * 21.);
-        vec3 c = mix(vec3(1.15, 1.03, .71), vec3(.15, .12, .055) * (.35 + .65 * (1. - a)) * (.7 + .3 * ring) * slit, near);
-        gl_FragColor = vec4(mix(c, uFarCol, smoothstep(uFar.x, uFar.y, vF.x)), 1.);
+        // a disc, evenly bright from edge to edge; and what the lens makes of something that bright, round it
+        float l = length(vC.xy), disc = 1. - smoothstep(1. - vC.w, 1. + vC.w, l), glare = .13 * pow(max(0., 1. - l / 2.6), 2.);
+        gl_FragColor = vec4(vec3(2.3, 2.35, 2.4), max(disc, glare) * vC.z * (1. - smoothstep(uFar.x, uFar.y, vD)));
       }`,
   }));
-  m.frustumCulled = false;
+  m.frustumCulled = false; m.renderOrder = 3;   // (over the dark air around it)
   return m;
 }
 
@@ -236,7 +245,7 @@ export class Monster {
     this.events = [];
     this.state = 'none'; this.cool = 60;
     this.posts = []; this.post = this.coming = this.asked = null; this.next = 0; this.seekT = 0; this.hungry = 0; this.spin = 0; this.lastYaw = 0;   // the places it might be in
-    this.lids = 0;    // how far its eyes are open
+    this.lit = 0;     // how far its lights are on
     this.x = 0; this.z = 0; this.by = 0; this.fy = 0; this.room = 2.6; this.yaw = 0; this.vx = 0; this.vz = 0; this.speed = 0;
     this.panic = 0; this.threat = 0; this.dist = 1e9; this.los = false; this.vis = false; this.hidden = false;
     this.aura = 0; this.auraPos = new THREE.Vector3();   // read by main.js for the world shader; it outlasts the body
@@ -245,6 +254,8 @@ export class Monster {
     this.goal = new THREE.Vector3();
     // where you have been going and looking: one sample a quarter second, TUNE.heading seconds of them
     this.way = new Float32Array(Math.round(TUNE.heading * 4) * 2); this.wayN = 0; this.wayT = 0;
+    // what they have had in the picture: from where, which way, and when last (`remember`)
+    this.views = [];
     this.hit = { x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, d: 0 };
 
     const g = (this.group = new THREE.Group());
@@ -265,8 +276,8 @@ export class Monster {
     this.hump = new THREE.Mesh(new THREE.IcosahedronGeometry(0.27, 8), this.matBody);
     this.hump.position.set(0.09, 0.2, 0.33); this.hump.scale.set(1.1, 0.8, 1.2); this.hump.rotation.set(0.7, 1.9, 0.3); this.hump.frustumCulled = false;
     this.core.add(this.hump);
-    this.eyes = eyes(fog);
-    this.core.add(this.eyes);
+    this.face = face(fog);
+    this.core.add(this.face);
     g.add(this.core);
     this.haze = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), hazeMaterial(fog));
     this.haze.scale.setScalar(HAZE * 2); this.haze.frustumCulled = false; this.haze.renderOrder = 2;
@@ -325,11 +336,11 @@ export class Monster {
     this.remove();
     this.cool = TUNE.first[0] + Math.random() * TUNE.first[1] + (LEVELS[level].calm || 0);
     this.panic = 0; this.threat = 0; this.aura = 0;
-    this.way.fill(0); this.wayN = 0; this.posts.length = 0; this.hungry = 0;
+    this.way.fill(0); this.wayN = 0; this.views.length = 0; this.bound = null; this.posts.length = 0; this.hungry = 0;
   }
   remove() {
     this.state = 'none'; this.group.visible = false; this.coming = null; this.path = null; this.direct = false; this.camp = false;
-    this.nav.state = 'idle'; this.dist = 1e9; this.los = false; this.vis = false; this.head = false; this.hidden = false; this.giveUp = false; this.speed = 0; this.vx = this.vz = 0; this.blind = this.hid = false; this.frame = null; this.kept = false; this.lids = 0;
+    this.nav.state = 'idle'; this.dist = 1e9; this.los = false; this.vis = false; this.head = false; this.hidden = false; this.giveUp = false; this.speed = 0; this.vx = this.vz = 0; this.blind = this.hid = false; this.frame = null; this.kept = false; this.lit = 0;
   }
 
   // ------------------------------------------------------------------ the cell field
@@ -437,7 +448,7 @@ export class Monster {
   }
   // is any of it on screen: the body, or any part of any leg?
   visible(cam, range, margin = 0.96) { return this.bodyVisible(cam, range, margin) || this.legsVisible(cam, range, margin); }
-  // its body (where its eyes are: what counts as its head)
+  // its body (where its lights are: what counts as its head)
   bodyVisible(cam, range, margin = 0.96) {
     return this.sees(cam, this.x, this.by, this.z, range, margin) || this.sees(cam, this.x, this.by + 0.35, this.z, range, margin);
   }
@@ -483,6 +494,36 @@ export class Monster {
     return Math.hypot(x, z) > 0.5 ? Math.atan2(-x, -z) : p.yaw;
   }
 
+  // Which way they are going: of the ways on ahead of them (how far they could walk, a step of a ninth of a turn apart), the one that
+  // leads furthest and is nearest to where they are going and looking. Through a door, that is, and not at the wall beside it
+  bearing(p, floor) {
+    const way = this.heading(p);
+    if (this.bound && this.time - this.bound.t < 0.5) return this.bound.a;
+    let best = way, most = -1;
+    for (let k = -4; k <= 4; k++) {
+      const a = way + k * 0.23, V = this.walk({ x: p.x, y: floor, z: p.z }, a, TUNE.stroll[0]), s = (2 + Math.hypot(V.x - p.x, V.z - p.z)) * Math.cos(k * 0.23);
+      if (s > most) { most = s; best = a; }
+    }
+    this.bound = { a: best, t: this.time };
+    return best;
+  }
+  // what is in the picture now: every step or small turn of the camera is another view, and each is remembered until TUNE.recall after it was left
+  remember(cam) {
+    const V = this.views, e = cam.position, m = cam.matrixWorld.elements, yaw = Math.atan2(m[8], m[10]), pitch = Math.asin(clamp(-m[9], -1, 1)), v = V[V.length - 1];
+    if (v && Math.hypot(e.x - v.x, e.y - v.y, e.z - v.z) < 0.6 && Math.abs(wrap(yaw - v.yaw)) < 0.14 && Math.abs(pitch - v.pitch) < 0.2) v.t = this.time;
+    else V.push({ x: e.x, y: e.y, z: e.z, yaw, pitch, t: this.time });
+    while (V.length > 240 || this.time - V[0].t > TUNE.recall) V.shift();
+  }
+  // have they had a body at (x, y, z), or the floor under it, in the picture lately? (a hand's breadth round the frame counts as in it)
+  shown(x, y, z) {
+    for (let k = this.views.length - 1; k >= 0; k--) {
+      const v = this.views[k], dx = x - v.x, dz = z - v.z, d = Math.hypot(dx, dz), edge = 1.2 / Math.max(1, d);
+      if (d > 75 || Math.abs(wrap(Math.atan2(-dx, -dz) - v.yaw)) > 0.72 + edge || Math.abs(Math.atan2(y - v.y, d) - v.pitch) > 0.66 + edge) continue;
+      if (this.clear(v.x, v.y, v.z, x, y, z) || this.clear(v.x, v.y, v.z, x, y - 0.8, z)) return true;
+    }
+    return false;
+  }
+
   // ------------------------------------------------------------------ the places it might be in
   // the baked light (0..1) at (x, y, z), as a part of what is bright enough
   light(x, y, z) {
@@ -505,9 +546,11 @@ export class Monster {
   // as there is air; and there it stands, out of sight from where they are now. All in straight lines, so that it costs next
   // to nothing, and so that there is a way for it to fly to them (it is that same way back).
   seek(p, cam) {
-    const nav = this.nav, e = cam.position, way = this.heading(p), some = (w) => (Math.random() < 0.6 ? way + rnd(-w, w) : rnd(-Math.PI, Math.PI));
+    const nav = this.nav, e = cam.position;
     if (!nav.bandAt(p.x, e.y, p.z)) return;
-    let V = { x: p.x, y: nav.lo, z: p.z }, a = some(0.9);
+    const way = this.bearing(p, nav.lo), some = (w) => (Math.random() < 0.7 ? way + rnd(-w, w) : rnd(-Math.PI, Math.PI));
+    if (!nav.bandAt(p.x, e.y, p.z)) return;
+    let V = { x: p.x, y: nav.lo, z: p.z }, a = some(0.5);
     V = this.walk(V, a, rnd(0, TUNE.stroll[0]));
     if (Math.random() < 0.6) V = this.walk(V, a + rnd(-1.6, 1.6), rnd(0, TUNE.stroll[1]));
     const [near, far] = TUNE.lurk, vy = V.y + 1.6;
@@ -520,8 +563,8 @@ export class Monster {
       if (end < near + 1) continue;
       // (against the wall at the end as often as anywhere before it: that is where there is something bright behind it)
       const t = rnd(near, Math.min(far, end - 0.8)), T = Math.random() < 0.5 ? t : Math.max(t, Math.min(far, end - rnd(1, 5)));
-      const back = Math.min(end - 0.7, T + 14);
-      q = { x: V.x + dx * T, z: V.z + dz * T, y: vy + up * T, back: this.light(V.x + dx * back, vy + up * back, V.z + dz * back) };
+      q = { x: V.x + dx * T, z: V.z + dz * T, y: vy + up * T, nook: 0 };
+      if (Math.random() < TUNE.nook[0]) this.tuck(q, dx, dz, V, vy);
     }
     if (!q) return;
     if (Math.random() < TUNE.nest) {
@@ -534,18 +577,30 @@ export class Monster {
     q.y = this.keepDry(q.x, q.low ? q.lo + TUNE.crouch[0] : hover(q.lo, q.hi), q.z);
     // (not in a room on another floor of the sports centre)
     if (this.chunks.rock) { const r = this.chunks.rock, b = this.room3(Math.floor(q.x / CELL), Math.floor(q.z / CELL), q.y); if (b && q.y > b[0] && q.y < b[1] && r.floorAt(q.y) !== r.floorAt(p.y + 0.9)) return; }
-    q.lit = 0.4 * this.light(q.x, q.y, q.z) + 0.6 * q.back;
+    // (what is behind it from there: the wall, or whatever there is in the next so many metres)
+    { const l = Math.hypot(q.x - V.x, q.z - V.z), dx = (q.x - V.x) / l, dz = (q.z - V.z) / l; let b = 0.5; while (b < 14 && this.open(q.x + dx * (b + 0.7), q.y, q.z + dz * (b + 0.7))) b += 0.5; q.lit = 0.4 * this.light(q.x, q.y, q.z) + 0.6 * this.light(q.x + dx * b, q.y, q.z + dz * b); }
     if (q.lit < 0.6 * (1 - this.hungry / TUNE.hunger)) return;
-    q.score = q.lit + 0.3 * Math.cos(Math.atan2(-(q.x - p.x), -(q.z - p.z)) - way) - 0.015 * Math.hypot(V.x - p.x, V.z - p.z);
+    q.score = 1.6 * q.lit + 0.2 * q.nook + 0.45 * Math.cos(Math.atan2(-(q.x - p.x), -(q.z - p.z)) - way) - 0.015 * Math.hypot(V.x - p.x, V.z - p.z);
     // well apart from the others, and better than the worst of them
     const P = this.posts;
     let out = -1, worst = P.length < TUNE.posts ? -1e9 : q.score - 0.1;
     if (P.length >= TUNE.posts) { for (let k = 0; k < P.length; k++) if (P[k].score < worst) { worst = P[k].score; out = k; } if (out < 0) return; }
     for (let k = 0; k < P.length; k++) if (k !== out && Math.hypot(P[k].x - q.x, P[k].z - q.z) < 9) return;
     if (!this.clear(V.x, vy, V.z, q.x, q.y, q.z) || !nav.flyLine(V.x, V.y + 1.2, V.z, q.x, q.y, q.z, GAP / 2)) return;
-    if (this.sees(cam, q.x, q.y, q.z, 70, 1.3)) return;   // (they would have seen it already)
+    if (this.sees(cam, q.x, q.y, q.z, 70, 1.3) || this.shown(q.x, q.y, q.z)) return;   // (they would have seen it already)
     q.age = 0; q.miss = 0; q.from = V;
     if (out >= 0) P[out] = q; else P.push(q);
+  }
+  // from the middle of a room into its corner: along the wall it would be seen against, and up to it (q.nook: how many walls it has at its side)
+  tuck(q, dx, dz, V, vy) {
+    const [, gap, far] = TUNE.nook, side = Math.random() < 0.5 ? 1 : -1;
+    for (const [ux, uz] of [[-dz * side, dx * side], [dx, dz]]) {
+      let d = 0;
+      while (d < far && this.open(q.x + ux * (d + 0.5), q.y, q.z + uz * (d + 0.5))) d += 0.5;
+      if (d >= far) continue;
+      const x = q.x + ux * Math.max(0, d - gap), z = q.z + uz * Math.max(0, d - gap);
+      if (this.clear(V.x, vy, V.z, x, q.y, z)) { q.x = x; q.z = z; q.nook++; }
+    }
   }
   // the length of a route (m)
   long(P) {
@@ -588,6 +643,7 @@ export class Monster {
       // (in the picture, and not there: so it never was)
       if (d < TUNE.lurk[0] || d > TUNE.lurk[1] + 12 || q.age > TUNE.stale || this.sees(cam, q.x, q.y, q.z, 70, 1.06)) { P.splice(k, 1); continue; }
       if (!come || !q.way || (this.state === 'stalk' && !this.idle) || this.coming || !this.soon(q, p, cam)) continue;
+      if (this.shown(q.x, q.y, q.z)) { P.splice(k, 1); continue; }
       if (this.state === 'stalk') { this.vanish([0, 0]); P.push(this.post); }
       this.place(q, p);
       this.coming = { q, k: 0 };
@@ -636,7 +692,7 @@ export class Monster {
     this.yaw = Math.atan2(-(p.x - c.x), -(p.z - c.z));
     this.vx = this.vz = 0; this.speed = 0;
     this.path = null; this.pi = 0; this.direct = false;
-    this.seenT = 0; this.idle = 0; this.idleT = 0; this.kept = false; this.lids = 0; this.planT = 0; this.losT = 0; this.tickT = 0; this.stuckT = 0;
+    this.seenT = 0; this.idle = 0; this.idleT = 0; this.kept = false; this.lit = 0; this.planT = 0; this.losT = 0; this.tickT = 0; this.stuckT = 0;
     this.hidden = false;
     this.hips();
     for (const S of this.strands) for (let k = 0; k < 3; k++) { S.p[k].set(this.x + S.lx, this.by + S.ly - k * S.seg, this.z + S.lz); S.q[k].copy(S.p[k]); }
@@ -673,7 +729,7 @@ export class Monster {
     this.events.length = 0;
     this.time += dt;
     const p = env.player, cam = (this.cam = env.camera);
-    this.track(dt, p);
+    this.track(dt, p); this.remember(cam);
     const chase = this.state === 'chase' || this.state === 'catch';
     this.panic += ((chase ? 1 : 0) - this.panic) * Math.min(1, dt * (chase ? 5 : 0.4));
     if (this.panic < 0.004) this.panic = 0;
@@ -814,18 +870,17 @@ export class Monster {
     this.rise = this.low; this.low = false;
     this.frame = null; this.frameT = 0; this.frameLeft = TUNE.centre[1]; this.pace = 0; this.mark = 0; this.alt = null; this.markYaw = this.camYaw; this.from = Math.min(this.dist, TUNE.keep);
     this.nav.state = 'idle';
-    this.events.push({ type: 'eyes', x: this.x, z: this.z });
+    this.events.push({ type: 'wake', x: this.x, z: this.z });
   }
   // Meanwhile it goes to the middle of the picture: straight across, up or down, or round whatever is in the way; facing you.
   // True when it has waited long enough
   stare(dt, p, cam, range) {
-    const m = cam.matrixWorld.elements, e = cam.position, dx = this.x - e.x, dy = this.by - e.y, dz = this.z - e.z;
-    const off = Math.acos(clamp(-(m[8] * dx + m[9] * dy + m[10] * dz) / Math.hypot(dx, dy, dz), -1, 1)), [far, near] = TUNE.stare;
-    const look = this.head ? clamp((TUNE.gaze[1] - off) / (TUNE.gaze[1] - TUNE.gaze[0]), 0, 1) ** 2 : 0;
+    const off = this.offMiddle(cam), [far, near] = TUNE.stare, [mid, edge] = TUNE.middle;
+    const look = this.head ? clamp((edge - off) / (edge - mid), 0, 1) ** 2 : 0;
     this.spotT += dt; this.gaze += dt * (1 / far + (1 / near - 1 / far) * look);
     if (this.gaze >= 1 || this.spotT >= far) return true;
     if (Math.abs(wrap(this.camYaw - this.markYaw)) > 0.12) { this.markYaw = this.camYaw; this.mark = 0; this.alt = null; if (this.nav.state === 'busy') this.nav.state = 'idle'; }   // (they have turned: somewhere else, then)
-    if (off > 0.05 || this.rise || !this.head) this.aim(p, cam, range);
+    if (off > mid * 0.9 || this.rise || !this.head) this.aim(p, cam, range); else if (off < mid * 0.7) this.frame = null;   // (it is there)
     let wx = 0, wz = 0;
     const W = this.frame;
     if (W) {
@@ -850,7 +905,14 @@ export class Monster {
     this.yaw += wrap(Math.atan2(-(p.x - this.x), -(p.z - this.z)) - this.yaw) * Math.min(1, dt * 6);
     return false;
   }
-  // where to: a few of MARKS a frame, the middle of the picture first. The first it can fly straight to; or, if there was a
+  // how far its body is from the middle of the picture: 0, to 1 at the edge of it, across or up and down, whichever is more
+  offMiddle(cam) {
+    const v = this._v.set(this.x, this.by, this.z).applyMatrix4(cam.matrixWorldInverse);
+    if (v.z > -0.2) return 9;
+    v.applyMatrix4(cam.projectionMatrix);
+    return Math.max(Math.abs(v.x), Math.abs(v.y));
+  }
+  // where to: a few of MARKS a frame, the middle part of the picture first. The first it can fly straight to; or, if there was a
   // much better one before that, the way round to that
   aim(p, cam, range) {
     const nav = this.nav, e = cam.position, way = Math.atan2(-(this.x - e.x), -(this.z - e.z)), m = cam.matrixWorld.elements;
@@ -865,21 +927,23 @@ export class Monster {
     // (somebody coming towards it is given that much more room)
     const R0 = Math.hypot(this.x - p.x, this.z - p.z), least = Math.min(R0, this.from + 0.8 * Math.max(0, -p.vx * Math.sin(this.camYaw) - p.vz * Math.cos(this.camYaw))) - 0.5;
     if (Math.abs(off) > 1.3) return;   // (they have turned their back on it: it does not run round them)
+    // (as much of the way across as brings it into that part of the picture)
+    const enough = Math.min(1, Math.atan(TUNE.middle[0] / cam.projectionMatrix.elements[0]) / Math.max(1e-3, Math.abs(off)));
     for (let n = 0; n < 8 && this.mark < MARKS.length; n++) {
-      const [f, r] = MARKS[this.mark++], R = R0 + r, a = this.camYaw + off * f;
+      const [k, r] = MARKS[this.mark++], f = enough + k * (k < 0 ? enough : 1 - enough), R = R0 + r, a = this.camYaw + off * f;
       if (R < least || R > TUNE.lurk[1] + 5) continue;
       const x = e.x - Math.sin(a) * R, z = e.z - Math.cos(a) * R;
       if (this.nearest(this.x, this.z, x, z, p) < least) continue;
       if (!nav.bandAt(x, clamp(e.y + rise * R, this.by - 5, this.by + 5), z) || nav.hi - nav.lo < 1.2) continue;
       const lo = nav.lo + this.pad(), y = clamp(e.y + rise * R, Math.max(lo, Math.min(hover(nav.lo, nav.hi), nav.lo + 1.3)), Math.max(lo, Math.min(nav.hi - 0.6, nav.lo + 6)));
       if (Math.hypot(x - this.x, y - this.by, z - this.z) > this.frameLeft || !this.sees(cam, x, y, z, range, 0.9)) continue;
-      if (this.head && Math.abs(off) * (1 - f) < 0.07) continue;   // (no better than where it is)
+      if (this.head && k > 0 && Math.abs(off) * (1 - f) < 0.07) continue;   // (no better than where it is)
       // all of its body, and some of its legs: not half behind the corner that is in the way
       const u = 1.7 * Math.cos(a), v = -1.7 * Math.sin(a);
       if (!this.clear(e.x, e.y, e.z, x + u, y, z + v) || !this.clear(e.x, e.y, e.z, x - u, y, z - v)) continue;
-      if (!nav.flyLine(this.x, this.by, this.z, x, y, z)) { this.alt ||= { x, y, z, f }; continue; }
+      if (!nav.flyLine(this.x, this.by, this.z, x, y, z)) { this.alt ||= { x, y, z, k: Math.max(0, k) }; continue; }
       this.mark = MARKS.length; this.rise = false;
-      if (this.alt && f - this.alt.f > 0.12) break;
+      if (this.alt && k > this.alt.k) break;
       this.frame = [{ x, y, z }]; this.alt = null;
       return;
     }
@@ -1111,9 +1175,9 @@ export class Monster {
     // (going sideways it hangs back from where it is going, still facing you)
     const side = this.staring ? clamp((this.vx * Math.cos(this.yaw) - this.vz * Math.sin(this.yaw)) * 0.045, -0.6, 0.6) : 0;
     this.core.rotation.set(Math.sin(t * 1.7) * 0.12 - (side ? 0 : Math.min(0.35, this.speed * 0.05)), this.yaw, Math.sin(t * 2.9) * 0.1 + side, 'YXZ');
-    // its eyes open when it knows that you have seen it
-    this.lids += clamp((chase || this.staring ? 1 : 0) - this.lids, -dt * 4, dt * 2.6);
-    this.eyes.visible = this.lids > 0; this.eyes.material.uniforms.uOpen.value = this.lids; this.eyes.material.uniforms.uTime.value = t;
+    // its lights come on when it knows that you have seen it
+    this.lit += clamp((chase || this.staring ? 1 : 0) - this.lit, -dt * 4, dt * 5);
+    this.face.visible = this.lit > 0; this.face.material.uniforms.uOpen.value = this.lit; this.face.material.uniforms.uTime.value = t;
     if (chase || this.staring) this.auraPos.set(this.x, cy0, this.z);   // (until then it is still where it was last, if it has not lifted yet)
     if (this.cam) this.haze.quaternion.copy(this.cam.quaternion);
     this.haze.position.set(this.x, cy0, this.z);
@@ -1305,8 +1369,8 @@ export class Monster {
   lunge(dt, cam) {
     this.time += dt;
     const f = this._v.set(0, 0, -1).applyQuaternion(cam.quaternion);
-    const k = Math.min(1, dt * 30);
-    this.x += (cam.position.x + f.x * 1.3 - this.x) * k; this.z += (cam.position.z + f.z * 1.3 - this.z) * k;   // (its front is most of a metre nearer: its eyes fill the picture)
+    const k = Math.min(1, dt * 60);
+    this.x += (cam.position.x + f.x * 1.3 - this.x) * k; this.z += (cam.position.z + f.z * 1.3 - this.z) * k;   // (its front is most of a metre nearer: its lights fill the picture)
     this.by += (cam.position.y + f.y * 1.3 - 0.1 - this.by) * k;
     this.yaw = Math.atan2(-(cam.position.x - this.x), -(cam.position.z - this.z));
     this.core.position.set(this.x, this.by, this.z);
@@ -1314,7 +1378,7 @@ export class Monster {
     this.matBody.uniforms.uTime.value = this.time * 3; this.matBody.uniforms.uWrithe.value = 0.24;
     this.haze.position.copy(this.core.position); this.haze.quaternion.copy(cam.quaternion);
     this.auraPos.copy(this.core.position);
-    this.eyes.visible = true; this.eyes.material.uniforms.uOpen.value = this.lids = Math.min(1.6, this.lids + dt * 6); this.eyes.material.uniforms.uTime.value = this.time * 2;
+    this.face.visible = true; this.face.material.uniforms.uOpen.value = this.lit = Math.min(1.6, this.lit + dt * 12); this.face.material.uniforms.uTime.value = this.time * 2;
     this.hips();
     for (const L of this.legs) this.solve(L, dt);
   }

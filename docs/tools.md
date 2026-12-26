@@ -25,7 +25,7 @@ node test/climb.test.mjs [n] [seeds] [minutes]          # climbing: made-up shap
 node test/airport.test.mjs [seeds] [minutes]            # the airport: the body on its belts, the slide it comes by, its way out, the announcer
 node --import ./test/lib/three-loader.mjs test/loose.test.mjs [seed] [n] [levels]   # walking into things: n of every kind that gives
 node test/seen.test.mjs [views]                         # nothing that can be seen is left out of what is drawn; the pace on made-up devices
-node test/assist.test.mjs                               # finding doors, the camcorder's lamp, the happenings, the fast-forward mark
+node test/assist.test.mjs                               # finding doors, the camcorder's lamp, the happenings, the lamps in a chase, the fast-forward mark
 node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels] [players]   # simulated encounters (players: only these, e.g. flee; 60 3 flee is a sample to trust, 5 minutes)
 VERBOSE=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 4 0  # ... one line per encounter
 BAKED=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 32 0,1 meet   # how long until somebody exploring meets the creature, how far off, how near the middle of the picture (BAKED: with the real light, which it chooses its places by)
@@ -79,7 +79,7 @@ tape is a new world), `?level=0..6` picks the level by its number (5 is the play
 level, zone, seed and position, what was left out because it went wrong (`BROKEN`: `aside` in main.js), and the sound: state and rate of the context, latency (own + device, ms), gaps heard, how much is being left out (`shed`, 0 to 3), how often it was made again, sources (always there + one-shots), the rooms
 and the creature's voice if they are on. `window.__game` exposes
 `state, footage, player, handheld, chunks, audio, keys, touch, logic, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, loose, cargo, boarding,
-canvas, osd, lamp, ahead, broken, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), finish(), summon(dist, behind),
+canvas, osd, lamp, ahead, happenings, failing, broken, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), finish(), summon(dist, behind),
 pause(), resume(), restart()`. `summon` puts the creature in front of (or behind) the player; it still has
 to be looked at before it chases.
 

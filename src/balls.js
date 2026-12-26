@@ -26,7 +26,7 @@ export const uNear = { value: new THREE.Vector4(0, 0, 0, -1e4) };
 const f = (v) => v.toFixed(4);
 const SHADE = /* glsl */ `
 uniform vec3 uFlickCol; uniform float uFlick;
-uniform vec4 uPanic, uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
+uniform vec4 uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
 ${COMMON}
 ${DARK}
 ${HAZE}
@@ -35,9 +35,7 @@ ${LAMPLIGHT}
 vec3 lit(vec4 l, vec3 p, out float left){
   left = power(p);
   if (uDark.w > 0.) left *= dark(p, true);
-  vec3 light = (l.rgb + uFlickCol * l.a * uFlick) * left;
-  if (uPanic.x > 0.) light *= mix(1., mix(.22, 1., smoothstep(uPanic.w-.06, uPanic.w+.06, vn(p.xz*.05+uPanic.yz))), uPanic.x);
-  return light;
+  return (l.rgb + uFlickCol * l.a * uFlick) * left;
 }
 // one ball: hollow plastic, blown in two halves, handled by a great many people. shut: how much is packed round it
 vec3 plastic(vec3 n, vec3 v, vec3 p, vec3 c, vec3 light, vec3 axis, float shut){

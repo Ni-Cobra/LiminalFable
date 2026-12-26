@@ -5,6 +5,7 @@ import { Player } from '../src/player.js';
 import { World, LEVELS, B } from '../src/worldgen.js';
 import { buildChunk } from '../src/chunkgen.js';
 import { Lamp, LAMP, brightness } from '../src/lamp.js';
+import { Failing, FAIL } from '../src/failing.js';
 import { SENSITIVITY } from '../src/aim.js';
 import { NOWATER } from '../src/genlib.js';
 import { Happenings, HAPPEN } from '../src/happenings.js';
@@ -125,6 +126,15 @@ for (let level = 0; level < LEVELS.length; level++) {
   console.log(`  level ${level}: ${(100*dark/n).toFixed(0)}% dark, ${(100*light/n).toFixed(0)}% light, power out over ${(out/100).toFixed(0)}%`);
 }
 assert.equal(brightness({ cell: () => null }, 0, 0, 0, 0), null);
+// With something after them it is there in the same frame as the dark is, never goes off, and waits its turn again afterwards
+{
+  const lamp = new Lamp(), dt = 1/30;
+  lamp.advance(dt, .5, true); assert.ok(!lamp.on, 'not where it is bright');
+  assert.ok(lamp.advance(dt, LAMP.hunted - .01, true) && lamp.glow === 1, 'at once');
+  for (let t = 0; t < 30; t += dt) { lamp.advance(dt, Math.random() < .5 ? .9 : 0, true); assert.ok(lamp.on && lamp.glow > .99, 'and as long as that goes on'); }
+  let t = 0; while (lamp.on) { lamp.advance(dt, .9); t += dt; }
+  assert.ok(Math.abs(t - LAMP.wait[1]) < .1);
+}
 console.log('OK: the camcorder\'s lamp, and the light it goes by');
 
 // A touch screen's fast-forward: a tap on the mark, not a look round that starts there, not
@@ -177,3 +187,32 @@ console.log('OK: the fast-forward mark');
   for (const k of LEVELS.flatMap((l) => l.happens)) assert.equal(typeof h[k], 'function', k);
 }
 console.log('OK: what happens now and then');
+
+// The lamps in a chase: a few of them fail, always the same ones, each darkening what is round it and no more, and never for good; or, where
+// the building has one set of breakers, all of it goes dark, never at the beginning and never for more than a third of it.
+{
+  const lights = Float32Array.from(Array.from({ length: 100 }, (_, k) => [4.8 * (k % 10) - 20, 2.8, 4.8 * Math.floor(k / 10) - 20, 0]).flat());
+  const chunks = { ci: 0, pbi: 0, pbj: 0, get: (i, j) => (i === 0 && j === 0 ? { lights } : null), cell: () => floor }, p = { x: 0, y: 0, z: 0, vx: 0, vz: 0 }, dt = 1/30;
+  const f = new Failing(); f.reset(7, false);
+  for (let t = 0; t < 5; t += dt) f.update(dt, { chunks, p, chase: false });
+  assert.ok(f.power(0, 1, 0) === 1 && !f.slots.some(Boolean), 'none of them before it');
+  const which = new Set(); let dark = 0, n = 0, said = 0;
+  for (let t = 0; t < 60; t += dt) {
+    f.update(dt, { chunks, p, chase: true }); said += f.events.length;
+    for (const s of f.slots) if (s) which.add(s.x + ',' + s.z);
+    for (let k = 0; k < 40; k++) { const v = f.power(48 * (k % 8) / 8 - 24, 1, 48 * Math.floor(k / 8) / 5 - 24); n++; if (v < .5) dark++; }
+    f.slots.forEach((s, k) => { if (s?.is === 'out') assert.ok(f.power(s.x, s.y, s.z) < .1 && f.power(s.x + f.wide[k] + .1, 1, s.z) > .04, 'where it hangs'); });
+  }
+  assert.ok(which.size && which.size <= FAIL.lamps && said > 10 && dark > 0 && dark < n * .25, `${which.size} lamps, ${(100 * dark / n).toFixed(0)}% dark`);
+  for (let t = 0; t < 4; t += dt) f.update(dt, { chunks, p, chase: false });
+  assert.ok(f.power(0, 1, 0) === 1 && !f.slots.some(Boolean), 'and all of them are on again');
+  for (let k = 0; k < 40; k++) {
+    f.reset(k, true);
+    let out = 0, t = 0; const least = [];
+    for (; t < 60; t += dt) { f.update(dt, { chunks, p, chase: true }); if (f.all) { out += dt; assert.ok(t > FAIL.first - .1); least.push(f.power(9, 1, 9)); } assert.ok(out <= t / 3 + .1, `${out.toFixed(1)} s dark of ${t.toFixed(1)}`); }
+    assert.ok(out > 5 && Math.max(...least) < .05);
+    for (t = 0; t < 1; t += dt) f.update(dt, { chunks, p, chase: false });
+    assert.equal(f.all, 0);
+  }
+}
+console.log('OK: the lamps in a chase');

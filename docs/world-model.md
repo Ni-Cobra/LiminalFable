@@ -260,7 +260,7 @@ box in the way it cuts a hole `MOUTH` (1 m) high, with strips of rubber (`flaps`
 
 What has no other ceiling in the airport ends in a lid 16 m up of the layer SKY, and the world shader does not draw it: `roof` (airport-roof.js) follows the eye's ray through it to planes further off
 (the skin of a roof, its lamps, two layers of trusses) and draws what is there, with the size, the parallax and the haze it would have, and over every wall that stops short of the lid it goes on. Lines are smoothed by how wide a pixel is at that distance, never by derivatives, which jump
-at the edges of a pattern. How bright all of it is hangs on one number (`uRoof`, 1). The light under it is `ghost` lamps marked `high` (`skylight` in airport-kit.js; they fall off with their height, so there are no pools of it on the floor).
+at the edges of a pattern. How bright all of it is hangs on one number (`uRoof`: 1, and 0 while the breakers are out in a chase). The light under it is `ghost` lamps marked `high` (`skylight` in airport-kit.js; they fall off with their height, so there are no pools of it on the floor).
 A level may have another haze below (`below` in `LOOK`; `air` in main.js).
 
 ## Climbing holds and painted lines
@@ -321,7 +321,10 @@ more with its floor 0.2 m down and the level 5 cm under the edge, right up to it
 - **A circuit going for a moment** (`uOutBox`, `uOutRun`, `uOutAir`: `CIRCUIT` in materials.js, one set shared by every material). `power(p)` in the shaders
   takes the baked light, the flickering part too, down to a few percent in one soft box, between two places along a line; moving one of them from lamp to lamp
   puts a hall out a row at a time. One box at a time, and nothing is baked again. `Happenings.power` is the same sum on the CPU, for the camcorder's lamp and the hum;
-  the exposure follows by itself, as it goes by the picture. Anything new that is lit by the bake must multiply by `power` too.
+  the exposure follows by itself, as it goes by the picture.
+- **Lamps failing in a chase** (`uFail`, `uFailWide`, in `CIRCUIT` too; failing.js). Up to four soft balls round lamps, as wide as 1.7 times their height over the floor, hardly reaching over the lamp (that is another storey) and long downwards.
+  `power(p)` has them in it, so walls, props, water, balls and haze all go dark together; a lamp itself asks for it with a smaller ball (`power(p, .4)`), or the ones beside it would sag too. With nothing failing it is one comparison.
+  They go through walls, which is only seen where a doorway shows both sides. The whole building going dark is the happenings' box, as wide as the world (`updateFailing` in main.js). Anything new that is lit by the bake must multiply by `power` too.
 - A ceiling panel throws a soft central pool inside a broad spill. Within 3 m of a panel the upper
   wall gets extra direct light (`spill` in bake.js), fading over the top 2 m. The mesher splits a
   wall 2 m below the ceiling only where a panel reaches it. On levels 0 and 2 the bake does not see

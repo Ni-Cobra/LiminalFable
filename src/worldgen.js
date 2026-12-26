@@ -70,6 +70,7 @@ export const nextLevel = (level) => beside(level, 1), prevLevel = (level) => bes
 //   fit       what is fixed to it once it stands (details.js), and what has got into its ceilings (chunkgen.js)
 //   hears     which of its rooms can be heard from where somebody is (places.js); happens: what may happen there (happenings.js)
 //   calm      so many seconds more before the creature may turn up
+//   breakers  in a chase no lamp of it fails: the whole building goes dark at once, for some seconds at a time (failing.js)
 // What it looks and sounds like is in tables of the same order: SURFACES (textures.js), LOOK (materials.js), SOUND (ambience.js).
 //
 // What `fit` can have in it (numbers of finishes are layers of textures.js):
@@ -223,7 +224,7 @@ export const LEVELS = [
   { // 6 — (the last one: see ORDER) an airport at night: districts two or three blocks a side, like a chessboard, one of terminal and one of metro
     // by turns, so that the way on is always down, through and up again. The whole plan is the level's own (`plan`, `portal`: airport-plan.js), and each
     // district is one zone. Under the high places there is a roof that is not there (`sky` in LOOK); baggage belts go through some of the walls (`belts`: belts.js)
-    water: false, levelAmp: 0, cuts: 0.2, layers: 3, belts: true, slab: [0, -5.5, -9.75], deep: 20, high: 99, rg: 8, pa: true, plastic: 12,
+    water: false, levelAmp: 0, cuts: 0.2, layers: 3, belts: true, slab: [0, -5.5, -9.75], deep: 20, high: 99, rg: 8, pa: true, breakers: true, plastic: 12,
     plan: airportPlan, portal: airportPortal, exitAt: airportExit, begin: airportStart, post: airportPost,
     arch: [['concourse', 1], ['underground', 1]],   // (`plan` says which)
     startArch: 'arrivals', exitArch: 'aircraft', exit: AIRCRAFT, start: 'belt',

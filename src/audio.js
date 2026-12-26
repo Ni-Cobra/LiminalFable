@@ -763,6 +763,19 @@ export class GameAudio {
     this.burst({ type: 'bandpass', f: 3800 + Math.random() * 2500, q: 2, a: 0.001, d: 0.03, peak: 0.07 * near, pan: Math.random() - 0.5, send: 0.2 });
     if (Math.random() < 0.4) this.tone({ f: 2400, a: 0.001, d: 0.012, peak: 0.02 * near, send: 0.2 });
   }
+  // every breaker of the building going one after another, all of it at once to anybody in it; and back in (failing.js)
+  breakers(back) {
+    const o = { vital: true, off: 0 };
+    if (back) {
+      this.tone({ ...o, f: 74, f2: 41, a: .003, d: .4, peak: .4, send: .9 }); this.burst({ ...o, brown: true, f: 900, f2: 200, a: .002, d: .12, peak: .4, send: 1 });
+      for (let i = 0, t = .03; i < 7; i++, t += .03 + .06 * Math.random()) this.burst({ ...o, type: 'bandpass', f: 2900 + 1500 * Math.random(), q: 2.5, a: .001, d: .02, peak: .035, delay: t, pan: 1.4 * Math.random() - .7, send: .9 });
+      this.tone({ ...o, type: 'sawtooth', f: 100, a: .05, d: .9, peak: .035, lp: 600, send: .6 });
+      return;
+    }
+    this.tone({ ...o, f: 58, f2: 24, a: .004, d: 1.3, peak: .75, send: 1 }); this.burst({ ...o, brown: true, f: 420, f2: 60, a: .003, d: .7, peak: .7, send: 1.2 });
+    // (and the ones further off, and the halls answering)
+    for (const [at, v] of [[.13, .5], [.24, .34], [.43, .24], [.7, .13]]) { this.tone({ ...o, f: 66, f2: 34, a: .004, d: .4, peak: .5 * v, delay: at, send: 1.2 }); this.burst({ ...o, brown: true, f: 300, f2: 80, a: .003, d: .3, peak: .5 * v, delay: at, send: 1.4 }); }
+  }
   // something far off, once: all of it from one way
   event() { const way = Math.random() * 2 * Math.PI; SOUND[this.level].event(this, () => way, Math.random()); }
   // ------------------------------------------------------------------ per-frame

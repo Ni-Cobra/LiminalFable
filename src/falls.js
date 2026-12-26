@@ -56,7 +56,7 @@ export function fallMaterial(water) {   // (the uniforms of the water: fog, lamp
       }`,
     fragmentShader: /* glsl */ `
       precision highp float;
-      uniform vec3 uWaterTint; uniform float uTime; uniform vec4 uPanic;
+      uniform vec3 uWaterTint; uniform float uTime;
       uniform vec4 uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
       varying vec4 vF; varying vec3 vLight, vW, vV;
       ${COMMON}

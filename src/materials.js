@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SURFACES, scales, NL } from './textures.js';
 import { AIRPORT } from './airport-roof.js';
 import { HAZE } from './haze.js';
+import { FAIL } from './failing.js';
 
 // sky: colour the SKY layer glows with by itself (black = it is an ordinary lit surface);
 // horizon: what that sky fades to with distance
@@ -62,6 +63,7 @@ const farUniforms = () => ({ uAir: { value: null }, uAirPer: { value: new THREE.
 // The darkness the thing carries: a soft-edged ball around its body, and a smaller one where
 // each foot holds on. 1 = untouched, down to almost nothing.
 export const NFEET = 12;
+const NFAIL = FAIL.lamps;
 export const DARK = /* glsl */ `
 float dark(vec3 p, bool feet){
   float k = (1.0 - smoothstep(uDarkR * 0.25, uDarkR, length(p - uDark.xyz))) * 0.95;
@@ -71,16 +73,30 @@ float dark(vec3 p, bool feet){
 // what is left of the baked light where a circuit has gone for a moment (happenings.js; the same sum as power() there):
 // in the box (x0, z0, x1, z1), soft at its edges, and between two places along a line, which is how a row goes at a time
 uniform vec4 uOutBox, uOutRun, uOutAir;
-float power(vec3 p){
+// ... and round the lamps that fail in a chase (failing.js; the same sum there): a few soft balls, wider than they are high and
+// hardly any of them over the lamp. small: for a lamp itself, so that the ones beside it stay as they are
+uniform vec4 uFail[${NFAIL}], uFailWide;
+float failing(vec3 p, float small){
+  float left = 1.;
+  if (dot(uFailWide, vec4(1.)) > 0.) for (int i = 0; i < ${NFAIL}; i++) {
+    vec3 d = p - uFail[i].xyz; d.y *= d.y > 0. ? 3. : .55;
+    left *= 1. - uFail[i].w * (1. - smoothstep(.3, 1., length(d) / max(.001, uFailWide[i] * small)));
+  }
+  return left;
+}
+float circuit(vec3 p){
   if (uOutAir.w <= 0.0 || p.y < uOutAir.x || p.y > uOutAir.y) return 1.0;
   vec2 d = max(uOutBox.xy - p.xz, p.xz - uOutBox.zw);
   float t = dot(p.xz, uOutRun.xy);
   return 1.0 - uOutAir.w * (1.0 - smoothstep(0.0, uOutAir.z, max(d.x, d.y)))
     * smoothstep(uOutRun.z - 1.6, uOutRun.z + 1.6, t) * (1.0 - smoothstep(uOutRun.w - 1.6, uOutRun.w + 1.6, t));
 }
+float power(vec3 p, float small){ return circuit(p) * failing(p, small); }
+float power(vec3 p){ return power(p, 1.); }
 `;
 // (one set of them, for every material there is. uOutAir: from and to what height, how soft the edges, how dark)
-export const CIRCUIT = { uOutBox: { value: new THREE.Vector4() }, uOutRun: { value: new THREE.Vector4(1, 0, -1e5, 1e5) }, uOutAir: { value: new THREE.Vector4() }, uBoards: { value: 0 } };   // (uBoards: how much every split-flap board is turning over, 0..1)
+export const CIRCUIT = { uOutBox: { value: new THREE.Vector4() }, uOutRun: { value: new THREE.Vector4(1, 0, -1e5, 1e5) }, uOutAir: { value: new THREE.Vector4() }, uBoards: { value: 0 },
+  uFail: { value: Array.from({ length: NFAIL }, () => new THREE.Vector4()) }, uFailWide: { value: new THREE.Vector4() } };   // (uBoards: how much every split-flap board is turning over, 0..1)
 
 // The way out of the baths: the bottom of its pool is pure light. Up to two pools at a time (xz of
 // the centre, the floor, the half width; w = 0: none) and how deep they are; the shaft walls go
@@ -105,21 +121,21 @@ const glowUniforms = () => ({
 
 // The light on the camcorder (lamp.js): a warm, narrow beam from just over the lens, hot in the middle:
 // a pool of light in the middle of the frame, and barely a glimmer round it. It sits so close to the lens that what it
-// lights hides its own shadows. xyz: where it is, w: how bright; the way it points. The world adds
+// lights hides its own shadows. xyz: where it is, w: how bright; the way it points; and how wide it is thrown (0..1: 1 in a chase). The world adds
 // it to the baked light; the darkness the thing carries swallows it like any other.
 export const LAMPLIGHT = /* glsl */ `
-uniform vec4 uLamp; uniform vec3 uLampDir;
+uniform vec4 uLamp; uniform vec3 uLampDir; uniform float uLampWide;
 vec3 lamp(vec3 p, vec3 n){
   if (uLamp.w <= 0.) return vec3(0.);
   vec3 l = uLamp.xyz - p;
   float d = length(l); l /= max(d, .001);
   float c = dot(-l, uLampDir);
-  float beam = smoothstep(.925, .975, c) * (.38 + .62 * smoothstep(.96, .998, c)) + .02 * smoothstep(.3, .9, c);
-  float fall = (1. - smoothstep(14., 32., d)) / (.9 + .2 * d * d);
+  float beam = smoothstep(.925 - .2 * uLampWide, .975 - .06 * uLampWide, c) * (.38 + .62 * smoothstep(.96, .998, c)) + (.02 + .08 * uLampWide) * smoothstep(.3, .9, c);
+  float fall = (1. - smoothstep(14., 32., d)) / (.9 + 4.5 * uLampWide + (.2 - .11 * uLampWide) * d * d);   // (thrown wide it reaches further, and is no more of a glare from close by)
   return vec3(1., .85, .62) * (uLamp.w * beam * fall * (.12 + .88 * max(0., dot(n, l))));
 }
 `;
-const lampUniforms = () => ({ uLamp: { value: new THREE.Vector4() }, uLampDir: { value: new THREE.Vector3(0, 0, -1) } });
+const lampUniforms = () => ({ uLamp: { value: new THREE.Vector4() }, uLampDir: { value: new THREE.Vector3(0, 0, -1) }, uLampWide: { value: 0 } });
 
 const mirrorUniforms = () => ({
   uMirrors: { value: [null, null, null, null] },
@@ -196,7 +212,6 @@ export function makeWorldMaterial(plain = false) {
       uBase: { value: 1 }, uBaseCol: { value: new THREE.Vector3() },
       uWaterTint: { value: new THREE.Vector3() },
       uTime: { value: 0 }, uRoof: { value: 1 },
-      uPanic: { value: new THREE.Vector4(0, 0, 0, 0.5) },   // x: amount, yz: which parts are out right now, w: how much of the place
       // the thing: the light dies around its body (xyz, w: how much) and under each of its feet
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
       uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
@@ -215,7 +230,7 @@ export function makeWorldMaterial(plain = false) {
       precision highp float; precision highp sampler2DArray;
       uniform sampler2DArray uTex, uSurface; uniform int uLevel, uPolished; varying vec3 vIncident; uniform vec2 uScale[${NL}]; uniform vec3 uSky; uniform vec3 uHorizon;
       uniform float uFlick; uniform vec3 uFlickCol;
-      uniform float uBase; uniform vec3 uBaseCol; uniform vec3 uWaterTint; uniform float uTime; uniform vec4 uPanic;
+      uniform float uBase; uniform vec3 uBaseCol; uniform vec3 uWaterTint; uniform float uTime;
       uniform vec4 uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
       varying vec4 vLight; varying vec4 vInfo; varying vec3 vW; varying vec3 vV;
       ${COMMON}
@@ -340,13 +355,9 @@ export function makeWorldMaterial(plain = false) {
         float wallish = face ? 0. : step(0.5, axis);
         if (wallish > 0.5 && uBase > 0.5 && li != 8 && vInfo.y < 0.1) alb = uBaseCol * (0.8 + 0.4 * g);
         vec3 light = (vLight.rgb + uFlickCol * vLight.a * uFlick);
-        float left = power(vW);
+        float left = power(vW, li == 15 ? .4 : 1.);
         if (uDark.w > 0.0) left *= dark(vW, true);
         light *= left;
-        if (uPanic.x > 0.0) {   // something is after you: whole stretches of the lighting drop out and come back
-          float cut = smoothstep(uPanic.w - 0.06, uPanic.w + 0.06, vn(vW.xz * 0.05 + uPanic.yz));
-          light *= mix(1.0, mix(0.22, 1.0, cut), uPanic.x);
-        }
         // deep under water the light from above gives out, a little more every metre past the
         // first few (a lamp down there still glows, dimmed by the water it shines through)
         if (wdep > 2.5) light *= exp(-(wdep - 2.5) * (li == 15 ? 0.035 : 0.2));
@@ -365,7 +376,7 @@ export function makeWorldMaterial(plain = false) {
           float wash = vn(uv * .072 + vn(uv * .25) * .24);
           col = alb * uSky * (.57 + .66 * wash);
           if (uLevel != 6) fog.rgb = uHorizon;
-          else col = roof(cameraPosition, normalize(-vV), uHorizon, uPanic);
+          else col = roof(cameraPosition, normalize(-vV), uHorizon);
         } else if (li != 15) {
           // The first moment is small in indirect light. Keep the bounce soft there.
           float strength = min(1., length(incident));
@@ -437,7 +448,7 @@ export function makeWaterMaterial(uniforms) {
       }`,
     fragmentShader: /* glsl */ `
       precision highp float;
-      uniform float uTime; uniform vec3 uWaterTint; uniform vec4 uPanic;
+      uniform float uTime; uniform vec3 uWaterTint;
       uniform vec4 uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
       varying vec3 vLight; varying vec3 vW; varying vec3 vV;
       ${COMMON}
@@ -577,7 +588,7 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uFlickCol; uniform float uFlick, uTime, uBoards;
-      uniform vec4 uPanic, uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
+      uniform vec4 uDark; uniform float uDarkR; uniform vec3 uFeet[${NFEET}];
       varying vec3 vW, vN, vP, vLocal;
       varying vec4 vFinish, vLight, vIncident, vSize;
       ${COMMON}
@@ -590,10 +601,9 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
         V /= max(.001, dist);
         vec3 N = normalize(vN)${far ? '' : ' * (gl_FrontFacing ? 1. : -1.)'};
         vec3 light = (vLight.rgb + uFlickCol * vLight.a * uFlick);
-        float left = power(vW);
+        float left = power(vW, floor(vFinish.w + .5) == 4. ? .4 : 1.);
         if (uDark.w > 0.) left *= dark(vW, true);
         light *= left;
-        if (uPanic.x > 0.) light *= mix(1.,mix(.22,1.,smoothstep(uPanic.w-.06,uPanic.w+.06,vn(vW.xz*.05+uPanic.yz))),uPanic.x);
         float mat = floor(vFinish.w + .5);
         // (a long thing has more light at one end than at the other: see "graded" in details.js)
         light *= 1. + (vFinish.w - mat) / .45 * (vSize.y >= max(vSize.x, vSize.z) ? vLocal.y : vSize.z > vSize.x ? vLocal.z : vLocal.x);

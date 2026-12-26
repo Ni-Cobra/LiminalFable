@@ -12,12 +12,16 @@ It has no reflection: neither floor nor water shows it (layer 1, `reflection.js`
 - **Places** (`posts`, while `state` is `none`): from 18–32 s into a level (12 s more on level 0), and again 55–105 s after each chase, there are up to six places
   round you where it might be, 20–50 m off, at least 9 m apart, most of them the way you have been going and looking (`track` / `heading`, the last 5 s).
   A place is a few numbers: nothing is drawn, no leg is simulated. `seek` makes one try at one a frame until there are six, then eight a second, for better ones:
-  from where you are a little way on (`walk`: up to 14 m, and perhaps 9 m more round a corner), from there the way somebody would look, as far as there is air, and
+  from where you are a little way on (`walk`: up to 14 m, and perhaps 9 m more round a corner; `bearing`: rather through the opening you are making for, the way on that leads
+  furthest of those near the way you go and look), from there the way somebody would look, as far as there is air, and
   there it stands: somewhere that *you could see from where you may be in a moment*, but do not see now. All in straight lines, so it costs some hundred cell
-  lookups. Then a route from it to you is looked for, a little a frame, and it must not be a long way round.
+  lookups. Three times out of four it is then pushed into the corner of wherever that is (`tuck`: along the wall it would be seen against, and up to it, 1.4 m off both). Then a route from it to you is looked for, a little a frame, and it must not be a long way round.
+- **Not where you have just looked** (`remember`, `shown`, `TUNE.recall`): every step and small turn of the camera is a view, kept for 12 s, and no place is one that a
+  body, or the lower half of one, would have shown in in any of them. It is asked when a place is found, and once more before it is there. So a room you have looked over is empty until you have
+  been somewhere else for a while, and what comes next is in what you have not seen: round the corner, beside the opening, at the end of the next hall.
 - **Light** (`light`, `TUNE.bright`): it is black, so what shows it is the light behind it. A place is as good as the baked light (`lit`) at it and, more so, on
-  what is behind it from where it would be seen. Dark places are refused at first, and taken when nobody has met it for `hunger` (12 s). While it waits it carries no
-  darkness of its own: that comes with its eyes.
+  what is behind it from where it would be seen. Dark places are refused at first, and taken when nobody has met it for `hunger` (25 s). While it waits it carries no
+  darkness of its own: that comes when it is seen.
 - **The one you see** (`wait` → `arrive` → `state: stalk`): a place is let go of when you come within 20 m, when it is over 62 m off, after 40 s, or when it is in the
   picture with nothing there (then it never was). Half a second to a second before one could come into view (`soon`: a clear line from where you
   will be by then, or its place nearly in the picture as you turn), it is there: the body, and its legs one a frame, each where it cannot be seen from here. If any of it would show, it is
@@ -33,12 +37,13 @@ It has no reflection: neither floor nor water shows it (layer 1, `reflection.js`
 - **Rooms nested in rooms** (`inside`): coming to such a place, it is six times out of ten in the innermost of them (if that can be seen from 20 m off), where the
   ceiling is lowest and it hardly fits; its legs come out through the doors. With the doors in line you look through all of them at it.
 - **Spotted** (`state: spot`, `stare`): if any of it (body or any bone of any leg) is on your screen for 0.2 s, it has been seen, and there are no other places any more.
-  Its eyes open, one after the other, with a few small wet clicks; everything in the building that hums stops; the light begins to die round it; and it goes to
-  **the middle of your picture**: sideways, facing you, up to 15 m/s and stopping dead, at most 26 m of the way, its feet audible. `aim` tries places from the middle outward (`MARKS`), the first it can fly straight to with all of its
+  Lights come on in the front of it, one after the other, with a few small wet clicks; everything in the building that hums stops; the light begins to die round it; and it goes to
+  **the middle of your picture**: sideways, facing you, up to 15 m/s and stopping dead, at most 26 m of the way, its feet audible. The middle is the middle half of its width and of its height (`TUNE.middle`, `offMiddle`):
+  if it is there already it stays where it is, and if not it comes no further across than that. `aim` tries places from the edge of that part inward and then outward (`MARKS`), the first it can fly straight to with all of its
   body in view, or the way round (nav.js) to a much better one; if there is nothing but a wall in the middle, as near to it as there is room. If only a leg was seen, it comes out from behind whatever that was
   (`findFrame`, if there is no better way). It follows if you turn a little, and does not run round you if you turn your back.
   It never comes nearer in doing so than it was, or than 23 m (`keep`), with that much more room for somebody who is walking towards it.
-- **Then it comes**: 0.25 s after you look straight at it (within 6° of the middle), 2 s at most if you do not (`TUNE.stare`, `gaze`), looking away or not. Nothing touches the camera: it is the creature that moves.
+- **Then it comes**: 0.25 s after its body is in that middle part of the picture, 2 s at most if it is not (`TUNE.stare`), looking away or not. Nothing touches the camera: it is the creature that moves.
 - **Moving**: the body floats halfway between floor (or the surface of any water) and ceiling
   (`hover`; under a ceiling higher than 5.8 m it keeps to 2.9 m up) and flies:
   routes are A* over bands of air (nav.js, fly mode), so it crosses pits, water, railings and the
@@ -92,16 +97,19 @@ It has no reflection: neither floor nor water shows it (layer 1, `reflection.js`
 - **Frames**: routes there count going up and down as well as across (`tiers` in nav.js), or it would lose everybody by coming over the top.
 - **Slides**: it cannot take hold of somebody on one, and does not follow down it: it makes for the last place you stood, and learns where you are when you land.
 - **Caught** (within 1.5 m across, no more than 1.8 m above or below your chest, nothing between,
-  and your head out of the water): the camera is wrenched to face it for 0.3 s, its eyes as wide as they go and filling the picture, with a last
+  and your head out of the water): the camera is wrenched to face it for 0.15 s (`CAUGHT` in main.js), its lights as wide as they go and filling the picture, with a last
   scream of its own (`voice.kill`: a shriek choked into a gargle, close and almost dry, both
   reverbs pulled out from under it), the audio cuts to hiss and the end-of-footage card offers "next footage" (a new world,
   from `?level`).
 - **Darkness**: light dies in a ball 8 m across around its body and under each foot (`uDark`,
   `uFeet` in the world shader; from the moment it is seen, and more once it comes; it fades in over a couple of seconds so it never pops into view),
   and a camera-facing haze darkens the air around it.
-- **During a chase**: lighting fails in patches level-wide (`uPanic` in the world shader), the lens
-  widens and fringes and the picture goes dark from the edges in, in uneven waves, and now and then
-  almost to black (`uFear` in post). The camcorder, run with and knocked about, keeps losing lock: a
+- **The lights during a chase** (`failing.js`, numbers in `FAIL`): certain lamps, three in ten, always the same ones (by a hash of where they hang), would fail; the nearest four of those do. Each
+  flutters, gives up for one to three seconds, strikes again and holds for a while, taking with it the light round it (`uFail`: [world-model.md](world-model.md)), and is heard where it hangs. All other lamps stay on. When it is over each comes back
+  and stays. **Where the building has one set of breakers** (`breakers` in `LEVELS`: the airport) no lamp flickers: all of it goes dark at once, the drawn roof too, for 2 to 4 s, with a deep thump and the hum gone, and comes back in one go. That is
+  never in the first 5 s, and it has always been light for twice as long as it will be dark, so never more than a third of a chase, whenever it ends.
+- **The camcorder's lamp never fails in one**: it is on in the frame it gets dark, stays on until the chase is over, and is 6.5 times as strong, thrown wider and reaches further (`LAMP.hunted`, `run`; [camcorder.md](camcorder.md)).
+- **The picture during a chase**: the lens widens and fringes and the picture goes darker from the edges in, in uneven waves (`uFear` in post), never so far that the lamp is no use. The camcorder, run with and knocked about, keeps losing lock: a
   new fault on the tape every second or so (a torn band, the picture flagging sideways, lost to
   snow, its colour gone; `breaks` in post.js), and its sound cuts out for up to 0.7 s every couple
   of seconds and whenever the picture is snow (`cutStep` in recording.js); no fault starts once the
@@ -114,11 +122,13 @@ It has no reflection: neither floor nor water shows it (layer 1, `reflection.js`
   for half a second and goes back to PLAY, and nothing stopped; if the mouse is still free when
   the chase is over, the pause happens then.
 - **Model**. Pure black (`darkMaterial`): no light, shade, fog or detail on any of it but
-  its eyes; only its outline moves (the body writhes, the front plate keeps still), and past where
+  its lights; only its outline moves (the body writhes, the front plate keeps still), and past where
   the world is drawn it fades into the far colour like everything else. The leg sheaths and hanging
   strands close at both ends, including the fine tips that lift off the floor.
-- **Eyes** (`EYES`, `eyes()`: one mesh of eight flat ones on the front plate and the mass under it): shut until it knows it has been seen, never quite still, two larger than the others. From close by they are dull and
-  yellowish, with a slit across; from 16 m on they are only light, and the two large ones never get smaller than a few lines of the tape (`uDot`), so that at 20 to 50 m they are two points on a telephone's screen too.
+- **What it has for a face** (`LIGHTS`, `face()`: one mesh of fourteen flat discs, all of it worked out in the shader): no eyes. Plain white circles, bright from edge to edge, the largest twenty centimetres
+  across and the smallest a few centimetres, each wandering slowly over the front plate and the mass under it on a way of its own, over one another and apart; some swell while others go out and come again somewhere else. Never two that belong together: nothing in it may
+  be arranged, nor have a pupil or a lid. Dark until it knows it has been seen. They are drawn over the darkness round it, with a glare of their own, so that in the dark they are what there is of it; and the first
+  few never get smaller than a line or two of the tape (`uDot`), so that from 45 m they are a handful of points that move, on a telephone's screen too.
 - **Legs**: twelve, of three kinds (6.2–7, 5–6 and 4–4.8 m), thick, and most of them reach as far
   as they can, so there is nearly always a foot on the floor or the ceiling a long way off (in a
   hall too tall for the up-reaching ones, they come down). Each foot stays planted until the body,

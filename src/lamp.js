@@ -9,6 +9,8 @@ export const LAMP = {
   wait: [.7, 1.6],            // seconds of dark before it comes on, of light before it goes off
   warm: [14, 9],              // how fast the filament heats and cools (1/s)
   power: 2,                   // of the beam, in the bake's own units at about 1 m
+  // while something is after them it does not wait: it is on at once under this brightness, stays on until that is over, and is this much stronger and thrown wide
+  hunted: .3, run: 6.5,
 };
 
 // how bright it is about (x, z) and a few metres along yaw, as far as the first wall (null: not loaded)
@@ -40,11 +42,15 @@ export function brightness(chunks, x, y, z, yaw, power = null) {
 
 export class Lamp {
   constructor() { this.reset(); }
-  reset() { this.on = false; this.glow = 0; this.t = 0; }
-  // level: brightness, or null to leave the switch as it is. True when it has just switched.
-  advance(dt, level) {
+  reset() { this.on = false; this.glow = 0; this.t = 0; this.wide = 0; }
+  // level: brightness, or null to leave the switch as it is. hunted: something is after them. True when it has just switched.
+  advance(dt, level, hunted = false) {
     let clicked = false;
-    if (level !== null) {
+    this.wide += ((hunted ? 1 : 0) - this.wide)*(1 - Math.exp(-dt*(hunted ? 20 : 1.2)));
+    if (hunted) {
+      this.t = 0;
+      if (!this.on && (level === null || level < LAMP.hunted)) { this.on = clicked = true; this.glow = 1; }   // (nobody has a quarter of a second for a filament)
+    } else if (level !== null) {
       this.t = (this.on ? level > LAMP.off : level < LAMP.on) ? this.t + dt : 0;
       if (this.t >= LAMP.wait[this.on ? 1 : 0]) { this.on = !this.on; this.t = 0; clicked = true; }
     }

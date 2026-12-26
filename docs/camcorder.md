@@ -372,7 +372,8 @@ casts them, and none are drawn. It is warm and narrow: a pool of light about 40Â
 middle of the 66Â° frame, hot in the centre, with barely a glimmer round it, gone by 32 m. You see
 what you point it at. The world, water and prop shaders add it to the baked light
 (`LAMP` in materials.js). The darkness the creature carries swallows it, and the creature stays black
-in it. The failing lights of a chase do not touch it.
+in it. In a chase it does not wait: under `LAMP.hunted` it is at full strength in the same frame, it stays on until the chase is over whatever the lights do, and it is
+`LAMP.run` times as strong and thrown wider and further round (`uLampWide`; no more of a glare on a wall close by, but several times as much light eight metres off), bright enough to run by with the whole building dark.
 
 ### The lens
 

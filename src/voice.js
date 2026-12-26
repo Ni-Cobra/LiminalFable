@@ -7,7 +7,7 @@
 // Then the whole voice is made worse: overdriven again, darkened, doubled an octave and a fifth
 // down by delay-line pitch shifters (so it seems to come from something much bigger), smeared
 // through a dark comb, and sent into a long, black reverb of its own as well as the room's.
-// It stays silent until you have seen it; then there is something wet, very small and very clear, its eyes opening (`wake`), its
+// It stays silent until you have seen it; then there is something wet, very small and very clear, its lights coming on (`wake`), its
 // feet, and then the scream. The last scream is dry and close when it catches you.
 // Waiting over the water for someone who went under (camping), it does not scream at all: it is
 // close, quiet and wrong, one sound at a time with long silences between — moans, a murmur like
@@ -398,12 +398,12 @@ export class MonsterVoice {
     }
     return t;
   }
-  // its eyes open: some small wet sounds, one after the other, that you should not be able to hear from there. at: { way, d }
+  // its lights come on: some small wet sounds, one after the other, that you should not be able to hear from there. at: { way, d }
   wake(at) {
     const au = this.au;
     if (!au.awake || !au.ctx) return;
     const o = { vital: true, way: at.way, off: Math.min(1, at.d / 3), dry: 0.8, send: 0.9 }, v = 1 / (1 + at.d / 40);
-    for (let k = 0, t = 0.04; k < 6; k++, t += R(0.05, 0.13)) {
+    for (let k = 0, t = 0.04; k < 6; k++, t += R(0.03, 0.09)) {
       au.burst({ ...o, type: 'bandpass', f: R(900, 2400), q: R(5, 10), a: 0.002, d: R(0.012, 0.03), peak: R(0.07, 0.12) * v, delay: t });
       au.tone({ ...o, f: R(300, 520), f2: R(110, 170), a: 0.001, d: 0.035, peak: R(0.03, 0.05) * v, delay: t });
     }
@@ -428,7 +428,7 @@ export class MonsterVoice {
   // the last one, when it has you: not across a room but at your ear, so almost none of either
   // reverb, nothing taken off the top, dead centre; a wet click of something opening, a short
   // torn shriek that chokes into a gargle, a cough of air in your face
-  kill(len = 0.35) {
+  kill(len = 0.2) {
     if (!this.au.awake || !this.ensure()) return;
     const ctx = this.ctx, now = ctx.currentTime, t0 = now + 0.005;
     this.keep = now + len + 0.3; this.close = now + len + 1;
