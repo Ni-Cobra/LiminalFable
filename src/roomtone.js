@@ -1,9 +1,9 @@
 // The sound of particular places, and of what now and then happens in them. audio.js has what is all round you on a
 // level; this has what is somewhere: the projector at the back of a cinema, the compressors behind the menus, the
 // draught in a stairwell, the gym on the other side of a wall (which of them are near: places.js), and the telephone, the
-// shower, the lights of a hall going out (happenings.js). All of it goes through a Mic of its own, so it is found by
-// turning the camera; behind a wall it is dull and small.
-import { Mic, filter, glide } from './recording.js';
+// shower, the lights of a hall going out (happenings.js). All of it goes through a Place of its own, so it is heard from where
+// it is and stays there as they turn; behind a wall it is dull and small.
+import { Place, CENTRE, filter, glide } from './recording.js';
 
 const R = (a, b) => a + (b - a) * Math.random();
 const TAU = 2 * Math.PI;
@@ -160,7 +160,7 @@ export const VOICES = {
     keep(a.osc('square', 120, .5, bz)); keep(a.osc('sawtooth', 120.3, .06, to));
   },
 };
-// how loud each is with the camera on it: right beside it, for a room; happenings fall off with distance (`reach`, m)
+// how loud each is: right beside it, for a room; happenings fall off with distance (`reach`, m)
 export const LEVEL = { projector: .4, cooler: .42, dock: .75, atrium: .42, shaft: 1.7, gym: .6, bell: .62, shower: .34, treadmill: 1.3, ballast: .14, belt: .62, walkway: .42, wheels: .8, leaves: .6, birdsong: .55, clock: .5, train: 1.5 };
 const REACH = { train: 26, bell: 12, shower: 8, treadmill: 9, ballast: 3, wheels: 13, leaves: 9 };
 const SEND = { projector: .3, cooler: .3, dock: .6, atrium: .9, shaft: .8, gym: 1, bell: .55, shower: .8, treadmill: .6, ballast: .2, belt: .5, walkway: .4, wheels: .9, leaves: .7, birdsong: .5, clock: .3, train: 1 };
@@ -202,20 +202,20 @@ export class RoomTone {
     const { a } = this, ctx = a.ctx, A = a.amb, s = { srcs: [], quiet: 0 };
     s.out = ctx.createGain(); s.gain = ctx.createGain(); s.gain.gain.value = 0;
     s.wall = filter(ctx, 'lowpass', 900, .4);
-    s.mic = new Mic(ctx);
-    s.out.connect(s.gain).connect(s.wall).connect(s.mic.input);
-    s.mic.output.connect(A.bed);
-    s.far = ctx.createGain(); s.far.gain.value = SEND[kind]; s.mic.output.connect(s.far); s.far.connect(A.bedSend);
+    s.at = new Place(ctx);
+    s.out.connect(s.gain).connect(s.wall).connect(s.at.node);
+    s.at.node.connect(A.bed);
+    s.far = ctx.createGain(); s.far.gain.value = SEND[kind] * CENTRE; s.wall.connect(s.far); s.far.connect(A.bedSend);
     s.does = VOICES[kind](a, s.out, (h) => { s.srcs.push(h.src); A.srcs.push(h.src); return h; });
     return (this.on[kind] = s);
   }
   drop(kind) {
     const s = this.on[kind], { srcs } = this.a.amb;
     for (const q of s.srcs) { try { q.stop(); } catch (e) { /* already stopped */ } const i = srcs.indexOf(q); if (i >= 0) srcs.splice(i, 1); }
-    s.mic.output.disconnect(); s.far.disconnect();
+    s.at.node.disconnect(); s.far.disconnect();
     delete this.on[kind];
   }
-  // rooms: { kind: { v, d, front, open } }; what: the one thing happening that goes on ({ kind, v, d, front, open, speed }), or null
+  // rooms: { kind: { v, d, way, open } }; what: the one thing happening that goes on ({ kind, v, d, way, open, speed }), or null
   update(dt, rooms, what) {
     const now = this.a.ctx.currentTime;
     // (`dull`: where the top goes behind a wall. A telephone gets through one better than a room does)
@@ -224,7 +224,7 @@ export class RoomTone {
       if (!s) return;
       glide(s.gain.gain, v * LEVEL[kind] * (q.open ? 1 : .5), now, tc);
       glide(s.wall.frequency, q.open ? 9000 : dull + 900 * Math.max(0, 1 - q.d / 12), now, .3);
-      s.mic.aim(q.front, Math.min(1, q.d / 4), now, .12);
+      s.at.aim(this.a.side(q.way, Math.min(1, q.d / 4)), now, .025);
       s.speed = q.speed; s.wanted = true;
       s.does?.tick(dt, s);
     };
@@ -236,13 +236,13 @@ export class RoomTone {
       s.wanted = false;
     }
   }
-  // Something that happens once, `d` metres off at `front`
-  event(ev, d, front, open = 1) {
+  // Something that happens once, `d` metres off, `way` (audio.js)
+  event(ev, d, way, open = 1) {
     const { a } = this;
     if (!a.ctx || !a.amb || a.dead || a.ended) return;
-    // (one mic for all of it, taken away when it is over)
-    const from = (way) => { const to = a.out(way); a.after(a.ctx.currentTime + (LASTS[ev.type] || 3), to, ...to.rest); return to; };
-    const chime = ev.type === 'chime', k = 1 / (1 + d / 7), g = LOUD[ev.type] || 1, o = { dest: from(chime ? { front, off: .5, dry: .8, send: 1.1 } : { front, off: Math.min(1, d / 4), dry: (open ? 1 : .4) * k * g, send: .75 * Math.sqrt(k) * g }) };
+    // (one place for all of it, taken away when it is over)
+    const from = (where) => { const to = a.out(where); a.after(a.ctx.currentTime + (LASTS[ev.type] || 3), to, ...to.rest); return to; };
+    const chime = ev.type === 'chime', k = 1 / (1 + d / 7), g = LOUD[ev.type] || 1, o = { dest: from(chime ? { way, off: .5, dry: .8, send: 1.1 } : { way, off: Math.min(1, d / 4), dry: (open ? 1 : .4) * k * g, send: .75 * Math.sqrt(k) * g }) };
     if (ev.type === 'cut') {          // a contactor letting go of a row of tubes, and the tubes
       a.burst({ ...o, brown: true, f: 700, f2: 160, a: .002, d: .11, peak: .55 });
       a.tone({ ...o, f: 118, f2: 58, a: .003, d: .2, peak: .16 });

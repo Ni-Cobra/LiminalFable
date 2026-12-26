@@ -1,16 +1,17 @@
-// The sound as the tape keeps it. Everything you hear was picked up by the one little microphone
-// in the camcorder's case, levelled by its automatic level control, written to the mono linear
-// audio track of a worn long-play tape and played back on a deck. audio.js builds the world and
-// the mic; this is the mic's pattern and the rest of the way:
+// The sound as the tape keeps it. Everything you hear was picked up by the pair of little microphones
+// in the camcorder's case, levelled by its automatic level control, written to the two channels of a
+// worn long-play tape and played back on a deck. audio.js builds the world and
+// the mics; this is how a sound gets its place between them, and the rest of the way:
 //
 //   mic ─► ALC (the auto level) ─► preamp ─► ... ─► compressor ─► Tape ─► speakers
 //
 // The ALC is the camcorder's: it listens to the mic and rides the gain, so a quiet room slowly
 // comes up (with the camcorder's own motor and hiss in it), and anything loud slams everything
-// down and lets it creep back. The Tape is the cassette and the deck: soft, uneven saturation, a
+// down and lets it creep back; one gain for both channels, so nothing moves with it. The Tape is the cassette and the deck: soft, uneven saturation, a
 // transport that wavers in speed (wow and flutter), a narrow band with a head bump, hiss, now and
 // then a dropout, a warble when the picture's tracking slips, and in a chase the sound cutting out
-// again and again. None of it touches the simulation; Math.random is fine here.
+// again and again. Both channels run past the same heads, so they waver together; only the hiss is each its own.
+// None of it touches the simulation; Math.random is fine here.
 import { clamp } from './kinematics.js';
 
 // ---- what the audio thread is spared (a phone has little of it to give: docs/camcorder.md, The cost of the sound)
@@ -42,35 +43,22 @@ export class Valve {
   }
 }
 
-// The mic points where the lens does. There is no left and right on a mono tape: a sound in front
-// of the camera comes through full and bright, one to the side duller and quieter, one behind
-// dull and far down. You find a sound the way the operator would, by sweeping the camera until it
-// is loudest and clearest. Every source that used to be panned goes through a Mic instead.
-export const MIC = {
-  back: 0.3,          // straight behind: −10.5 dB...
-  shelf: -15,         // ... and 15 dB of the top gone (the shelf at `f`)
-  f: 1600,
-  focus: 1.6,         // sharper than a cardioid: −5 dB and −9 dB of top at 90° off, so the peak can be found
-  trim: Math.SQRT1_2, // what an equal-power panner left a centred sound at, so the balance holds
-};
-// front: cosine of the angle between the lens and the source (1 dead ahead, −1 behind);
-// off: how much direction matters (0 for a sound all round you, or right at your ear).
-export function pickup(front, off = 1) {
-  const p = 1 - off * (1 - Math.pow((1 + Math.max(-1, Math.min(1, front))) / 2, MIC.focus));
-  return { gain: MIC.back + (1 - MIC.back) * p, shelf: MIC.shelf * (1 - p) };
-}
-export class Mic {
+// Where a sound is, from left to right: as much of it in either ear as its bearing says (equal power, which costs next to nothing), and nothing else. How
+// far off it is and what is in between is the business of whoever plays it. The camcorder has two microphones side by side: turn round and
+// everything that has a place moves the other way.
+export const SIDE = .85;             // straight to one side: the other ear still has it, 18 dB down (nothing in a room is ever in one ear only)
+export const CENTRE = Math.SQRT1_2;  // what is left of something in the middle in either ear (and what goes to the echo from the same place)
+export class Place {
   constructor(ctx) {
-    this.input = ctx.createGain(); this.input.gain.value = MIC.trim;
-    this.output = filter(ctx, 'highshelf', MIC.f);
-    this.input.connect(this.output);
+    this.node = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+    try { this.node.pan.automationRate = 'k-rate'; } catch (e) { /* as it was, then */ }
   }
-  // tc 0: at once (a one-shot); cancel: drop what was scheduled first
-  aim(front, off, now = 0, tc = 0, cancel = false) {
-    const { gain, shelf } = pickup(front, off), g = this.input.gain, s = this.output.gain;
-    if (cancel) { loosen(g, now); loosen(s, now); }
-    if (tc > 0) { glide(g, gain * MIC.trim, now, tc); glide(s, shelf, now, tc); }
-    else { g.value = gain * MIC.trim; s.value = shelf; }
+  // pan: -1 left .. 1 right; tc 0: at once (something that only begins); cancel: drop what was scheduled first
+  aim(pan, now = 0, tc = 0, cancel = false) {
+    const p = this.node.pan;
+    if (!p) return;
+    if (cancel) loosen(p, now);
+    if (tc > 0) glide(p, pan * SIDE, now, tc); else p.value = p.goal = pan * SIDE;
   }
 }
 
@@ -139,14 +127,14 @@ export function cutStep(st, dt, fear, lost = 0, random = Math.random) {
 }
 
 export class Tape {
-  // noise: white, a few seconds of it (audio.js)
+  // noise: white, a few seconds of it, each channel its own (audio.js)
   constructor(ctx, noise) {
     this.ctx = ctx;
     const gain = (v) => { const g = ctx.createGain(); g.gain.value = v; return g; };
     const eq = (...a) => filter(ctx, ...a);
-    // one channel from here on: the tape is mono (the speakers get the same on both sides)
+    // two channels from here on, whatever comes in (filters that went from one to two and back would click)
     this.input = gain(1);
-    this.input.channelCount = 1; this.input.channelCountMode = 'explicit'; this.input.channelInterpretation = 'speakers';
+    this.input.channelCount = 2; this.input.channelCountMode = 'explicit'; this.input.channelInterpretation = 'speakers';
     // the oxide saturates softly, and not quite symmetrically; unity gain for small signals
     const sat = ctx.createWaveShaper(), { drive: k, bias: b } = DECK;
     const slope = k / Math.cosh(k * b) ** 2, off = Math.tanh(k * b);

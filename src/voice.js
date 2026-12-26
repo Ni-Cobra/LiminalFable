@@ -14,7 +14,7 @@
 // something trying to talk, soft coos, a thin whine, a hum with its mouth shut, a long inhale,
 // wet clicks, a tap on the surface — all of it drawn at random as it goes, never a pattern.
 
-import { Mic, Valve, filter as biquad, glide, loosen } from './recording.js';
+import { Place, CENTRE, Valve, filter as biquad, glide, loosen } from './recording.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -64,14 +64,14 @@ export class MonsterVoice {
     const combLp = filter('lowpass', 2400, 0.6), fb = gain(0.6), combOut = gain(0.3);
     dull.connect(comb); comb.connect(combLp); combLp.connect(fb); fb.connect(comb); combLp.connect(combOut); combOut.connect(this.mix);
 
-    // loudness (bus), distance (lp), direction (the mic, which hears it best where the lens points);
+    // loudness (bus), distance (lp), direction (place);
     // then dry, the room, and its own reverb
     this.bus = gain(0);
     this.lp = filter('lowpass', 16000, 0.7);
-    this.mic = new Mic(ctx);
-    this.wet = gain(0.6);
-    this.mix.connect(this.bus); this.out = new Valve(this.bus, this.lp); this.lp.connect(this.mic.input);
-    this.mic.output.connect(this.au.dry); this.mic.output.connect(this.wet); this.wet.connect(this.au.send);
+    this.place = new Place(ctx);
+    this.wet = gain(0.6 * CENTRE);
+    this.mix.connect(this.bus); this.out = new Valve(this.bus, this.lp); this.lp.connect(this.place.node);
+    this.place.node.connect(this.au.dry); this.lp.connect(this.wet); this.wet.connect(this.au.send);
     this.verb = gain(0.6);
     const pre = ctx.createDelay(0.2); pre.delayTime.value = 0.045;
     const conv = this.au.reverb(4.8, 1.5, 0.22);
@@ -325,7 +325,7 @@ export class MonsterVoice {
     return D;
   }
 
-  // called every frame. s: { on, camp, dist, front, los }
+  // called every frame. s: { on, camp, dist, way, los }
   update(dt, s) {
     if (!this.au.awake || !(s.on || s.camp || this.ctx) || !this.ensure()) return;
     const ctx = this.ctx, now = ctx.currentTime;
@@ -342,11 +342,11 @@ export class MonsterVoice {
     // (its own reverb is the first of it to go, if the machine cannot keep up: audio.js `shed`)
     this.verbOn.set((sounding || now < this.keep + 6) && !this.au.strain ? Math.min(1.3, 0.55 + s.dist * 0.03) : 0, now, 0.2);
     if (!this.out.open) return;
-    glide(this.lp.frequency, Math.max(900, (s.los ? 12000 : 2400) - s.dist * (s.los ? 160 : 30)) * (s.front < -0.3 ? 0.7 : 1), now, 0.1);
-    this.mic.aim(s.front, Math.min(1, s.dist / 3), now, 0.08);
+    glide(this.lp.frequency, Math.max(900, (s.los ? 12000 : 2400) - s.dist * (s.los ? 160 : 30)), now, 0.1);
+    this.place.aim(this.au.side(s.way, Math.min(1, s.dist / 3)), now, 0.025);
     // further off, more of it is the halls ringing with it
-    glide(this.wet.gain, Math.min(1.4, 0.5 + s.dist * 0.035), now, 0.2);
-    if (s.camp) { this.wait(now, s.front); return; }
+    glide(this.wet.gain, CENTRE * Math.min(1.4, 0.5 + s.dist * 0.035), now, 0.2);
+    if (s.camp) { this.wait(now, s.way); return; }
     if (!s.on) return;
     for (const T of this.throats) {
       let guard = 0;
@@ -362,7 +362,7 @@ export class MonsterVoice {
   }
   // waiting over the water: one sound at a time from one throat, long silences between, and now
   // and then (on a clock of their own) a few wet clicks or a tap on the surface
-  wait(now, front) {
+  wait(now, way) {
     if (now >= this.campNext) {
       let kind = weighted(CAMP);
       if (kind === this.campLast && Math.random() < 0.7) kind = weighted(CAMP);
@@ -375,12 +375,12 @@ export class MonsterVoice {
       T.next = t0 + D; T.after = null;
       this.campNext = t0 + D + (Math.random() < 0.25 ? R(0.15, 0.7) : R(1.4, 5));
     }
-    if (now >= this.wetNext) this.wetNext = now + this.wetCue(Math.random() < 0.7 ? 'clicks' : 'tap', front) + R(1.5, 7);
+    if (now >= this.wetNext) this.wetNext = now + this.wetCue(Math.random() < 0.7 ? 'clicks' : 'tap', way) + R(1.5, 7);
   }
   // small wet sounds, close: clicks in a throat (or something like one), or something touching the
   // water just over you; returns how long it lasts
-  wetCue(kind, front) {
-    const au = this.au, o = { vital: true, front: front + R(-0.3, 0.3), off: 0.5, dry: 0.9, send: 0.5 };   // close: direction matters less
+  wetCue(kind, way) {
+    const au = this.au, o = { vital: true, way: way + R(-0.35, 0.35), off: 0.6, dry: 0.9, send: 0.5 };   // close: direction matters less
     let t = 0;
     if (kind === 'clicks') {
       for (let k = 2 + Math.floor(Math.random() * 7); k > 0; k--) {
@@ -398,21 +398,22 @@ export class MonsterVoice {
     }
     return t;
   }
-  // its eyes open: some small wet sounds, one after the other, that you should not be able to hear from there. at: { front, d }
+  // its eyes open: some small wet sounds, one after the other, that you should not be able to hear from there. at: { way, d }
   wake(at) {
     const au = this.au;
     if (!au.awake || !au.ctx) return;
-    const o = { vital: true, front: at.front, off: Math.min(1, at.d / 3), dry: 0.8, send: 0.9 }, v = 1 / (1 + at.d / 40);
+    const o = { vital: true, way: at.way, off: Math.min(1, at.d / 3), dry: 0.8, send: 0.9 }, v = 1 / (1 + at.d / 40);
     for (let k = 0, t = 0.04; k < 6; k++, t += R(0.05, 0.13)) {
       au.burst({ ...o, type: 'bandpass', f: R(900, 2400), q: R(5, 10), a: 0.002, d: R(0.012, 0.03), peak: R(0.07, 0.12) * v, delay: t });
       au.tone({ ...o, f: R(300, 520), f2: R(110, 170), a: 0.001, d: 0.035, peak: R(0.03, 0.05) * v, delay: t });
     }
   }
-  // one scream, now, whatever it was doing (seen for the first time; "not now")
-  scream(strength = 1, len = 1) {
+  // one scream, now, whatever it was doing (seen for the first time). at: { way, d }
+  scream(strength = 1, len = 1, at = { way: this.au.facing, d: 0 }) {
     if (!this.au.awake || !this.ensure()) return;
     const now = this.ctx.currentTime, t0 = now + 0.01;
-    this.keep = now + len + 0.3;
+    const from = { vital: true, way: at.way, off: Math.min(1, at.d / 3) };
+    this.keep = now + len + 0.3; this.place.aim(this.au.side(from.way, from.off), now, 0.004);
     loosen(this.bus.gain, now); this.out.set(Math.min(1.2, 0.8 * strength), now, 0.008);
     try {
       const [A, B, C] = this.throats;
@@ -420,9 +421,9 @@ export class MonsterVoice {
       B.next = t0 + this.gesture(B, 'roar', t0, strength, len * R(0.9, 1.2)); B.after = null;
       C.next = t0 + this.gesture(C, 'roar', t0, strength * 0.9, len * R(1.1, 1.4)); C.after = null;
     } catch (e) { /* ignore */ }
-    this.au.burst({ vital: true, type: 'bandpass', f: R(1000, 1800), f2: R(2400, 4000), q: 0.6, a: 0.01, d: len * 0.8, peak: 0.26 * strength, send: 1.0 });
-    this.au.burst({ vital: true, brown: true, f: 380, f2: 140, a: 0.01, d: len * 1.1, peak: 0.4 * strength, send: 1.2 });   // the air it pushes out
-    this.au.tone({ vital: true, f: 54, f2: 28, a: 0.006, d: 0.9, peak: 0.6 * strength, send: 0.7 });
+    this.au.burst({ ...from, type: 'bandpass', f: R(1000, 1800), f2: R(2400, 4000), q: 0.6, a: 0.01, d: len * 0.8, peak: 0.26 * strength, send: 1.0 });
+    this.au.burst({ ...from, brown: true, f: 380, f2: 140, a: 0.01, d: len * 1.1, peak: 0.4 * strength, send: 1.2 });   // the air it pushes out
+    this.au.tone({ ...from, f: 54, f2: 28, a: 0.006, d: 0.9, peak: 0.6 * strength, send: 0.7 });
   }
   // the last one, when it has you: not across a room but at your ear, so almost none of either
   // reverb, nothing taken off the top, dead centre; a wet click of something opening, a short
@@ -432,8 +433,8 @@ export class MonsterVoice {
     const ctx = this.ctx, now = ctx.currentTime, t0 = now + 0.005;
     this.keep = now + len + 0.3; this.close = now + len + 1;
     const to = (p, v, tc) => { loosen(p, now); glide(p, v, now, tc); };
-    to(this.wet.gain, 0.04, 0.008); to(this.verb.gain, 0.03, 0.008); to(this.lp.frequency, 15000, 0.01);
-    this.mic.aim(1, 0, now, 0.01, true);
+    to(this.wet.gain, 0.04 * CENTRE, 0.008); to(this.verb.gain, 0.03, 0.008); to(this.lp.frequency, 15000, 0.01);
+    this.place.aim(0, now, 0.01, true);
     loosen(this.bus.gain, now); this.out.set(1.25, now, 0.005);
     try {
       const [A, B, C] = this.throats;
@@ -451,7 +452,7 @@ export class MonsterVoice {
 
   // one foot coming down; heavy: how long the leg is (0..1); the long ones land like a weight.
   // wet: it came down on water (it stands on it): a soft plop instead
-  tick(at, near, v, heavy = 0.5, wet = false) {   // at: { front, off }, for the mic
+  tick(at, near, v, heavy = 0.5, wet = false) {   // at: { way, off } (audio.js)
     const au = this.au, aim = { vital: true, ...at };
     if (!au.ctx || near <= 0.02) return;
     if (wet) {

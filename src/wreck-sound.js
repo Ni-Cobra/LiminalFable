@@ -83,7 +83,7 @@ export class WreckSound {
     const { ctx } = a;
     // the air, over it and then in it: everything, and with nothing left to blow through only the top of it
     this.wind = ctx.createGain(); this.wind.gain.value = 0; this.on = new Valve(this.wind, out);
-    this.low = keep(a.loop(a.brown, 'lowpass', 300, .5, 1, this.wind)); this.mid = keep(a.loop(a.white, 'bandpass', 700, .6, .3, this.wind)); this.top = keep(a.loop(a.white, 'highpass', 4200, .4, 0, this.wind));
+    this.low = keep(a.loop(a.wide.brown, 'lowpass', 300, .5, 1, this.wind)); this.mid = keep(a.loop(a.wide.white, 'bandpass', 700, .6, .3, this.wind)); this.top = keep(a.loop(a.wide.white, 'highpass', 4200, .4, 0, this.wind));
     keep(a.osc('sine', .37, 160, this.mid.filter.frequency)); keep(a.osc('sine', 1.9, .07, this.mid.gain.gain));
     this.shake = ctx.createGain(); this.shake.gain.value = 0; this.shaking = new Valve(this.shake, out); this.keep = keep;
   }
@@ -108,14 +108,14 @@ export class WreckSound {
   play(name, v, o = {}) {
     const { a } = this, list = this.set[name];
     if (!list || !a.awake || this.busy > (v < .3 ? 10 : 17)) return;
-    const { ctx } = a, src = ctx.createBufferSource(), g = ctx.createGain(), to = a.out({ front: o.front, off: o.off, send: o.send ?? .12, dry: 1 });
+    const { ctx } = a, src = ctx.createBufferSource(), g = ctx.createGain(), to = a.out({ way: o.way, off: o.off, send: o.send ?? .12, dry: 1 });
     src.buffer = list[Math.floor(Math.random() * list.length)]; src.playbackRate.value = (o.rate || 1) * (.86 + .3 * Math.random()); g.gain.value = v;
     src.connect(g); g.connect(to); this.busy++; a.once(src, g, to, ...to.rest); const over = src.onended; src.onended = () => { this.busy--; over(); };
     src.start(ctx.currentTime + (o.delay || 0));
   }
-  // r: how far off it is and how far off the lens (main.js `rel`)
+  // r: how far off it is and which way (main.js `rel`)
   event(ev, r) {
-    const near = 1 / (1 + r.d / 7), o = { front: r.front, off: Math.min(1, r.d / 5), delay: ev.delay || 0 }, by = (d) => ({ ...o, delay: o.delay + d });
+    const near = 1 / (1 + r.d / 7), o = { way: r.way, off: Math.min(1, r.d / 5), delay: ev.delay || 0 }, by = (d) => ({ ...o, delay: o.delay + d });
     if (ev.type === 'blind') { this.play('blind', .5 * near + .06, o); return; }
     const k = ev.kind;
     if (k === 'hull' || k === 'stern' || k === 'front') { this.play('tear', .5, { ...o, delay: Math.max(0, o.delay - .5), rate: .8 }); this.play('side', 1.15 * (.5 + near), { ...by(.05), off: .3, rate: k === 'stern' ? .8 : 1 }); this.play('pass', .8 * near, by(.5)); }

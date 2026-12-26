@@ -147,6 +147,7 @@ class Context extends Target {
   createDynamicsCompressor() { return this.node('Compressor', Object.fromEntries(['threshold', 'knee', 'ratio', 'attack', 'release'].map((k) => [k, new Param(0)]))); }
   createConvolver() { const n = this.node('Convolver', { normalize: true }), rate = this.sampleRate; let b = null; Object.defineProperty(n, 'buffer', { get: () => b, set(v) { if (v && v.sampleRate !== rate) throw new Error('NotSupportedError: a convolver takes a buffer of its own rate'); b = v; } }); return n; }
   createAnalyser() { return this.node('Analyser', { fftSize: 2048, getFloatTimeDomainData(a) { for (let i = 0; i < a.length; i++) a[i] = .02 * Math.sin(i); } }); }
+  createStereoPanner() { return this.node('Panner', { pan: new Param(0, -1, 1) }); }
   // a telephone takes it, without a word to the page
   interrupt() { if (this.state === 'running') { this.state = 'interrupted'; this.dispatch('statechange'); } }
   // how many nodes something that is heard hangs together from: all that is upstream of the loudspeaker

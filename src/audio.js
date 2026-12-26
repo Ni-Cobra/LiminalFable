@@ -5,11 +5,14 @@
 // All of it is heard as the tape kept it: the camcorder's auto level, then the tape and the deck
 // (recording.js). What has a place of its own, a room or something happening in one, is in roomtone.js.
 //
+// A place is a bearing (`way`: rad, as a yaw is, so it stays where it is when they turn) and how much that matters (`off`: 0 for what is all round them, or
+// right at the ear; 1 a few metres off). What belongs to the body has only a side (`pan`: -1 left .. 1 right).
+//
 // The clock of all this is the context's own `currentTime`, and it is the footage's (clock.js): paused, the context is put to sleep, and every note, tail and
 // wait in it goes on from there. The deck's button is heard all the same: deck.js.
 
 import { footfall, stepSeconds, SHOE_RATE } from './footsteps.js';
-import { Tape, Mic, Valve, alcStep, filter, glide, loosen } from './recording.js';
+import { Tape, Place, CENTRE, Valve, alcStep, filter, glide, loosen } from './recording.js';
 import { Deck } from './deck.js';
 import { wall, soon } from './clock.js';
 import { RoomTone } from './roomtone.js';
@@ -23,6 +26,7 @@ const RATE = 24000;
 const SLACK = [.045, .16];
 const SOFT = new Set(['carpet', 'soaked', 'mat', 'grass', 'sand']);   // what a knee goes into
 const LIFT = .004;          // s: how fast the sound is taken away at a pause, and given back (no click, and no more than that)
+const TURN = .025;          // s: how fast a sound that goes on follows the head round
 const STRAIN = 3;           // how much can be shed (`strain`)
 const FULL = [110, 60, 34, 20];   // how many sounds that end by themselves there may be at once, by how strained it is
 
@@ -31,7 +35,9 @@ export class GameAudio {
     this.ctx = null; this.level = -1; this.pending = null;
     this.amb = null; this.t = 0;
     this.nextEvent = 8; this.timers = { drip: 2, tune: 45, clack: 0, home: 1, box: 0, throb: 0 };   // (seconds until each comes round: ambience.js)
-    this.tuneFront = Math.random() * 2 - 1;   // the far-off tune is always somewhere off that way
+    this.tuneWay = Math.random() * 2 * Math.PI;   // the far-off tune is always somewhere off that way
+    this.facing = 0;        // which way they look (`turn`)
+    this.spots = new Set();   // the sounds that end by themselves and have a place: { place, way, off }
     this.spent = [];        // what is to be done once the sound has got that far: [time, f]
     this.deck = new Deck();
     this.flickWas = 1; this.ended = false; this.dead = false;
@@ -76,12 +82,13 @@ export class GameAudio {
     if (!ctx) return;
     this.ctx = ctx; this.flying = 0; this.offline = !!globalThis.OfflineAudioContext && ctx instanceof OfflineAudioContext;
     ctx.addEventListener?.('statechange', () => { this.clock.base = null; if (this.ctx === ctx && ctx.state !== 'running') this.wake(); });
-    this.master = ctx.createGain(); this.master.gain.value = 0;
+    const both = () => { const g = ctx.createGain(); g.channelCount = 2; g.channelCountMode = 'explicit'; return g; };   // (two channels, always: Tape)
+    this.master = both(); this.master.gain.value = 0;
     this.muffle = filter(ctx, 'lowpass', 20000);
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = 0.01; comp.release.value = 0.3;
-    // The little electret in the case. Retain enough bass for the
-    // distant exit cues and stereo direction even on a narrow recording.
+    // The little electrets in the case. Retain enough bass for the
+    // distant exit cues and their direction even on a narrow recording.
     const low = filter(ctx, 'highpass', 36, -3);
     const presence = filter(ctx, 'peaking', 2750, .8, 2.4);
     const top = filter(ctx, 'lowpass', 9700, -3);
@@ -94,18 +101,19 @@ export class GameAudio {
     top.connect(this.ear);
     this.makeNoise();
     // and everything goes onto the tape, and comes back off it
-    this.tape = new Tape(ctx, this.white);
+    this.tape = new Tape(ctx, this.wide.white);
     this.muffle.connect(comp); comp.connect(this.tape.input);
     // the heads on it, or lifted off (`suspend`)
-    this.heads = ctx.createGain(); this.heads.gain.value = this.paused ? 0 : 1;
+    this.heads = both(); this.heads.gain.value = this.paused ? 0 : 1;
     this.tape.output.connect(this.heads); this.heads.connect(ctx.destination);
     // your own body (under water): close, dull, and not behind the water the way the rest is
     this.body = ctx.createGain();
     const blp = filter(ctx, 'lowpass', 1400, 0.5);
     this.bodyOut = ctx.createGain(); this.bodyOut.gain.value = 0.9;
     this.body.connect(blp); blp.connect(this.bodyOut); this.bodyOut.connect(comp);
-    this.dry = ctx.createGain(); this.dry.connect(this.master);
-    this.send = ctx.createGain();
+    this.dry = both(); this.dry.connect(this.master);
+    // (what goes into the echo has no side, and what comes out of it is all round)
+    this.send = ctx.createGain(); this.send.channelCount = 1; this.send.channelCountMode = 'explicit';
     this.conv = ctx.createGain(); this.echo = true;   // (the room: setLevel)
     this.wet = ctx.createGain(); this.wet.gain.value = 0.3;
     this.send.connect(this.conv); this.conv.connect(this.wet); this.wet.connect(this.master);
@@ -157,24 +165,29 @@ export class GameAudio {
     });
     for (let i = 0; i < pink.d.length; i++) pink.d[i] /= pink.peak;
     this.pink = pink.buf;
+    // the same for either ear (the other half of it goes round at the same time): air is all round, and not in the middle of the head
+    const pair = ({ length: n, sampleRate }, L) => { const b = ctx.createBuffer(2, n, sampleRate), R = b.getChannelData(1); b.getChannelData(0).set(L); R.set(L.subarray(n >> 1)); R.set(L.subarray(0, n >> 1), n - (n >> 1)); return b; };
+    this.wide = { white: pair(this.white, this.white.getChannelData(0)), brown: pair(this.brown, this.brown.getChannelData(0)) };
   }
-  // one channel: the room reaches one mic (two decorrelated channels would lose 3 dB in the mono mix). As loud as the one there would be
+  // Two channels that have nothing to do with one another: a room answers from everywhere. Each is as loud as one there would be
   // at 48 kHz, which a ConvolverNode asked to `normalize` one at half that would not make it
   reverb(len, pow, bright) {
     const { ctx } = this, sr = ctx.sampleRate, half = Math.max(1, Math.round(48000 / sr)), n = Math.floor(len * sr);
-    const buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0);
-    let lp = 0, sum = 0, fade = 1, step = 0;
-    for (let i = 0; i < n; i++) {
-      const t = i / n;
-      if ((i & 63) === 0) { fade = Math.pow(1 - t, pow); step = (Math.pow(Math.max(0, 1 - (i + 64) / n), pow) - fade) / 64; }
-      const k = bright * (1 - t * 0.85) + 0.03;        // tail gets darker
-      let v = 0;
-      for (let j = 0; j < half; j++) { lp += ((Math.random() * 2 - 1) - lp) * k; const o = lp * fade * Math.min(1, (i * half + j) / 300); sum += o * o; v += o; }
-      d[i] = v / half; fade += step;
-    }
+    const buf = ctx.createBuffer(2, n, sr);
     const conv = ctx.createConvolver(); conv.normalize = false;
-    const scale = Math.pow(10, -58 / 20) * 44100 / sr / Math.sqrt(sum / (n * half));   // (as `normalize` has it: Web Audio, ConvolverNode)
-    for (let i = 0; i < n; i++) d[i] *= scale;
+    for (const d of [buf.getChannelData(0), buf.getChannelData(1)]) {
+      let lp = 0, sum = 0, fade = 1, step = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / n;
+        if ((i & 63) === 0) { fade = Math.pow(1 - t, pow); step = (Math.pow(Math.max(0, 1 - (i + 64) / n), pow) - fade) / 64; }
+        const k = bright * (1 - t * 0.85) + 0.03;        // tail gets darker
+        let v = 0;
+        for (let j = 0; j < half; j++) { lp += ((Math.random() * 2 - 1) - lp) * k; const o = lp * fade * Math.min(1, (i * half + j) / 300); sum += o * o; v += o; }
+        d[i] = v / half; fade += step;
+      }
+      const scale = Math.pow(10, -58 / 20) * 44100 / sr / Math.sqrt(sum / (n * half));   // (as `normalize` has it: Web Audio, ConvolverNode)
+      for (let i = 0; i < n; i++) d[i] *= scale;
+    }
     conv.buffer = buf;
     return conv;
   }
@@ -239,11 +252,11 @@ export class GameAudio {
     const A = (this.amb = { out: top, srcs: [], bed: out, bedSend: rs });
     this.rooms.clear(); this.hushed = 0;
     const keep = (h) => { A.srcs.push(h.src); return h; };
-    // exit cue bus, heard through the mic from wherever the exit is (update() aims it)
+    // exit cue bus, heard from wherever the exit is (update() aims it)
     A.cue = ctx.createGain(); A.cue.gain.value = 0;
-    A.cueMic = new Mic(ctx);
-    A.cueOn = new Valve(A.cue, A.cueMic.input); A.cueOn.hold = 9; A.cueMic.output.connect(top);   // (too far away to hear it, there is none)
-    const cueSend = (A.cueSend = ctx.createGain()); cueSend.gain.value = SOUND[level].cue.send; A.cueMic.output.connect(cueSend); cueSend.connect(this.send);
+    A.cueAt = new Place(ctx); A.cueAt.node.connect(top);
+    A.cueSend = ctx.createGain(); A.cueSend.gain.value = SOUND[level].cue.send * CENTRE; A.cueSend.connect(this.send);
+    A.cueOn = new Valve(A.cue, A.cueAt.node, A.cueSend); A.cueOn.hold = 9;   // (too far away to hear it, there is none)
     // failing tube buzz
     A.buzz = ctx.createGain(); A.buzz.gain.value = 0;
     const bz = filter(ctx, 'bandpass', 2100, 2.5);
@@ -252,7 +265,7 @@ export class GameAudio {
     SOUND[level].bed(this, A, keep, out, rs);
     // (what else is seldom heard: an echo longer than the room's, let in by `deep`, and water falling)
     if (A.deep) { A.deepIn = ctx.createGain(); A.deepIn.gain.value = 0; this.send.connect(A.deepIn); A.deepOn = new Valve(A.deepIn, A.deep); }
-    if (A.pour) { A.pour.out.disconnect(A.pour.mic.input); A.pour.on = new Valve(A.pour.out, A.pour.mic.input); }
+    if (A.pour) A.pour.on = new Valve(A.pour.out, A.pour.at.node, A.pour.send);
   }
   // ------------------------------------------------------------------ a machine that cannot keep up
   // What is left out goes by how little it is missed: first the second echoes and half of whatever comes by the dozen
@@ -271,11 +284,20 @@ export class GameAudio {
   once(src, ...nodes) {
     this.flying++;
     const { ctx } = this;
-    src.onended = () => { if (ctx === this.ctx) this.flying--; for (const n of [src, ...nodes]) n.disconnect(); };
+    src.onended = () => { if (ctx === this.ctx) this.flying--; for (const n of [src, ...nodes]) this.part(n); };
   }
+  part(n) { n.disconnect(); if (n.spot) this.spots.delete(n.spot); }
   // these can go, once it is `at` (looked at every frame, by the clock of the sound itself: it may have stood still)
-  after(at, ...nodes) { this.spent.push([at, () => { for (const n of nodes) n.disconnect(); }]); }
+  after(at, ...nodes) { this.spent.push([at, () => { for (const n of nodes) this.part(n); }]); }
   sweep(now) { if (this.spent.length) this.spent = this.spent.filter(([at, f]) => { if (at > now) return true; f(); return false; }); }
+  // They have turned: whatever has a place stays there. (Every frame; yaw: where the lens points)
+  turn(yaw) {
+    if (Math.abs(yaw - this.facing) < .002) return;
+    this.facing = yaw;
+    if (this.spots.size && this.awake) { const now = this.ctx.currentTime; for (const { place, way, off } of this.spots) place.aim(this.side(way, off), now, .015); }
+  }
+  // how far to the right of them something is that lies `way` (-1 .. 1)
+  side(way, off = 1) { return off * Math.sin(this.facing - way); }
   // Every frame, even with nothing on the screen but the card at the end of a tape: is the sound still there?
   watch() {
     const { ctx, clock: c } = this;
@@ -321,23 +343,20 @@ export class GameAudio {
     const old = this.ctx, c = this.clock;
     if (1000 * wall() - (c.rebuilt || -1e9) < 8000) return;
     c.rebuilt = 1000 * wall(); c.again = (c.again || 0) + 1; c.tries = c.bad = c.stuck = 0; c.base = null; c.was = -1;
-    this.ctx = null; this.amb = null; this.hiss = null; this.wasOn = false; this.rooms.clear(); this.spent = [];
+    this.ctx = null; this.amb = null; this.hiss = null; this.wasOn = false; this.rooms.clear(); this.spent = []; this.spots.clear();
     try { old?.close?.().catch(() => {}); } catch (e) { /* it was */ }
     this.build(); this.wake();
     if (this.ctx && (this.dead || this.ended)) this.master.gain.value = 0, loosen(this.master.gain, 0);
   }
   // ------------------------------------------------------------------ one-shots
-  // Where a one-shot comes from, as the mic hears it: o.front (the cosine off the lens) and o.off
-  // (how much that matters) when it has a place. A sound that only says left or right (o.pan) is
-  // somewhere off to that side, ahead or behind. Returns the node to feed.
+  // Where a one-shot comes from: o.way and o.off if it has a place, else o.pan (the head of this file). Returns the node to feed.
   out(o) {
-    const ctx = this.ctx, m = new Mic(ctx), pan = Math.max(-1, Math.min(1, o.pan || 0));
-    if (o.front !== undefined) m.aim(o.front, o.off ?? 1);
-    else m.aim((Math.random() < 0.5 ? -1 : 1) * Math.sqrt(1 - pan * pan), Math.min(1, Math.abs(pan) * 1.5));
-    const d = ctx.createGain(); d.gain.value = o.dry ?? 1; m.output.connect(d); d.connect(this.dry);
-    const s = ctx.createGain(); s.gain.value = o.send ?? 0.3; m.output.connect(s); s.connect(this.send);
-    m.input.rest = [m.output, d, s];   // (what goes with it, for `once`)
-    return m.input;
+    const ctx = this.ctx, place = new Place(ctx), to = ctx.createGain(), dry = Math.max(.001, o.dry ?? 1);
+    to.gain.value = dry; to.connect(place.node); place.node.connect(this.dry);
+    const s = ctx.createGain(); s.gain.value = (o.send ?? 0.3) * CENTRE / dry; to.connect(s); s.connect(this.send);
+    if (o.way !== undefined) { const off = o.off ?? 1; place.aim(this.side(o.way, off)); this.spots.add(to.spot = { place, way: o.way, off }); } else place.aim(Math.max(-1, Math.min(1, o.pan || 0)));
+    to.rest = [place.node, s];   // (what goes with it, for `once`)
+    return to;
   }
   burst(o) {
     if (!this.ctx || !this.room(o)) return;
@@ -647,7 +666,7 @@ export class GameAudio {
   some(n) { return Math.round(n / (1 + this.strain)); }   // (of many small things, as many as there may be)
   tock(v, delay = 0, pan = Math.random() * 1.2 - .6) {
     const f = 560 + Math.random() * 620;
-    // (they come by the dozen: both parts of it go through one mic, and there is no filter for the little there would be over the note)
+    // (they come by the dozen: both parts of it come from one place, and there is no filter for the little there would be over the note)
     if (!this.ctx || !this.room({})) return;
     const dest = this.out({ pan, send: .45 }), { currentTime: t } = this.ctx;
     this.tone({ type: 'triangle', f, f2: f * .82, a: .001, d: .035 + Math.random() * .03, peak: .018 * v, dest, delay });
@@ -698,8 +717,9 @@ export class GameAudio {
   // r: where it is, if it is anywhere (main.js `rel`)
   boarded(ev, r) {
     if (ev.type === 'blind' || ev.type === 'off') { this.amb?.wreck?.event(ev, r); return; }
-    if (ev.type === 'shut') this.burst({ vital: true, brown: true, type: 'bandpass', f: 260, f2: 420, q: .8, a: .3, d: .6, peak: .2, send: .4 });
-    else if (ev.type === 'latch') { this.tone({ vital: true, f: 88, f2: 42, a: .002, d: .5, peak: .4, send: .5 }); this.burst({ vital: true, type: 'bandpass', f: 900, q: 1.2, a: .001, d: .09, peak: .12, send: .4 }); this.tone({ vital: true, f: 61, f2: 50, a: .003, d: .3, peak: .2, delay: .32, send: .3 }); }
+    const at = r ? { way: r.way, off: Math.min(1, r.d / 3) } : {};   // (the door: behind them)
+    if (ev.type === 'shut') this.burst({ ...at, vital: true, brown: true, type: 'bandpass', f: 260, f2: 420, q: .8, a: .3, d: .6, peak: .2, send: .4 });
+    else if (ev.type === 'latch') { this.tone({ ...at, vital: true, f: 88, f2: 42, a: .002, d: .5, peak: .4, send: .5 }); this.burst({ vital: true, type: 'bandpass', f: 900, q: 1.2, a: .001, d: .09, peak: .12, send: .4 }); this.tone({ vital: true, f: 61, f2: 50, a: .003, d: .3, peak: .2, delay: .32, send: .3 }); }
     else if (ev.type === 'ding') { this.tone({ vital: true, f: 587.3, a: .004, d: 1.5, peak: .07, send: .25 }); this.tone({ vital: true, f: 1174.7, a: .003, d: .7, peak: .014, send: .25 }); }
     else if (ev.type === 'relay') this.burst({ vital: true, type: 'bandpass', f: 2100, q: 2, a: .001, d: .02, peak: .06 });
     else if (ev.type === 'joint') for (const at of [0, .11]) { this.tone({ vital: true, f: 70, f2: 38, a: .003, d: .16, peak: .22 * ev.v, delay: at }); this.burst({ vital: true, type: 'bandpass', f: 700, q: 1, a: .002, d: .05, peak: .03 * ev.v, delay: at }); }   // (and everything in the lockers)
@@ -743,15 +763,14 @@ export class GameAudio {
     this.burst({ type: 'bandpass', f: 3800 + Math.random() * 2500, q: 2, a: 0.001, d: 0.03, peak: 0.07 * near, pan: Math.random() - 0.5, send: 0.2 });
     if (Math.random() < 0.4) this.tone({ f: 2400, a: 0.001, d: 0.012, peak: 0.02 * near, send: 0.2 });
   }
-  // something far off, once
-  event() { SOUND[this.level].event(this, () => Math.random() * 1.8 - 0.9, Math.random()); }
+  // something far off, once: all of it from one way
+  event() { const way = Math.random() * 2 * Math.PI; SOUND[this.level].event(this, () => way, Math.random()); }
   // ------------------------------------------------------------------ per-frame
   update(dt, s) {
     if (!this.amb || !this.awake || this.ended || this.dead) return;
     const ctx = this.ctx, now = ctx.currentTime, A = this.amb;
     const set = (p, v, tc = 0.25) => glide(p, v, now, tc);
-    // exit cue: louder as you approach it, and full and clear when the camera faces it (the mic
-    // points where the lens does); close to it, it is all round you
+    // exit cue: louder as you approach it, and from where it is; close to it, it is all round you
     const level = SOUND[this.level], { cue } = level;
     const cv = Math.max(0, 1 - (s.exitDist ?? 1e9) / cue.far), cg = cv * cv * cue.loud;
     const near = Math.min(1, s.exitDist / 4);
@@ -765,14 +784,14 @@ export class GameAudio {
       set(A.bed.gain, 1 - hush, hush ? 0.05 : 0.7); set(A.bedSend.gain, 1 - hush, hush ? 0.05 : 0.7);
       if (!hush && this.fear < 0.05) this.burst({ brown: true, f: 190, f2: 90, a: 0.01, d: 0.5, peak: 0.16, dry: 0.4, send: 1.1 });   // something large, starting
     }
-    A.cueMic.aim(s.exitFront, near, now, 0.12);
+    A.cueAt.aim(this.side(s.exitWay ?? 0, near), now, TURN);
     if (A.hum) set(A.hum.gain, 0.15 + 0.85 * s.lightAmt, 0.5);
     if (A.water) set(A.water.gain, 0.05 + 0.4 * s.waterNear + (s.swim ? 0.2 : 0), 0.6);   // in it, it laps round you
     if (A.pour) {
       const p = s.pour, v = p ? p.v : 0;
       A.pour.on.set(.34 * v, now, .5);
       if (p) {
-        A.pour.mic.aim(p.front, Math.min(1, p.d / 4), now, .15);
+        A.pour.at.aim(this.side(p.way, Math.min(1, p.d / 4)), now, TURN);
         set(A.pour.low.filter.frequency, 190 + 420 / (1 + p.h), .4);   // (the further it falls, the deeper)
         set(A.pour.hiss.gain.gain, .015 + .06 * Math.max(0, 1 - p.d / 11), .4);   // (and only close to is there any top to it)
       }
@@ -962,7 +981,7 @@ export class GameAudio {
     this.ended = true;
     const now = this.ctx.currentTime;
     glide(this.muffle.frequency, 20000, now, 0.1);
-    if (this.amb) { this.amb.cueOn.set(silent ? 0 : 0.5, now, silent ? 0.1 : 1.5); this.amb.cueMic.aim(1, 0, now, 1); }
+    if (this.amb) { this.amb.cueOn.set(silent ? 0 : 0.5, now, silent ? 0.1 : 1.5); this.amb.cueAt.aim(0, now, 1); }
     this.master.gain.setTargetAtTime(0, silent ? now : now + 5, silent ? 0.4 : 3.5);
     this.bodyOut.gain.setTargetAtTime(0, now, 0.5);
     this.tape.fade(now + 5, 3.5);

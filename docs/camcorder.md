@@ -88,11 +88,9 @@ tune what).
   (`recording.js`). The auto level listens to the mic, never to the game state: walking dips it
   because footsteps are loud, not because you move. Keep the levels it leaves where they were
   measured (see below), or the per-level balance and the exit cues move with it.
-- **The tape is mono and the mic points where the lens does.** There is no left and right: a
-  sound is located by turning the camera until it is loudest and clearest (`Mic`, `pickup`).
-  Nothing may use a `StereoPanner`; a sound with a place gets a `Mic` aimed with the cosine
-  between the lens and it (`front`) and how much direction matters (`off`, falling to 0 close
-  by). The exit cues depend on this: a pattern too broad to find the peak in makes them useless.
+- **The tape is stereo and a sound is found by ear.** What is to the left is heard on the left and goes over to the right as they turn round; how far off it is and what is in between are its loudness and
+  its dullness, and neither changes with where the lens points. A sound with a place says which `way` it is (a bearing in the world, so it stays put) and how much that matters
+  (`off`, falling to 0 close by, where it is all round you); one of the body has only a side (`pan`). The exit cues depend on this.
 
 ## The operator
 
@@ -553,23 +551,16 @@ The microphone itself (EQ, preamp, handling noise, the camcorder's own motor and
 in `audio.js`. What happens after it:
 
 ```
-source ─► Mic (aimed) ─► dry / room ─► master ─► mic EQ ─► mic (ALC gain) ─► preamp ─► muffle ─►
-                                                    └─► ear (analyser) ─► record() ─► alcStep ─┘
-      ─► compressor ─► Tape (mono) ─► speakers          body bus ─► compressor
+source ─► Place (left, right) ─► dry ─► master ─► mic EQ ─► mic (ALC gain) ─► preamp ─► muffle ─►
+      └─► send (no side) ─► room (wide) ─┘   └─► ear (analyser) ─► record() ─► alcStep ─┘
+      ─► compressor ─► Tape (two channels) ─► heads ─► speakers          body bus ─► compressor
 ```
 
-- **The mic's pattern (`MIC`, `pickup`, `Mic`).** Each placed source (the exit cue, the
-  creature's voice and its leg ticks, the escalator's steps, every one-shot) goes through a
-  `Mic`: a gain and a high shelf at 1.6 kHz, set from `front` (cosine between the lens and the
-  source, from `rel` in main.js) and `off`. The pattern is a cardioid raised to 1.6, sharper than
-  a cardioid so a sweep finds the peak: 30° off is under 1.5 dB down, 90° off is 5 dB down with
-  9 dB of the top gone, straight behind is 10.5 dB down with 15 dB gone. `off` falls to 0 within
-  4 m of the exit and 3 m of the creature (it is all round you there) and is 0 for its last
-  scream. One-shots that only give an old `pan` are put off to that side, ahead or behind at
-  random. `MIC.trim` (0.707) is what an equal-power panner left a centred sound at, so the balance
-  held when the panners went. The room impulse responses are one channel: two decorrelated
-  channels would lose 3 dB in the mono mix. Measured headlessly, facing the exit gave the cue at
-  full, side-on 4.6 to 6.5 dB down, behind 10.5 dB down.
+- **Left and right (`Place`, `SIDE`).** An equal-power panner, set from the sine of the angle between where the lens points and where the sound is (`side` in audio.js: `way` and `off`). Straight to one side
+  the other ear still has it, 18 dB down. No HRTF: it costs many times as much and the tape would keep little of it, so ahead and behind sound alike, and turning tells them
+  apart. It is continuous: what goes on (the exit cue, the creature, falling water, `RoomTone`) is aimed every frame, and so is every one-shot that has a bearing until it is over (`spots`, `turn`), with a time constant of 15 to 25 ms.
+- **What is all round.** The air of a level is made of `wide` noise (another stretch of it in either ear); the echoes are two impulse responses with nothing in common, fed with a mono send taken before the panner, so a room answers from
+  everywhere. Hums and the operator's own sounds are in the middle. Every bus from `dry` on has two channels whatever comes in: a filter that went from one to two and back would click.
 
 - **The auto level (`ALC`, `alcStep`).** Feed-forward from the RMS the analyser `ear` hears
   before the gain, once a frame (`audio.record`, called from main.js after `post.render`). It
@@ -581,11 +572,11 @@ source ─► Mic (aimed) ─► dry / room ─► master ─► mic EQ ─► m
 - **What it was tuned against.** Measured headlessly at the mic (RMS over 43 ms): rooms near
   −22 dB on levels 0 and 1 and −29 dB in the mall and on the estate (the sports centre has not been measured); a footstep 3 to 5 dB over the room; the scream
   near −4 dB. So a lit office stays near unity, the quieter levels come up 2 to 3 dB, and a scream
-  takes everything down about 5 dB, holds, and lets the room creep back. At the speakers, with
-  the mono tape, the rooms come out within about 1.5 dB of the stereo chain before it. The
+  takes everything down about 5 dB, holds, and lets the room creep back. At the speakers
+  the rooms come out within about 1.5 dB of what they were on the mono tape there was for a while (the analyser hears both channels as one, and reads wide air 1 dB lower). The
   scream peaks about 2 dB lower on average, because the tape squashes and dulls it (it varies by
   ±1.5 dB from scream to scream anyway): `DECK.drive` is the knob if it needs to be louder.
-- **The tape (`Tape`, `DECK`).** One channel from its input on. In order: saturation, soft but
+- **The tape (`Tape`, `DECK`).** Two channels past the same heads: they waver, slip, drop out and saturate alike, and only the hiss is each its own. One auto level rides both, so nothing moves sideways when it works. In order: saturation, soft but
   audible on anything loud and slightly asymmetric (unity gain for small signals, about 6 dB
   squashed at full scale); the transport, a delay line whose length wanders, which bends the
   pitch: slow random wow plus a 0.55 Hz eccentric reel (about 0.4%), fast random flutter plus
@@ -649,6 +640,7 @@ The game is played on phones, where the audio thread shares a few fast cores wit
 
 Measured offline in Chromium on one server core, 40 s of each level, half of it a chase: the whole graph took 20 to 30% of real time before this and takes 4.5 to 8% with it (a silent creature was half of
 the calm part of that). Every octave up to 4 kHz is within about 1 dB of what it was; the one at 8 kHz is 2 to 5 dB lower.
+Two channels cost a quarter more than one (levels 0, 1, 2 and 6, measured the same way: 6.7, 9.5, 12.3 and 8.5% became 8.1, 11.6, 15.3 and 11.1%), nearly all of it the second half of the echoes, which are also the first thing `shed` leaves out.
 
 ### Footsteps (`footsteps.js`)
 
@@ -689,7 +681,7 @@ Runs, jumps and landings use the same rows. To compare floors, measure them behi
 | The deck's page of controls, arrows | `osd.js` | `CONTROLS`, `PAD`, `Osd.update` |
 | Chase lens widening | `main.js` | `fovT` |
 | Auto level (sound) | `recording.js` | `ALC` |
-| How directional the mic is | `recording.js` | `MIC` |
+| How far to one side a sound can be | `recording.js` | `SIDE` |
 | Tape sound: wow, flutter, band, hiss, dropouts | `recording.js` | `DECK`, `Tape.update` |
 | A chase's sound cuts | `recording.js` | `DECK.cuts`, `DECK.cut`, `cutStep` |
 | The operator's panting | `audio.js` | `pant`, `inhale`, `exhale`, `lungs` (its tone) |
@@ -709,7 +701,7 @@ After touching any of it, run `npm test`. The footage test checks:
   faults (frequent, and none once it is over);
 - the clock's nights and midnight;
 - the auto level (a room near unity, a scream clamped and held, silence crept up, the same at
-  20 to 144 fps), the mic's pattern (full ahead, falling steadily, clearly down to the side),
+  20 to 144 fps), left and right,
   the transport's delay and speed limits, and a chase's sound cuts (often, never over 0.7 s,
   back at once when it ends, none without one, at 20 to 144 fps).
 

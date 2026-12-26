@@ -429,9 +429,9 @@ function updateHappenings(dt, exitDist, quiet) {
   for (const ev of h.events) heardAt(ev);
 }
 // something that is heard once, from where it is
-function heardAt(ev) { const r = rel(ev.x, ev.z); audio.rooms.event(ev, Math.hypot(r.d, ev.y - camera.position.y), r.front, clear(ev.x, ev.y, ev.z)); }
-// a sound with a place, as audio.js wants it: how far, how far off the lens, and whether there is a wall between
-const placed = (q, open = q.open) => { const r = rel(q.x, q.z); return { ...q, d: Math.hypot(r.d, q.y - camera.position.y), front: r.front, open }; };
+function heardAt(ev) { const r = rel(ev.x, ev.z); audio.rooms.event(ev, Math.hypot(r.d, ev.y - camera.position.y), r.way, clear(ev.x, ev.y, ev.z)); }
+// a sound with a place, as audio.js wants it: how far, which way, and whether there is a wall between
+const placed = (q, open = q.open) => { const r = rel(q.x, q.z); return { ...q, d: Math.hypot(r.d, q.y - camera.position.y), way: r.way, open }; };
 
 // what the player's surroundings sound like (cheap, a few times per second)
 function updateSense() {
@@ -539,18 +539,18 @@ function finish() {
 }
 
 // ---------------------------------------------------------------- the thing
-// where a sound at (x, z) is, relative to the way the player faces
+// how far off (x, z) is, and which way: the yaw of somebody looking there (audio.js knows how they stand to it)
 function rel(x, z) {
-  const dx = x - camera.position.x, dz = z - camera.position.z, d = Math.hypot(dx, dz) || 1;
-  return { d, front: (-dx * Math.sin(camera.rotation.y) - dz * Math.cos(camera.rotation.y)) / d };   // front: cosine off the lens, for the mic
+  const dx = x - camera.position.x, dz = z - camera.position.z;
+  return { d: Math.hypot(dx, dz), way: Math.atan2(-dx, -dz) };
 }
 function monsterEvents() {
   for (const ev of monster.events) {
     if (ev.type === 'catch') { caught(); continue; }
     if (ev.type === 'tick') {
       const r = rel(ev.x, ev.z);
-      voice.tick({ front: r.front, off: Math.min(1, r.d / 3) }, Math.max(0, 1 - r.d / 24), ev.v, ev.heavy, ev.wet);
-    } else if (ev.type === 'seen') { voice.scream(1, 1.2); flick.burst = 1.2; flick.next = 1.3; handheld.flinch(1); fear.jolt = Math.max(fear.jolt, 0.45); }
+      voice.tick({ way: r.way, off: Math.min(1, r.d / 3) }, Math.max(0, 1 - r.d / 24), ev.v, ev.heavy, ev.wet);
+    } else if (ev.type === 'seen') { voice.scream(1, 1.2, rel(monster.x, monster.z)); flick.burst = 1.2; flick.next = 1.3; handheld.flinch(1); fear.jolt = Math.max(fear.jolt, 0.45); }
     else if (ev.type === 'eyes') { const r = rel(ev.x, ev.z); voice.wake(r); }
     else if (ev.type === 'gone') voice.hush();   // it gave up while you were not looking: it is just not there any more
   }
@@ -774,13 +774,14 @@ function updateFear(dt, playing) {
   for (let k = 0; k < ft.length; k++) ft[k].copy(monster.legs[k].foot);
 }
 function updateSound(dt, ex, playing) {
+  audio.turn(camera.rotation.y);
   if (audio.ctx && logic && !state.loading) {
-    const { e } = ex, source = e ? rel(e.x, e.z) : { front: 0 };   // (there can be none for a long way round)
+    const { e } = ex, source = e ? rel(e.x, e.z) : { way: 0 };   // (there can be none for a long way round)
     const depth = e && LEVELS[state.level].exit.deep ? Math.max(0, e.base - player.y) : 0;   // (down the pit, down to the light)
     audio.update(dt, heard = {
       exitDist: Math.max(0, ex.d - depth * 0.5),
-      exitFront: source.front,
-      lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear, pour: sense.pour ? { v: sense.pour.v, h: sense.pour.h, d: sense.pour.d, front: rel(sense.pour.x, sense.pour.z).front } : null, music: sense.music,
+      exitWay: source.way,
+      lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear, pour: sense.pour ? { v: sense.pour.v, h: sense.pour.h, d: sense.pour.d, way: rel(sense.pour.x, sense.pour.z).way } : null, music: sense.music,
       rooms: sense.rooms && Object.fromEntries(Object.entries(sense.rooms).map(([k, q]) => [k, placed(q)])),
       what: happenings.sound && placed(happenings.sound, clear(happenings.sound.x, happenings.sound.y, happenings.sound.z)),
       chase: monster.chasing, below: LOOK[state.level].below ? sunk(LOOK[state.level].below) : 0,
@@ -793,8 +794,8 @@ function updateSound(dt, ex, playing) {
     onTheWay(dt, state.way);
     audio.update(dt, { ...heard, ...state.way });
   }
-  const r = monster.active ? rel(monster.x, monster.z) : { d: 99, pan: 0, front: 1 };
-  voice.update(dt, { on: monster.chasing && !monster.camping && playing, camp: monster.camping && playing, dist: r.d, front: r.front, los: monster.los });
+  const r = monster.active ? rel(monster.x, monster.z) : { d: 99, way: 0 };
+  voice.update(dt, { on: monster.chasing && !monster.camping && playing, camp: monster.camping && playing, dist: r.d, way: r.way, los: monster.los });
   audio.pant(dt, monster.panic, monster.threat, handheld.effort, playing && !player.under && !player.swimming);
 }
 // the words on the picture: the deck's, which are not on the tape

@@ -125,8 +125,8 @@ next tape starts on the same level.
   `src/audio.js` plays it, and synthesises the operator: steps, swimming, climbing, breath.
   The microphone picks up the case, strap and operator as well as the room. `src/footsteps.js`
   synthesises heel and forefoot impacts, surface resonance and friction for each step.
-- `src/recording.js` is what the sound goes through after the microphone: a mic that hears
-  best where the lens points (the tape is mono, so you find a sound by turning the camera to it),
+- `src/recording.js` is what the sound goes through after the microphones: its place from left to right
+  (the tape is stereo, so you find a sound by ear),
   the camcorder's automatic level control, which pumps after anything loud and brings a quiet
   room up, and a worn tape played back on a deck (saturation, wow and flutter, a narrow boxy
   band, hiss and hum, dropouts, and a warble whenever the picture's tracking slips).

@@ -9,7 +9,7 @@ const { PerspectiveCamera } = await import('three');
 const { Post } = await import('../src/post.js');
 const { WIDE } = await import('../src/monster.js');
 const { night, clock } = await import('../src/osd.js');
-const { ALC, DECK, MIC, alcStep, cutStep, pickup } = await import('../src/recording.js');
+const { ALC, DECK, SIDE, Place, alcStep, cutStep } = await import('../src/recording.js');
 
 const close = (x, y, eps = 1e-6) => assert.ok(Math.abs(x-y) < eps, `${x} should be near ${y}`);
 const flat = { F: [0], C: [3], wat: [-1e4], fm: [0] };
@@ -362,23 +362,17 @@ console.log('OK: shoe impacts, decay and surface differences');
     for (let t = 0; t < 60; t += dt) assert.equal(cutStep(st, dt, 0, 1, random), false, 'no cuts without a chase');
   }
 }
-// The mic points where the lens does: full and clear dead ahead, falling away steadily (so a
-// sweep finds the peak), duller and far down behind; nothing when direction does not matter.
+// Left is left: what lies that way is louder on that side the further round it is, as loud in all wherever it is, goes over to the other side as they turn, and
+// stands in the middle when direction does not matter.
 {
-  close(pickup(1).gain, 1); close(pickup(1).shelf, 0);
-  close(pickup(-1).gain, MIC.back); close(pickup(-1).shelf, MIC.shelf);
-  let last = pickup(1);
-  for (let a = 5; a <= 180; a += 5) {
-    const p = pickup(Math.cos(a * Math.PI / 180));
-    assert.ok(p.gain < last.gain && p.shelf < last.shelf, `the pickup falls away steadily (${a}°)`);
-    last = p;
-  }
-  const side = pickup(0), ahead30 = pickup(Math.cos(Math.PI / 6));
-  assert.ok(20 * Math.log10(side.gain) < -4, 'a sound to the side is clearly down');
-  assert.ok(20 * Math.log10(ahead30.gain) > -1.5, 'a sound near the middle of the frame is nearly full');
-  for (const f of [-1, 0, 1]) { close(pickup(f, 0).gain, 1); close(pickup(f, 0).shelf, 0); }
+  const { GameAudio } = await import('../src/audio.js');
+  const a = { facing: 0 }, side = (way, off) => GameAudio.prototype.side.call(a, way, off), left = Math.PI/2;
+  close(side(left), -1); close(side(-left), 1); close(side(0), 0); close(side(left, 0), 0);
+  a.facing = left; close(side(left), 0); a.facing = Math.PI; close(side(left), 1);
+  const p = { pan: { value: 0 } }, place = new Place({ createStereoPanner: () => p });
+  place.aim(1); close(p.pan.value, SIDE); assert.ok(SIDE < 1, 'nothing is ever in one ear only');
 }
-console.log('OK: the camcorder\'s auto level, its mic, the tape transport and a chase\'s cuts');
+console.log('OK: the camcorder\'s auto level, left and right, the tape transport and a chase\'s cuts');
 
 // One clock (clock.js): paused, the footage and everything it waits for stands still, and goes on from there. And nobody else asks the browser for the time, or to be
 // woken by it: what is recorded goes by `dt` and `footage.later`, what is heard by its context's own clock. Whoever uses the room's is named here, with a reason.
