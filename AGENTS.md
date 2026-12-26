@@ -11,7 +11,8 @@ No build step, no dependencies beyond the vendored `vendor/three.module.min.js` 
 Read this before changing anything; most "obvious improvements" violate one of these.
 
 1. **The game speaks for itself.** The only text is the end-of-footage card and the final "thank
-   you for playing", and on the picture itself only what a tape played back would carry: the
+   you for playing", both written by the deck on its own picture where a tape ends (`ending.js`: with the date, the
+   deck's count, STOP and the marks of winding back; the card's "next footage"), and on the picture itself only what a tape played back would carry: the
    camcorder's date and time burned into the footage, and the deck's own (`osd.js`): PLAY / PAUSE,
    ERROR (a pause refused during a chase: the button clicks and nothing stops), its page of
    controls before the tape plays and while it is paused, and on a touch screen the four arrows
@@ -156,7 +157,7 @@ Two warnings that matter more than anything in the docs:
 - **What happens by itself**, now and then: `happenings.js`; `places.js` what in the world could make a sound. What the lamps do in a chase: `failing.js`.
 - **The picture**: `materials.js` shaders and per-level look, `haze.js` the one haze everything drawn is seen through, `textures.js` the painted layers,
   `water.js` waves and spray, `falls.js` water going over an edge, `lens-water.js` drops and condensation, `reflection.js`,
-  `post.js` and `tape.js` the camcorder and the tape, `osd.js` the words on it.
+  `post.js` and `tape.js` the camcorder and the tape, `osd.js` the words on it, `ending.js` and `deck-picture.js` what the deck shows where a tape ends.
 - **Sound**: `ambience.js` what each level sounds like, music; `audio.js` microphone and body; `footsteps.js` one buffer per step;
   `rush.js` the air going by somebody who falls; `soaked.js` somebody coming out of water; `roomtone.js` the rooms and happenings that are heard from somewhere; `recording.js` the camcorder's auto level, the tape and the deck it all plays back through.
 - **Time**: `clock.js` the footage's clock, which stands still while the tape is paused, and the room's, which does not; `deck.js` the deck's own sound.

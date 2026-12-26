@@ -64,6 +64,11 @@ strip of the aisle ahead; the white closes in on that as well, pure by 29 s, and
 - **The seed** decides which goes when, on what side, how it tumbles; and where you stand and look, a little, too.
 - **The sound** (`wreck-sound.js`) is made a slice a frame from 60 m before the gate on, and only played then; it follows `FLIGHT`.
 
+**And then the tape ends** (`ending.js`: what is when, `END`; [camcorder.md](camcorder.md), Where a tape ends). The white holds, the camcorder's clock
+standing; the recording stops, the picture tears, rolls and drops to snow, and then the deck's blue, where THANK YOU FOR PLAYING comes on with the date
+of the footage and the deck's count; STOP; the tape winds back with its picture racing backwards through what was recorded of every level (`Kept`), and
+clicks. A key or a tap is then the first tape again, in another world.
+
 ## Rooms with a sound of their own
 
 Besides what is all round you on a level (ambience.js), some places are heard from where they are, through a wall too, only dull and small

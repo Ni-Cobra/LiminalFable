@@ -49,7 +49,7 @@ export class Touch {
     for (const t of e.changedTouches) {
       const p = this.local(t);
       let role = 'look';
-      if (mode === 'menu') role = 'tap';
+      if (mode === 'menu' || mode === 'dead' || mode === 'ending') role = 'tap';   // (a tape that has ended takes a tap as the deck does)
       else if (mode !== 'play') role = 'none';
       else if (p.x < 230 && p.y < 120) { role = 'none'; this.hooks.pause(); }
       else if (p.x > W - 200 && p.y < 120 && this.hooks.hasNext()) role = 'next';

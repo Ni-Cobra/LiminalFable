@@ -131,7 +131,7 @@ const done = [];
 if (opt.wander) {
   pilot.bound = .7 + seed % 6; let far = 0, x = p.x, z = p.z, off = state.level;
   for (let k = 0; k < +opt.wander * 60 * fps && !failed; k++) {
-    if (state.mode === 'dead') { await frame(fps); if (touch) b.tap(1, 1, b.byId.next); else b.click(b.byId.next); await frame(fps); await go(); await until('the next tape', () => !state.loading); pilot.reset(); }
+    if (state.mode === 'dead') { await frame(fps * 2); press(); await frame(fps); await go(); await until('the next tape', () => !state.loading); pilot.reset(); }
     if (state.level !== off) { say(`  (out of level ${off}, by chance)`); off = state.level; }
     if (state.mode === 'play' && !state.loading && !state.switching) { const no = pilot.step(MS / 1000); if (no) failed = no; } else pilot.wish({});
     await frame(); await trouble();
@@ -162,7 +162,7 @@ while (!failed && !opt.wander) {
     if (state.mode === 'dead') {
       caught++; tapes++;
       await frame(fps * 2); if (caught > 5) g.monster.enabled = false;
-      if (touch) b.tap(b.width / 2, b.height / 2 + 60, b.byId.next); else b.click(b.byId.next);
+      press();
       await frame(3); if (state.mode === 'dead') { failed = 'the next tape does not begin'; break; }
       if (!touch) await frame(fps); await go();
       await until('the next tape', () => !state.loading, 60);
@@ -181,9 +181,13 @@ while (!failed && !opt.wander) {
   const c = b.census; census.push(c);
   say(`${tag} level ${level}: out after ${t.toFixed(0)} s (${((wallNow() - w0) / 1000).toFixed(0)} s here)${opt.v ? ' ' + JSON.stringify(c) : ''}`);
   if (state.mode === 'ending') {
-    await until('the last words', () => b.byId.end.classList.contains('show'), 10); await frame(fps * 10);
+    await until('the last words', () => g.ending.words.items.some((q) => q.text === 'THANK YOU FOR PLAYING'), 12);
+    await until('the tape wound back', () => g.ending.ready, 20);
     if (g.monster.active) b.wrong('the creature is there after the end');
     say(`${tag}: thank you for playing`);
+    press();
+    await until('the first tape again', () => state.mode !== 'ending' && !state.loading && state.level === 0, 90);
+    await go(); await until('a picture of it', () => state.mode === 'play' && state.fade < .05 && state.played > 1, 30);
     break;
   }
   pilot.wish({}); await until('the next level', () => !state.loading && !state.switching, 60); await until('a picture', () => state.fade < .05, 12);

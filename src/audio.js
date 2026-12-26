@@ -975,9 +975,10 @@ export class GameAudio {
   }
   // the next tape starts
   restore() {
-    this.dead = false; this.fear = 0; this.panT = 0;
+    this.dead = this.ended = false; this.fear = 0; this.panT = 0;
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
+    this.tape.floor.gain.cancelScheduledValues(now); this.tape.floor.gain.setTargetAtTime(1, now, .1);
     if (this.hiss) { const h = this.hiss; h.g.gain.cancelScheduledValues(now); h.g.gain.setTargetAtTime(0, now, 0.1); h.src.stop(now + 1); this.hiss = null; }
     this.master.gain.cancelScheduledValues(now);
     this.master.gain.setTargetAtTime(0.9, now + 0.4, 0.8);
@@ -988,6 +989,17 @@ export class GameAudio {
   // a button on the deck pressed (PLAY, PAUSE, or one it refuses): the plastic key, then the
   // mechanism behind it. Heard however the tape is doing (deck.js)
   button() { this.deck.press(); }
+  // ... and what it does where a tape ends (ending.js `events`)
+  deckDoes(ev) {
+    if (ev.type === 'button') this.deck.press(); else if (ev.type === 'rewind') this.deck.rewind(ev.s); else if (ev.type === 'clunk') this.deck.clunk();
+    else if (ev.type === 'cease') this.ceased();
+  }
+  // the recording has stopped: not a sound of it, nor of the tape, which has nothing on it
+  ceased() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (const p of [this.master.gain, this.bodyOut.gain, this.tape.floor.gain]) { p.cancelScheduledValues(now); p.setTargetAtTime(0, now, .08); }
+  }
   // The tape stops where it is, in the middle of whatever is to be heard; and goes on from there, with the same note, the same tail and the same waits. The
   // heads come off it first and go down on it last (LIFT), or it would click; asleep it is once they are off (`watch`), a few hundredths of a second later.
   // (A page that is hidden, or a telephone, puts it to sleep the same way, and without that: they do not wait)

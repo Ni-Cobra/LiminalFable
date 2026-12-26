@@ -81,8 +81,8 @@ tape is a new world), `?level=0..6` picks the level by its number (5 is the play
 level, zone, seed and position, what was left out because it went wrong (`BROKEN`: `aside` in main.js), and the sound: state and rate of the context, latency (own + device, ms), gaps heard, how much is being left out (`shed`, 0 to 3), how often it was made again, sources (always there + one-shots), the rooms
 and the creature's voice if they are on. `window.__game` exposes
 `state, footage, player, handheld, chunks, audio, keys, touch, logic, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, loose, cargo, boarding,
-canvas, osd, lamp, ahead, happenings, failing, broken, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), finish(), summon(dist, behind),
-pause(), resume(), restart()`. `summon` puts the creature in front of (or behind) the player; it still has
+canvas, osd, lamp, ahead, happenings, failing, broken, ending, keeping, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), finish(), summon(dist, behind),
+pause(), resume(), restart(), again()`. `summon` puts the creature in front of (or behind) the player; it still has
 to be looked at before it chases.
 
 To see the end without waiting for it: `boarding.update(1 / 30, nearestExit().e, player, chunks)` in a loop takes the aircraft on to any second of it (`boarding.t`), once the player stands in the cabin (`nearestExit().e` has `aisle` and `aboard`).

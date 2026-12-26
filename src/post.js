@@ -5,7 +5,11 @@
 import * as THREE from 'three';
 import { METER, PICKUP, RECORD } from './tape.js';
 import { WIDTH as GLASS_W, HEIGHT as GLASS_H } from './lens-water.js';
+import { DECK } from './deck-picture.js';
+import { KEPT } from './ending.js';
+import { ORDER } from './worldgen.js';
 
+const TILE = [192, 144];   // one picture kept
 const VS = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
 // A chase: the operator runs with the camcorder and knocks it about, and it keeps losing lock
@@ -338,19 +342,39 @@ export class Post {
     });
     // The deck that plays the tape back lays its own words over it (osd.js).
     this.display = new THREE.ShaderMaterial({
-      uniforms: { tMap: { value: this.tape.texture }, tOsd: { value: null } },
+      uniforms: { tMap: { value: this.tape.texture }, tOsd: { value: null }, uUnsteady: { value: new THREE.Vector2() } },
       vertexShader: VS, depthTest: false, depthWrite: false,
       fragmentShader: /* glsl */ `
         varying vec2 vUv;
         uniform sampler2D tMap, tOsd;
+        uniform vec2 uUnsteady;   // (where a tape has ended the deck's words do not stand quite still: x how much, y when)
         void main() {
           vec3 rgb = texture2D(tMap,vUv).rgb;
-          vec3 osd = texture2D(tOsd, vUv).rgb;
+          vec2 at = vUv;
+          if (uUnsteady.x > 0.) {
+            float row = floor(vUv.y * 576. / 3.), r = fract(sin(dot(vec2(row, floor(uUnsteady.y * 22.)), vec2(12.9898, 78.233))) * 43758.5453);
+            at.x += uUnsteady.x * ((r - .5) * .0016 + .0022 * step(.985, r) + .0006 * sin(vUv.y * 31. + uUnsteady.y * 9.));
+            at.y += uUnsteady.x * .0012 * sin(uUnsteady.y * 7.3) * step(.6, sin(uUnsteady.y * 1.9));
+          }
+          vec3 osd = texture2D(tOsd, at).rgb;
           rgb = mix(rgb, vec3(.01), osd.b);
           rgb = mix(rgb, vec3(.01), osd.g * .75);
           rgb = mix(rgb, vec3(.9, .94, .96), osd.r);
           gl_FragColor = vec4(rgb, 1.);
         }`,
+    });
+    // where a tape has ended, what the deck makes of it (`deck`), and the small pictures of it that were kept (`keep`)
+    this.atlas = new THREE.WebGLRenderTarget(KEPT.per * TILE[0], ORDER.length * TILE[1], { depthBuffer: false });
+    this.ended = new THREE.ShaderMaterial({
+      uniforms: {
+        tLast: { value: null }, tKept: { value: this.atlas.texture }, uTile: { value: new THREE.Vector4() }, uT: { value: 0 },
+        uLast: { value: 0 }, uKept: { value: 0 }, uBlue: { value: 0 }, uRoll: { value: 0 }, uSnow: { value: 0 }, uGone: { value: 0 }, uBars: { value: 0 },
+      },
+      vertexShader: VS, fragmentShader: DECK, depthTest: false, depthWrite: false,
+    });
+    this.copy = new THREE.ShaderMaterial({
+      uniforms: { tMap: { value: this.tape.texture } }, vertexShader: VS, depthTest: false, depthWrite: false,
+      fragmentShader: /* glsl */ `uniform sampler2D tMap; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tMap, vUv); }`,
     });
     this.paused = false; this.slip = 0;   // slip: the tracking slip's strength, for the sound
     this.glitch = { next: 20 + Math.random()*40, t: 0, length: 0, from: 0, to: 0, height: 20, peak: 0, jump: 0 };
@@ -473,6 +497,29 @@ export class Post {
     this.mark?.('deck'); this.display.uniforms.tMap.value = this.tape.texture; this.pass(this.display, null);
     this.mark?.(null);
   }
+  // the picture there is now, small, into place `slot` of those kept
+  keep(slot) {
+    const a = this.atlas, x = (slot % KEPT.per) * TILE[0], y = Math.floor(slot / KEPT.per) * TILE[1];
+    a.viewport.set(x, y, ...TILE); a.scissor.set(x, y, ...TILE); a.scissorTest = true;
+    this.pass(this.copy, a);
+  }
+  // Where a tape has ended (ending.js `picture`): no scene, no camcorder; the last picture it recorded, or what was kept of it, or nothing, as the deck
+  // plays it. t: seconds since it ended
+  deck(p) {
+    const u = this.ended.uniforms;
+    u.tLast.value = this.lastSignal.texture; u.uT.value = p.t; u.uLast.value = p.last; u.uBlue.value = p.blue; u.uRoll.value = p.roll; u.uSnow.value = p.snow; u.uGone.value = p.gone; u.uBars.value = p.bars;
+    u.uKept.value = p.tile === null ? 0 : 1;
+    if (p.tile !== null) u.uTile.value.set((p.tile % KEPT.per) / KEPT.per, Math.floor(p.tile / KEPT.per) / ORDER.length, 1 / KEPT.per, 1 / ORDER.length);
+    this.pass(this.ended, this.signal);
+    const r = this.record.uniforms;
+    this.final.uniforms.uField.value = Math.floor(p.t * 50);
+    r.tSignal.value = this.signal.texture; r.uTrack.value.set(...p.track); r.uWear.value = .25; r.uBreak.value.set(p.tear, 0, 0);
+    r.uJump.value = Math.random() < .04 ? sign() : 0;
+    this.pass(this.record, this.tape);
+    this.display.uniforms.tMap.value = this.tape.texture; this.display.uniforms.uUnsteady.value.set(1, p.t);
+    this.pass(this.display, null);
+    this.slip = this.lost = 0; this.lastTime = null;
+  }
   // What a target had besides what is wanted of it (its depth, or its samples once they are one) need not go to memory
   forget(target) {
     const { r } = this, gl = r.getContext?.(), p = r.properties?.get(target);
@@ -549,7 +596,7 @@ export class Post {
     mark('tape');
     if (!off.has('tape')) this.pass(this.record, this.tape);
     mark('deck');
-    this.display.uniforms.tMap.value = off.has('tape') ? this.lastSignal.texture : this.tape.texture;
+    this.display.uniforms.tMap.value = off.has('tape') ? this.lastSignal.texture : this.tape.texture; this.display.uniforms.uUnsteady.value.set(0, 0);
     this.pass(this.display, null);
     mark(null);
   }

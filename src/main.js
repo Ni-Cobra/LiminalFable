@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LEVELS, nextLevel, prevLevel, B, CELL } from './worldgen.js';
+import { LEVELS, ORDER, nextLevel, prevLevel, B, CELL } from './worldgen.js';
 import { SURFACES } from './textures.js';
 import { Ahead } from './ahead.js';
 import { makeWorldMaterial, makeWaterMaterial, applyLook, LOOK, FAR, NGLOW, CIRCUIT } from './materials.js';
@@ -22,6 +22,7 @@ import { Skittles } from './skittles.js';
 import { Loose } from './loose.js';
 import { Cargo } from './cargo.js';
 import { Boarding } from './boarding.js';
+import { Ending, Kept } from './ending.js';
 import { Osd } from './osd.js';
 import { Touch } from './touch.js';
 import { Lamp, LAMP, brightness } from './lamp.js';
@@ -66,9 +67,6 @@ function apart(what, o) {
 }
 
 const canvas = document.getElementById('c');
-const endEl = document.getElementById('end');
-const deadEl = document.getElementById('dead'), tapeEl = document.getElementById('tape'), tcEl = document.getElementById('tc');
-const nextEl = document.getElementById('next'), snowEl = document.getElementById('snow');
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, powerPreference: 'high-performance' });
 renderer.getContext().getExtension('EXT_conservative_depth');   // (balls.js oneBall)
@@ -96,6 +94,7 @@ const boarding = new Boarding(scene, worldMat.uniforms);   // and its way out, t
 // the camcorder's clock in the picture, and the deck's words over it
 const osd = new Osd();
 osd.seed(SEED);
+const ending = new Ending(), keeping = new Kept();   // where a tape ends (ending.js), and what is kept of one to wind it back
 post.final.uniforms.tStamp.value = osd.stamp.texture;
 post.display.uniforms.tOsd.value = osd.deck.texture;
 const player = new Player(chunks, Math.random()*100);
@@ -163,6 +162,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && !e.repeat && state.mode === 'play' && !state.loading) keys.jumpPressed = true;
   keys[e.code] = true;
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+  if (!e.repeat && e.code !== 'Escape' && again()) return;   // (where a tape has ended, a key is only that)
   if (state.loose && e.code !== 'Escape') enter();
   if (e.code === 'Escape' && state.loose && state.mode === 'play' && !e.repeat) pause();   // (the mouse is already free: the key asks)
   if (state.mode === 'menu' && !e.repeat) skipKey(e.code);
@@ -223,7 +223,7 @@ const touch = new Touch(canvas, {
   mode: () => state.mode,
   look: (dx, dy) => { if (state.mode === 'play' && !state.loading) handheld.mouse(dx, dy); },
   pause: () => pause(),
-  tap: () => enter(),
+  tap: () => (state.mode === 'dead' || state.mode === 'ending' ? again() : enter()),
   next: () => fastForward(),
   hasNext: () => nextLevel(state.level) !== null,
 });
@@ -248,7 +248,7 @@ function enter() {
   const p = canvas.requestPointerLock && canvas.requestPointerLock();
   if (p && p.catch) p.catch(() => {});
 }
-window.addEventListener('click', (e) => { if (!(e.target.closest && e.target.closest('button'))) enter(); });
+window.addEventListener('click', () => { if (!again()) enter(); });
 document.addEventListener('pointerlockchange', () => {
   if (state.mode !== 'menu' && state.mode !== 'play') return;
   if (document.pointerLockElement === canvas) resume();
@@ -574,7 +574,7 @@ function finish() {
   state.white = 1; state.fade = 1; state.fadeTo = 1;
   audio.end(!!LEVELS[state.level].exit.boards); voice.hush(); monster.remove(); ahead.drop();
   if (document.exitPointerLock) document.exitPointerLock();
-  footage.later(2.6, () => endEl.classList.add('show'));
+  ending.begin('end', { played: state.played, start: osd.start, frames: keeping.frames });
 }
 
 // ---------------------------------------------------------------- the thing
@@ -610,42 +610,48 @@ function die() {
   audio.cut(); voice.hush(); monster.remove();
   let n = 1;
   try { n = (+localStorage.getItem('liminal-fable-tapes') || 0) + 1; localStorage.setItem('liminal-fable-tapes', n); } catch (e) { /* private window */ }
-  const t = state.played, two = (v) => String(Math.floor(v)).padStart(2, '0');
-  tapeEl.textContent = two(n);
-  tcEl.textContent = `${two(t / 3600)}:${two((t / 60) % 60)}:${two(t % 60)}:${two((t % 1) * 25)}`;
-  deadEl.classList.add('show');
+  ending.begin('catch', { played: state.played, number: n });
   if (document.exitPointerLock) document.exitPointerLock();
   // (the next tape is found and wound to its beginning while they read the card)
   if (!params.has('seed')) SEED = newSeed();
   another = loadLevel(state.level, null, beginning('next'));   // (from the level it stopped on)
 }
-// the next tape: another world, from the beginning
-function restart() {
-  if (state.mode !== 'dead') return;
+// a tape from its beginning, in another world: from where it stopped, or from the first one
+function fresh(loaded) {
+  ending.stop();
   osd.seed(SEED);   // another tape, another night
   Object.assign(state, { mode: DEBUG ? 'play' : 'menu', menuAt: wall(), white: 0, fade: 1, fadeTo: 1, played: 0, loose: false, switching: false, arriving: false });
   for (const k in keys) keys[k] = false;
   touch.release();
   if (DEBUG) osd.say('PLAY');
-  deadEl.classList.remove('show');
   audio.restore(); if (!DEBUG) audio.suspend(true);
   enter();   // the click is a gesture, so the mouse can be taken straight back
-  another.then(() => { state.fadeTo = 0; state.fadeRate = player.opening ? 4 : 0.5; });
+  loaded().then(() => { state.fadeTo = 0; state.fadeRate = player.opening ? 4 : 0.5; });
 }
-nextEl.addEventListener('click', restart);
-// tape noise behind the end card
-const snow = { ctx: snowEl.getContext('2d'), img: null, t: 0 };
-function drawSnow(now) {
-  if (now - snow.t < 60) return;
-  snow.t = now;
-  const w = snowEl.width, h = snowEl.height;
-  if (!snow.img) snow.img = snow.ctx.createImageData(w, h);
-  const d = snow.img.data, bar = Math.floor(((now / 4000) % 1) * h);
-  for (let y = 0, o = 0; y < h; y++) {
-    const k = Math.abs(y - bar) < 3 ? 2.2 : 1;
-    for (let x = 0; x < w; x++, o += 4) { const v = Math.random() * 70 * k; d[o] = d[o + 1] = d[o + 2] = v; d[o + 3] = 255; }
-  }
-  snow.ctx.putImageData(snow.img, 0, 0);
+// the next tape after a catch: found while the card is read
+function restart() {
+  if (state.mode === 'dead') fresh(() => another);
+}
+// ... and after the end of it all, the first one again
+function begin() {
+  if (state.mode !== 'ending') return;
+  if (!params.has('seed')) SEED = newSeed();
+  keeping.reset(); monster.enabled = params.get('monster') !== '0';
+  fresh(() => loadLevel(ORDER[0], null, beginning('first')));
+}
+// a key, a click or a tap where a tape has ended (not at once: the hand may have been busy). False: it is not that
+function again() {
+  if (state.mode !== 'dead' && state.mode !== 'ending') return false;
+  if (ending.ready) { if (state.mode === 'dead') restart(); else begin(); }
+  return true;
+}
+// where a tape has ended there is no camcorder any more and nothing to see but what the deck makes of it
+function deckFrame(dt, raw, now) {
+  prepare();
+  if (state.mode === 'dead' && !state.loading) chunks.update(player.x, player.z, player.y);
+  post.deck(ending.picture);
+  aside('the deck', () => osd.end(ending.words));
+  if (stats) aside('stats', () => stats.frame(now));
 }
 
 // ---------------------------------------------------------------- frame
@@ -862,11 +868,9 @@ function frame(now) {
   footage.running = !still;
   if (still && wall() > state.cue && !dev?.clean) { hold(raw, now); return; }
   const dt = footage.advance(raw);
-  if (state.mode === 'dead') {
-    drawSnow(now); prepare();
-    if (!state.loading) chunks.update(player.x, player.z, player.y);
-    return;
-  }
+  ending.update(dt);
+  for (const ev of ending.events) aside('the deck, heard', () => audio.deckDoes(ev));
+  if (ending.deck) { deckFrame(dt, raw, now); return; }
   if (!DEBUG && pace.step(state.loading || state.switching || document.hidden || still, state.mode === 'play')) post.setScale(pace.scale);
 
   const playing = !state.loading && state.mode === 'play';
@@ -929,6 +933,7 @@ function frame(now) {
   // (inside a slide there is a wall all round, and the way on goes through it)
   if (!state.loading && !boarding.scene) chunks.look(camera, dev?.noclip ? Infinity : worldMat.uniforms.uFar.value.y, !dev?.noclip && !player.slide.on && !off.has('hide'));
   post.render(boarding.scene || scene, camera, tsec, dev?.clean ? dev.preview : null);
+  if (playing && !boarding.on && state.fade < .02 && !(ex.fade > 0) && !player.opening) { const slot = keeping.due(dt, state.level); if (slot !== null) post.keep(slot); }
   if (!still) audio.record(dt, post.slip, post.fear, post.lost);
   if (dev && logic && !state.loading) dev.render(exitsAround());
   pace.spent(1000 * wall() - began);
@@ -974,9 +979,9 @@ function tp(x, z, yaw, pitch = 0, y = player.y) {
 }
 if (window.__DEVTOOLS) dev = new DevTools({ player, chunks, monster, camera, renderer, post, state, nextLevel, prevLevel, loadLevel, tp, seed: () => SEED });
 window.__game = {
-  state, footage, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, skittles, loose, cargo, boarding, canvas, osd, lamp, ahead, happenings, failing, broken,
+  state, ending, keeping, footage, player, handheld, chunks, audio, keys, touch, sense, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, skittles, loose, cargo, boarding, canvas, osd, lamp, ahead, happenings, failing, broken,
   get logic() { return logic; }, get SEED() { return SEED; }, nearestExit, finish, tp, loadLevel,
   // put the thing `dist` metres ahead of (or behind) the player; it still has to be looked at
   summon: (dist, behind) => monster.summon({ player, camera }, dist, behind),
-  pause, resume, restart,
+  pause, resume, restart, again,
 };

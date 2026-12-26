@@ -548,7 +548,7 @@ for, the next level being made ready) and gives the rest to the deck:
 - **The sound.** The whole graph belongs to the footage and its AudioContext is put to sleep, reverb tails, delay lines, scheduled notes and all; on play it wakes in the same sample. The heads
   come off first and go down last (`heads`, `LIFT`: 4 ms), so there is no click: measured in Chromium, the biggest step at a pause and at the play after it was smaller than those of the sound
   itself. While it sleeps `audio.awake` is false and nothing can be begun.
-- **The deck's button** (`deck.js`) has an AudioContext of its own, which sleeps too, 2 s after nobody pressed anything.
+- **The deck's button** (`deck.js`) has an AudioContext of its own, which sleeps too, 2 s after nobody pressed anything (or after its motor has run).
 - **On the way to another level** the next one is made ready, and they get there when it plays again (`prepare`). Only the deck itself changes a still picture: skipping to another level while paused
   (`state.winding`), or a page that begins again on a tape that was cut off. Then the footage is drawn for `CUE` seconds with a `dt` of nothing, until all of the place is there.
 - **A hidden page or a telephone** put both contexts to sleep; paused, nothing but PLAY wakes the recording.
@@ -580,8 +580,24 @@ green their dark edge, blue how far the picture under them is dimmed; the shader
   a tap there goes to the next level through black, with `FF ▶▶` up until it is there, or is refused with
   `ERROR` in a chase, like a pause. The deck's timing (the page's delay, the blink) runs on real seconds.
 
-This is the only text on the picture. Design principle 1 in AGENTS.md allows exactly these
-and nothing more.
+This is the only text on the picture while it plays. Where a tape ends the deck writes the little more below. Design principle 1 in AGENTS.md allows
+exactly these and nothing more.
+
+### Where a tape ends (`ending.js`, `deck-picture.js`, `post.deck`)
+
+After the last of the game, and after a catch, there is no camcorder any more: the scene is not drawn, and the deck's picture is made by a pass of its
+own (`DECK` in deck-picture.js) that writes a signal as the camera does, so it goes through the same tape (`RECORD`: grain, torn lines, the head switch
+at the bottom) and under the same deck letters, which there do not stand quite still (`uUnsteady`). `Ending` (pure, on the footage's seconds) says
+what is asked of it.
+
+- **The end** (`END`): 2.4 s of the white with the clock standing in it, then the recording stops (every recorded sound and the tape's hiss with it:
+  `ceased`): the last picture tears, rolls and drops into the snow of a tape with nothing on it, then the deck's blue, a little unsteady, with dirt lines
+  and a wandering tracking band. `THANK YOU FOR PLAYING` comes on there by itself, the date and time the footage stopped at under it and the deck's
+  count of the tape top right. Then `STOP ■`, and `<<`: the count runs back to nothing and the picture races backwards through small frames kept while it
+  was recorded (`Kept`: one every few seconds of play, the last five of each level, in an atlas, `post.keep`), newest first. It clicks, and stays. A
+  key, a click or a tap is then the first tape again, in another world (`begin` in main.js). The deck's button, motor and brake are its own sound (`deck.js`).
+- **After a catch** (`CARD`): the same, in under a second: the picture tears, snow, the blue, `■ FOOTAGE 01 ENDS HERE` and the footage's length, and
+  after 1.6 s `NEXT FOOTAGE` in a box. Anything pressed from then on is the next tape, which has been loading all along.
 
 ### The sound on the tape (`recording.js`)
 
@@ -725,6 +741,7 @@ Runs, jumps and landings use the same rows. To compare floors, measure them behi
 | A chase's faults on the picture | `post.js` | `BREAK`, `strike`, `breaks` |
 | Clock position, size, dates | `osd.js` | `Osd.update`, `night` |
 | The deck's page of controls, arrows | `osd.js` | `CONTROLS`, `PAD`, `Osd.update` |
+| Where a tape ends: when, its words, its picture | `ending.js`, `deck-picture.js` | `END`, `CARD`, `KEPT`, `words`, `picture`, `DECK` |
 | Chase lens widening | `main.js` | `fovT` |
 | Auto level (sound) | `recording.js` | `ALC` |
 | How far to one side a sound can be | `recording.js` | `SIDE` |

@@ -5,9 +5,9 @@
 //   it goes to tape and wears with it (post.js `final`, tStamp);
 // - the deck the tape is played back on, clean over the picture (post.js
 //   `display`, tOsd): PLAY, PAUSE or ERROR for a moment, its page of controls
-//   before the tape plays and while it is paused, and on a touch screen the
+//   before the tape plays and while it is paused, on a touch screen the
 //   four arrows you walk with and the fast-forward mark that takes you to the
-//   next level.
+//   next level; and where a tape ends, what ending.js has to say (`end`).
 // The date comes from the world's seed: a night in the late nineties, a
 // different one on every tape.
 import * as THREE from 'three';
@@ -37,6 +37,8 @@ const FONT = {
   '-': [0x00, 0x00, 0x00, 0x1f, 0x00, 0x00, 0x00], ' ': [0, 0, 0, 0, 0, 0, 0],
   '/': [0x01, 0x01, 0x02, 0x04, 0x08, 0x10, 0x10], ',': [0x00, 0x00, 0x00, 0x00, 0x0c, 0x04, 0x08],
   '>': [0x10, 0x18, 0x1c, 0x1e, 0x1c, 0x18, 0x10],   // play
+  '<': [0x01, 0x03, 0x07, 0x0f, 0x07, 0x03, 0x01],   // back
+  '#': [0x00, 0x1f, 0x1f, 0x1f, 0x1f, 0x1f, 0x00],   // stop
   '|': [0x1b, 0x1b, 0x1b, 0x1b, 0x1b, 0x1b, 0x1b],   // pause
 };
 // what the deck says, and the mark after it
@@ -91,7 +93,8 @@ class Layer {
     this.ctx.fillRect(0, 0, W, H);
   }
   // items: text { text, x, y, align } or a glyph { rows, x, y } (7 bits a row), each with its own
-  // font pixel size (sx, sy) and strength (a, 0..1); dim: how far the picture is darkened under all of it
+  // font pixel size (sx, sy) and strength (a, 0..1), or the outline of a box { box: [x, y, w, h] };
+  // dim: how far the picture is darkened under all of it
   draw(key, items, dim = 0) {
     if (key === this.key) return;
     this.key = key;
@@ -109,6 +112,11 @@ class Layer {
           }
         };
         if (it.rows) { glyph(it.rows, 7, it.x, it.y); continue; }
+        if (it.box) {
+          const [x, y, w, h] = it.box, t = 3, e = pass ? 0 : 3;
+          for (const [bx, by, bw, bh] of [[x, y, w, t], [x, y + h - t, w, t], [x, y, t, h], [x + w - t, y, t, h]]) ctx.fillRect(bx - e, by - e, bw + 2 * e, bh + 2 * e);
+          continue;
+        }
         const width = it.text.length * 6 * sx - sx;
         let left = it.align === 'right' ? it.x - width : it.align === 'center' ? it.x - width / 2 : it.x;
         for (const ch of it.text) { glyph(FONT[ch] || FONT[' '], 5, left, it.y); left += 6 * sx; }
@@ -138,6 +146,8 @@ export class Osd {
   // what the deck says for the next few seconds ('PLAY', 'PAUSE', 'ERROR', 'FF'), or nothing; then: a
   // word to say after it, for its usual few seconds
   say(word, seconds = 4, then = null) { this.word = word; this.wordT = seconds; this.then = then; }
+  // where a tape ends: only what ending.js says
+  end({ key, items }) { this.deck.draw(key, items, 0); }
   // recorded: seconds of footage on the tape; paused: the deck is on pause; deck: what else it
   // shows: { page: 'keys' | 'touch' | null (its page of controls), go: the word that starts it
   // (lit, or null), pad: the arrows ({ up, down, left, right }: held) or null, mark: a faint

@@ -99,8 +99,8 @@ It has no reflection: neither floor nor water shows it (layer 1, `reflection.js`
 - **Caught** (within 1.5 m across, no more than 1.8 m above or below your chest, nothing between,
   and your head out of the water): the camera is wrenched to face it for 0.15 s (`CAUGHT` in main.js), its lights as wide as they go and filling the picture, with a last
   scream of its own (`voice.kill`: a shriek choked into a gargle, close and almost dry, both
-  reverbs pulled out from under it), the audio cuts to hiss and the end-of-footage card offers "next footage" (a new world,
-  from `?level`).
+  reverbs pulled out from under it), the audio cuts to hiss and the deck shows the end-of-footage card, which offers "next footage" (a new world,
+  from `?level`; [camcorder.md](camcorder.md), Where a tape ends).
 - **Darkness**: light dies in a ball 8 m across around its body and under each foot (`uDark`,
   `uFeet` in the world shader; from the moment it is seen, and more once it comes; it fades in over a couple of seconds so it never pops into view),
   and a camera-facing haze darkens the air around it.

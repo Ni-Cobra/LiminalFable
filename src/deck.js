@@ -1,4 +1,5 @@
-// The deck the tape is played on, as it is heard: its buttons, in the room with whoever watches. It is no part of the recording, and it has to be heard
+// The deck the tape is played on, as it is heard: its buttons, and where a tape ends its motor winding it back and the knock it stops with, in the
+// room with whoever watches. It is no part of the recording, and it has to be heard
 // while that stands still, so it has a sound of its own (another AudioContext: one that is paused lets nothing out).
 import { wall } from './clock.js';
 
@@ -26,6 +27,30 @@ export function button(rate, rnd = Math.random) {
   return out;
 }
 
+// winding back: the motor coming up to speed and the reels with it, the tape rushing over the guides, faster to the end, and it slows as it gets there
+export function whir(rate, seconds, rnd = Math.random) {
+  const out = new Float32Array(Math.ceil(seconds * rate));
+  let lo = 0, band = 0, p = 0, q = 0, flutter = 0;
+  for (let i = 0; i < out.length; i++) {
+    const t = i / rate, u = t / seconds, speed = Math.min(1, t / .7) * (.55 + .45 * u) * Math.min(1, (seconds - t) / .45), env = Math.min(1, t / .06) * Math.min(1, (seconds - t) / .1);
+    const f = 2 * Math.sin(Math.PI * (500 + 2100 * speed) / rate), x = rnd() * 2 - 1;
+    lo += f * band; band += f * (x - lo - .7 * band);
+    p += (38 + 290 * speed) / rate; q += (6 + 17 * speed) / rate;
+    flutter += .004 * (rnd() * 2 - 1 - flutter);
+    out[i] = env * speed * (.055 * band * (1 + 3 * flutter) + .02 * Math.sin(2 * Math.PI * p) + .008 * Math.sin(2 * Math.PI * p * 2.97) + .012 * x * (q % 1 < .04 ? 1 : 0));
+  }
+  return out;
+}
+// ... and at the end of it: the reels stop against their brakes, and something falls into place
+export function clunk(rate, rnd = Math.random) {
+  const out = new Float32Array(Math.ceil(.5 * rate));
+  part(out, rate, { f: 96, f2: 52, a: .002, d: .2, peak: .42 }, rnd);
+  part(out, rate, { f: 640, q: 1.1, a: .001, d: .06, peak: .34 }, rnd);
+  part(out, rate, { at: .11, f: 2400, q: 2, a: .001, d: .018, peak: .2 }, rnd);
+  part(out, rate, { at: .13, f: 170, f2: 90, a: .002, d: .1, peak: .2 }, rnd);
+  return out;
+}
+
 export class Deck {
   constructor() { this.ctx = null; this.pressed = -1e9; }
   // (with the rest of the sound: before anybody has touched anything)
@@ -38,11 +63,16 @@ export class Deck {
   }
   sleep() { this.ctx?.suspend?.().catch(() => {}); }
   // PLAY, PAUSE, or one it refuses
-  press() {
+  press() { this.play(button); }
+  // winding back, for `seconds`; and stopping
+  rewind(seconds) { this.play((rate) => whir(rate, seconds), seconds); }
+  clunk() { this.play(clunk); }
+  play(make, seconds = 0) {
     this.wake();
+    this.pressed = wall() + seconds;   // (and it goes on running as long as this lasts)
     const { ctx } = this;
     if (!ctx) return;
-    const src = ctx.createBufferSource(), data = button(ctx.sampleRate);
+    const src = ctx.createBufferSource(), data = make(ctx.sampleRate);
     src.buffer = ctx.createBuffer(1, data.length, ctx.sampleRate); src.buffer.getChannelData(0).set(data);
     src.connect(ctx.destination); src.onended = () => src.disconnect();
     src.start();
