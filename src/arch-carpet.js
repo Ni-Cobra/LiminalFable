@@ -8,6 +8,7 @@
 import { hash, frand, vnoise } from './rng.js';
 import { STEP, LAYER, PIT_DEPTH, distField, lines } from './genlib.js';
 import { piece } from './setpieces.js';
+import { officeTraces, stood } from './traces.js';
 
 export const CARPET = {};
 
@@ -437,7 +438,8 @@ CARPET.records = {
       for (let u = 4; u + length < A - 3; u += length + 4) {
         const a = at(u, v), b = at(u + length - 1, v + 1);
         c.light(...at(u + 1, v + 3), across ? 1 : 4, across ? 4 : 1, { E: .78 });
-        if (r() < .18 || c.anyKeep(a[0] - 1, a[1] - 1, b[0] + 2, b[1] + 2)) continue;
+        if (c.anyKeep(a[0] - 1, a[1] - 1, b[0] + 2, b[1] + 2)) continue;
+        if (r() < .18) { piece(c, stood(c.pal.floor), a, b, front, c.base, .1, null); continue; }   // (these have gone, and left the carpet as it was)
         const desk = r() < .14;
         const end = desk ? at(u + 3, v + 1) : b;
         const h = desk ? .8 : r.pick([1.36, 1.98, 1.98]);
@@ -450,7 +452,8 @@ CARPET.records = {
 
 // Keep a flat two-cell bypass around every piece. Only the back edge may abut a wall,
 // and only if it continues past BOTH ends. Don't stand in a light or beside a door.
-export function officeFurniture(c, r) {
+export function officeFurniture(c, r) { furniture(c, r); officeTraces(c, r); }
+function furniture(c, r) {
   const { W, D, base, zd } = c;
   if (!['maze', 'offices', 'pillars', 'arcade', 'halfwalls'].includes(zd.arch)) return;
   // (a wall that stops at the chest will do to stand things against)

@@ -6,9 +6,9 @@ import { B, CELL, storeyAt, floorOf, ceilOf } from './genlib.js';
 import { unit } from './kinematics.js';
 
 export const PLACE_FLOATS = 5;   // kind, x, y, z, yaw (m; y: where the sound comes out)
-export const KIND = { phone: 0, shower: 1, treadmill: 2, screen: 3, counter: 4, dock: 5, fountain: 6, rocker: 7, door: 8, board: 9, clock: 10, birds: 11 };
+export const KIND = { phone: 0, shower: 1, treadmill: 2, screen: 3, counter: 4, dock: 5, fountain: 6, rocker: 7, door: 8, board: 9, clock: 10, birds: 11, fridge: 12 };
 // the pieces of furniture that are one (setpieces.js), and how high up the sound comes out of them
-const PIECES = { shower: ['shower', 2.1], treadmill: ['treadmill', .3], screen: ['screen', 1], servery: ['counter', .6], dockedge: ['dock', 1], fountain: ['fountain', 1], rocker: ['rocker', .3], flapboard: ['board', 3], blindclock: ['clock', 0], birdsong: ['birds', 2.6] };
+const PIECES = { shower: ['shower', 2.1], treadmill: ['treadmill', .3], screen: ['screen', 1], servery: ['counter', .6], vending: ['fridge', .3], freezer: ['fridge', .3], dockedge: ['dock', 1], fountain: ['fountain', 1], rocker: ['rocker', .3], flapboard: ['board', 3], blindclock: ['clock', 0], birdsong: ['birds', 2.6] };
 // A telephone is found by its foot (`phone` in models.js): whatever stood it there, on a desk, on a shelf or half in a wall
 const FOOT = [.227, .048, .209];
 const near = (a, b) => Math.abs(a - b) < 1e-4;
@@ -76,6 +76,7 @@ export function mallRooms(chunks, p, out, put) {
   if (b) put('projector', b, 34);
   const m = closest(chunks, p, KIND.counter, 30, 'foodhall');
   if (m) put('cooler', { x: m.x - 1.6 * Math.sin(m.yaw), y: m.y, z: m.z - 1.6 * Math.cos(m.yaw) }, 26);
+  else { const q = closest(chunks, p, KIND.fridge, 13); if (q) put('cooler', q, 12); }   // (a machine that is still on, in some shop)
   const k = closest(chunks, p, KIND.dock, 34);
   if (k) put('dock', k, 34);
   // (an atrium is all round you, and what you hear in it is above)

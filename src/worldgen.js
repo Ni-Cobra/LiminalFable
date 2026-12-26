@@ -29,6 +29,7 @@ import { CELL, B, STEP, RG, SOLID, NOWATER, FLOOR, PIT_DEPTH, CLIMB_OVER, Ctx } 
 import { MALL, HALL_FLOORS, mallForced, mallPortal, mallExit, mallStartable, mallPost, hallStart } from './arch-mall.js';
 import { CARPET, officeFurniture } from './arch-carpet.js';
 import { BATHS } from './arch-baths.js';
+import { bathers, shopThings } from './traces.js';
 import { SPORTS, sportsBase, sportsExit, sportsPlan, sportsBounds, rockFinish } from './arch-sports.js';
 import { PLAY } from './arch-play.js';
 import { GARDEN } from './arch-garden.js';
@@ -109,7 +110,7 @@ export const LEVELS = [
     // cubicles, cascades, diving wells; rarer big rooms (round pools, canals, cisterns); no doors
     // anywhere, and most of the water is over your head (some of it a very long way over it). It lies in
     // sections, each flat and at a height of its own (sections.js: `base`, and `joints`, what joins them)
-    water: true, base: sections.sectionBase, joints: sections, cuts: 0.36, deep: 14, high: 14, arrive: 1.6,
+    water: true, base: sections.sectionBase, joints: sections, cuts: 0.36, deep: 14, high: 14, arrive: 1.6, furnish: bathers,
     arch: [['corridors', 24], ['lanes', 13], ['rings', 11], ['cubicles', 11], ['cascade', 9], ['meander', 9], ['canals', 8], ['well', 7], ['baths', 6], ['cistern', 4]],
     startArch: 'startpool', exitArch: 'descent', exit: POOL, start: 'pool',
     light: { ambient: [0.022, 0.03, 0.034], bounce: 0.5, gain: 0.365 },
@@ -138,7 +139,7 @@ export const LEVELS = [
     // on one storey but for the galleries of an atrium (`layers`)
     water: false, levelAmp: 0, cuts: 0.32, layers: 4, deep: 3.5, slab: true,
     arch: [['units', 68], ['stores', 32], ['atrium', 14], ['cinema', 13], ['foodhall', 13], ['docks', 13]],
-    forced: mallForced, portal: mallPortal, exitAt: mallExit, startable: mallStartable, post: mallPost,
+    forced: mallForced, portal: mallPortal, exitAt: mallExit, startable: mallStartable, post: mallPost, furnish: shopThings,
     startArch: 'hallway', exitArch: 'escalator', exit: ESCALATOR, start: 'hall',
     light: { ambient: [0.015, 0.014, 0.013], bounce: 0.42, gain: 0.305 },
     fit: { frames: 0x787b79, openings: 0x6f7072, skirting: 0x56514c, indoors: true, clutter: 0.003, sunk: 0.055, stained: true, silhouettes: true, shopfront: 13, rails: HALL_FLOORS },

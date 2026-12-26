@@ -212,8 +212,20 @@ make another prop give, add it there; if it is not a `piece`, wrap its `model` o
   into its block's batch where it is now. So nothing costs anything while it does not move, and it stays where it went until its block goes.
 - A thing never goes where it does not fit (`fits`): not into walls, not onto steps, not over an edge if it is big. It is never solid to anybody: what cannot give way is walked through, a little slower
   (`Player.bump`), and a body is never lifted or pushed. So nothing here can block a way or make a trap, and the generator's test need not know of it.
+- **On furniture** (`on`): a mug, a telephone, a flask on a desk or a table (`atop` in details.js). What somebody meets is the desk: a third of the knock goes into the thing, once a second at most, and it slides or goes over, and in the end off
+  the edge. The desk keeps its cells.
+- **What floats** (`floats`: the baths' floats) takes water for a floor: kicked in it lies on it, and swimmers push it along.
 - The creature shoves things aside the same way.
 - Nothing flies (`TOP`), nothing is worth doing twice, and each has its own noise (`KNOCKS` in roomtone.js).
+
+## What is left
+
+`furnish` (worldgen.js) runs last of all over a zone: `officeTraces`, `bathers` and `shopThings` (traces.js) put a few things into the plainest rooms: what has been taken out of them, or what somebody left. Three ways, all of them in `Room`:
+
+- `mark` and `hang`: drawn, and nothing else (a piece with no `floor`). Patches in a carpet and on a wall have the finish TRACE (27, drawn with the glass): a little of one colour, soft at its edge, so that the pattern under it goes on.
+  A `mark` whose name is in `GIVES` gives when it is walked into.
+- `put`: solid. Two cells clear of anything all round it, but for its back to a wall, on one level, never in a vestibule: so it can never be in the way, and nothing need be checked again.
+- A lamp for it goes in `c.pending` (`c.light`): the lamps are only counted after this.
 
 ## Belts
 
@@ -331,7 +343,7 @@ A phone draws all of this at 60 pictures a second. That works because of three t
 - In the gym (rock.js) about 600 rays a frame go through the lattice, each frame a little beside the ones before, and what one gets to is drawn for the next 24 frames.
   A cube of the lattice stops a ray if there is no air at any of its corners. Out of a doorway go rays that fill what can be seen through it; in at one goes a wedge as wide as it is.
 - **What is far is simpler** (`Chunks.show`). On the tape a pixel is 1.7 mm wide for every metre something is away, and nothing is made simpler before what it loses is about that big.
-  Boxes lose their chamfer (9 mm) at 7 m, and are then only the three sides that face the lens (`far` in `makeDetailMaterial`): 12 corners for 24, 6 triangles for 44. Rods have 28, 12 or 7 sides, holds four shapes.
+  Boxes lose their chamfer (9 mm) at 7 m, and are then only the three sides that face the lens (`far` in `makeDetailMaterial`): 12 corners for 24, 6 triangles for 44 (panes, and what is painted on floors, at any distance). Rods have 28, 12 or 7 sides, holds four shapes.
   The smallest things are left out altogether beyond 40 and 66 m (`batch` in details.js sorts them by size). In a mirror everything has its simplest shape (`Chunks.coarse`).
 
 `test/seen.test.mjs` checks the first. To see for yourself, `?off=hide` draws everything there is.
@@ -364,6 +376,7 @@ Steel door frames are painted steel, only levels 0 and 4 have wooden ones (`wood
   not wallpaper (`beams`), unless it is the wall over a doorway. Papered walls over 3.3 m high have a picture rail
   2.72 m over the floor of their zone. `lintels` (stairs.js) clears
   away the lintels a staircase or a hall has cut the pier from under.
+- **Vents** sit along a duct (`ducted` in details.js): lines of them 5.5 to 7.5 m apart, one every 4 m, all one way in a zone, one in five left out.
 - **The baths' fittings.** A pipe needs three metres of straight wall. Drains come at most one to a
   square of 4 m, on level floor. A lamp gets a metal lip only if it has a well of its own.
 - **Cracks.** Each strip of wall is drawn a millimetre bigger than it is, all round (`lap` in chunkgen.js), as edges

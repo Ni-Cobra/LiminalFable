@@ -141,7 +141,7 @@ function raise(c, x, z, y, h) {
 const KIT = {
   bench: [3, 1, 0.45], lockers: [6, 1, 1.9], press: [4, 3, 1.1], squat: [3, 3, 2.3], treadmill: [2, 4, 1.3], bike: [1, 2, 1.15],
   cable: [3, 2, 2.2], legpress: [3, 4, 1.4], dumbbells: [5, 1, 1.0], pulldown: [3, 3, 2.1], hurdle: [2, 1, 0.8], box: [2, 2, 0.75],
-  chairs: [5, 1, 0.8], shoes: [5, 1, 1.5],
+  chairs: [5, 1, 0.8], foldchairs: [5, 1, 0.85], shoes: [5, 1, 1.5],
   cart: [3, 2, 1.0], vault: [3, 2, 1.15], mats: [4, 3, 0.6], scoreboard: [6, 1, 2.0], beam: [8, 1, 0.95],
 };
 // Stand a piece on level ground at height y, its front towards side `s`, if two clear cells are left
@@ -288,7 +288,7 @@ SPORTS.stadium = {
     // (nothing holds the roof up, and there is next to nothing under it: one thing or two, and all the room in the world round them)
     scribble(c, r, r.int(2, 8) * c.zd.bw * c.zd.bh);
     const pit = kind === 'bowl' ? Math.min(...c.F) : base, here = [W >> 2, D >> 2, W - (W >> 2), D - (D >> 2)];
-    const odd = r.shuffle(kind === 'flat' ? ['stand', 'stand', 'hurdles', 'goals', 'alone'] : ['hurdles', 'goals', 'alone', 'alone']).slice(0, r() < 0.6 ? 1 : 2);
+    const odd = r.shuffle(kind === 'flat' ? ['stand', 'stand', 'hurdles', 'goals', 'alone', 'audience'] : ['hurdles', 'goals', 'alone', 'alone']).slice(0, r() < 0.6 ? 1 : 2);
     if (odd.includes('stand')) for (let k = 0, n = c.props.length; k < 30; k++) { const was = c.F.slice(); bleacher(c, r, r.int(4, Math.min(8, Math.floor((c.H - 2.4) / 0.4)))); if (c.F.some((f, i) => f !== was[i]) || c.props.length > n) break; }
     if (odd.includes('goals')) for (let k = r.pick([1, 1, 2]), n = c.props.length, t = 0; c.props.length < n + k && t < 60; t++) goal(c, r, pit, here);
     if (odd.includes('alone')) for (let t = 0; t < 60; t++) if (stand(c, r, r.pick(['bench', 'bench', 'scoreboard', 'vault', 'cart', 'treadmill']), r.int(here[0], here[2]), r.int(here[1], here[3]), r.int(0, 3), pit)) break;
@@ -296,9 +296,43 @@ SPORTS.stadium = {
       const s = r.int(0, 3), gap = r.int(5, 9), v = r.int(s < 2 ? here[1] : here[0], s < 2 ? here[3] : here[2]);
       for (let u = 6; u < (s < 2 ? W : D) - 6; u += gap) stand(c, r, 'hurdle', s < 2 ? u : v, s < 2 ? v : u, s, pit);
     }
+    if (odd.includes('audience')) audience(c, r, pit, here);
+    if (main === SAND || main === TRACK || r() < 0.25) for (let k = r.int(1, 2); k > 0; k--) steps(c, r);
     floodlights(c, r, r.pick([9, 11, 13]), c.zd.lightP);
   },
 };
+// Seats for a hundred, put out in rows somewhere in the middle of the field, and what they face: one more, or nothing. There is a lamp for them
+function audience(c, r, y, box) {
+  const s = r.int(0, 3), rows = r.int(4, 7), wide = r.int(2, 3), W = wide * 7, D = rows * 4, w = s < 2 ? D : W, d = s < 2 ? W : D;
+  for (let t = 0; t < 40; t++) {
+    const x0 = r.int(box[0], Math.max(box[0], box[2] - w)), z0 = r.int(box[1], Math.max(box[1], box[3] - d));
+    let got = 0;
+    for (let a = 0; a < rows; a++) for (let b = 0; b < wide; b++) if (stand(c, r, 'foldchairs', x0 + (s < 2 ? a * 4 : b * 7), z0 + (s < 2 ? b * 7 : a * 4), s, y, false, 5)) got++;
+    if (!got) continue;
+    const [fx, fz] = SIDES[s], cx = x0 + (w >> 1), cz = z0 + (d >> 1), u = cx + fx * ((D >> 1) + 7), v = cz + fz * ((D >> 1) + 7);
+    if (r() < 0.6) stand(c, r, r.pick(['bench', 'box', 'scoreboard']), u, v, s ^ 1, y, false, 0);
+    c.panel(cx, cz, { size: [4, 4], E: 1.2, stay: true, flick: false }); c.panel(u, v, { size: [2, 4], E: 0.9, stay: true });
+    return;
+  }
+}
+// The way somebody went, over the field: from near a wall out to the middle, and there it stops. Or it turns, further out, and comes back
+function steps(c, r) {
+  let x = r.int(6, c.W - 7), z = r() < 0.5 ? 6 : c.D - 7;
+  if (r() < 0.5) [x, z] = [Math.min(c.W - 7, z), Math.min(c.D - 7, x)];
+  const X = c.W * r.range(0.35, 0.65), Z = c.D * r.range(0.35, 0.65), back = r() < 0.35;
+  let a = Math.atan2(Z - z, X - x), n = Math.min(110, Math.round(Math.hypot(X - x, Z - z) / 1.3)), foot = 1;
+  const go = (k, to) => {
+    for (; k > 0; k--, foot = -foot) {
+      x += 1.3 * Math.cos(a); z += 1.3 * Math.sin(a); a += r.range(-0.07, 0.07) + (to ? 0 : 0.045 * Math.sin(Math.atan2(Z - z, X - x) - a) * 4);
+      const u = x - foot * 0.2 * Math.sin(a), v = z + foot * 0.2 * Math.cos(a), t = a + foot * 0.12, i = c.i(Math.floor(u), Math.floor(v));
+      if (!c.inb(Math.floor(u), Math.floor(v)) || ![SAND, TRACK, TURF].includes(c.fm[i])) continue;
+      const p = (q) => [c.gx0 + u + q * Math.cos(t), c.gz0 + v + q * Math.sin(t)], [ax, az] = p(-0.24), [bx, bz] = p(0.26), [ox, oz] = p(-0.27), [hx, hz] = p(-0.1);
+      c.marks.push({ x0: (ax + bx) / 2, z0: (az + bz) / 2, x1: bx, z1: bz, w: 0.1, colour: 0x17120a, lift: 1, soft: true }, { x0: ox, z0: oz, x1: hx, z1: hz, w: 0.078, colour: 0x17120a, lift: 1, soft: true });
+    }
+  };
+  go(n, false);
+  if (back) { a += Math.PI; x += Math.sin(a) * 1.6; z -= Math.cos(a) * 1.6; go(Math.round(n * r.range(0.4, 0.8)), true); }
+}
 // a goal, facing nothing in particular: only its two posts are in the way
 function goal(c, r, y, box) {
   const s = r.int(0, 3), n = r.pick([6, 10, 10, 14]), w = s < 2 ? 3 : n, d = s < 2 ? n : 3, h = 2.2;
@@ -415,6 +449,11 @@ function fit(c, r, [x0, z0, x1, z1], kind) {
       const i = c.i(x, z); c.wm[i] = TILE; c.fm[i] = TILE;
       if (x > x0 + 1 && z > z0 + 1 && x < x1 - 2 && z < z1 - 2) c.F[i] = base - STEP;
     }
+    // the showers themselves, down two of its walls, one gone here and there
+    for (const s of w > d ? [2, 3] : [0, 1]) for (let t = 1; t + 3 < (s < 2 ? d : w); t += 3) {
+      const [nx, nz] = SIDES[s ^ 1], at = (k, o) => (s < 2 ? [s ? x1 - 1 - o : x0 + o, z0 + t + k] : [x0 + t + k, s === 3 ? z1 - 1 - o : z0 + o]);
+      if ([-1, 0, 1, 2].every((k) => c.sol(...at(k, -1)) && ok(...at(k, 0))) && c.C[c.i(...at(0, 0))] - base > 2.35 && r() < 0.88) piece(c, 'shower', at(0, 0), at(1, 1), [nx, nz], base, 2.3);
+    }
   } else if (kind === 'lockers') {
     // banks back to back down the room, with benches in the aisles, and more against the walls
     const s = w >= d ? r.pick([0, 1]) : r.pick([2, 3]), long = s < 2 ? d : w, across = s < 2 ? w : d;
@@ -526,7 +565,7 @@ SPORTS.courts = {
   gen(c, r) {
     const { W, D, base } = c, turn = W === D ? r() < 0.5 : D > W, along = turn ? D : W, across = turn ? W : D, at = (u, v) => (turn ? [v, u] : [u, v]);
     c.fm.fill(BOARDS); c.wm.fill(WHITE); c.cm.fill(r.pick([ROOF, DECK, WHITE]));
-    const low = r.pick([2.6, 2.8, 3.2]), floor = r.pick([VINYL, RUBBER, CONCRETE]), RED = 0xa8322a, LONG = 19, WIDE = 15;
+    const low = r.pick([2.6, 2.8, 3.2]), floor = r.pick([VINYL, RUBBER, CONCRETE]), RED = 0xa8322a, LONG = 19, WIDE = 15, fronts = [];
     // to a block: a row of three, a passage 3.5 m wide, a row of three
     for (let v = 1; v < across; v += B) {
       const p0 = v + LONG, p1 = p0 + 8;   // the passage is between these two walls
@@ -550,11 +589,20 @@ SPORTS.courts = {
           const y = back + sg * 8, L = (a, b, d, f) => stroke(c, ...at(a, b), ...at(d, f), 0.05, RED);
           L(u, y, e, y); L((u + e) / 2, y, (u + e) / 2, back);
           for (const [a, b] of [[u, u + 3.2], [e, e - 3.2]]) { L(b, y, b, y - sg * 3.2); L(a, y - sg * 3.2, b, y - sg * 3.2); }
+          // (the wall they play at: two red lines, a strip of tin along its foot, and where all the balls went)
+          fronts.push([u, e, sg > 0 ? q1 - 1 : q0, sg]);
           const on = r() < (lit ? 0.85 : 0.2);
           for (const t of [4, 11]) for (const h of [5, 14]) c.panel(...at(u + t, q0 + h), { size: turn ? [2, 4] : [4, 2], E: 0.6, dead: on ? undefined : true });
           if (r() < 0.12) stand(c, r, r.pick(['bench', 'cart', 'mats', 'vault', 'treadmill']), ...at(m, q0 + 9), r.int(0, 3), base);
         }
       }
+    }
+    // (once every wall is there: one with a doorway in it is left as it is)
+    for (const [u, e, q, sg] of fronts) {
+      const a = at(u, q), b = at(e - 1, q);
+      let plain = e <= along && !c.anyKeep(Math.min(a[0], b[0]) - 1, Math.min(a[1], b[1]) - 1, Math.max(a[0], b[0]) + 2, Math.max(a[1], b[1]) + 2);
+      for (let t = u; t < e && plain; t++) { const [x, z] = at(t, q + sg); if (x > 0 && z > 0 && x < W && z < D && !c.sol(x, z)) plain = false; }
+      if (plain) piece(c, 'courtwall', a, b, turn ? [-sg, 0] : [0, -sg], base, c.H);
     }
   },
 };

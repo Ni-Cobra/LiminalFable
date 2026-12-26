@@ -273,6 +273,16 @@ export function makeWorldMaterial(plain = false) {
           if (pick <= .76) alb = mix(alb, coat * .22, (1. - smoothstep(.022, .022 + soft, abs(high - edge))) * .8);
           if (high < edge) micro.b *= .72;
         }
+        if (uLevel == 3 && face && (li == 4 || li == 19)) {
+          // What is climbed on: no two panels have been painted the same day, hands have gone over them and left them grey, with chalk
+          // rubbed in on top, and shoes have dragged black down them. All of it in patches, where people were
+          vec2 sheet = floor(uv * vec2(1.,.5)); float day = h21(sheet * .37 + 4.7), used = smoothstep(.4, .78, .6 * vn(uv * .55 + 17.) + .4 * vn(uv * 1.7));
+          float smear = vn(uv * vec2(4.1,3.) + vn(uv * 2.3)), drag = smoothstep(.7, .9, vn(uv * vec2(31.,3.1) + 8.));
+          alb *= .9 + .1 * day + vec3(.02,.0,-.03) * (day - .4);
+          alb = mix(alb, alb * vec3(.66,.63,.58), used * smoothstep(.35,.8,smear) * .75);
+          alb = mix(alb, vec3(.8,.79,.76), used * smoothstep(.62,.9,vn(uv * 3.7 + 31.)) * .5);
+          alb *= 1. - .5 * used * drag * smoothstep(.5,.72,vn(uv * 4.1 + 5.));
+        }
         vec3 N = axis < .5 ? vec3(0.,sign(V.y),0.) : axis < 1.5 ? vec3(sign(V.x),0.,0.) : vec3(0.,0.,sign(V.z));
         vec2 slope = micro.rg * 2. - 1.;
         vec3 T = vec3(0.), U = vec3(0.), incident = vIncident;
@@ -702,6 +712,13 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
           float tread = .62*vn(vW.xz*3.1) + .38*vn(vW.xz*23.);
           col = light * vFinish.rgb * (.62 + .26*vn(vW.xz*61.)) + beam * vFinish.rgb;
           alpha = .9 * smoothstep(.16,.42,tread + .24*vn(vW.xz*127.)) * (.72 + .28*vn(vW.xz*.7));
+        }
+        if (mat == 27.) {   // where something stood or hung: hardly more than a shade paler than what is round it, or darker (its dust)
+          vec3 e = .5 * vSize.xyz - abs(vP); float inner = e.x + e.y + e.z - min(e.x, min(e.y, e.z)) - max(e.x, max(e.y, e.z));
+          bool pale = vFinish.g > .3; vec3 S = vSize.xyz; float across = S.x + S.y + S.z - min(S.x, min(S.y, S.z)) - max(S.x, max(S.y, S.z));
+          col = light * vFinish.rgb * .8 + beam * vFinish.rgb;
+          alpha = (pale ? .2 : .42) * smoothstep(0., min(pale ? .025 : .035, .2 * across), inner) * (.62 + .5 * vn((vW.xz + vW.y) * 7.) + .25 * vn((vW.xz - vW.y) * 90.) - .12);
+          if (!pale && max(S.x, max(S.y, S.z)) < .35) alpha = .5 * smoothstep(1., .55, length(step(.004, S) * vP * 2. / S)) * (.7 + .4 * vn((vW.xz + vW.y) * 60.));   // (a foot, of a desk or of somebody; a ball)
         }
         if (mat == 9.) {   // netting: knotted string, square on
           vec2 q = abs(fract(vec2(vP.x,vP.y) / .11) - .5), wide = fwidth(vec2(vP.x,vP.y) / .11);

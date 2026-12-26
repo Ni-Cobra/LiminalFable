@@ -81,7 +81,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
   };
   const emit = (x, y, z, w, h, d, color, mat = 0, turn = 0, pitch = 0, round = false, local) => {
     // (paint on the floor and netting are drawn with the glass: you see what is behind them)
-    const target = mat === 5 || mat === 8 || mat === 9 ? glass : mat === 6 ? leaves : round === 2 ? balls : round ? rods : boxes;
+    const target = mat === 5 || mat === 8 || mat === 9 || mat === 27 ? glass : mat === 6 ? leaves : round === 2 ? balls : round ? rods : boxes;
     const q = local ? compose(rotation(yaw), local) : rotation(yaw + turn, pitch);
     const at = [px + co * x + si * z, py + y, pz + co * z - si * x];
     let l = light;
@@ -142,11 +142,31 @@ export function fitOut(world, reg, bi, bj, lighting) {
         }
         gives(p.name, () => model(p.name, width * CELL, depth * CELL, p.h, rng, part), [px, py, pz, yaw], [p.x, p.z, p.w, p.d, width * CELL, depth * CELL, p.h, p.floor]);
         const about = (n, name, w, d, h, far) => { for (; n > 0; n--) { const a = rng.range(-PI, PI); standing(name, w, d, h, far * Math.sin(a) * rng.range(.75, 1.2) * width * CELL / 2, far * Math.cos(a) * rng.range(.75, 1.2) * depth * CELL / 2, rng.range(-PI, PI), rng); } };
+        if (p.name === 'desk' && rng() < .8) standing('chair', 1, 1, .91, -.28 + rng.range(-.12, .12), rng.range(.84, rng() < .3 ? 1.2 : .92), PI + rng.range(-.5, .5), rng);   // (not cells: it rolls away from whoever walks into it)
         if (p.name === 'desk' && rng() < .55) standing('basket', .25, .25, .3, rng.pick(pair) * (width * CELL / 2 + .22), rng.range(-.2, .35), 0, rng);
         if ((p.name === 'copier' && rng() < .6) || (p.name === 'desk' && rng() < .22)) about(rng.int(1, 5), 'sheet', .21, .297, .002, 1.9);
         if (p.name === 'gateseats' && rng() < .14) { const big = rng() < .3; standing('case', big ? .52 : .46, big ? .31 : .27, big ? .78 : .7, rng.range(-.4, .4) * width * CELL, .72, rng.range(-.6, .6), rng); }
-        if (p.name === 'desk' && rng() < .58)
-          loose(rng.pick(['phone', 'fan', 'flask']), 'upright', rng, part, -.78, p.h, -.12);
+        // small things on it, that feel it when it is walked into
+        const atop = (name, u, v, make = (e) => model(name, .1, .1, .1, rng, e)) => {
+          const turn = rng.range(-PI, PI), a = Math.cos(turn), b = Math.sin(turn);
+          gives(name, () => make((x, y, z, w, h, d, c, m, yw = 0, pt = 0, o, l) => part(u + a * x + b * z, p.h + y, v + a * z - b * x, w, h, d, c, m, turn + yw, pt, o, l && compose([0, Math.sin(turn / 2), 0, Math.cos(turn / 2)], l))),
+            [px + co * u + si * v, p.y + p.h, pz + co * v - si * u, yaw + turn], [p.x, p.z, p.w, p.d, width * CELL, depth * CELL, p.h, p.floor]);
+        };
+        if (p.name === 'desk') {
+          const q = rng();
+          if (q < .2) atop('deskphone', -.78, -.12, (e) => model('phone', .23, .26, .18, rng, e)); else if (q < .4) atop('deskflask', -.8, -.14, (e) => model('flask', .122, .122, .322, rng, e));
+          else if (q < .58) loose('fan', 'upright', rng, part, -.78, p.h, -.12);
+          if (rng() < .5) atop('mug', rng.range(.22, .36), rng.range(-.34, -.2)); if (rng() < .3) atop('pencils', .86, -.32);
+        }
+        if (p.name === 'table') {
+          // Round a table for two its chairs, or, in a good half of the cafes, up on it with their legs in the air
+          const small = width === 2 && depth === 2 && p.h < .78, up = small && hash(seed, p.x >> 5, p.z >> 5, 905) % 7 < 4;
+          if (up) { const a = rng.int(0, 1) * PI / 2; for (const s of pair) if (rng() < .92) { const t = a + (s > 0 ? PI : 0) + rng.range(-.08, .08), l = .31; model('upchair', .4, .4, .5, rng, (x, y, z, w, h, d, c, m, yw = 0, pt = 0) => part(-l * Math.sin(t) + Math.cos(t) * x + Math.sin(t) * z, p.h + y, -l * Math.cos(t) + Math.cos(t) * z - Math.sin(t) * x, w, h, d, c, m, yw + t, pt)); } }
+          else {
+            if (small) for (let k = 0, a = rng.int(0, 3); k < 4; k++, a++) if (rng() < [.9, .3, .8, .3][k]) { const t = a * PI / 2, l = rng.range(.6, .82); standing('cafechair', .4, .4, .8, l * Math.sin(t) + rng.range(-.08, .08), l * Math.cos(t) + rng.range(-.08, .08), t + PI + rng.range(-.35, .35), rng); }
+            if (rng() < .55) { const u = rng.range(-.25, .25) * width * CELL, v = rng.range(-.25, .25) * depth * CELL; if (rng() < .75) atop('mug', u, v); else atop('deskbottle', u, v, (e) => model('bottle', .075, .075, .24, rng, e)); }
+          }
+        }
         if (width >= 2 && (p.name === 'table' || p.name === 'counter' || p.name === 'chest') && rng() < .25)
           loose(rng.pick(['radio', 'phone', 'flask', 'fan']), 'upright', rng, part, -.18 * width * CELL, p.h);
         if (p.name === 'bench' && width >= 3 && rng() < .22)
@@ -294,7 +314,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
     if (f > 5000 || [[m.x0, m.z0], [m.x1, m.z1]].some(([u, v]) => Math.abs(F[at(u, v)] - f) > .001)) continue;
     const dx = (m.x1 - m.x0) * CELL, dz = (m.z1 - m.z0) * CELL;
     origin(x * CELL, f, z * CELL, 0, i, 0);
-    emit(0, .005 + m.lift * .0012, 0, Math.hypot(dx, dz) + m.w * .5, .002, m.w, m.colour, 8, -Math.atan2(dz, dx));
+    emit(0, .005 + m.lift * .0012, 0, Math.hypot(dx, dz) + m.w * .5, .002, m.w, m.colour, m.soft ? 27 : 8, -Math.atan2(dz, dx));   // (soft: pressed into it, not painted)
   }
   // The holds on the walls of space k of cell i: the same ones the climber's hands will find (holds.js).
   const bolt = (x, z, i, k) => {
@@ -318,7 +338,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
   const IRON = ['dumbbell', 'dumbbell', 'kettlebell', 'plate', 'plate', 'medicine', 'bottle', 'shoe', 'skipping'];
   const LODGED = ['football', 'basketball', 'medicine', 'bowling', 'racket', 'bat', 'dumbbell', 'plate', 'kettlebell', 'shoe', 'volleyball'];
   const HEAVY = ['bench', 'treadmill', 'bike', 'hurdle', 'box', 'press', 'barbell', 'javelin', 'javelin', 'cone'];
-  const { arch, base } = world.zoneAt(bi, bj);
+  const zone = world.zoneAt(bi, bj), { arch, base } = zone;
   const lost = (x, z, X, Z, i, k) => {
     const S = spaces[k], f = S.F[i], c = S.C[i], q = frand(seed, x, z, 1201 + k);
     // (on level ground, and with nothing overhead changing within a cell of it)
@@ -405,6 +425,13 @@ export function fitOut(world, reg, bi, bj, lighting) {
       }
     }
   };
+  // Vents sit along a duct: a line of them every few metres, 4 m from one to the next, all one way in a zone, one here and there blanked off
+  const duct = hash(seed, zone.bx, zone.bz, 701), apart = 11 + (duct >>> 9) % 5;
+  const ducted = () => {
+    const u = duct & 1 ? z : x, v = duct & 1 ? x : z;
+    if (((v - (duct >>> 1) % apart) % apart + apart) % apart || (u - (duct >>> 5)) & 7 || frand(seed, x, z, 701) > .78) return false;
+    return offsets.every((o) => S.C[i + o] === c && S.F[i + o] < 5000 && !S.emi[i + o]);
+  };
   const ceilingThing = () => {
     // A ceiling tile hanging from its T bar, or the underside of an object
     // caught in the ceiling. Keep the entire footprint clear of lights.
@@ -423,7 +450,7 @@ export function fitOut(world, reg, bi, bj, lighting) {
       origin(X, c, Z, 0, i, k);
       const r = makeRng(hash(seed, x, z, 901));
       loose(r.pick(['chair', 'chair', 'cartons', 'suitcase', 'fan', 'radio']), 'ceiling', r, emit);
-    } else if (!S.emi[i] && inside && h > 2.34 && !fit.outdoors && !(cfg.belts && cm === LAYER.SPECIAL) && frand(seed, x, z, 701) < .009) {   // (not in the underside of a belt)
+    } else if (!S.emi[i] && inside && h > 2.34 && !fit.outdoors && !(cfg.belts && cm === LAYER.SPECIAL) && ducted()) {   // (not in the underside of a belt)
       origin(X, c, Z, 0, i, k);
       vent();
     }

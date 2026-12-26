@@ -35,7 +35,7 @@ export class Loose {
     this.sets = [0, 1, 5].map((k, i) => moving(dies[k], materials[k], PARTS[i]));
     for (const s of this.sets) scene.add(s.mesh);
     this.near = []; this.awake = []; this.events = [];
-    this.look = 0; this.run = -1; this.shown = false; this.quiet = 0;
+    this.look = this.now = 0; this.run = -1; this.shown = false; this.quiet = 0;
     this.r = {}; this.f = { x: 0, z: 0, s: 0, c: 1, w: 0, d: 0 }; this.g = { gap: 0, x: 0, z: 0 }; this.q = new Float64Array(7);
   }
   clear() { this.near.length = this.awake.length = 0; this.look = 0; }
@@ -46,7 +46,7 @@ export class Loose {
     for (let k = 0, at = 0; k < c.gives.length; k += HEAD) {
       const [kind, x, y, z, yaw, w, d, cx, cz, cw, cd, h, floor, n] = c.gives.subarray(k, k + HEAD), g = GIVES[GIVING[kind]];
       out.push({ c, g, at, n, x0: x, y0: y, z0: z, yaw, w, d, cells: cw ? [cx, cz, cw, cd] : null, h, floor, far: Math.hypot(w, d) + BODY + .9,
-        x, y, z, vx: 0, vy: 0, vz: 0, turn: 0, spin: 0, a: 0, av: 0, way: 0, dx: 0, dz: 0, roll: null, down: false, air: false, awake: false, age: 0, lit: null, said: 0, touch: 0, shade: 1, set: false });
+        x, y, z, vx: 0, vy: 0, vz: 0, turn: 0, spin: 0, a: 0, av: 0, way: 0, dx: 0, dz: 0, roll: null, down: false, air: false, awake: false, age: 0, lit: null, said: 0, touch: 0, shade: 1, set: false, knock: 0 });
       at += n;
     }
     return out;
@@ -68,6 +68,7 @@ export class Loose {
 
   // ---- the shape somebody meets: a box on the floor, or what has fallen over, along the way it lies
   // (solid: while it still has cells, those are what they meet)
+  // (`on`: it stands on a piece of furniture, and what somebody meets is that)
   frame(t, solid = false) {
     const { f } = this;
     if (solid && t.cells) { const [x, z, w, d] = t.cells; f.s = 0; f.c = 1; f.x = (x + w / 2) * CELL; f.z = (z + d / 2) * CELL; f.w = w * CELL / 2; f.d = d * CELL / 2; }
@@ -93,12 +94,14 @@ export class Loose {
     const { g } = this, low = t.g.high < .35 || t.down, into = (this.gap(t, x, z), vx * g.x + vz * g.z);
     // (what is solid is met just before the cells it stands on would stop them, or there would be nothing left to push with)
     if (into < .25 || g.gap > (t.cells ? BODY + .03 + 2 * into * dt : low ? FEET : BODY)) return 0;
+    if (t.g.on && t.cells) { if (into < .6 || this.now < t.knock) return 0; t.knock = this.now + 1; }   // (nobody gets anything off a desk by leaning on it)
     if (!t.awake && !this.wake(t)) return 0;
     this.push(t, g.x, g.z, vx, vz, into * k);
     return into;
   }
   push(t, nx, nz, vx, vz, into) {
     const { g } = t, pace = Math.hypot(vx, vz) || 1, first = t.age === 0;
+    if (g.on && t.cells) into *= .34;   // (a knock against the desk, not against the thing)
     // the way it goes: half the way they are going, half straight off them
     let x = nx + vx / pace, z = nz + vz / pace; const l = Math.hypot(x, z) || 1; x /= l; z /= l;
     if (g.way === SWAY) { const again = t.touch > 0; t.touch = .3; if (!again) { t.av += (Math.sin(t.way) * nx + Math.cos(t.way) * nz >= 0 ? 1 : -1) * (g.hang ? -.6 : 1) * Math.min(3, into) * g.far * 5; this.say(t, into / 4); } return; }
@@ -127,7 +130,7 @@ export class Loose {
     for (const o of [...awake, t]) for (let k = o.at; k < o.at + o.n; k++) used[o.c.giving[k * 2]]++;
     if (used.some((n, k) => n > PARTS[k])) return false;
     for (let k = t.at; k < t.at + t.n; k++) { const s = c.giving[k * 2]; write(c.batches[s === 2 ? 5 : s], c.giving[k * 2 + 1], BLANK, 0); }
-    if (t.g.way === SWAY) { if (!t.set) { t.set = true; t.way = t.yaw + (t.g.sound === 'spring' ? Math.PI / 2 : 0); } } else if (t.cells) this.free(t);
+    if (t.g.way === SWAY) { if (!t.set) { t.set = true; t.way = t.yaw + (t.g.sound === 'spring' ? Math.PI / 2 : 0); } } else if (t.cells && !t.g.on) this.free(t);
     if (t.g.way === BALL && !t.roll) { t.roll = [0, 0, 0, 1]; }
     t.awake = true; t.age = 0; awake.push(t);
     return true;
@@ -185,11 +188,13 @@ export class Loose {
 
   // ---- moving
   // may it be there? big things keep to the level they are on, small ones may drop off it
+  // (what floats takes water for a floor)
+  floor(t, r) { return t.g.floats && r.wat > r.f ? r.wat - .012 : r.f; }
   fits(t, x, z) {
     const f = this.frame(t), dx = f.x - t.x, dz = f.z - t.z, small = t.g.way === SKID || t.g.way === BALL;
     for (let k = 0; k < 5; k++) {
       const u = k === 4 ? 0 : (k & 1 ? 1 : -1) * f.w * .92, v = k === 4 ? 0 : (k & 2 ? 1 : -1) * f.d * .92, r = this.room(x + dx + u * f.c + v * f.s, t.y, z + dz - u * f.s + v * f.c);
-      if (!r || r.f > t.y + .06 || r.bal > r.f || r.wat > r.f || (!small && r.f < t.y - .06)) return false;
+      if (!r || this.floor(t, r) > t.y + .06 || r.bal > r.f || (r.wat > r.f && !t.g.floats) || (!small && r.f < t.y - .06)) return false;
     }
     return true;
   }
@@ -219,7 +224,7 @@ export class Loose {
     let slow = 0;   // (m/s2, of what rubs)
     if (g.way === ROLL) { slow = .35 + .5 * v + late; if (v > .5 && t.said <= 0) { this.say(t, .1 * v, g.sound === 'hangers' ? 'castor' : g.sound); t.said = .22; } }
     else if (g.way === SHOVE) slow = 6;
-    else if (g.way === SKID) slow = t.air ? 0 : g.sound === 'paper' ? 2.5 : 3.4;
+    else if (g.way === SKID) slow = t.air ? 0 : t.wet ? .3 + .5 * v : g.sound === 'paper' ? 2.5 : 3.4;
     else if (g.way === TIP) slow = t.down ? 0 : 2;
     if (slow) { const k = v > slow * h ? 1 - slow * h / v : 0; t.vx *= k; t.vz *= k; }
     if (t.spin) {
@@ -256,12 +261,14 @@ export class Loose {
   drop(t, h, late) {
     const { g } = t, r = this.room(t.x, t.y, t.z), paper = g.sound === 'paper';
     if (!r) { t.vx = t.vz = 0; t.air = false; return; }
-    if (t.y > r.f + .004 || t.vy > 0) {
-      t.air = true; t.vy -= (paper ? 2.2 : G) * h; if (paper) { t.vy = Math.max(-.35, t.vy); t.a = .16 * Math.sin(t.age * 9) * Math.min(1, (t.y - r.f) * 9); } t.y += t.vy * h;
+    const f = this.floor(t, r); t.wet = f !== r.f;
+    if (t.cells && t.y < t.y0 - .1) t.cells = null;   // (it has gone over the edge of what it stood on)
+    if (t.y > f + .004 || t.vy > 0) {
+      t.air = true; t.vy -= (paper ? 2.2 : G) * h; if (paper) { t.vy = Math.max(-.35, t.vy); t.a = .16 * Math.sin(t.age * 9) * Math.min(1, (t.y - f) * 9); } t.y += t.vy * h;
     }
-    if (t.y <= r.f + .004) {
-      if (t.vy < -.9) { this.say(t, -t.vy / 6); t.vy *= g.way === BALL ? (g.heft ? -.12 : -.55) : -.1; t.y = r.f; }
-      else { t.y = r.f; t.vy = 0; t.air = false; if (paper) t.a = 0; }
+    if (t.y <= f + .004) {
+      if (t.vy < -.9) { this.say(t, -t.vy / 6); t.vy *= g.way === BALL ? (g.heft ? -.12 : -.55) : -.1; t.y = f; }
+      else { t.y = f; t.vy = 0; t.air = false; if (paper) t.a = 0; }
     }
     if (g.way !== BALL) return;
     const v = Math.hypot(t.vx, t.vz), k = t.air ? 1 : Math.exp(-h * (g.heft ? 1.3 : .75) - h * late); t.vx *= k; t.vz *= k;
@@ -276,13 +283,15 @@ export class Loose {
     this.events.length = 0; this.quiet -= dt;
     if (this.run !== this.chunks.run) { this.run = this.chunks.run; this.clear(); }
     if (dt <= 0) return;
+    this.now += dt;
     const hunts = m?.active && Math.hypot(m.vx, m.vz) > .6 && Math.hypot(m.x - p.x, m.z - p.z) < 40 ? m : null;
     if ((this.look -= dt) <= 0) { this.look = LOOK; this.gather(p, hunts && { x: m.x, y: m.fy, z: m.z }); }
     const L = p.body.legs;
-    if (!p.slide.on && !p.ride.on && !p.climber.on && !p.swimming) {
+    if (!p.slide.on && !p.ride.on && !p.climber.on) {
       // (pressed against a thing they have no speed, but they still want to go)
       const still = Math.hypot(p.vx, p.vz) < .4, vx = still ? L.wishX * .6 : p.vx, vz = still ? L.wishZ * .6 : p.vz;
       if (vx || vz) for (const t of this.near) {
+        if (p.swimming && !t.g.floats) continue;
         const fresh = !t.awake || t.age === 0, into = this.meet(t, dt, p.x, p.y, p.z, vx, vz);
         if (!into) continue;
         const { g } = this, k = t.g.heft;

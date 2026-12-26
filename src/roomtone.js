@@ -186,6 +186,8 @@ const KNOCKS = {
   chain(a, o, v) { for (let k = 0; k < 4; k++) ring(a, { ...o, delay: R(0, .2) }, v * R(.4, 1), R(2300, 3400), .05, .035); a.tone({ ...o, type: 'triangle', f: 480, f2: 610, a: .12, d: .3, peak: .035 * v, lp: 1700, delay: .1 }); },
   iron(a, o, v) { thump(a, o, v, 88, .16); ring(a, o, v, 1840, .22, .025); },
   shoe(a, o, v) { thump(a, o, .5 * v, 190, .05); a.burst({ ...o, type: 'bandpass', f: 1250, q: .8, a: .015, d: .09, peak: .07 * v }); },
+  cloth(a, o, v) { a.burst({ ...o, type: 'bandpass', f: 520, q: .6, a: .03, d: .14, peak: .06 * v }); },
+  china(a, o, v) { ring(a, o, v, 2240, .09, .06); ring(a, o, v, 3710, .05, .03); click(a, o, v, 1900); },
   paper(a, o, v) { for (let k = 0; k < a.some(3); k++) a.burst({ ...o, type: 'highpass', f: R(2600, 4200), a: .01, d: R(.03, .09), peak: .035 * (.4 + v), delay: R(0, .14) }); },
   bounce(a, o, v) { a.tone({ ...o, f: 168, f2: 118, a: .002, d: .09, peak: .2 * v }); a.burst({ ...o, type: 'bandpass', f: 820, q: 1.2, a: .001, d: .03, peak: .1 * v }); },
 };

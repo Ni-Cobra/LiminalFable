@@ -12,7 +12,7 @@ import { makeWorldMaterial } from '../src/materials.js';
 import { Player } from '../src/player.js';
 import { GIVES, GIVING, SWAY } from '../src/props.js';
 
-const seed = +(process.argv[2] || 1234), EACH = +(process.argv[3] || 3), levels = (process.argv[4] || '0,2,5,3,6').split(',').map(Number), DT = 1 / 30;
+const seed = +(process.argv[2] || 1234), EACH = +(process.argv[3] || 3), levels = (process.argv[4] || '0,1,2,5,3,6').split(',').map(Number), DT = 1 / 30;
 const instances = instanceFactory(makeWorldMaterial().uniforms), tried = {}, moved = {};
 let seed32 = seed;
 Math.random = () => { seed32 = (seed32 * 1664525 + 1013904223) >>> 0; return seed32 / 4294967296; };
@@ -38,10 +38,10 @@ for (const level of levels) {
   for (const [name, list] of Object.entries(found)) for (const t of [...new Set(list)].slice(0, EACH)) for (const run of [false, true]) {
     // somewhere two or three metres off with nothing in between
     const cx = t.cells ? (t.cells[0] + t.cells[2] / 2) * CELL : t.x, cz = t.cells ? (t.cells[1] + t.cells[3] / 2) * CELL : t.z;
-    let from = null;
+    let from = null; const ground = t.g.on ? t.y - t.h : t.y;   // (what stands on a desk is met at the desk)
     for (let k = 0; k < 24 && !from; k++) {
-      const a = k * 2.4, s = Math.sin(a), q = Math.cos(a), clear = [...Array(9).keys()].every((d) => [-.35, .35].every((o) => { const x = cx + s * (1 + d * .25) + q * o, z = cz + q * (1 + d * .25) - s * o, i = cells.cell(Math.floor(x / CELL), Math.floor(z / CELL)), f = i.F[cells.ci]; return d < 3 && t.cells && f > t.y && f < t.y + 2 || Math.abs(f - t.y) < .02; }));
-      if (clear) from = { x: cx + s * 3, y: t.y, z: cz + q * 3, yaw: Math.atan2(s, q), falling: false };
+      const a = k * 2.4, s = Math.sin(a), q = Math.cos(a), clear = [...Array(9).keys()].every((d) => [-.35, .35].every((o) => { const x = cx + s * (1 + d * .25) + q * o, z = cz + q * (1 + d * .25) - s * o, i = cells.cell(Math.floor(x / CELL), Math.floor(z / CELL)), f = i.F[cells.ci]; return d < 3 && t.cells && f > ground && f < ground + 2 || Math.abs(f - ground) < .02; }));
+      if (clear) from = { x: cx + s * 3, y: ground, z: cz + q * 3, yaw: Math.atan2(s, q), falling: false };
     }
     if (!from) continue;
     const p = new Player(cells, 1), keys = { KeyW: true, ShiftLeft: run }, x0 = t.x, z0 = t.z, what = `level ${level}: ${name} at ${t.x.toFixed(1)}, ${t.z.toFixed(1)}${run ? ', running' : ''}`;
@@ -59,7 +59,7 @@ for (const level of levels) {
     (tried[name] ||= [0, 0])[0]++; 
     // (what stops them, if anything does, is the building)
     const s = -Math.sin(from.yaw), q = -Math.cos(from.yaw), held = far < 3.6 && p.speed < .3 && ![-.25, 0, .25].some((o) => { const c = cells.cell(Math.floor((p.x + s * .4 + q * o) / CELL), Math.floor((p.z + q * .4 - s * o) / CELL)); return c.F[cells.ci] > p.y + .5; });
-    assert.ok(!held || GIVES[name].way === SWAY, what + ': held them'); if (far >= 3.6) tried[name][1]++;
+    assert.ok(!held || GIVES[name].way === SWAY || GIVES[name].on, what + ': held them'); if (far >= 3.6) tried[name][1]++;
     moved[name] = Math.max(moved[name] || 0, Math.hypot(t.x - x0, t.z - z0));
     p.spawn({ ...from, x: from.x, z: from.z });
     for (let k = 0; k < 20 / DT && loose.awake.length; k++) loose.update(DT, { ...p, body: p.body, slide: p.slide, ride: p.ride, climber: p.climber, x: 1e6, vx: 0, vz: 0 }, null);

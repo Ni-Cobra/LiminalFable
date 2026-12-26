@@ -4,6 +4,7 @@
 // (finish 20 and up: how its panels are drawn, materials.js)
 import { MODELS } from './models-terminal.js';
 import { PLAYMODELS } from './models-play.js';
+import { TRACES } from './models-traces.js';
 
 const WOOD = 1, METAL = 2, FABRIC = 3, OPAL = 4, NET = 9;
 const ink = 0x242729, rubber = 0x141519, chrome = 0xb7bbb8, enamel = 0xd4cfc0;
@@ -19,6 +20,7 @@ export function model(name, w, d, h, r, box) {
     box(x, y, z, diameter, length, diameter, color, METAL, yaw, pitch, true);
   if (Object.hasOwn(MODELS, name)) { MODELS[name](w, d, h, r, box, rod); return; }   // (the terminal's)
   if (Object.hasOwn(PLAYMODELS, name)) { PLAYMODELS[name](w, d, h, r, box, rod); return; }   // (the playground's gardens and school)
+  if (Object.hasOwn(TRACES, name)) { TRACES[name](w, d, h, r, box, rod); return; }   // (what is left of what there was, and what bathers leave)
   const wood = r.pick([oak, walnut, 0x86563d, 0x906645]);
   const cloth = r.pick([0x704744, 0x536663, 0x484658, 0x786754, 0x585644]);
   const legs = (height, size, color) => {
@@ -216,7 +218,7 @@ export function model(name, w, d, h, r, box) {
       break;
     }
     case 'sheet':
-      box(0, .003, 0, w, .002, d, r.pick([paper, 0xe9e6da, 0xe9e6da, 0xd9d2a6]));
+      box(0, .003, 0, Math.min(w, .21), .002, Math.min(d, .297), r.pick([paper, 0xe9e6da, 0xe9e6da, 0xd9d2a6]));
       break;
     case 'cartons':
       for (const s of pair) for (let j = 0; j < (s === 1 ? 2 : 1); j++) {
@@ -283,13 +285,6 @@ export function model(name, w, d, h, r, box) {
         box(s * (w / 2 - .09), h - .102, 0, .032, .092, d - .18, wood, WOOD);
       }
       box(0, h - .034, 0, w - .01, .068, d - .01, wood, WOOD);
-      if (r() < .6) {
-        rod(.22, h + .006, .08, .186, .012, paper);
-        rod(.22, h + .066, .08, .09, .108, enamel);
-        rod(.22, h + .12, .08, .078, .003, walnut);
-        for (const t of pair) box(.275, h + .069 + t * .027, .08, .032, .011, .015, enamel);
-        box(.288, h + .069, .08, .011, .058, .015, enamel);
-      }
       break;
     case 'counter':
     case 'wardrobe':

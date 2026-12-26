@@ -342,9 +342,9 @@ export class Chunks {
     for (const mesh of c.details) {
       const g = mesh.geometry, { counts, ranges, round } = g.userData, { kind } = mesh.userData;
       let tier = far < 40 ? 0 : far < 66 ? 1 : 2;
-      if (kind === 0) {   // (boxes: chamfered at arm's length, plain from there on)
-        const plain = near > PLAIN;
-        mesh.material = plain ? this.instances.plain : this.instances.materials[0];
+      if (kind === 0 || kind === 2) {   // (boxes: chamfered at arm's length, plain from there on. Panes, and what is painted on floors, have no edge to see)
+        const plain = kind === 2 || near > PLAIN;
+        mesh.material = plain ? kind ? this.instances.pane : this.instances.plain : this.instances.materials[kind];
         g.setDrawRange(...ranges[plain ? 1 : 0]);
       } else if (round) g.setDrawRange(...ranges[near < 2.5 ? 0 : near < 14 ? 1 : 2]);
       else if (mesh.userData.close) {   // (there are thousands of holds, full round only close to: src/instances.js)

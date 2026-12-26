@@ -119,7 +119,7 @@ export function instanceFactory(uniforms) {
   const shape = die(), hold = holdDie();
   const dies = [shape, drum(), shape, blade(), hold.g, new THREE.SphereGeometry(.5, 20, 14)];
   // (a box from some metres off, see `die`)
-  const plain = makeDetailMaterial(uniforms, { far: true });
+  const plain = makeDetailMaterial(uniforms, { far: true }), pane = makeDetailMaterial(uniforms, { far: true, glass: true });   // (pane: the same for glass, and what is painted on floors)
   const materials = dies.map((_, i) => makeDetailMaterial(uniforms, { curved: i === 1 || i === 3 || i === 5, glass: i === 2, leaf: i === 3, holds: i === 4 && hold.shapes, ball: i === 5 }));
   // The holds of the gym, thousands in every cube: which of them are drawn full round is decided hold by hold, by
   // how far each is. The cube's own mesh draws the simpler ones and leaves out those nearer than CLOSE; `close` meshes
@@ -170,6 +170,6 @@ export function instanceFactory(uniforms) {
     };
     return mesh;
   };
-  make.materials = [...materials, beyond, within, plain]; make.dies = dies; make.plain = plain;
+  make.materials = [...materials, beyond, within, plain, pane]; make.dies = dies; make.plain = plain; make.pane = pane;
   return make;
 }

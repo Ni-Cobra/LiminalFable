@@ -277,7 +277,10 @@ function sports(L) {
   // holds, chalk where hands have been, and black streaks of rubber where shoes have
   const nuts = (base, seed, paint) => (x, y) => {
     const px = S / 2, py = S, ex = Math.min(x % px, px - 1 - x % px), ey = Math.min(y % py, py - 1 - y % py), edge = Math.min(ex, ey);
-    if (edge < 1) return paint ? mul(base, .6) : [.07, .065, .06];   // (white panels are filled and painted over: you hardly see where they meet)
+    if (edge < (paint ? 1.6 : 1)) return paint ? mul(base, .34) : [.07, .065, .06];   // (white panels are painted over, but the ply behind them has moved since)
+    // (what they are screwed down with, a hand in from the edge: filled once, and rusty through it)
+    const sx = Math.min(x % px, px - 1 - x % px) - 11, sy = ((y % py) + 40) % 86 - 43, screw = paint ? Math.hypot(sx, sy) : 9;
+    if (screw < 3.2) return screw < 1.5 ? [.36, .3, .25] : mul(base, .84);
     // (rows 18 cm apart, every other one shifted by half a space)
     const q = S / 10, row = Math.floor(y / q), off = row & 1 ? q / 2 : 0, u = (x + off) % q - q / 2, v = y - (row + .5) * q, d = Math.hypot(u, v);
     if (d < (paint ? 1.5 : 2.1)) return paint ? [.2, .2, .2] : [.025, .023, .02];
@@ -290,7 +293,7 @@ function sports(L) {
     c = mix(c, paint ? [.99, .985, .97] : [.8, .79, .76], Math.min(.5, chalk));
     const scuff = tn(x + y * .4, y, 46, 9, seed + 8) > .86 && tn(x, y, 7, 5, seed + 9) > .5;
     if (scuff) c = mul(c, paint ? .82 + .15 * sweep : .62 + .3 * sweep);
-    return edge < 2.6 ? mul(c, paint ? .93 : .78) : c;
+    return edge < (paint ? 4 : 2.6) ? mul(c, paint ? (edge < 2.8 ? 1.05 : .9) : .78) : c;
   };
   const granules = (base, flecks, amount, seed) => (x, y) => {
     const h = rnd(x >> 1, y >> 1, seed), g = rnd(x, y, seed + 1);

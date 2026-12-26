@@ -25,16 +25,25 @@ const ball = (R, heft = 0) => ({ way: BALL, half: [R, R], high: 2 * R, heft, sou
 export const GIVES = {
   chair: { way: ROLL, half: [.3, .3], high: .9, heft: .16, sound: 'castor' },
   rack: { way: ROLL, high: 1.3, heft: .3, sound: 'hangers' }, rollcage: { way: ROLL, high: 1.6, heft: .42, sound: 'cage' }, cart: { way: ROLL, high: 1, heft: .4, sound: 'cage' },
+  trolley: { way: ROLL, half: [.29, .42], high: 1, heft: .3, sound: 'cage' },
   case: { way: ROLL, half: [.23, .14], high: .7, heft: .1, sound: 'castor' },
   cartons: { way: SHOVE, high: .84, heft: .4, sound: 'carton' }, shapes: { way: SHOVE, high: .6, heft: .25, sound: 'foam' },
   rocker: { way: SWAY, high: .75, heft: 0, sound: 'spring', far: .3, stiff: 90, drag: 1.5 }, ropes: { way: SWAY, high: .95, heft: 0, sound: 'post', far: .07, stiff: 260, drag: 3.2 },
   // (hang: it hangs from so far up, m)
   swingseat: { way: SWAY, half: [.24, .12], high: 1.5, heft: 0, sound: 'chain', far: .62, stiff: 5.2, drag: .45, hang: 2.2 },
+  cafechair: { way: SHOVE, half: [.2, .21], high: .8, heft: .1, sound: 'scrape' },
   smallchair: { way: SHOVE, half: [.17, .17], high: .64, heft: .12, sound: 'scrape' },
   basket: over(.13, .3, { sound: 'tin', lie: PI2 + .1 }), cone: over(.115, .32, { sound: 'hollow', lie: PI2 + .27 }), bottle: over(.037, .24, { sound: 'hollow' }), flask: over(.061, .32, { sound: 'tin' }),
   plate: over(.026, .42, { half: [.026, .2], sound: 'iron', round: false, flat: true, side: true, heft: .2 }),
   hurdle: over(.2, .8, { half: [.46, .2], sound: 'post', round: false, flat: true, heft: .1 }),
   bat: slides(.035, .43, .07, 'wood'), racket: slides(.13, .33, .03, 'wood'), shoe: slides(.06, .14, .13, 'shoe'), paddle: slides(.08, .12, .03, 'wood'), skipping: slides(.25, .15, .03, 'shoe'), dumbbell: slides(.07, .15, .15, 'iron', .1), kettlebell: slides(.1, .1, .3, 'iron', .15),
+  // (the baths': what floats goes on over the edge, and lies on the water)
+  bathchair: { way: SHOVE, half: [.26, .26], high: .82, heft: .1, sound: 'scrape' }, wetsign: over(.2, .62, { half: [.135, .2], sound: 'hollow', round: false, flat: true }),
+  float: { ...slides(.145, .19, .04, 'foam'), floats: true }, towel: slides(.25, .18, .08, 'cloth'), slipper: slides(.05, .13, .06, 'shoe'), bucket: over(.12, .27, { sound: 'hollow' }),
+  phone: slides(.11, .13, .15, 'tin', .05),
+  // (on: it stands on furniture, and slides or goes over when that is walked into, and off the edge of it in the end)
+  mug: { ...slides(.045, .045, .1, 'china'), on: true }, pencils: { ...slides(.045, .045, .14, 'hollow'), on: true }, deskphone: { ...slides(.11, .13, .15, 'tin'), on: true },
+  deskflask: over(.061, .32, { sound: 'tin', on: true }), deskbottle: over(.037, .24, { sound: 'hollow', on: true }),
   sheet: slides(.12, .15, .02, 'paper'),
   football: ball(.11), basketball: ball(.12), tennis: ball(.033), volleyball: ball(.105), medicine: ball(.15, .15), bowling: ball(.108, .15),
 };
