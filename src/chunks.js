@@ -143,7 +143,7 @@ export class Chunks {
   // everything that `s` has is ours now: the level, what there is of it, its workers and what they are at
   adopt(s) {
     this.clear(); this.retire();
-    for (const k of ['level', 'seed', 'run', 'world', 'start', 'rock', 'map', 'cubes', 'inflight', 'worker', 'pool', 'busy', 'local', 'want', 'gaps']) this[k] = s[k];
+    for (const k of ['level', 'seed', 'run', 'world', 'start', 'rock', 'map', 'cubes', 'inflight', 'worker', 'pool', 'busy', 'local', 'want', 'gaps', 'floor', 'x', 'y', 'z']) this[k] = s[k];   // (floor: they may have left the last level by another than this one begins on)
     for (const m of [...s.scene.children]) { m.visible = true; this.scene.add(m); }
     s.worker = null; s.pool = []; s.map = new Map(); s.cubes = new Map(); s.run = -1;
     if (this.local) {   // (no workers: what it had asked of itself is asked again)
