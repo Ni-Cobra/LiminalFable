@@ -6,6 +6,7 @@ import { SENSITIVITY } from '../../src/aim.js';
 import { PAD } from '../../src/osd.js';
 import { Nav } from '../../src/nav.js';
 import { Cells } from './cells.mjs';
+import { headOf } from '../../src/escalator.js';
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const DRAG = 2.6;   // (touch.js TURN)
@@ -47,7 +48,8 @@ export class Pilot {
     const kind = this.level;
     if (kind === 0) { for (let r = 1.5; r < 9; r += .5) for (let k = 0; k < 12; k++) { const id = at(e.x + r * Math.sin(k * Math.PI / 6 + r), base, e.z + r * Math.cos(k * Math.PI / 6 + r), 0, .6); if (id >= 0) return [id, { x: e.x, z: e.z }]; } }
     if (kind === 1) return [at(e.x, e.y - SWIM, e.z), { sink: true, x: e.x, z: e.z }];
-    if (kind === 2) { let best = -1, y = 1e9; for (let dz = -13; dz <= 13; dz += .5) for (let dx = -13; dx <= 13; dx += .5) { const id = at(e.x + dx, base - 5, e.z + dz, 0, 1.2); if (id >= 0 && nav.stand[id] < y) { y = nav.stand[id]; best = id; } } return [best, { on: true }]; }
+    // (the escalator: to somewhere in its open well, which is as far as there are cells; then on down the middle of it)
+    if (kind === 2) { const h = headOf(e.run); return [at(h.x + h.dx * 11, base - 5.5, h.z + h.dz * 11, 1, 1), { x: h.x + h.dx * 46, z: h.z + h.dz * 46, line: { x: h.x, z: h.z, dx: h.dx, dz: h.dz } }]; }
     if (kind === 3 || kind === 4) { const f = e.line + e.sg * e.len * 1.25, x = (e.x0 + e.x1) / 2, z = (e.z0 + e.z1) / 2; return [e.ax ? at(x, e.y - 1, f, 6) : at(f, e.y - 1, z, 6), e.ax ? { x, z: f + e.sg * 3 } : { x: f + e.sg * 3, z }]; }
     if (kind === 5) {
       const L = world.getData(world.zoneAt(e.bi, e.bj)).slides.filter((s) => s.pts.at(-2) < base - 15), P = L[0]?.pts;

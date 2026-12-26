@@ -12,6 +12,7 @@ import { B, CELL, STEP } from './genlib.js';
 import { unit } from './kinematics.js';
 import { EXIT_DEPTH, EXIT_HALF } from './arch-baths.js';
 import { escalatorHead } from './arch-mall.js';
+import { along, END, SINK } from './escalator.js';
 import { FINAL_HOUSE } from './arch-sports.js';
 import { CHUTE } from './arch-play.js';
 import { ESTATE } from './arch-estate.js';
@@ -50,13 +51,15 @@ export const POOL = {
     return { fade: Math.pow(p, 1.4), white: p > 0, done: p >= 1 };
   },
 };
-// an escalator still running, down into black
+// an escalator still running, down into black (escalator.js). The picture is black from 18 m down as it is (haze.js `pit`);
+// the last of it goes so that what is up behind them goes too
 export const ESCALATOR = {
   spot: side,
   place(world, bi, bj, base) { return { ...escalatorHead(world, bi, bj), y: base }; },
   through(e, x, y, z) {
-    if (!inBlock(e, x, z)) return NONE;
-    const p = unit((e.base - y - 1.0) / 3.6);
+    const { s, a } = along(e.run, x, z), depth = e.base - y;
+    if (depth <= SINK - 5 || Math.abs(a) > 1.2 || s < 0 || s > (END + 1) * CELL) return NONE;
+    const p = unit((depth - (SINK - 5)) / 5);
     return { fade: Math.pow(p, 1.3), white: false, done: p >= 1 };
   },
 };

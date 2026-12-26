@@ -99,6 +99,10 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
 - Cells `[18, 44)²` of a single-block zone are always keep-free — exits live there (not in the
   sports centre, whose exit house stands in the middle of a 4×4 zone, nor on the estate, whose exits and start are in a
   courtyard's middle blocks; its exit house plans itself from `groupSides`).
+- **Under other floors** (`drift`, the mall's): the way out's escalator goes on below the end of its hallway, under whatever zone is next, which
+  is not told. `escalator.js` is a line of cells (four wide) as a pure function; `buildChunk` puts a space *under* the cells it passes, in the
+  collision data alone (bottom first, as ever, so the floor above becomes a deck), opens the walls at its mouth, and draws it with quads of its
+  own, which `pierce` the solid cells for `seen.js`. Nothing in the generator or the walkability test knows of it.
 - **Exits**: one per 4×4-block region (`exitBlock`, `RG`; 8×8 in the sports centre, `rg`, on every floor), except that regions whose exit would lie
   within 5.6 blocks of the start have none (`START_CLEAR`; `exitBlock` / `exitInfo` return null
   there, so scan `world.look` regions around a point, as `nearestExit` does). The start is a block whose

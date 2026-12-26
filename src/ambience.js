@@ -279,7 +279,11 @@ export const SOUND = [
       // a tape played too often: the pitch wanders, slowly and not quite evenly
       M.wow = ctx.createGain(); M.wow.gain.value = 1;
       keep(a.osc('sine', 0.29, 7, M.wow)); keep(a.osc('sine', 0.067, 13, M.wow));
-      // the one escalator still running: motor and belt (`frame` adds the steps passing the comb)
+      // the one escalator still running: motor and belt (`frame` adds the steps passing the comb). The further down it they are, the
+      // more of it comes back off the walls of the shaft, late and hollow
+      const slap = ctx.createDelay(.3), again = ctx.createGain(), pipe = filter(ctx, 'bandpass', 330, 1.4);
+      slap.delayTime.value = .093; again.gain.value = .6; A.hollow = ctx.createGain(); A.hollow.gain.value = 0; A.sent = A.cueSend.gain.value;
+      A.cue.connect(slap); slap.connect(pipe); pipe.connect(again); again.connect(slap); again.connect(A.hollow); A.hollow.connect(A.cueAt.node);
       const lp = filter(ctx, 'lowpass', 190); lp.connect(A.cue);
       keep(a.osc('sawtooth', 49.6, 0.42, lp)); keep(a.osc('sawtooth', 99.5, 0.2, lp)); keep(a.osc('sine', 24.8, 0.3, A.cue));
       const belt = keep(a.loop(a.white, 'bandpass', 420, 4, 0.2, A.cue));
@@ -287,6 +291,8 @@ export const SOUND = [
       keep(a.loop(a.brown, 'lowpass', 90, 0.5, 0.6, A.cue));
     },
     frame(a, dt, s, A, now, loud, near) {
+      glide(A.hollow.gain, 1.5 * (s.down || 0), now, .3);
+      glide(A.cueSend.gain, A.sent * (1 + 2.5 * (s.down || 0)), now, .3);
       every(a, 'clack', dt, () => {   // steps of the running escalator going over the comb, as loud as its motor
         if (loud > 0.004) {
           a.burst({ type: 'bandpass', f: 1500, q: 3, a: 0.002, d: 0.05, peak: 0.22 * loud, way: s.exitWay, off: near, send: 0.9 });

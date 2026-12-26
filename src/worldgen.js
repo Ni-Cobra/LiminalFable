@@ -27,7 +27,7 @@
 import { hash, frand, makeRng, vnoise } from './rng.js';
 import { settle } from './relief.js';
 import { CELL, B, STEP, RG, SOLID, NOWATER, FLOOR, PIT_DEPTH, CLIMB_OVER, Ctx } from './genlib.js';
-import { MALL, HALL_FLOORS, mallForced, mallPortal, mallExit, mallStartable, mallPost, hallStart } from './arch-mall.js';
+import { MALL, HALL_FLOORS, mallForced, mallPortal, mallExit, mallStartable, mallPost, hallStart, mallDrift } from './arch-mall.js';
 import { CARPET, officeFurniture } from './arch-carpet.js';
 import { BATHS } from './arch-baths.js';
 import { bathers, shopThings } from './traces.js';
@@ -150,7 +150,7 @@ export const LEVELS = [
     // on one storey but for the galleries of an atrium (`layers`)
     water: false, levelAmp: 0, cuts: 0.32, layers: 4, deep: 3.5, slab: true,
     arch: [['units', 68], ['stores', 32], ['atrium', 14], ['cinema', 13], ['foodhall', 13], ['docks', 13]],
-    forced: mallForced, portal: mallPortal, exitAt: mallExit, startable: mallStartable, post: mallPost, furnish: shopThings,
+    forced: mallForced, portal: mallPortal, exitAt: mallExit, drift: mallDrift, startable: mallStartable, post: mallPost, furnish: shopThings,
     startArch: 'hallway', exitArch: 'escalator', exit: ESCALATOR, start: 'hall',
     light: { ambient: [0.015, 0.014, 0.013], bounce: 0.42, gain: 0.305 },
     fit: { frames: 0x787b79, openings: 0x6f7072, skirting: 0x56514c, indoors: true, clutter: 0.003, sunk: 0.055, stained: true, silhouettes: true, shopfront: 13, rails: HALL_FLOORS },
@@ -161,6 +161,7 @@ export const LEVELS = [
     lightCols: [[1.0, 0.9, 0.76], [0.82, 0.94, 1.12], [1.0, 0.6, 0.76], [1, 1, 1], [0.78, 1.06, 0.86], [0.5, 0.72, 1.25], [1.0, 0.66, 0.36]],
     lightColW: [[0, 1]],
     fakeDoors: { units: 0.03, stores: 0.02 },
+    driftWall: 2,   // (the walls of the way out under the end wall: escalator.js)
     patterns: [26, 28, 23, 23],
   },
   { // 3 — a sports centre, built upwards. Neighbouring zones are often metres apart in height, and

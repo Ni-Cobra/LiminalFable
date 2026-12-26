@@ -9,6 +9,7 @@
 // begun, it is finished whatever the keys do. In fear it takes two thirds of the time and is rougher.
 import { CELL, STEP_UP, LEDGE_UP, STOOP, BODY, SWIM, floorOf, ceilOf, finishOf, storeyAt } from './genlib.js';
 import { isRock } from './solid.js';
+import { sideOf } from './escalator.js';
 import { frand } from './rng.js';
 import { clamp, ease, unit } from './kinematics.js';
 
@@ -31,7 +32,7 @@ export class GetUp {
   // null: there is something in the way.
   floor(p, gx, gz, y, up = .02, tall = BODY) {
     const c = p.chunks.cell(gx, gz, y + .9), i = p.chunks.ci;
-    if (!c || c.F[i] > 5000 || isRock(p.chunks, gx, gz, y + .9)) return null;
+    if (!c || c.F[i] > 5000 || isRock(p.chunks, gx, gz, y + .9) || c.drift?.some((r) => sideOf(r, gx, gz))) return null;
     for (let k = (c.decks ? c.decks.length : 0); k >= 0; k--) {
       const f = floorOf(c, i, k);
       if (f > y + up) continue;

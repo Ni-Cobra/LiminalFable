@@ -28,6 +28,7 @@ import { piece } from './setpieces.js';
 import { ROOMS } from './mall-rooms.js';
 import { hash, makeRng } from './rng.js';
 import { B, CELL, RG, SOLID, LAYER } from './genlib.js';
+import * as ESC from './escalator.js';
 
 export const MALL = {};
 
@@ -39,7 +40,7 @@ const PLASTER = LAYER.PLASTER, DARK = LAYER.DARK, TREAD = LAYER.SPECIAL;
 export const HALL_FLOORS = [TERRAZZO, SLABS];
 // light colours (LEVELS[2].lightCols)
 const WARM = 0, COOL = 1, PINK = 2, WHITE = 3, GREEN = 4, BLUE = 5, AMBER = 6;
-const RISE = 0.25;   // escalator step
+const RISE = ESC.RISE;   // escalator step
 const md = (v, m) => ((v % m) + m) % m;
 
 // ------------------------------------------------------------------------------------------
@@ -526,19 +527,35 @@ MALL.docks = { H: () => 7, gen(c, r) { shops(c, r, { ...round, room: ROOMS.docks
 // ------------------------------------------------------------------------------------------
 // Hallway blocks
 // ------------------------------------------------------------------------------------------
-// The escalator of the way out, in the (u along, v across) frame of its hallway block: 25 steps
-// of RISE, four lanes (two of steps between two balustrades), going down towards the end of the
-// hallway in a well with a parapet round it. (It cannot run on under the end wall: a cell has one
-// open interval, and the wall above the mouth would be drawn, and lit, from the bottom of the well.)
+// The escalator of the way out, in the (u along, v across) frame of its hallway block: four lanes
+// (two of steps between two balustrades), going down towards the end of the hallway in a well with a
+// parapet round it, and in under the end wall, where it goes on by itself (escalator.js).
 function escalator(h) {
   const dir = h.exitEnd ? 1 : -1, vc = h.off + (h.w >> 1) - 2;
-  return { dir, vc, u: (k) => (dir > 0 ? 18 + k : 29 - k) };
+  return { dir, vc, u: (k) => (dir > 0 ? 19 + k : 29 - k) };
 }
-// where you step on, in world metres (for World.exitInfo)
+// the run of it, in the world (escalator.js), and where one steps on to it (for World.exitInfo)
+function runOf(world, h, bi, bj) {
+  const e = escalator(h), [lx, lz] = h.ax ? [e.vc, e.u(0)] : [e.u(0), e.vc];
+  return { gx: bi * B + lx, gz: bj * B + lz, ax: h.ax, dir: e.dir, base: world.zoneAt(bi, bj).base };
+}
 export function escalatorHead(world, bi, bj) {
-  const h = hallAt(world, bi, bj), e = escalator(h), u = e.u(1) + 0.5, v = e.vc + 2;
-  const [lx, lz] = h.ax ? [v, u] : [u, v];
-  return { x: (bi * B + lx) * CELL, z: (bj * B + lz) * CELL };
+  const run = runOf(world, hallAt(world, bi, bj), bi, bj), [x, z] = ESC.cellOf(run, 1, 0), across = run.ax ? 1 : 0;
+  return { x: (x + (across ? 2 : .5)) * CELL, z: (z + (across ? .5 : 2)) * CELL, run };
+}
+// (LEVELS[2].drift) the escalators that pass under block (bi, bj) or go down in it
+const RUNS = new WeakMap();
+export function mallDrift(world, bi, bj) {
+  let m = RUNS.get(world);
+  if (!m) RUNS.set(world, (m = new Map()));
+  const out = [], RX = Math.floor(bi / P), RZ = Math.floor(bj / P);
+  for (let rz = RZ - 1; rz <= RZ + 1; rz++) for (let rx = RX - 1; rx <= RX + 1; rx++) {
+    const key = rx + ',' + rz;
+    if (!m.has(key)) { const at = world.exitBlock(rx, rz); m.set(key, at ? runOf(world, hallPlan(world, rx, rz), ...at) : null); }
+    const run = m.get(key);
+    if (run && ESC.over(run, bi, bj)) out.push(run);
+  }
+  return out;
 }
 
 function hallway(c, r, exit) {
@@ -647,34 +664,31 @@ function hallway(c, r, exit) {
   // ---- the way out
   if (exit) {
     const e = escalator(h);
-    for (let k = 1; k <= 26; k++) {
-      const u = e.u(k), step = base - Math.min(k, 24) * RISE;
+    for (let k = 1; k <= ESC.MOUTH; k++) {
+      const u = e.u(k), step = base - k * RISE;
       for (let j = -1; j <= 4; j++) {
+        if (u < 0 || u >= B) continue;
         const i = I(u, e.vc + j), edge = j === 0 || j === 3;
-        if (k === 26 || j < 0 || j > 3) {   // the parapet round the well, its sides painted by the floor beside it
+        if (k === ESC.MOUTH) { c.setSolid(...XZ(u, e.vc + j)); continue; }   // (the end wall, over the mouth)
+        if (j < 0 || j > 3) {   // the parapet round the well, its sides painted by the floor beside it
           c.F[i] = base + 1.0; c.fm[i] = METAL; c.wm[i] = PANEL;
           const t = e.vc + (j < 0 ? -2 : 5) - off;   // (not if it is the edge of a soffit: it would paint that too)
-          if (k < 26 && t > sd && t < w - 1 - sd) c.wm[I(u, off + t)] = METAL;
+          if (t > sd && t < w - 1 - sd) c.wm[I(u, off + t)] = METAL;
           continue;
         }
-        // the steps, the balustrades and the walls go black a couple of metres down: below
-        // that there is nothing to see at all
-        c.F[i] = step + (edge ? 1.0 : 0);
-        c.fm[i] = k > 8 ? DARK : edge ? METAL : TREAD; c.wm[i] = k > 4 ? DARK : METAL;
+        c.F[i] = step + (edge ? 1.0 : 0); c.fm[i] = edge ? METAL : TREAD; c.wm[i] = METAL;
       }
     }
-    // Drawn as an escalator: bare steps where the cells of its sides are, decks and handrails over them, paler the
-    // higher they are, and gone where the dark begins
+    // Drawn as an escalator: bare steps where the cells of its sides are, decks and handrails over them
+    // (those are escalator.js `rails`). It all goes dark with depth, whatever it is made of (haze.js `pit`)
     const up = ax ? [0, -e.dir] : [-e.dir, 0], front = [-up[1], up[0]];
     for (const j of [0, 3]) {
       const q = XZ(e.u(0), e.vc + j), i = c.i(...q);
       piece(c, 'newel', q, q, [-front[0], -front[1]], base, 1, c.fm[i]); c.F[i] = base + 1;
-      for (let k = 1; k <= 24; k++) { const p = XZ(e.u(k), e.vc + j); piece(c, 'cell', p, p, [0, 1], base - k * RISE, 1, k > 8 ? DARK : METAL); }
+      for (let k = 1; k < ESC.MOUTH; k++) { const p = XZ(e.u(k), e.vc + j); piece(c, 'cell', p, p, [0, 1], base - k * RISE, 1, METAL); }
     }
-    for (let k = 1, n = 0; k + 4 <= 24; k += 5, n++) {
-      piece(c, 'escalator', XZ(e.u(k), e.vc), XZ(e.u(k + 4), e.vc + 3), front, base - (k + 2) * RISE - 0.75, 0.75, null);
-      c.props.at(-1).dim = [[0.62, 1.15], [0.2, 0.62], [0.02, 0.2], [0, 0.02]][n];   // (at its foot, at its head)
-    }
+    // (and down in the well a weak light along the balustrades every few metres, so that its walls go on into it evenly)
+    for (const k of [4, 8, 12, 16, 20, 24, 28]) for (const j of [0, 3]) if (e.u(k) >= 0 && e.u(k) < B) { const [x, z] = XZ(e.u(k), e.vc + j); c.light(x, z, 1, 1, { floor: true, col: WHITE, E: 0.55, well: 0, stay: true, flick: false, emi: 0 }); }
     // the only lights on: the comb at the head and the balustrade tops beside it
     for (const j of [1, 2]) { const [x, z] = XZ(e.u(0), e.vc + j); c.light(x, z, 1, 1, { floor: true, col: WHITE, E: 0.35, well: 0, stay: true, flick: false, emi: 2.4 }); }
     for (let k = 1; k <= 4; k++) for (const j of [-1, 4]) { const [x, z] = XZ(e.u(k), e.vc + j); c.light(x, z, 1, 1, { floor: true, col: WHITE, E: 0.22, well: 0, stay: true, flick: false, emi: 1.2 }); }

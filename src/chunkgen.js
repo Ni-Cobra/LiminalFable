@@ -2,7 +2,7 @@
 // the mesh: floor, ceiling and the wall strips wherever a neighbour's open space does not cover a cell's own, with the
 // light stored per vertex.
 // A cell has one open interval [F, C] and, on some levels, more above it (`decks`, genlib.js).
-import { B, CELL, LAYER, DOOR_H, NOWATER } from './genlib.js';
+import { B, CELL, LAYER, DOOR_H, NOWATER, SOLID } from './genlib.js';
 import { bake, PAD, BM, RW, T0, TW } from './bake.js';
 import { fitOut, INSTANCE_FLOATS } from './details.js';
 import { placesOf } from './places.js';
@@ -10,6 +10,7 @@ import { meshSlides } from './slidemesh.js';
 import { meshGrown, shade } from './growth.js';
 import { meshBelts } from './beltmesh.js';
 import { crosses } from './belts.js';
+import * as ESC from './escalator.js';
 import { hash } from './rng.js';
 
 // A list of numbers that grows. The mesher's own are kept from one block to the next (`BUFS`), and only
@@ -36,6 +37,10 @@ export function buildChunk(world, bi, bj) {
   const reg = world.fillRegion(x0, z0, RW, RW);
   const { F, C, wat, dd, bal } = reg;
   const lights = world.lightsIn(x0, z0, x0 + RW, z0 + RW);
+  // escalators that go on under other people's floors (escalator.js): what is open under the global cell (x, z)
+  const drift = cfg.drift ? cfg.drift(world, bi, bj) : [];
+  const deep = (x, z) => { for (const run of drift) { const q = ESC.under(run, x, z); if (q) return { F: ESC.floorAt(run, q.k) + (q.j === 0 || q.j === 3 ? 1 : 0), C: ESC.floorAt(run, q.k) + ESC.HIGH, run, ...q }; } return null; };
+  for (const run of drift) reg.props.push(...ESC.rails(run, bi, bj));
   // how many spaces has the most crowded cell around here?
   let NL = 1;
   if (reg.decks) while (NL <= reg.decks.length && reg.decks[NL - 1].F.some((f) => f < 5000)) NL++;
@@ -298,6 +303,9 @@ export function buildChunk(world, bi, bj) {
         const rj = ri + NB[d][0] + NB[d][1] * RW;
         cd = d; crj = rj; csolid = F[rj] > 5000;
         let s = a;
+        // (the mouth of an escalator that goes on under there: no wall across it)
+        const T = drift.length && deep(bi * B + x + NB[d][0], bj * B + z + NB[d][1]);
+        if (T && T.F - (T.j === 0 || T.j === 3 ? 1 : 0) < b && T.C > s) { const floor = T.F - (T.j === 0 || T.j === 3 ? 1 : 0); if (floor > s + 1e-3) wall(s, floor, -1); s = Math.min(b, T.C); }
         // (between two floors of which one bends, there is a riser only as far as their edges do not meet)
         const bent = soft && !k && (soft[ri] || soft[rj]);
         if (bent && !csolid && F[rj] < b && C[rj] > a) {
@@ -418,6 +426,16 @@ export function buildChunk(world, bi, bj) {
     }, cfg.plastic);
     yMin = Math.min(yMin, lo); yMax = Math.max(yMax, hi);
   }
+  for (const run of drift) {
+    const span = ESC.mesh(run, bi, bj, { tread: LAYER.SPECIAL, wall: cfg.driftWall, ceil: LAYER.PLASTER, lamp: LAYER.LIGHT }, (p, n, layer, l) => {
+      pierce(p);
+      const [a, b, c] = p, ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+      const flip = (uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2] < 0;
+      for (let k = 0; k < 4; k++) { const q = flip ? (4 - k) % 4 : k; vert(p[q][0], p[q][1], p[q][2], l[q][0], l[q][1], l[q][2], l[q][3], 100, 100); }
+      face(layer * 4 + (n[1] ? 0 : n[0] ? 1 : 2), -1e4);
+    });
+    if (span) { yMin = Math.min(yMin, span[0]); yMax = Math.max(yMax, span[1]); }
+  }
   const crowns = [0, 0, 0, 0];   // (how far what grows here hangs over the edges of the block)
   if (home.grown.length) {
     const [lo, hi] = meshGrown(home.grown, bi, bj, lamp, (V, T, layer) => {
@@ -455,6 +473,18 @@ export function buildChunk(world, bi, bj) {
   const spaces = all.slice(0, top + 1).map((d, k) => ({
     F: crop(collision[k].F), C: crop(d.C), fm: crop(collision[k].fm), lit: glow(k), hold: d.hold ? crop(d.hold) : null,
   }));
+  // ... and under them, where an escalator passes (a space more at the bottom of those cells)
+  const sunk = [];
+  if (drift.length) for (let z = 0; z < B; z++) for (let x = 0; x < B; x++) { const q = deep(bi * B + x, bj * B + z); if (q) sunk.push([x + z * B, q]); }
+  if (sunk.length) {
+    const top = spaces[spaces.length - 1];
+    spaces.push(Object.fromEntries(Object.entries(top).map(([k, a]) => [k, a && new a.constructor(n).fill(k === 'F' || k === 'C' ? SOLID : 0)])));
+    for (const [i, q] of sunk) {
+      for (let s = spaces.length - 1; s > 0; s--) for (const [k, a] of Object.entries(spaces[s])) if (a) a[i] = spaces[s - 1][k][i];
+      const d = spaces[0];
+      d.F[i] = q.F; d.C[i] = q.C; d.fm[i] = q.j === 0 || q.j === 3 ? cfg.driftWall : LAYER.SPECIAL; d.lit[i] = 0;
+    }
+  }
   const mine = lights.filter((l) => l.x >= bi * B && l.x < bi * B + B && l.z >= bj * B && l.z < bj * B + B);
   const lg = new Float32Array(mine.length * 4);
   mine.forEach((l, k) => { lg[k * 4] = l.x * CELL; lg[k * 4 + 1] = l.y; lg[k * 4 + 2] = l.z * CELL; lg[k * 4 + 3] = l.flick ? 1 : 0; });
@@ -464,7 +494,7 @@ export function buildChunk(world, bi, bj) {
     // Even with the extra wall strips, most blocks fit in short indices.
     index: nv < 65536 ? new Uint16Array(idx.a.subarray(0, idx.n)) : idx.done(),
     wpos: wpos.done(), wlight: wlig.done(), windex: widx.done(),
-    ...spaces[0], soft: soft ? crop(soft) : null, G: soft ? crop4(G) : null, wat: crop(wat), decks: top ? spaces.slice(1) : null, lights: lg,
+    ...spaces[0], soft: soft ? crop(soft) : null, G: soft ? crop4(G) : null, wat: crop(wat), decks: spaces.length > 1 ? spaces.slice(1) : null, lights: lg, drift: drift.length ? drift : null,
     belts: belts.map(({ plinth, ...b }) => b), flaps: home.flaps.filter((f) => inBlock(f.x, f.z)), shut: reg.shut ? crop(reg.shut) : null,
     bal: bal ? crop(bal) : null, bpos: bpos.done(), blight: blig.done(), bindex: bidx.done(), bcell,
     solid, reach: overhang([boxes, rods, glass, leaves, holds, balls], wx0, wz0, crowns),

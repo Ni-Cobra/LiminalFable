@@ -8,7 +8,8 @@ import { Water } from './water.js';
 import { FALL_FLOATS, landing } from './falls.js';
 import { Reflection } from './reflection.js';
 import { Chunks } from './chunks.js';
-import { AirLight } from './haze.js';
+import { AirLight, PIT } from './haze.js';
+import { nearOn, headOf, END, SINK } from './escalator.js';
 import { Player } from './player.js';
 import { GameAudio } from './audio.js';
 import { Monster, TUNE } from './monster.js';
@@ -359,6 +360,8 @@ function arrive(w, start) {
 const floorAt = (y) => (logic.rock?.floorAt ? logic.rock.floorAt(y) : 0);
 const onFloor = (L) => (L ? logic.floor(L) : logic);
 
+// where a way out is heard from, and measured to: the escalator that goes down is all along its length (escalator.js)
+const soundsFrom = (e) => (e.run ? nearOn(e.run, player.x, player.z) : e);
 function nearestExit() {
   const L = floorAt(player.y), on = onFloor(L);
   const side = logic.rg * B * CELL, rx = Math.floor(player.x / side), rz = Math.floor(player.z / side);
@@ -368,7 +371,7 @@ function nearestExit() {
     let e = exitCache.get(key);
     if (e === undefined) { e = on.exitInfo(rx + i, rz + j); exitCache.set(key, e); }
     if (!e) continue;
-    const d = Math.hypot(e.x - player.x, e.z - player.z);
+    const at = soundsFrom(e), d = Math.hypot(at.x - player.x, at.z - player.z);
     if (d < bd) { bd = d; best = e; }
   }
   return { e: best, d: bd };
@@ -395,6 +398,13 @@ function updateWhite(dt, e) {
   }
   white.milk += (want - white.milk) * Math.min(1, dt * 5);
   wu.uMilk.value = post.final.uniforms.uMilk.value = white.milk;
+}
+
+// down the escalator it all goes black with depth (haze.js `pit`)
+function updatePit(e) {
+  if (!e?.run || state.loading) { PIT.uPitAt.value.set(0, 0); return; }
+  const h = headOf(e.run);
+  PIT.uPit.value.set(h.x, h.z, h.dx, h.dz); PIT.uPitAt.value.set(e.run.base, (END + 2) * CELL);   // (its end wall too)
 }
 
 // what is left of the light of the building at a point, whatever has put it out
@@ -796,11 +806,12 @@ function updateFear(dt, playing) {
 function updateSound(dt, ex, playing) {
   audio.turn(camera.rotation.y);
   if (audio.ctx && logic && !state.loading) {
-    const { e } = ex, source = e ? rel(e.x, e.z) : { way: 0 };   // (there can be none for a long way round)
+    const { e } = ex, at = e && soundsFrom(e), source = e ? rel(at.x, at.z) : { way: 0 };   // (there can be none for a long way round)
     const depth = e && LEVELS[state.level].exit.deep ? Math.max(0, e.base - player.y) : 0;   // (down the pit, down to the light)
     audio.update(dt, heard = {
       exitDist: Math.max(0, ex.d - depth * 0.5),
       exitWay: source.way,
+      down: e?.run ? Math.max(0, Math.min(1, (e.base - player.y) / SINK)) : 0,   // (how far down the escalator)
       lightAmt: sense.lightAmt, flickNear: sense.flickNear, flick: flick.v, waterNear: sense.waterNear, pour: sense.pour ? { v: sense.pour.v, h: sense.pour.h, d: sense.pour.d, way: rel(sense.pour.x, sense.pour.z).way } : null, music: sense.music,
       rooms: sense.rooms && !failing.all && Object.fromEntries(Object.entries(sense.rooms).map(([k, q]) => [k, placed(q)])),
       what: happenings.sound && placed(happenings.sound, clear(happenings.sound.x, happenings.sound.y, happenings.sound.z)),
@@ -865,6 +876,7 @@ function frame(now) {
   const ex = wayOut();
   prepare();
   updateWhite(dt, ex.e);
+  updatePit(ex.e);
   holdCamera(dt, playing);
   if (playing) aside('balls', () => ballpit.update(dt, player, camera));
   // Sight tests and reflections use the pose we are about to draw.

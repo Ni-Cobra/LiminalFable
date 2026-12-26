@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SURFACES, scales, NL } from './textures.js';
 import { AIRPORT } from './airport-roof.js';
-import { HAZE } from './haze.js';
+import { HAZE, PIT } from './haze.js';
 import { FAIL } from './failing.js';
 
 // sky: colour the SKY layer glows with by itself (black = it is an ordinary lit surface);
@@ -215,7 +215,7 @@ export function makeWorldMaterial(plain = false) {
       // the thing: the light dies around its body (xyz, w: how much) and under each of its feet
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
       uFeet: { value: Array.from({ length: NFEET }, () => new THREE.Vector3(0, -1e4, 0)) },
-      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(), ...waveUniforms(), ...lampUniforms(), ...CIRCUIT,
+      ...farUniforms(), ...glowUniforms(), ...mirrorUniforms(), ...waveUniforms(), ...lampUniforms(), ...CIRCUIT, ...PIT,
     },
     vertexShader: /* glsl */ `
       attribute vec4 aLight; attribute vec4 aInfo;
@@ -420,7 +420,7 @@ export function makeWorldMaterial(plain = false) {
         // the bottom of the way out is nothing but light, and it shines through the water
         float gw = glow(vW);
         if (gw > 0.0) col = mix(col, uGlowCol, gw * (1.0 - 0.5 * fog.a));
-        col = mix(col, uFarCol, farFog(dist));
+        col = mix(col, uFarCol, farFog(dist)) * pit(vW);
         gl_FragColor = vec4(col, 1.0);
       }`,
   });

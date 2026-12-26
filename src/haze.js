@@ -8,6 +8,9 @@
 import * as THREE from 'three';
 import { B, CELL, storeyAt, floorOf, ceilOf } from './genlib.js';
 
+// (one set of them, for every material there is: main.js sets them by the nearest way out)
+export const PIT = { uPit: { value: new THREE.Vector4() }, uPitAt: { value: new THREE.Vector2() } };
+
 const T = 4, PER = B * CELL / T;                       // how wide one number is (m), and how many a block is wide
 const SIDE = 12 * PER, TALL = 16, TALL_ROCK = 60;      // (more than is ever loaded at once, so that nothing meets itself coming round)
 const N = B / PER;                                     // cells to one of them
@@ -20,6 +23,18 @@ float farFog(float dist){ return smoothstep(uFar.x, uFar.y, dist); }
 // where a circuit has gone or the creature stands (materials.js `power` and `dark`). `inHaze` is all of it at once.
 export const HAZE = /* glsl */ `
 ${FARFOG}
+// Down the escalator that goes on (escalator.js) it all goes black with depth, whatever it is: nothing at the top, dim at 5 m, very dark at
+// 12, gone at 18. uPit: the head of it (x, z) and the way down; uPitAt: the floor it leaves, and how long it is (0: none near)
+uniform vec4 uPit; uniform vec2 uPitAt;
+float pit(vec3 p){
+  if (uPitAt.y <= 0. || p.y > uPitAt.x - .03) return 1.;
+  vec2 q = p.xz - uPit.xy;
+  float s = dot(q, uPit.zw);
+  if (s < 0. || s > uPitAt.y || abs(q.x * uPit.w - q.y * uPit.z) > 1.55 || (s > 14.5 && p.y > uPitAt.x - .5 * s + 3.7)) return 1.;
+  // (by how deep it is there, or how deep the steps are under it, so that walls and ceiling go as the steps do)
+  float below = uPitAt.x - p.y, d = max(below, (.5 * s - 1.6) * smoothstep(0., 2., below));
+  return pow(1. - smoothstep(0., 18., d), 1.8);
+}
 uniform vec3 uFogCol, uAirPer; uniform float uFogDen, uMilk;
 uniform highp sampler3D uAir;
 vec4 haze(vec3 p, float dist, float left){
@@ -32,7 +47,7 @@ vec4 haze(vec3 p, float dist, float left){
 }
 vec3 inHaze(vec3 col, vec3 p, float dist, float left){
   vec4 h = haze(p, dist, left);
-  return mix(mix(col, h.rgb, h.a), uFarCol, farFog(dist));
+  return mix(mix(col, h.rgb, h.a), uFarCol, farFog(dist)) * pit(p);
 }
 `;
 

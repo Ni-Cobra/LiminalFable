@@ -16,6 +16,7 @@ import { Near, walkRock, isRock } from './solid.js';
 import { Pit } from './pit.js';
 import { Slide } from './slide.js';
 import { Ride } from './ride.js';
+import { carried } from './escalator.js';
 import { Opening } from './opening.js';
 import { Glide } from './glide.js';
 import { GetUp } from './getup.js';
@@ -314,6 +315,7 @@ export class Player {
     if (!here) return;
     const hi = this.chunks.ci, belts = !!here.shut;
     if (belts) this.ride.carry(dt, this);
+    if (here.drift) for (const run of here.drift) { const by = carried(run, this, dt); if (by) this.ride.shift(this, ...by); }
     const k = this.storey = storeyAt(here, hi, this.y, STEP);
     this.surface = this.face ? this.face.finish : finishOf(here, hi, k);
     this.waterLevel = k ? -1e4 : here.wat[hi];

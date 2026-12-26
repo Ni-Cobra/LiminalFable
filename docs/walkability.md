@@ -37,7 +37,7 @@ in real rooms, then lets one loose in the gym with random keys: neither the body
 screen walking into it for 0.3 s, and the body climbs onto it: one big step up to 0.75 m, a knee up to 1.1 m, both hands above that. It needs the same room on
 top as a footprint of the model, and over the place it comes from `STOOP` (1.3 m) above the edge: they go up bent over.
 Something one cell thick, too thin for a footprint, they climb over, and down the other side if that is no more than 1.75 m under its top; otherwise they stand on it.
-Not out of deep water (there it is `CLIMB`), nor across a gap, nor in balls, nor in the gym. No way through a zone may *need* it (`moves` in the test does not have it; `Nav` only with `{ ledges: true }`),
+Not out of deep water (there it is `CLIMB`), nor across a gap, nor in balls, nor in the gym, nor onto the sides of the mall's way out (the balustrades and the parapet round its well: `sideOf` in escalator.js). No way through a zone may *need* it (`moves` in the test does not have it; `Nav` only with `{ ledges: true }`),
 but the test's generous moves do, thin walls included (`thin`): wherever somebody can get to like this, there must be a way back out, on foot or like this. So
 
 - anything that is to keep a body out for good is higher than 1.5 m, or goes up to the ceiling; a railing, a counter, a half wall is only something to go round or to climb over;

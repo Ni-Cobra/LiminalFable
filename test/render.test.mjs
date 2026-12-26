@@ -1,5 +1,7 @@
 // Exercise the worker payload without a canvas. In particular, a prop crossing a
 // block boundary must leave a continuous floor but keep its full collision hull.
+import { SOLID } from '../src/genlib.js';
+import { under } from '../src/escalator.js';
 import assert from 'node:assert/strict';
 import { World, LEVELS, B, CELL } from '../src/worldgen.js';
 import { RockMesher, partOf } from '../src/rockmesh.js';
@@ -117,14 +119,21 @@ function check(world, bi, bj, repeat) {
   const c = buildChunk(world, bi, bj);
   const id = [world.seed, world.level, bi, bj].join('/');
   assert.deepEqual(c.wat, region.wat, id + ' collision wat');
-  assert.ok(!c.decks || c.decks.length <= region.decks.length);
-  for (const [k, d] of [c, ...(c.decks || [])].entries()) for (const attr of ['F', 'C', 'fm', 'hold']) {
+  // (where an escalator goes on under a cell, there is one space more at the bottom of it than the cells know of: escalator.js)
+  const spaces = [c, ...(c.decks || [])].map((d) => ({ F: d.F.slice(), C: d.C.slice(), fm: d.fm.slice(), hold: d.hold }));
+  for (let i = 0; c.drift && i < B * B; i++) if (c.drift.some((run) => under(run, x0 + i % B, z0 + Math.floor(i / B)))) {
+    for (let k = 0; k + 1 < spaces.length; k++) for (const a of ['F', 'C', 'fm']) spaces[k][a][i] = spaces[k + 1][a][i];
+    const top = spaces.at(-1); top.F[i] = top.C[i] = SOLID; top.fm[i] = 0;
+  }
+  while (spaces.length > 1 + (region.decks?.length || 0) || (c.drift && spaces.length > 1 && spaces.at(-1).F.every((f) => f > 5000))) spaces.pop();
+  assert.ok(spaces.length <= 1 + (region.decks?.length || 0));
+  for (const [k, d] of spaces.entries()) for (const attr of ['F', 'C', 'fm', 'hold']) {
     const want = (k ? region.decks[k - 1] : region)[attr];
     if (d[attr]) assert.deepEqual(d[attr], want, id + ' collision ' + attr + ' of space ' + k);
     else assert.ok(!want || want.every((v) => !v), id + ' lost ' + attr);
   }
   // (a space left out is one no cell of the block has)
-  if (region.decks) for (let k = c.decks ? c.decks.length : 0; k < region.decks.length; k++) assert.ok(region.decks[k].F.every((f) => f > 5000), id + ' lost space ' + (k + 1));
+  if (region.decks) for (let k = spaces.length - 1; k < region.decks.length; k++) assert.ok(region.decks[k].F.every((f) => f > 5000), id + ' lost space ' + (k + 1));
   for (const [k, name] of batches.entries()) {
     const data = c[name], [near, mid, far] = c.counts[k];
     assert.equal(data.length, near * INSTANCE_FLOATS);
