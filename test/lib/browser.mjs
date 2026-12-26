@@ -87,7 +87,7 @@ class Param {
   constructor(value, min = -3.4e38, max = 3.4e38) { this.v = this.defaultValue = value; this.minValue = min; this.maxValue = max; }
   get value() { return this.v; }
   set value(v) { this.v = finite(v, 'AudioParam.value'); }
-  when(t) { if (finite(t, 'AudioParam time') < 0) throw new RangeError('AudioParam: a negative time'); return this; }
+  when(t) { Param.moves++; if (finite(t, 'AudioParam time') < 0) throw new RangeError('AudioParam: a negative time'); return this; }
   setValueAtTime(v, t) { this.value = v; return this.when(t); }
   linearRampToValueAtTime(v, t) { this.value = v; return this.when(t); }
   exponentialRampToValueAtTime(v, t) { finite(v, 'exponentialRamp'); if (Math.abs(v) < 1.4e-45) throw new RangeError('exponentialRampToValueAtTime: 0'); this.v = v; return this.when(t); }
@@ -95,6 +95,7 @@ class Param {
   setValueCurveAtTime(c, t, d) { if (c.length < 2 || !(d > 0)) throw new RangeError('setValueCurveAtTime'); for (const v of c) finite(v, 'curve'); return this.when(t); }
   cancelScheduledValues(t) { return this.when(t); }
 }
+Param.moves = 0;   // (how often anything of the sound was told to move, ever)
 class Node {
   constructor(ctx, kind) { this.context = ctx; this.kind = kind; this.from = new Set(); this.to = new Set(); if (process.env.NODES) this.by = new Error().stack.split('\n').slice(3, 10).map((l) => l.trim().replace(/^at (\S+).*\/(\S+?):\d+\)?$/, '$1 $2')).join(' < '); }
   connect(to) {
@@ -146,6 +147,8 @@ class Context extends Target {
   createDynamicsCompressor() { return this.node('Compressor', Object.fromEntries(['threshold', 'knee', 'ratio', 'attack', 'release'].map((k) => [k, new Param(0)]))); }
   createConvolver() { const n = this.node('Convolver', { normalize: true }), rate = this.sampleRate; let b = null; Object.defineProperty(n, 'buffer', { get: () => b, set(v) { if (v && v.sampleRate !== rate) throw new Error('NotSupportedError: a convolver takes a buffer of its own rate'); b = v; } }); return n; }
   createAnalyser() { return this.node('Analyser', { fftSize: 2048, getFloatTimeDomainData(a) { for (let i = 0; i < a.length; i++) a[i] = .02 * Math.sin(i); } }); }
+  // a telephone takes it, without a word to the page
+  interrupt() { if (this.state === 'running') { this.state = 'interrupted'; this.dispatch('statechange'); } }
   // how many nodes something that is heard hangs together from: all that is upstream of the loudspeaker
   get reach() { return this.upstream().size; }
   // (NODES=1 test/play.mjs ...: who made the ones there are most of)
@@ -221,6 +224,7 @@ export class Browser {
   wrong(what) { const s = String(what), key = s.slice(0, 160); const e = this.errors.get(key); if (e) e.n++; else this.errors.set(key, { n: 1, at: this.now, what: s.slice(0, 900) }); }
   run(f) { try { return f(); } catch (e) { this.wrong(e.stack || e); } }
   later(f, ms, id = ++this.count) { this.timers.push({ id, at: this.now + Math.max(0, ms || 0), f }); return id; }
+  get moves() { return Param.moves; }
   // the page's own clock goes on by ms: timers, then what workers have answered, then a picture
   async frame(ms = 1000 / 30) {
     const to = this.now + ms;

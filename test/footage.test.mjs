@@ -380,6 +380,30 @@ console.log('OK: shoe impacts, decay and surface differences');
 }
 console.log('OK: the camcorder\'s auto level, its mic, the tape transport and a chase\'s cuts');
 
+// One clock (clock.js): paused, the footage and everything it waits for stands still, and goes on from there. And nobody else asks the browser for the time, or to be
+// woken by it: what is recorded goes by `dt` and `footage.later`, what is heard by its context's own clock. Whoever uses the room's is named here, with a reason.
+{
+  const { Footage } = await import('../src/clock.js'), { readdirSync, readFileSync } = await import('node:fs');
+  const f = new Footage(), got = [];
+  f.later(.1, () => got.push('late')); f.later(0, () => f.later(0, () => got.push('next')));
+  close(f.advance(.02), .02); assert.deepEqual(got, []); f.advance(.02); assert.deepEqual(got, ['next'], 'one frame after another');
+  f.running = false; for (let k = 0; k < 100; k++) assert.equal(f.advance(1), 0); close(f.time, .04); assert.equal(got.length, 1);
+  f.running = true; close(f.advance(9), .05, 1e-9); f.advance(.02); assert.deepEqual(got, ['next', 'late']);
+  const ROOM = {
+    'main.js': 'the deck and its words, the card at the end of a tape, how long a frame took',
+    'deck.js': 'its button', 'touch.js': 'a finger or a mouse', 'stats.js': 'figures, not the game',
+    'audio.js': 'whether the machine still plays anything', 'chunks.js': 'work that is fetched, when there are no workers', 'happenings.js': 'what happened on other tapes, days ago',
+  };
+  const src = new URL('../src/', import.meta.url);
+  for (const file of readdirSync(src)) if (file.endsWith('.js') && file !== 'clock.js') {
+    const text = readFileSync(new URL(file, src), 'utf8');
+    for (const word of ['performance.now', 'Date.now', 'new Date()', 'setTimeout', 'setInterval']) assert.ok(!text.includes(word), `${file} asks the browser for the time (${word}): see clock.js`);
+    if (file !== 'main.js') assert.ok(!text.includes('requestAnimationFrame'), `${file} makes frames of its own`);
+    if (/from '\.\/clock\.js'/.test(text)) assert.ok(ROOM[file], `${file} goes by the clock of the room. Is it on the tape? Then it is footage (clock.js)`);
+  }
+  console.log('OK: one clock, that stands still when the tape does');
+}
+
 // How a tape begins (opening.js), from the real starts of every level played: whichever way it
 // goes, idle or with the keys down and the mouse going, the lens is never in a wall, the floor or
 // anything drawn there, the picture never jumps, nobody waits long for their feet, and it ends

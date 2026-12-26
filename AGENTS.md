@@ -159,6 +159,7 @@ Two warnings that matter more than anything in the docs:
   `post.js` and `tape.js` the camcorder and the tape, `osd.js` the words on it.
 - **Sound**: `ambience.js` what each level sounds like, music; `audio.js` microphone and body; `footsteps.js` one buffer per step;
   `roomtone.js` the rooms and happenings that are heard from somewhere; `recording.js` the camcorder's auto level, the tape and the deck it all plays back through.
+- **Time**: `clock.js` the footage's clock, which stands still while the tape is paused, and the room's, which does not; `deck.js` the deck's own sound.
 - **Glue**: `main.js` boot, input, pause, levels, exits, fades, chase effects, death; `touch.js`
   touch screens (the deck's arrows and fast-forward, drags and taps, turned into the same wishes);
   `devtools.js` debug tools and `stats.js` the figures of `?stats=1`, neither part of the game; `cores.js` how many workers a phone can spare, `pace.js` how many pictures a second and how fine.
@@ -188,6 +189,8 @@ level (a jet bridge that turns into the inside of an aircraft, which then leaves
 - Lighting is baked; the only runtime light is the camcorder's own lamp (`uLamp`). Level 0 is meant to be dingy, not bright.
 - Nothing may write the camera or the player's velocity directly in play, and anything that
   integrates goes in `Player.advance` (see [docs/camcorder.md](docs/camcorder.md)).
+- Time comes from `clock.js` and nowhere else. Whatever is on the tape goes by the `dt` it is given and by `footage.later`, or by its AudioContext's `currentTime`; `wall()`
+  is the deck's and the machine's. A pause stops the first and nothing of the second (see [docs/camcorder.md](docs/camcorder.md), A pause).
 - Git: when asked to make a change, commit it when done, on `master`. Never create branches.
   Further adjustments to that change in the same session go into it with `git commit --amend`,
   not as new commits.

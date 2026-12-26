@@ -8,6 +8,7 @@
 // (in the middle of them you hang there); lift it and you let go. All of it ends up as the same wishes
 // the keyboard and mouse give: keys for the walker, `look` for the hands.
 import { PAD } from './osd.js';
+import { wall } from './clock.js';
 import { SENSITIVITY } from './aim.js';
 import { autoJump } from './jump.js';
 
@@ -33,7 +34,7 @@ export class Touch {
     document.addEventListener('touchcancel', (e) => this.end(e), opts);
     // a real mouse takes over again (a tap makes none of its own: its defaults are prevented,
     // except on the end card's button)
-    document.addEventListener('mousedown', () => { if (performance.now() - this.last > 1000) { this.on = false; this.release(); } });
+    document.addEventListener('mousedown', () => { if (wall() - this.last > 1) { this.on = false; this.release(); } });
   }
   // where a point on the screen falls on the picture, in tape samples (off it, in the black bars, too)
   local(t) {
@@ -41,7 +42,7 @@ export class Touch {
     return { x: (t.clientX - r.left) / r.width * W, y: (t.clientY - r.top) / r.height * H };
   }
   start(e) {
-    this.on = true; this.last = performance.now();
+    this.on = true; this.last = wall();
     if (e.target.closest && e.target.closest('button')) return;   // (the click, and the mouse that comes with it, are made out of this by the browser)
     e.preventDefault();
     const mode = this.hooks.mode();
@@ -60,7 +61,7 @@ export class Touch {
   move(e) {
     if (!this.touches.size) return;
     e.preventDefault();
-    this.last = performance.now();
+    this.last = wall();
     for (const t of e.changedTouches) {
       const o = this.touches.get(t.identifier);
       if (!o) continue;
@@ -75,7 +76,7 @@ export class Touch {
     }
   }
   end(e) {
-    this.last = performance.now();
+    this.last = wall();
     // (not a finger on the button of the end card, though another may still lie on the arrows: that would be no click)
     if (![...e.changedTouches].some((t) => this.touches.has(t.identifier))) return;
     e.preventDefault();

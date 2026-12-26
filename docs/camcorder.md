@@ -61,7 +61,7 @@ tune what).
   over the finished image. The tape's bandwidth is fixed in lines (576), not screen pixels, and
   its faults (`RECORD`) act on the recorded signal: streaks, blotches, dropouts, head switching,
   the hum bar, and the tracking slips and line jumps that `post.faults` times on the CPU (paused,
-  a bar of noise stands in the still frame).
+  the deck's own: `still`).
 - **A chase breaks the tape.** Run with and knocked about, the camcorder keeps losing lock: a new
   fault every second or so, acting on the recorded signal like any other (`breaks`, `uBreak`,
   `uWear`), and its sound cutting out for up to 0.7 s at a time (`cutStep`). It all follows
@@ -74,10 +74,12 @@ tune what).
 - **Layers in the order a tape gets them.** The camcorder's clock is written into the picture
   after the camera (`final`, `tStamp`) so it wears with the tape; the deck's words go over the
   playback (`display`, `tOsd`) and stay clean; the black bars are the screen's.
+- **Paused is paused.** The tape stands still and the deck does not: nothing recorded moves, waits, fades or is heard, and on play all of it goes on from that instant
+  (see "A pause" below). Nothing may ask the browser for the time but `clock.js`.
 - **Discontinuities are cuts.** After `player.spawn` call `handheld.reset(player)`, and after
   any teleport or level load `post.cut()`, or the shutter blur and the iris see a jump as motion.
 - **The microphone is in the case.** Handling sounds go to `master` dry (no room reverb) and
-  stop (`quietHands`) whenever the simulation does: pause, catch, level change, noclip.
+  stop (`quietHands`) whenever the simulation does: catch, level change, noclip. (Paused they are not stopped: they stand still with everything else.)
   So does the operator's panting in a chase (`pant`), which starts no breath unless the footage
   is playing and the face is out of the water.
   Footsteps take the floor under the landing shoe (its `step` event), not under the hips.
@@ -494,8 +496,29 @@ One in eight also kills the colour for 0.2 to 1.2 s (`uBreak.z`), and half come 
 to 8 lines; ordinary line jumps come 13 times as often, up to 4 lines. Between the faults the
 whole tape is worse (`uWear`, following `fear`): weave and sway, the curl at the top, streaks and
 colour noise, level pumping, dropouts, and taller head switching. Over a chase at its height
-about two frames in five carry a fault, most often only the colour gone. Paused, `uBreak` is
-held at nothing.
+about two frames in five carry a fault, most often only the colour gone.
+
+### A pause (`clock.js`, `deck.js`, `hold` in main.js)
+
+There are two clocks. **The footage's** (`footage`, clock.js) goes on by `dt` once a frame; everything in the world is given that `dt`, the shaders its `time`, and what has to
+happen some time later is asked of `footage.later`. **The room's** (`wall()`) is the deck's and whatever looks after the machine, and never stops. No other file asks a browser for the
+time or a timer: the footage test looks for it, and has the list of who may use `wall()`, each with its reason.
+
+Paused (`state.mode` is `menu` and there is footage on the tape), `frame` does not run the footage with a `dt` of nothing: it does not run it. `hold` lets the machine go on (blocks that were asked
+for, the next level being made ready) and gives the rest to the deck:
+
+- **The picture** is the last one the camcorder made (`post.lastSignal`), played again by `post.still`: the bar of noise wavers, a line jumps now and then, and in the first tenth of a second
+  the picture hangs over to one side as the drum finds it. The tape's own faults of that moment (`glitch`, `broken`) wait. The scene is not drawn at all, so a pause also rests a phone.
+- **The sound.** The whole graph belongs to the footage and its AudioContext is put to sleep, reverb tails, delay lines, scheduled notes and all; on play it wakes in the same sample. The heads
+  come off first and go down last (`heads`, `LIFT`: 4 ms), so there is no click: measured in Chromium, the biggest step at a pause and at the play after it was smaller than those of the sound
+  itself. While it sleeps `audio.awake` is false and nothing can be begun.
+- **The deck's button** (`deck.js`) has an AudioContext of its own, which sleeps too, 2 s after nobody pressed anything.
+- **On the way to another level** the next one is made ready, and they get there when it plays again (`prepare`). Only the deck itself changes a still picture: skipping to another level while paused
+  (`state.winding`), or a page that begins again on a tape that was cut off. Then the footage is drawn for `CUE` seconds with a `dt` of nothing, until all of the place is there.
+- **A hidden page or a telephone** put both contexts to sleep; paused, nothing but PLAY wakes the recording.
+
+`test/play.mjs --mischief` pauses in ordinary moments, between levels, going down ways out and in the aircraft, hides the page, rings the telephone and turns the phone meanwhile, and holds everything there is
+(`test/lib/still.mjs`) and every change to the sound against what it was.
 
 ### The words on the picture (`osd.js`)
 
@@ -511,7 +534,7 @@ green their dark edge, blue how far the picture under them is dimmed; the shader
 - **The deck's words**, top left, laid over the playback (`display`) and so perfectly clean:
   `PLAY ▶` for 4 s when the tape starts or resumes, `PAUSE ❚❚` for as long as it is paused, and
   `ERROR` for 0.5 s (then `PLAY ▶` again) when a pause is refused in a chase. Every press makes
-  the deck's button sound (`audio.button`, straight to the speakers, not on the tape). While
+  the deck's button sound (`deck.js`, not on the tape). While
   paused, a bar of tracking noise stands across the upper part of the still frame, as on a real
   deck. Before the tape first plays, and 0.4 s into a pause, the deck dims the picture and shows
   its page of controls (`CONTROLS`: keyboard and mouse, or the touch version), with `CLICK` or
@@ -552,7 +575,7 @@ source ─► Mic (aimed) ─► dry / room ─► master ─► mic EQ ─► m
   before the gain, once a frame (`audio.record`, called from main.js after `post.render`). It
   takes out half of any change in level from `ref`, clamps within 45 ms (attack), holds for 0.7 s
   after the last moment it was too loud (judged before the clamp to its range, so a long scream
-  keeps it held), then creeps back up (2.4 s). The range is −5 dB to +5 dB. It holds while paused, caught or finished, or the silence would wind it all the way up.
+  keeps it held), then creeps back up (2.4 s). The range is −5 dB to +5 dB. It holds while caught or finished, or the silence would wind it all the way up.
   It replaced a guess from the operator's motion. That guess was right in spirit, and the real
   one gives the same walking dip.
 - **What it was tuned against.** Measured headlessly at the mic (RMS over 43 ms): rooms near
@@ -574,8 +597,7 @@ source ─► Mic (aimed) ─► dry / room ─► master ─► mic EQ ─► m
 - **Faults.** Every 4 to 24 s a dropout: 25 to 145 ms of sound dull and down 4 to 14 dB. While
   the picture's tracking slips (`post.slip`, the strength `faults` gives the torn band), the
   tape is stretched under the head: the pitch sags by up to about 1% and comes back, the top end
-  closes, flutter grows fivefold and the level flickers. Paused, the deck mutes its hiss and
-  hum with everything else. At the end of the footage they fade with the rest.
+  closes, flutter grows fivefold and the level flickers. At the end of the footage they fade with the rest.
 - **A chase's cuts (`cutStep`, `DECK.cuts`, `DECK.cut`).** While it chases you (the `chase`
   main.js passes to `audio.record`), the camcorder's sound cuts out every 0.5 to 3.2 s for 0.05
   to 0.7 s (mostly short: the median is about 0.22 s), and whenever the picture is lost to snow,
@@ -599,7 +621,7 @@ source ─► Mic (aimed) ─► dry / room ─► master ─► mic EQ ─► m
   breath in `handling` fades out under it. Measured headlessly at the mic, breaths peak near
   −14.5 to −15 dB (90% under −18), against rooms near −22 and the scream near −4, a little under
   the heartbeat it replaced (−14): the auto level dips only on the loudest. It starts no breath
-  while you swim or are under (the swimmer's breaths and the held breath take over), paused,
+  while you swim or are under (the swimmer's breaths and the held breath take over),
   caught or after the end.
 - **Keep it in range.** The low end still has to carry the pit's drone (36.7 Hz, with partials
   at 55, 73 and 78 Hz), which is why the band starts at 55 Hz with a head bump rather than at a

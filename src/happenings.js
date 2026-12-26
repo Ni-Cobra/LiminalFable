@@ -11,6 +11,7 @@
 // Which, when and where comes out of the seed and of what the player does. The same kind does not come back for a long
 // time (`REST`), on this tape or the next. Pure: no three.js, no audio, no DOM. What it wants heard is in `events` and
 // `sound` (roomtone.js), what it does to the light in `out` (materials.js `power`, and `power` here for the lamp).
+import { today } from './clock.js';
 import { B, CELL } from './genlib.js';
 import { makeRng, hash } from './rng.js';
 import { ease } from './kinematics.js';
@@ -31,8 +32,8 @@ const ALL = 1e5;
 const smooth = (a, b, v) => ease((v - a) / (b - a));
 
 export class Happenings {
-  // memory: when each kind last happened, by `clock` (s)
-  constructor(memory = {}, clock = () => Date.now() / 1000) {
+  // memory: when each kind last happened, by `clock` (s: the calendar's, since it is kept from one visit to the next)
+  constructor(memory = {}, clock = today) {
     this.memory = memory; this.clock = clock;
     this.events = [];
     this.out = { box: [0, 0, 0, 0], run: [1, 0, -ALL, ALL], air: [0, 0, 2, 0] };

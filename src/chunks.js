@@ -7,6 +7,7 @@
 //
 // The next level is made by a second one of these, off stage (`stage`, ahead.js), while this one goes on; `adopt`
 // takes over all that it has.
+import { soon } from './clock.js';
 import * as THREE from 'three';
 import { instanceFactory } from './instances.js';
 import { CLOSE, FAR } from './materials.js';
@@ -87,7 +88,7 @@ export class Chunks {
     m.run = this.run;
     if (this.worker) { (m.from ? this.pool[m.from - 1] : this.worker).postMessage(m); return; }
     if (!this.local?.buildChunk) return;
-    setTimeout(() => {
+    soon(() => {
       const L = this.local;
       if (m.run !== this.run) return;
       if (m.type === 'init') { L.world = new World(m.level, m.seed); L.mesher = L.world.rock && new L.RockMesher(L.world); }
@@ -98,7 +99,7 @@ export class Chunks {
         delete c.transfer;
         this.onMsg({ type: m.type, run: m.run, from: 0, L: m.L, ...c });
       }
-    }, 0);
+    });
   }
   // Returns where the level starts, and asks for the first things round it
   setLevel(level, seed) {

@@ -4,9 +4,14 @@
 // The dive and bubbles reach you directly through the body bus, bypassing the muffling.
 // All of it is heard as the tape kept it: the camcorder's auto level, then the tape and the deck
 // (recording.js). What has a place of its own, a room or something happening in one, is in roomtone.js.
+//
+// The clock of all this is the context's own `currentTime`, and it is the footage's (clock.js): paused, the context is put to sleep, and every note, tail and
+// wait in it goes on from there. The deck's button is heard all the same: deck.js.
 
 import { footfall, stepSeconds, SHOE_RATE } from './footsteps.js';
 import { Tape, Mic, Valve, alcStep, filter, glide, loosen } from './recording.js';
+import { Deck } from './deck.js';
+import { wall, soon } from './clock.js';
 import { RoomTone } from './roomtone.js';
 import { SOUND, tuneBehind } from './ambience.js';
 import { PHONE } from './cores.js';
@@ -17,6 +22,7 @@ const RATE = 24000;
 // was not enough it gets twice as much from the next level on, up to the second
 const SLACK = [.045, .16];
 const SOFT = new Set(['carpet', 'soaked', 'mat', 'grass', 'sand']);   // what a knee goes into
+const LIFT = .004;          // s: how fast the sound is taken away at a pause, and given back (no click, and no more than that)
 const STRAIN = 3;           // how much can be shed (`strain`)
 const FULL = [110, 60, 34, 20];   // how many sounds that end by themselves there may be at once, by how strained it is
 
@@ -26,6 +32,8 @@ export class GameAudio {
     this.amb = null; this.t = 0;
     this.nextEvent = 8; this.timers = { drip: 2, tune: 45, clack: 0, home: 1, box: 0, throb: 0 };   // (seconds until each comes round: ambience.js)
     this.tuneFront = Math.random() * 2 - 1;   // the far-off tune is always somewhere off that way
+    this.spent = [];        // what is to be done once the sound has got that far: [time, f]
+    this.deck = new Deck();
     this.flickWas = 1; this.ended = false; this.dead = false;
     this.panT = 0; this.fear = 0; this.hiss = null;
     this.alc = { g: 1, hold: 0 }; this.paused = false;
@@ -40,30 +48,31 @@ export class GameAudio {
       // the first sign of somebody
       for (const e of ['pointerdown', 'pointerup', 'touchend', 'keydown']) window.addEventListener(e, () => this.wake(true), { capture: true, passive: true });
       for (const e of ['pageshow', 'focus']) window.addEventListener(e, () => this.wake());
-      document.addEventListener('visibilitychange', () => { if (document.hidden) { if (this.ctx && !this.ended) this.ctx.suspend?.().catch(() => {}); } else this.wake(); });
+      document.addEventListener('visibilitychange', () => { if (document.hidden) { this.deck.sleep(); if (this.ctx && !this.ended) this.ctx.suspend?.().catch(() => {}); } else this.wake(); });
     }
   }
   // Is it running, or about to? (Asleep, the time stands still, and whatever was begun would all be heard at once on waking.
   // One with no latency is an offline one: tests)
-  get awake() { const { ctx } = this; return !!ctx && (ctx.state === 'running' || this.offline || (ctx.state === 'suspended' && performance.now() - this.asked < 1200)); }
+  get awake() { const { ctx } = this; return !!ctx && !this.paused && (ctx.state === 'running' || this.offline || (ctx.state === 'suspended' && wall() - this.asked < 1.2)); }
   // (by hand: somebody touched something, and then a browser lets it)
   wake(byHand = false) {
     const { ctx } = this;
-    if (!ctx || !this.wanted || ctx.state === 'running' || this.offline || globalThis.document?.hidden) return;
+    if (!ctx || !this.wanted || this.paused || ctx.state === 'running' || this.offline || globalThis.document?.hidden) return;
     if (ctx.state === 'closed') { this.rebuild(); return; }
-    if (byHand && performance.now() - this.asked > 1200) this.asked = performance.now();
+    if (byHand && wall() - this.asked > 1.2) this.asked = wall();
     ctx.resume().catch(() => {});
   }
   // The tape is played: from here on it is meant to be heard
-  start() { this.wanted = true; this.build(); this.wake(true); }
+  start() { this.wanted = true; this.build(); this.deck.wake(); this.wake(true); }
   // All of it, ready before anybody has touched anything (main.js, once there is a level): making it takes a moment, and the first tap
   // should not have to wait for that
   build() {
     if (this.ctx) return;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    let ctx = null;
-    for (const o of [{ sampleRate: RATE, latencyHint: PHONE ? this.slack : 'balanced' }, undefined]) { try { ctx = new AC(o); break; } catch (e) { /* not at that rate, then */ } }
+    const make = (latencyHint) => { for (const o of [{ sampleRate: RATE, latencyHint }, undefined]) { try { return new AC(o); } catch (e) { /* not at that rate, then */ } } return null; };
+    this.deck.build(() => make('interactive'));
+    const ctx = make(PHONE ? this.slack : 'balanced');
     if (!ctx) return;
     this.ctx = ctx; this.flying = 0; this.offline = !!globalThis.OfflineAudioContext && ctx instanceof OfflineAudioContext;
     ctx.addEventListener?.('statechange', () => { this.clock.base = null; if (this.ctx === ctx && ctx.state !== 'running') this.wake(); });
@@ -86,9 +95,10 @@ export class GameAudio {
     this.makeNoise();
     // and everything goes onto the tape, and comes back off it
     this.tape = new Tape(ctx, this.white);
-    this.muffle.connect(comp); comp.connect(this.tape.input); this.tape.output.connect(ctx.destination);
-    // the deck's own buttons, in the room with you: not on the tape, so not muted by its pause
-    this.deckOut = ctx.createGain(); this.deckOut.gain.value = 0.6; this.deckOut.connect(ctx.destination);
+    this.muffle.connect(comp); comp.connect(this.tape.input);
+    // the heads on it, or lifted off (`suspend`)
+    this.heads = ctx.createGain(); this.heads.gain.value = this.paused ? 0 : 1;
+    this.tape.output.connect(this.heads); this.heads.connect(ctx.destination);
     // your own body (under water): close, dull, and not behind the water the way the rest is
     this.body = ctx.createGain();
     const blp = filter(ctx, 'lowpass', 1400, 0.5);
@@ -122,9 +132,9 @@ export class GameAudio {
     this.scrape = this.sometimes(this.white, 'bandpass', 400, 0.8);
     this.barrel = this.sometimes(this.brown, 'bandpass', 150, 2.2);
     this.rattle = this.sometimes(this.white, 'bandpass', 1150, 1.6);
-    this.master.gain.setTargetAtTime(this.paused ? 0.12 : 0.9, ctx.currentTime, 0.2);
+    this.master.gain.setTargetAtTime(0.9, ctx.currentTime, 0.2);
     if (this.pending !== null) this.setLevel(this.pending);
-    if (!this.wanted && !this.offline) ctx.suspend().catch(() => {});   // (not before the tape plays, whatever the browser would allow)
+    if ((!this.wanted || this.paused) && !this.offline) ctx.suspend().catch(() => {});   // (not before the tape plays, whatever the browser would allow)
   }
   // White, brown and pink. They are what they are at 48 kHz, whatever this runs at: made at that rate and halved, so that there is as much of them
   // in every band as there always was
@@ -209,11 +219,11 @@ export class GameAudio {
     if (this.amb) {
       const old = this.amb;
       old.out.gain.setTargetAtTime(0, now, 0.4); old.bedSend.gain.setTargetAtTime(0, now, 0.4);
-      setTimeout(() => {
+      this.spent.push([now + 2.5, () => {
         for (const s of old.srcs) { try { s.stop(); } catch (e) { /* already stopped */ } }
         for (const n of [old.out, old.bedSend, old.cueSend]) n.disconnect();
-        if (old.deepIn && ctx === this.ctx) this.send.disconnect(old.deepIn);
-      }, 2500);
+        if (old.deepIn) this.send.disconnect(old.deepIn);
+      }]);
     }
     this.level = level;
     // (another room every time: a convolver given another buffer would click)
@@ -263,14 +273,20 @@ export class GameAudio {
     const { ctx } = this;
     src.onended = () => { if (ctx === this.ctx) this.flying--; for (const n of [src, ...nodes]) n.disconnect(); };
   }
-  // these can go, once it is `at` (looked at every frame: a phone put away has no timers)
-  after(at, ...nodes) { (this.spent ||= []).push([at, nodes]); }
-  sweep(now) { if (this.spent?.length) this.spent = this.spent.filter(([at, nodes]) => { if (at > now) return true; for (const n of nodes) n.disconnect(); return false; }); }
+  // these can go, once it is `at` (looked at every frame, by the clock of the sound itself: it may have stood still)
+  after(at, ...nodes) { this.spent.push([at, () => { for (const n of nodes) n.disconnect(); }]); }
+  sweep(now) { if (this.spent.length) this.spent = this.spent.filter(([at, f]) => { if (at > now) return true; f(); return false; }); }
   // Every frame, even with nothing on the screen but the card at the end of a tape: is the sound still there?
   watch() {
     const { ctx, clock: c } = this;
+    this.deck.rest();
     if (!ctx || this.offline || !this.wanted || globalThis.document?.hidden) { c.base = null; c.stuck = 0; return; }
-    const at = performance.now(), dt = Math.min(1, (at - c.at) / 1000), t = ctx.currentTime;
+    this.sweep(ctx.currentTime);
+    if (this.paused) {   // (once the heads are off it: asleep. Whatever began to wake it before they paused, too)
+      c.base = null; c.stuck = c.end = 0; c.was = -1; c.low = 1e9; c.seen = null; c.at = 1000 * wall();
+      this.settle(); return;
+    }
+    const at = 1000 * wall(), dt = Math.min(1, (at - c.at) / 1000), t = ctx.currentTime;
     c.at = at;
     if (ctx.state !== 'running') { c.base = null; if ((c.stuck += dt) > 1) { c.stuck = 0; this.wake(); } return; }
     // a clock that stands still in one that says it runs: the device went away under it. Ask twice, then start again from nothing
@@ -303,12 +319,11 @@ export class GameAudio {
   // Everything thrown away and made again: the device is gone, or something in it has gone out of its mind and stays there
   rebuild() {
     const old = this.ctx, c = this.clock;
-    if (performance.now() - (c.rebuilt || -1e9) < 8000) return;
-    c.rebuilt = performance.now(); c.again = (c.again || 0) + 1; c.tries = c.bad = c.stuck = 0; c.base = null; c.was = -1;
-    this.ctx = null; this.amb = null; this.hiss = null; this.wasOn = false; this.rooms.clear();
+    if (1000 * wall() - (c.rebuilt || -1e9) < 8000) return;
+    c.rebuilt = 1000 * wall(); c.again = (c.again || 0) + 1; c.tries = c.bad = c.stuck = 0; c.base = null; c.was = -1;
+    this.ctx = null; this.amb = null; this.hiss = null; this.wasOn = false; this.rooms.clear(); this.spent = [];
     try { old?.close?.().catch(() => {}); } catch (e) { /* it was */ }
     this.build(); this.wake();
-    if (this.ctx && this.paused) this.tape.pause(true);
     if (this.ctx && (this.dead || this.ended)) this.master.gain.value = 0, loosen(this.master.gain, 0);
   }
   // ------------------------------------------------------------------ one-shots
@@ -794,7 +809,7 @@ export class GameAudio {
   pant(dt, level, near, effort, air) {
     this.fear += (level - this.fear) * Math.min(1, dt * (level > this.fear ? 3 : 0.12));
     const L = this.fear;
-    if (!this.awake || this.dead || this.ended || this.paused || !air || L < 0.04) { this.panT = Math.min(this.panT, 0.3); return; }
+    if (!this.awake || this.dead || this.ended || !air || L < 0.04) { this.panT = Math.min(this.panT, 0.3); return; }
     if ((this.panT -= dt) > 0) return;
     const ex = Math.min(1.2, effort);
     // breaths a second: about 0.5 as it settles, 1.3 flat out with the thing close behind
@@ -916,25 +931,29 @@ export class GameAudio {
     glide(this.muffle.frequency, 20000, now, 0.1);
   }
   // a button on the deck pressed (PLAY, PAUSE, or one it refuses): the plastic key, then the
-  // mechanism behind it. Heard however the tape is doing
-  button() {
-    if (!this.ctx) return;
-    const dest = this.deckOut;
-    this.burst({ type: 'bandpass', f: 3200 + Math.random() * 600, q: 1.6, a: 0.001, d: 0.012, peak: 0.5, dest });
-    this.tone({ type: 'triangle', f: 1900, f2: 1500, a: 0.001, d: 0.01, peak: 0.08, dest });
-    this.burst({ type: 'bandpass', f: 900, q: 1.2, a: 0.002, d: 0.05, peak: 0.28, dest, delay: 0.045 });
-    this.tone({ f: 130, f2: 70, a: 0.003, d: 0.09, peak: 0.3, dest, delay: 0.045 });
-  }
-  // paused: almost silent. hard: back at once, no fade
-  suspend(on, hard = false) {
-    if (!this.ctx || this.ended || this.dead) return;
-    this.paused = on; this.tape.pause(on);
-    if (on) this.quietHands();
-    const now = this.ctx.currentTime;
-    for (const g of [this.master.gain, this.bodyOut.gain]) {
-      if (hard && !on) { g.cancelScheduledValues(now); g.setValueAtTime(0.9, now); }
-      else g.setTargetAtTime(on ? 0.12 : 0.9, now, 0.3);
+  // mechanism behind it. Heard however the tape is doing (deck.js)
+  button() { this.deck.press(); }
+  // The tape stops where it is, in the middle of whatever is to be heard; and goes on from there, with the same note, the same tail and the same waits. The
+  // heads come off it first and go down on it last (LIFT), or it would click; asleep it is once they are off (`watch`), a few hundredths of a second later.
+  // (A page that is hidden, or a telephone, puts it to sleep the same way, and without that: they do not wait)
+  suspend(on) {
+    const { ctx } = this;
+    this.paused = on;
+    if (!ctx) return;
+    const now = ctx.currentTime, g = this.heads.gain, asleep = ctx.state !== 'running' && !this.offline;
+    if (on) {
+      g.setTargetAtTime(0, now, LIFT); this.lifted = now + 6 * LIFT; this.held = wall();
+      soon(() => this.settle(), 7 * LIFT);   // (or it goes on as long as a slow frame does)
+      if (asleep) ctx.suspend().catch(() => {});   // (it may have been about to wake)
+    } else {
+      if (asleep) { g.cancelScheduledValues(now); g.setValueAtTime(0, now); }
+      g.setTargetAtTime(1, now, LIFT);
+      this.wake(true);
     }
+  }
+  settle() {
+    const { ctx } = this;
+    if (this.paused && !this.offline && ctx?.state === 'running' && (ctx.currentTime >= this.lifted || wall() - this.held > .4)) ctx.suspend().catch(() => {});
   }
   // silent: it has been already (boarding.js), and nothing comes back but the tape
   end(silent) {
@@ -948,14 +967,14 @@ export class GameAudio {
     this.bodyOut.gain.setTargetAtTime(0, now, 0.5);
     this.tape.fade(now + 5, 3.5);
   }
-  // Every frame, playing or not: the tape runs (slip: the picture's tracking slip, post.slip; chase:
+  // Every frame of footage: the tape runs (slip: the picture's tracking slip, post.slip; chase:
   // how hard a chase is, 0 when there is none; lost: the picture lost to snow, post.lost), and
   // while the camcorder is recording its auto level listens to the mic and rides the gain. It holds
-  // while paused, caught or finished, or the silence would wind it all the way up.
+  // while caught or finished, or the silence would wind it all the way up.
   record(dt, slip, chase = 0, lost = 0) {
     if (!this.awake) return;
     this.tape.update(dt, slip, chase, lost);
-    if (this.paused || this.dead || this.ended || dt <= 0) return;
+    if (this.dead || this.ended || dt <= 0) return;
     const b = this.earBuf;
     this.ear.getFloatTimeDomainData(b);
     let sum = 0;

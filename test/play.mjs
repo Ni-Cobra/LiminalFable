@@ -3,7 +3,7 @@
 //
 //   node test/play.mjs [levels] [seeds] [options]        levels: all (default: from the first to the end), or some of them, 0,3,6: each by itself
 //     --touch            with a phone: arrows, drags and taps
-//     --mischief         does what players do: pauses, hides the page, turns the phone, stands still, jumps about, is hunted, goes the wrong way
+//     --mischief         does what players do: pauses (and nothing recorded may move until it plays again: lib/still.mjs), hides the page, turns the phone, stands still, jumps about, is hunted, goes the wrong way
 //     --monster          the creature is there (with --mischief it is)
 //     --fps=30 --latency=60     pictures a second; ms a worker takes over each thing
 //     --sound=blocked    or none, free, touch (from the first tap on: the default)
@@ -44,6 +44,7 @@ if (!opt.one) {
 
 const { Browser, wallNow } = await import('./lib/browser.mjs');
 const { Pilot } = await import('./lib/pilot.mjs');
+const { everything, moved } = await import('./lib/still.mjs');
 const { nextLevel } = await import('../src/worldgen.js');
 const seed = seeds[0], one = levels[0], touch = !!opt.touch, mischief = !!opt.mischief, fps = +(opt.fps || 30), MS = 1000 / fps;
 const b = new Browser({
@@ -76,8 +77,18 @@ function check() {
 const frame = async (n = 1) => { for (let k = 0; k < n; k++) { await b.frame(MS); check(); } };
 const until = async (what, f, seconds = 60) => { for (let k = 0; k < seconds * fps; k++) { if (f()) return true; await frame(); } failed ||= `waited ${seconds} s for ${what} (${state.mode}, ${state.loading ? 'loading' : 'loaded'}, level ${state.level})`; return false; };
 const press = () => (touch ? b.tap(b.width / 2, b.height / 2) : b.click());
-async function stop() { if (touch) { const c = b.byId.c.getBoundingClientRect(); b.tap(c.left + 20, c.top + 10); } else b.key('Escape', true), b.key('Escape', false); await frame(3); }
-async function go() { for (let k = 0; k < 6 && state.mode === 'menu'; k++) { press(); await frame(Math.ceil(fps * .5)); } if (state.mode === 'menu') failed ||= 'it stays paused'; }
+let was = null;   // (everything there is, at the moment of a pause)
+async function stop() { if (touch) { const c = b.byId.c.getBoundingClientRect(); b.tap(c.left + 20, c.top + 10); } else b.key('Escape', true), b.key('Escape', false); was = state.mode === 'menu' ? { world: everything(g) } : null; await frame(3); if (was && g.audio.ctx) { was.t = g.audio.ctx.currentTime; was.moves = b.moves; } }
+// (just before it plays again: is it all as it was?)
+function same() {
+  if (!was || state.mode !== 'menu') return;
+  const L = moved(was.world, everything(g)), { ctx } = g.audio, k = was; was = null;
+  if (L.length) b.wrong(`paused, and the footage went on: ${L.join('; ')}`);
+  if (!ctx) return;
+  if (ctx.state === 'running') b.wrong('paused, and the recording is still to be heard');
+  if (ctx.currentTime !== k.t || b.moves !== k.moves) b.wrong(`paused, and the sound went on by ${ctx.currentTime - k.t} s and ${b.moves - k.moves} changes`);
+}
+async function go() { same(); for (let k = 0; k < 6 && state.mode === 'menu'; k++) { press(); await frame(Math.ceil(fps * .5)); } if (state.mode === 'menu') failed ||= 'it stays paused'; }
 
 // ---- what players do
 const chance = (perMinute) => Math.random() < perMinute * MS / 60000;
@@ -88,11 +99,22 @@ async function skip() {   // fast-forward; with keys, paused, the same arrow thr
   for (let k = 0; k < 3; k++) { b.key('ArrowRight', true); b.key('ArrowRight', false); await frame(); }
   await go();
 }
+// what can happen while it is paused: time goes by, the page is hidden, the telephone rings, the window changes
+async function still() {
+  await frame(Math.random() * 90 | 0);
+  if (state.mode !== 'menu') return;
+  const r = Math.random();
+  if (r < .25) { b.hide(true); for (let k = 0; k < 8; k++) await b.frame(250); b.hide(false); await frame(5); } else if (r < .4) { for (const c of b.contexts) c.interrupt?.(); await frame(10); } else if (r < .5) { b.resize(700, 500); await frame(3); }
+  // as fast as fingers go
+  if (touch && r > .7) for (let k = 0; k < 6; k++) { same(); press(); await frame(1); const c = b.byId.c.getBoundingClientRect(); b.tap(c.left + 20, c.top + 10); if (state.mode === 'menu') { await frame(2); } }
+}
 async function trouble() {
   if (opt.kill && b.crew.size && chance(6)) { [...b.crew][Math.floor(Math.random() * b.crew.size)].kill(); killed++; }
   if (opt.lost && state.mode === 'play' && !pilot.off && chance(8)) { pilot.lose(3 + Math.random() * 9); pilot.off.up = true; pilot.off.climb = Math.random() < .4; }
   if (!mischief || state.mode !== 'play') return;
-  if (chance(3)) { pauses++; const was = g.monster.chasing; await stop(); if (state.mode === 'play' && !was && !g.monster.chasing) b.wrong('a pause that did nothing'); await frame(Math.random() * 90 | 0); await go(); }
+  if (chance(3)) { pauses++; const was = g.monster.chasing; await stop(); if (state.mode === 'play' && !was && !g.monster.chasing) b.wrong('a pause that did nothing'); await still(); await go(); }
+  // at the worst moments: between two levels, going down a way out, in the aircraft
+  if (chance(state.switching || state.way ? 300 : g.boarding.on ? 25 : 0)) { pauses++; await stop(); await still(); await go(); }
   if (chance(1.5)) { b.hide(true); const n = 1 + Math.random() * 40 | 0; for (let k = 0; k < n; k++) await b.frame(250); b.hide(false); await frame(4); if (state.mode === 'menu') await go(); pilot.way = null; }
   if (chance(2)) { b.resize(...(touch ? [b.height, b.width] : [300 + Math.random() * 1600 | 0, 200 + Math.random() * 1000 | 0])); }
   if (chance(1)) { pilot.wish({}); await frame(Math.random() * 600 | 0); }

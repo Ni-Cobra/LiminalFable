@@ -1,6 +1,7 @@
 // ?stats=1: a few figures in the corner, for a screenshot from a phone that has no computer beside it (docs/tools.md). Not part of the game: main.js
 // does not even load this without being asked.
 import { PHONE } from './cores.js';
+import { wall } from './clock.js';
 
 const LATELY = 10;   // s: how far back the worst frames are looked for
 const n0 = (v) => (Number.isFinite(v) ? v.toFixed(0) : '-'), n1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : '-');
@@ -57,7 +58,7 @@ export class Stats {
   }
   // at the end of every frame; began: when this one did (ms)
   frame(began) {
-    const { info } = this.g.renderer, now = performance.now();
+    const { info } = this.g.renderer, now = 1000 * wall();
     this.calls = info.render.calls; this.triangles = info.render.triangles; info.reset();
     this.busy += (now - began - this.busy) * .1;
     if (this.last) this.frames.push([now, began - this.last]);

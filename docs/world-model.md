@@ -140,7 +140,7 @@ frame (`Ahead.show` draws a triangle of it into a target nobody sees). Further t
 On the way out (as soon as the picture darkens) everything there is works on it.
 
 `loadLevel` is only the change: it takes over what is ready. If that is not all there yet (fast-forward, the arrow keys, a very quick jump), the level left behind stays
-in place, still, behind black or white, and the sound of the way down goes on (`passage`, `onTheWay`): a wait is distance, never a frozen frame. The level is taken up
+in place, still, behind black or white, and the sound of the way down goes on (`passage`, `onTheWay`): a wait is distance, never a frozen frame. (Paused on the way, it stops like everything else, and they get there when it goes on.) The level is taken up
 from there (`arrive`): the fall from the offices comes out of the shaft over the pool at the speed it had, the playground's slide throws you out sitting.
 The tape after a catch is loaded while its card is on the screen, with the surfaces that are there already. All shaders are compiled at boot.
 

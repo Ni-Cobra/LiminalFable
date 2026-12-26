@@ -369,7 +369,7 @@ export class Post {
   }
   // The tape's own faults, from the CPU: now and then the tracking slips and
   // a band of torn lines drifts through the picture for a second or two, and
-  // a field jumps a line. Paused, a bar of noise stands in the still frame.
+  // a field jumps a line. (Paused, `still`; a bar of noise stands in that picture too.)
   faults(dt) {
     const g = this.glitch, u = this.record.uniforms;
     g.next -= dt;
@@ -442,7 +442,8 @@ export class Post {
   resize() {
     let [w, h] = this.full;
     // The tape has a fixed bandwidth even on a high-DPI screen.
-    const width = Math.max(2, Math.min(2560, Math.round(576 * w / Math.max(1, h))));
+    // (4:3 but for the rounding: then it stays what it is, and so does a picture that stands still while the window changes)
+    const exact = Math.round(576 * w / Math.max(1, h)), width = Math.abs(exact - 768) < 9 ? 768 : Math.max(2, Math.min(2560, exact));
     if (width !== this.signal.width || this.signal.height !== 576) this.cut();
     this.signal.setSize(width, 576);
     this.lastSignal.setSize(width, 576);
@@ -455,6 +456,22 @@ export class Post {
     this.rtA.setSize(bw, bh); this.rtB.setSize(bw, bh); this.rtSmear.setSize(bw, 1);
     this.bright.uniforms.uPx.value.set(1 / w, 1 / h);
     this.bw = bw; this.bh = bh;
+  }
+  // Paused: the last picture there was, once more (dt: real seconds). It is read by heads that stand on one track and do not quite follow it: a bar of
+  // noise that wavers, a line up or down now and then, and in the first moment, as the drum finds it, the picture hanging over to one side. All of that is the
+  // deck's; what was wrong with the footage at that moment (`glitch`, `broken`) waits with it.
+  still(dt) {
+    const u = this.record.uniforms, s = (this.stands ||= { t: 0, n: -1, jump: 0, of: null });
+    if (s.of !== this.lastTime) { s.of = this.lastTime; s.t = 0; s.n = -1; }
+    s.t += dt;
+    const n = Math.floor(s.t * 50), sway = Math.sin(s.t * 1.7) + .6 * Math.sin(s.t * 4.3 + 1);
+    if (n !== s.n) { s.n = n; s.jump = Math.random() < .07 ? sign() : 0; }
+    u.uField.value = Math.floor((this.lastTime || 0) * 50) + n;
+    u.uTrack.value.set(.72 + .004 * sway, .85 + .08 * sway, 9 + sway); u.uJump.value = s.jump; u.uBreak.value.set(12 * Math.exp(-s.t * 11), 0, 0);
+    u.tSignal.value = this.lastSignal.texture;
+    this.mark?.('tape'); this.pass(this.record, this.tape);
+    this.mark?.('deck'); this.display.uniforms.tMap.value = this.tape.texture; this.pass(this.display, null);
+    this.mark?.(null);
   }
   // What a target had besides what is wanted of it (its depth, or its samples once they are one) need not go to memory
   forget(target) {

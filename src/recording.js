@@ -170,7 +170,7 @@ export class Tape {
     this.gate = gain(1);
     this.input.connect(sat).connect(this.transport).connect(this.gate).connect(this.mix);
     this.mix.connect(hp).connect(bump).connect(honk).connect(lp1).connect(lp2).connect(this.loss).connect(this.drop);
-    // the tape's and the deck's own noise, which the pause button mutes too
+    // the tape's and the deck's own noise
     this.floor = gain(1); this.floor.connect(this.mix);
     // the deck's hum, never quite on 50 Hz, with a little buzz on top
     for (const [f, v] of [[50, 1], [100, 0.35], [150, 0.5], [250, 0.15]]) {
@@ -218,7 +218,7 @@ export class Tape {
   }
   // Per frame. slip: how hard the picture's tracking is slipping (0..1, post.slip). Stretched tape
   // under the head: the pitch sags and comes back, the top goes, the level dips and flickers.
-  // fear: how hard a chase is (0..1, 0 with none, caught or paused); lost: how much of the picture
+  // fear: how hard a chase is (0..1, 0 with none, or caught); lost: how much of the picture
   // is snow (post.lost). In a chase the sound cuts out again and again (`cutStep`): the gate
   // closes on what the camcorder recorded, and the tape runs on under it, hiss and hum.
   update(dt, slip = 0, fear = 0, lost = 0) {
@@ -253,8 +253,6 @@ export class Tape {
       this.nextDrop = DECK.drops[0] + Math.random() * (DECK.drops[1] - DECK.drops[0]);
     }
   }
-  // the deck paused: its audio is muted, hiss and hum and all
-  pause(on) { this.floor.gain.setTargetAtTime(on ? 0.12 : 1, this.ctx.currentTime, 0.3); }
   // the end of the footage: the hiss goes with everything else
   fade(at, tc) { this.floor.gain.setTargetAtTime(0, at, tc); }
 }

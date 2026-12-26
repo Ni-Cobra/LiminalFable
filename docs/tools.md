@@ -42,7 +42,7 @@ key presses and mouse travel, or arrows, drags and taps. Six levels take 7 minut
 ```
 node test/play.mjs all 1234,7 --jobs=2         # the whole game on two seeds; `--touch`: with a phone
 node test/play.mjs all 1234 --near             # put down fifteen metres before every way out (in the sports centre, one of another floor): does every one end, and the next level begin? (a minute; `test:quick` does level 6)
-node test/play.mjs 0,1,2,5,6 11,12 --mischief  # pauses, a hidden page, a turned phone, standing still, the creature, wrong turns
+node test/play.mjs 0,1,2,5,6 11,12 --mischief  # pauses (nothing recorded may move in one), a hidden page, a telephone, a turned phone, standing still, the creature, wrong turns
 node test/play.mjs 1,5,6 301 --lost --wander=15   # a quarter of an hour one way, off the path again and again: is there a way on from everywhere, and what grows?
 ```
 
@@ -78,9 +78,9 @@ tape is a new world), `?level=0..6` picks the level by its number (5 is the play
 (where the browser says), draw calls and triangles of all passes, how many loose things are awake (and near), what most of the triangles are (`m.`: in a mirror), blocks seen of those there, and waiting,
 level, zone, seed and position, what was left out because it went wrong (`BROKEN`: `aside` in main.js), and the sound: state and rate of the context, latency (own + device, ms), gaps heard, how much is being left out (`shed`, 0 to 3), how often it was made again, sources (always there + one-shots), the rooms
 and the creature's voice if they are on. `window.__game` exposes
-`state, player, handheld, chunks, audio, keys, touch, logic, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, loose, cargo, boarding,
+`state, footage, player, handheld, chunks, audio, keys, touch, logic, monster, voice, TUNE, camera, renderer, scene, post, water, ballpit, toys, loose, cargo, boarding,
 canvas, osd, lamp, ahead, broken, nearestExit(), tp(x, z, yaw, pitch), loadLevel(n), finish(), summon(dist, behind),
-pause(), restart()`. `summon` puts the creature in front of (or behind) the player; it still has
+pause(), resume(), restart()`. `summon` puts the creature in front of (or behind) the player; it still has
 to be looked at before it chases.
 
 To see the end without waiting for it: `boarding.update(1 / 30, nearestExit().e, player, chunks)` in a loop takes the aircraft on to any second of it (`boarding.t`), once the player stands in the cabin (`nearestExit().e` has `aisle` and `aboard`).
