@@ -2,7 +2,7 @@
 
 A short first-person liminal-space game in three.js. Six endless procedural levels (carpet
 offices, tiled baths, a shopping mall, a sports centre, an indoor playground, an airport); each hides a rare exit, about 140 m from
-where you start, and something with twelve legs hunts you on the way. No assets:
+where you start (in the offices about 110 m, and they grow commoner the further you go), and something with twelve legs hunts you on the way. No assets:
 geometry, textures, lighting and audio are all generated at runtime.
 No build step, no dependencies beyond the vendored `vendor/three.module.min.js` (r170).
 

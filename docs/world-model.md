@@ -101,8 +101,12 @@ Hierarchy: **block** (48 cells, 24 m) → **zone** (1×1, 2×1, 1×2 or 2×2 blo
   courtyard's middle blocks; its exit house plans itself from `groupSides`).
 - **Exits**: one per 4×4-block region (`exitBlock`, `RG`; 8×8 in the sports centre, `rg`, on every floor), except that regions whose exit would lie
   within 5.6 blocks of the start have none (`START_CLEAR`; `exitBlock` / `exitInfo` return null
-  there, so scan two regions around a point, as `nearestExit` does). The start is a block whose
-  nearest remaining exit is 5.6–6.8 blocks (about 135–165 m) away (`_pickStart`). The exit block and the start block are
+  there, so scan `world.look` regions around a point, as `nearestExit` does). The start is a block whose
+  nearest remaining exit is 5.6–6.8 blocks (about 135–165 m; a level's own: `away`) away (`_pickStart`).
+  The offices (`away: [4.4, 5]`, `thicken: [8, 14]`) have theirs about 112 m off, and more of them the
+  further one goes: their regions are a quarter the size (`rg` 2), most of them empty, and a square of
+  4×4 blocks holds one exit near the start, two from 8 blocks (192 m) off it, and four from 14
+  (336 m) (`_thickened`; a pure function of the seed, the coordinates and the start). The exit block and the start block are
   forced to be 1×1 zones (the sports centre's exit is 4×4: `exitSize`) with dedicated archetypes (`pitroom`/`descent`/`escalator`/`final`/`home` and
   `maze`/`startpool`/`hallway`/`lockers`/`wake`). `exitSpot` / `exitInfo` are pure, so the main thread
   knows exit positions without generating, and `World.exitProgress(exit, x, y, z)` says how far

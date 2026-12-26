@@ -49,7 +49,7 @@ import { NONE, PIT, POOL, ESCALATOR, SLIDE, AIRCRAFT, LIT_HOUSE, ESTATE_HOUSE } 
 import { stairwell, mallRooms, gymNextDoor, machinery, gardenSchool } from './places.js';
 import { Rock } from './rock.js';
 
-const START_CLEAR = 5.6, START_FAR = 6.8;   // blocks (24 m): about 135-165 m
+const START_CLEAR = 5.6, START_FAR = 6.8;   // blocks (24 m): about 135-165 m (a level may say otherwise: `away`)
 export { CELL, B, STEP, NOWATER, PIT_DEPTH };
 
 // The levels the game plays, in the order it plays them. A level's number is only its name (LEVELS and the
@@ -62,6 +62,9 @@ export const nextLevel = (level) => beside(level, 1), prevLevel = (level) => bes
 
 // What every level is. What they all have (docs/levels.md has the rest, the rules that only some of them bend):
 //   arch      [archetype, weight]; startArch, exitArch: those of the start and the way out
+//   away, thicken  if not the usual: blocks from the start to the nearest way out; and from which they are two, and four, to a region (`_thickened`)
+//   away, thicken  if not as usual (absent): [nearest, furthest] blocks from the start to its way out; and blocks from the start at which there are two
+//             ways out to a region, and four (`_thickened`)
 //   exit      how the way out is gone through (exits.js); start: how somebody arrives (World.findStart), arrive: how fast
 //             the picture comes up then (per second, .45 if it does not say)
 //   palettes, lightCols, lightColW   finishes (layers of textures.js) and colours of light, and how common each is
@@ -92,6 +95,7 @@ export const LEVELS = [
   { // 0 — carpet, wallpaper, fluorescent tubes: a lattice of rooms behind doors, on large flat sections
     // of different heights, with staircases wherever two of them meet (`base`, `stairs`: stairs.js)
     water: false, base: sectionBase, stairs, cuts: 0.27, deep: 12, furnish: officeFurniture, calm: 12,
+    away: [4.4, 5.0], thicken: [8, 14],   // the way out is nearer than elsewhere, and there are more of them the further one has gone
     arch: [['maze', 26], ['offices', 18], ['pillars', 12], ['terrace', 9], ['plinths', 9], ['arcade', 8], ['hills', 7], ['void', 8], ['records', 9], ['nested', 5], ['halfwalls', 4]],
     startArch: 'maze', exitArch: 'pitroom', exit: PIT, start: 'floor',
     light: { ambient: [0.016, 0.014, 0.009], bounce: 0.39, gain: 0.38 },
@@ -363,7 +367,11 @@ export class World {
     this.zones = new Map();
     this.byBlock = new Map();
     this.data = new Map();
-    this.rg = this.cfg.rg || RG;   // blocks per exit region
+    // blocks per exit region, and how many regions off one may have to look for the nearest way out. (Where ways out thicken, a region
+    // is a quarter of the usual one, and most hold none)
+    this.rg = this.cfg.thicken ? RG / 2 : this.cfg.rg || RG;
+    this.look = this.cfg.thicken ? 4 : 2;
+    this.away = this.cfg.away || [START_CLEAR, START_FAR];   // blocks from the start to its nearest way out
     this.startBlock = ground ? ground.startBlock : this._pickStart();   // (no way out right over the start either)
     this.rock = ground ? ground.rock : this.cfg.rock ? new Rock(this) : null;
     this.floors = new Map();
@@ -380,16 +388,31 @@ export class World {
     return w;
   }
 
-  // the exit block of region (rx, rz): one per region, except that there is none within
-  // START_CLEAR blocks of the start (so the way out is far, but exits are as rare as ever elsewhere)
+  // the exit block of region (rx, rz), or null: one per region, except that there is none within
+  // `away[0]` blocks of the start (so the way out is far, but exits are as rare as ever elsewhere)
   rawExitBlock(rx, rz) {
     if (this.cfg.exitAt) return this.cfg.exitAt(this, rx, rz);   // the level puts it somewhere of its own
+    if (this.cfg.thicken) return this._thickened(rx, rz);
     const h = hash(this.seed, rx, rz, 101);
     return [rx * RG + (h % RG), rz * RG + ((h >>> 8) % RG)];   // (a level with regions of its own has `exitAt`)
   }
+  // Ways out that grow commoner the further off they are from the start (`thicken`: blocks from the start to the middle of a
+  // square of RG x RG, from which it has two of them, and four). Every square has one, where it would be anyway; the others
+  // are half a square off it, along both axes or along one, so that no two in a square are ever side by side. rx, rz count quarters of a square
+  _thickened(rx, rz) {
+    const RX = rx >> 1, RZ = rz >> 1, h = hash(this.seed, RX, RZ, 101), a = h % RG, b = (h >>> 8) % RG, s = this.startBlock;
+    const i = a ^ ((rx & 1) !== (a >> 1) ? 2 : 0), j = b ^ ((rz & 1) !== (b >> 1) ? 2 : 0);   // where this quarter's would be
+    const off = (i !== a) + (j !== b);
+    if (off) {
+      if (!s) return null;   // (the start is picked from the ones that are there anyway)
+      const d = Math.hypot((RX + .5) * RG - s[0] - .5, (RZ + .5) * RG - s[1] - .5), [two, four] = this.cfg.thicken;
+      if (d < (off === 2 ? two : four)) return null;
+    }
+    return [RX * RG + i, RZ * RG + j];
+  }
   exitBlock(rx, rz) {
     const e = this.rawExitBlock(rx, rz), s = this.startBlock;
-    return this._apart(e, s[0], s[1]) < START_CLEAR ? null : e;
+    return !e || this._apart(e, s[0], s[1]) < this.away[0] ? null : e;
   }
   // how far (blocks) an exit is from the middle of block (bi, bj)
   _apart(e, bi, bj) { const o = ((this.cfg.exitSize || 1) - 1) / 2; return Math.hypot(e[0] + o - bi, e[1] + o - bj); }
@@ -397,21 +420,21 @@ export class World {
     const e = this.exitBlock(Math.floor(bi / this.rg), Math.floor(bj / this.rg));
     return !!e && e[0] === bi && e[1] === bj;
   }
-  // the start is a block START_CLEAR to START_FAR blocks (about 135-165 m) from the nearest exit
+  // the start is a block `away` blocks (about 135-165 m) from the nearest exit
   // that is left once the ones closer than that have been taken away (and, on a level with
   // `startable`, a block it allows)
   _pickStart() {
     if (this.cfg.begin) return this.cfg.begin(this);   // (the level finds a place itself)
-    const exits = [];
-    for (let rz = -4; rz <= 4; rz++) for (let rx = -4; rx <= 4; rx++) exits.push(this.rawExitBlock(rx, rz));
+    const exits = [], [clear, far] = this.away, n = this.cfg.thicken ? RG : this.rg, k = n / this.rg;
+    for (let rz = -4 * k; rz < 5 * k; rz++) for (let rx = -4 * k; rx < 5 * k; rx++) { const e = this.rawExitBlock(rx, rz); if (e) exits.push(e); }
     const all = [];
-    for (let bj = -this.rg; bj < 2 * this.rg; bj++) for (let bi = -this.rg; bi < 2 * this.rg; bi++) {
+    for (let bj = -n; bj < 2 * n; bj++) for (let bi = -n; bi < 2 * n; bi++) {
       let m = 99;
-      for (const e of exits) { const d = this._apart(e, bi, bj); if (d >= START_CLEAR) m = Math.min(m, d); }
+      for (const e of exits) { const d = this._apart(e, bi, bj); if (d >= clear) m = Math.min(m, d); }
       all.push([bi, bj, m]);
     }
     const ok = this.cfg.startable ? all.filter((c) => this.cfg.startable(this, c[0], c[1])) : all;
-    let list = ok.filter((c) => c[2] <= START_FAR);
+    let list = ok.filter((c) => c[2] <= far);
     if (!list.length) { const lo = Math.min(...ok.map((c) => c[2])); list = ok.filter((c) => c[2] <= lo + 0.3); }
     return list[hash(this.seed, 5, 5, 5) % list.length];
   }

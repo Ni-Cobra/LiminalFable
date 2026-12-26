@@ -363,7 +363,7 @@ function nearestExit() {
   const L = floorAt(player.y), on = onFloor(L);
   const side = logic.rg * B * CELL, rx = Math.floor(player.x / side), rz = Math.floor(player.z / side);
   let best = null, bd = 1e9;
-  for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {   // the exits near the start are cleared away: look further
+  for (let j = -on.look; j <= on.look; j++) for (let i = -on.look; i <= on.look; i++) {   // the exits near the start are cleared away: look further
     const key = rx + i + ',' + (rz + j) + ',' + L;
     let e = exitCache.get(key);
     if (e === undefined) { e = on.exitInfo(rx + i, rz + j); exitCache.set(key, e); }

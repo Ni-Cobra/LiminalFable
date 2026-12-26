@@ -551,7 +551,7 @@ if (!ONLY && LVS.includes(1)) {
     seedRandom(seed);
     const sim = new Sim(1, seed), m = sim.monster, p = sim.player, w = sim.world;
     let e = null, bd = 1e9;
-    for (let rz = -2; rz <= 2; rz++) for (let rx = -2; rx <= 2; rx++) { const x = w.exitInfo(rx, rz); if (x && Math.hypot(x.x - p.x, x.z - p.z) < bd) { bd = Math.hypot(x.x - p.x, x.z - p.z); e = x; } }
+    for (let rz = -w.look; rz <= w.look; rz++) for (let rx = -w.look; rx <= w.look; rx++) { const x = w.exitInfo(rx, rz); if (x && Math.hypot(x.x - p.x, x.z - p.z) < bd) { bd = Math.hypot(x.x - p.x, x.z - p.z); e = x; } }
     p.spawn({ x: e.x + 0.1, z: e.z + 0.1, y: e.y - SWIM, yaw: 0, falling: false });
     for (let t = 0; t < 1; t += DT) sim.step();
     let ok = false;
