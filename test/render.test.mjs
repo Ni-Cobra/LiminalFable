@@ -12,6 +12,7 @@ import { makeRng } from '../src/rng.js';
 import { ROOMS } from '../src/mall-rooms.js';
 import { BELT, TREAD, STEEL } from '../src/beltmesh.js';
 import { PLASTIC } from '../src/arch-play.js';
+import { frameAt } from '../src/slidemesh.js';
 import './lib/three-loader.mjs';
 const { paintLayer, scales, NL, S } = await import('../src/textures.js');
 
@@ -391,3 +392,36 @@ assert.deepEqual(office(180, 1.58, -37, 4.91, -.22), [], 'carpet');
 assert.ok(office(1, 2.78, 1, -2.36, -.4).includes(120), 'office linoleum');
 assert.deepEqual(mirrors(2)(-11.75, 1.58, 155.75, Math.PI / 2, -.09), [0], 'mall concourse');
 console.log('OK: reflections across weirs, resurfacing, doorways and floor finishes');
+
+// Slides: nothing solid anywhere in the plastic of one, all the way down it, and nothing within 0.3 m of either side once it is out of the
+// hole it begins at (arch-play.js). (The one that goes on down under the floor is looked at as far as the floor)
+{
+  let ridden = 0, zones = 0;
+  for (const seed of [101, 404, 808]) {
+    const world = new World(5, seed), seen = new Set();
+    for (let bj = -4; bj < 4; bj++) for (let bi = -4; bi < 4; bi++) {
+      const zd = world.zoneAt(bi, bj);
+      if (seen.has(zd.key)) continue;
+      seen.add(zd.key); zones++;
+      for (const s of world.getData(zd).slides) {
+        const P = s.pts, F = {}, out = s.r + (s.tube ? .02 : .05);
+        ridden++;
+        const open = (x, y, z) => {
+          const gx = Math.floor(x / CELL), gz = Math.floor(z / CELL), d = world.getData(world.zoneAt(Math.floor(gx / B), Math.floor(gz / B))), i = gx - d.gx0 + (gz - d.gz0) * d.W;
+          return [d, ...(d.decks || [])].some((q) => q.F[i] < 5000 && y >= q.F[i] - .03 && y <= q.C[i] + .03);
+        };
+        for (let k = 0; k < P.length / 3 && !(s.endless && P[k * 3 + 1] < zd.base - 1); k++) {
+          frameAt(P, k, F);
+          const at = (a, h) => open(P[k * 3] + F.ux * h + F.sx * a, P[k * 3 + 1] + F.uy * h, P[k * 3 + 2] + F.uz * h + F.sz * a), where = `${seed}/${zd.arch} ${bi},${bj}: a slide ${k} along`;
+          for (let e = 0; e < 16; e++) {
+            const a = s.tube ? e / 16 * 2 * Math.PI : -1.92 + 3.84 * e / 15;
+            assert.ok(at(Math.sin(a) * out, s.r - Math.cos(a) * out), where + ' is in a wall');
+          }
+          if (k > 4) for (const e of [-1, 1]) assert.ok(at(e * (s.r + .3), s.r), where + ' is up against a wall');
+        }
+      }
+    }
+  }
+  assert.ok(ridden > 80, 'no slides to look at: ' + ridden);
+  console.log(`OK: ${ridden} slides of ${zones} zones of the playground keep out of the walls`);
+}

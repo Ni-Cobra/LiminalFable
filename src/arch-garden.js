@@ -11,7 +11,7 @@ import { hash, vnoise } from './rng.js';
 import { CELL, STEP, LAYER, distField, walkable } from './genlib.js';
 import { noted } from './threshold.js';
 import { plant, LEAF, GRASS } from './growth.js';
-import { slide, poles, strays, balloons, lamps, stand, toy, colours, q2, KIT, MURAL, LINO, TILES, PLY, AQUA, FLOOR, WET } from './arch-play.js';
+import { DOORWAY, slide, poles, strays, balloons, lamps, stand, toy, colours, q2, KIT, MURAL, LINO, TILES, PLY, AQUA, FLOOR, WET } from './arch-play.js';
 
 export const GARDEN = {};
 const RISE = 1;                              // from one terrace to the next (m): five steps
@@ -183,18 +183,19 @@ const GROUNDS = {
       if (balls) { c.F[i] = low - q2(Math.min(deepest, .5 + .3 * Math.max(0, far[i] - from))); c.bal[i] = low - .1; c.fm[i] = FLOOR; c.wm[i] = hue[0]; }
       else { c.F[i] = low - .4; c.wat[i] = low - .1; c.fm[i] = AQUA; c.wm[i] = AQUA; }
     }
-    if (balls && any > 60 && n > 1) this.chute(c, r, in1, low, hue, (from - 3) * CELL + 1.6);   // (about how far it is to the balls)
     // an island, if there is room for one, and a tree on it
     if (any > 420) for (let t = 0; t < 40; t++) {
       const x = r.int(8, W - 9), z = r.int(8, D - 9), a = 3;
       let ok = true;
       for (let v = -a - 3; v <= a + 3 && ok; v++) for (let u = -a - 3; u <= a + 3; u++) if (!c.inb(x + u, z + v) || in1[c.i(x + u, z + v)] !== 2) { ok = false; break; }
-      if (!ok || c.slides.some((s) => { for (let k = 0; k < s.pts.length; k += 3) if (Math.hypot(s.pts[k] / CELL - c.gx0 - x, s.pts[k + 2] / CELL - c.gz0 - z) < 11) return true; return false; })) continue;
+      if (!ok) continue;
       for (let v = -a; v <= a; v++) for (let u = -a; u <= a; u++) if (Math.hypot(u, v) <= a + .3) { const i = c.i(x + u, z + v); c.F[i] = low; c.bal[i] = -1e4; c.wat[i] = -1e4; c.fm[i] = GRASS; in1[i] = 0; }
       plant(c, r, x, z, { form: 'broad', near: 1, R: r.range(1.8, 2.5) });
       break;
     }
     trees(c, r, 6 * big + 1, 9);
+    // (last, so that it can keep clear of all of it)
+    if (balls && any > 60 && n > 1) this.chute(c, r, in1, low, hue, (from - 3) * CELL + 1.6);   // (about how far it is to the balls)
   },
   // the bank: a panel on the top edge with a hole in it, and out of that a slide over the terraces and into the balls
   chute(c, r, pool, low, hue, reach) {
@@ -208,11 +209,11 @@ const GROUNDS = {
     for (const [x, z, dx, dz] of at.slice(0, 80)) {
       const wx = (c.gx0 + x + .5 + dx * .5 + dz * .5) * CELL, wz = (c.gz0 + z + .5 + dz * .5 + dx * .5) * CELL;   // (the middle of the hole, on the outside of the panel)
       // (over the first metre it is still in the hole; and it must have come down among the balls well before it lets go)
-      const ok = (px, pz, py) => { const s = (px - wx) * dx + (pz - wz) * dz; if (s < .8) return Math.abs((px - wx) * dz + (pz - wz) * dx) < .3; if (py === undefined) { const a = Math.floor(px / CELL) - c.gx0, b = Math.floor(pz / CELL) - c.gz0; return c.inb(a, b) && pool[c.i(a, b)] === 2; } return [[0, 0], [.6, 0], [-.6, 0], [0, .6], [0, -.6]].every(([a, b]) => s + a * dx + b * dz < .15 || over(px + a, pz + b, py)); };
-      if (!slide(c, r, wx - dx * .5, base + .1, wz - dz * .5, dx, dz, low + .3, ok, { tube: r() < .35, steep: Math.max(.24, Math.min(.5, (base - low - .4) / (reach * r.range(.95, 1.3)))), lead: reach * r.range(.5, 1.2), tries: 16, r: .58 })) continue;
+      const ok = (px, pz, py) => { const s = (px - wx) * dx + (pz - wz) * dz; if (s < .8) return Math.abs((px - wx) * dz + (pz - wz) * dx) < .3; if (py === undefined) { const a = Math.floor(px / CELL) - c.gx0, b = Math.floor(pz / CELL) - c.gz0; return c.inb(a, b) && pool[c.i(a, b)] === 2; } return [[0, 0], [.78, 0], [-.78, 0], [0, .78], [0, -.78]].every(([a, b]) => s + a * dx + b * dz < .05 || over(px + a, pz + b, py)); };
+      if (!slide(c, r, wx - dx * .5, base + .1, wz - dz * .5, dx, dz, low + .3, ok, { tube: r() < .35, steep: Math.max(.24, Math.min(.5, (base - low - .4) / (reach * r.range(.95, 1.3)))), lead: reach * r.range(.5, 1.2), tries: 16, clear: true })) continue;
       for (const v of [-1, 0, 1, 2]) {
         const a = x + dz * v, b = z + dx * v, hole = v === 0 || v === 1;
-        c.column(a, b, hole ? [[base, base + 1.3, { f: GRASS, w: hue[1], c: hue[1] }], [base + 2, base + H, { f: hue[2], w: MURAL, c: TILES }]] : [[base + 2, base + H, { f: hue[2], w: MURAL, c: TILES }]]);
+        c.column(a, b, hole ? [[base, base + DOORWAY, { f: GRASS, w: hue[1], c: hue[1] }], [base + 2, base + H, { f: hue[2], w: MURAL, c: TILES }]] : [[base + 2, base + H, { f: hue[2], w: MURAL, c: TILES }]]);
         for (const s of [-1, 1]) c.wm[c.i(a + dx * s, b + dz * s)] = hue[1];
       }
       poles(c, c.slides[c.slides.length - 1]);

@@ -34,6 +34,14 @@ export function meshSlides(slides, bi, bj, light, quad, layer = PLASTIC) {
       const c = -Math.cos(a) * (r + out) + r, q = Math.sin(a) * (r + out);
       return [pts[k * 3] + f.ux * c + f.sx * q, pts[k * 3 + 1] + f.uy * c, pts[k * 3 + 2] + f.uz * c + f.sz * q];
     };
+    // a band round ring k from angle a to b, w out from the plastic, from t along to t + d
+    const ring = (k, a, b, va, vb, f, light4, oA, oB, w, t, d) => {
+      const g = (a1, o, u) => { const v = at(f, k, a1, o); return [v[0] + f.tx * u, v[1] + f.ty * u, v[2] + f.tz * u]; };
+      const flat = [[0.3, va], [0.3, vb], [0.36, vb], [0.36, va]], t1 = [f.tx, f.ty, f.tz], along = [t1, t1, t1, t1], l = [light4, light4, light4, light4];
+      quad([g(a, 0.02, t), g(a, w, t), g(b, w, t), g(b, 0.02, t)], flat, l, layer, along);
+      quad([g(a, 0.02, t + d), g(b, 0.02, t + d), g(b, w, t + d), g(a, w, t + d)], flat, l, layer, along);
+      quad([g(a, w, t), g(a, w, t + d), g(b, w, t + d), g(b, w, t)], flat, l, layer, [oA, oA, oB, oB]);
+    };
     for (let k = 0; k < n - 1; k++) {
       const mx = (pts[k * 3] + pts[k * 3 + 3]) / 2, mz = (pts[k * 3 + 2] + pts[k * 3 + 5]) / 2;
       if (mx < x0 || mx >= x0 + side || mz < z0 || mz >= z0 + side) continue;
@@ -64,14 +72,14 @@ export function meshSlides(slides, bi, bj, light, quad, layer = PLASTIC) {
         quad(p, uv, [m(inA), m(inA), m(inB), m(inB)], layer, [oA, oB, oC, oD]);
         const q = [at(F, k, a, 0.02), at(G, k + 1, a, 0.02), at(G, k + 1, b, 0.02), at(F, k, b, 0.02)];
         quad(q, [uv[0], uv[3], uv[2], uv[1]], [m(outA), m(outB), m(outB), m(outA)], layer, [oA, oD, oC, oB]);
-        // a flange (or, the first of all, a collar wide enough to close the corners of the hole it comes through)
-        if (k % FLANGE === 0) {
-          const w = k ? 0.06 : 0.27, d = 0.16, g = (f, a1, o, t) => { const v = at(f, k, a1, o); return [v[0] + f.tx * t, v[1] + f.ty * t, v[2] + f.tz * t]; };
-          const l = m(outA), flat = [[0.3, va], [0.3, vb], [0.36, vb], [0.36, va]], t0 = k ? 0 : 0.36, t1 = [F.tx, F.ty, F.tz], along = [t1, t1, t1, t1];
-          quad([g(F, a, 0.02, t0), g(F, a, w, t0), g(F, b, w, t0), g(F, b, 0.02, t0)], flat, [l, l, l, l], layer, along);
-          quad([g(F, a, 0.02, t0 + d), g(F, b, 0.02, t0 + d), g(F, b, w, t0 + d), g(F, a, w, t0 + d)], flat, [l, l, l, l], layer, along);
-          quad([g(F, a, w, t0), g(F, a, w, t0 + d), g(F, b, w, t0 + d), g(F, b, w, t0)], flat, [l, l, l, l], layer, [oA, oA, oB, oB]);
-        }
+        // a flange
+        if (k && k % FLANGE === 0) ring(k, a, b, va, vb, F, outA, oA, oB, 0.06, 0, 0.16);
+      }
+      // the mouth: a frame on either face of the panel it goes through, closing the corners of the hole (which is two cells wide,
+      // arch-play.js `DOORWAY`), all the way round even where it is only a trough
+      if (k === 0) for (let e = 0; e < 16; e++) {
+        const a = e / 16 * Math.PI * 2, b = (e + 1) / 16 * Math.PI * 2, out = (an) => [F.sx * Math.sin(an), -Math.cos(an), F.sz * Math.sin(an)];
+        for (const [t, d] of [[-0.05, 0.08], [0.46, 0.08]]) ring(0, a, b, a * r, b * r, F, tint(0, 0.62, 0.95, 0.01), out(a), out(b), 0.27, t, d);
       }
       if (!tube) for (const e of [-1, 1]) {   // the rolled edge of a chute
         const a = 1.92 * e, S = 6;

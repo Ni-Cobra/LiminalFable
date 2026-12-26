@@ -46,8 +46,11 @@ export const q2 = (v) => Math.round(v / STEP) * STEP;
 // may it be there? `turns`: the radius of its bends, or one radius and a sign for a spiral. Returns whether it found a way.
 // ------------------------------------------------------------------------------------------
 export const SEG = 0.3;
+// how far out the plastic is from the middle: a tube, and an open trough. Both go through a hole two cells (1 m) wide and DOORWAY high, which
+// is what is made for them in the panel or wall they begin at; and they keep 0.3 m from anything they run along
+export const TUBE = .47, TROUGH = .44, DOORWAY = 1.15;
 export function slide(c, r, x, y, z, dx, dz, end, ok, o = {}) {
-  const rad = o.r || 0.58, tube = o.tube !== false, near = (2 * rad + 0.3) ** 2;
+  const tube = o.tube !== false, rad = o.r || (tube ? TUBE : TROUGH), near = (2 * rad + 0.3) ** 2;
   for (let go = 0; go < (o.tries || 50); go++) {
     const pts = [x, y, z], steep = o.steep || r.range(0.42, 0.56);
     let px = x, py = y, pz = z, a = Math.atan2(dx, dz), left = o.lead || r.range(0.9, 1.8), bend = 0, s = 0, good = true;
@@ -60,7 +63,7 @@ export function slide(c, r, x, y, z, dx, dz, end, ok, o = {}) {
       }
       a += bend * SEG * flat;
       px += Math.sin(a) * SEG * flat; pz += Math.cos(a) * SEG * flat; py -= fall * SEG; s += SEG;
-      if (!ok(px, pz, py) || s > 140) { good = false; break; }
+      if (!ok(px, pz, py) || s > 140 || (o.clear && s > 1.1 && !clear(c, px, py, pz, a, rad))) { good = false; break; }
       const n = pts.length / 3;
       for (let k = 0; k < n - 8 && good; k++) if ((pts[k * 3] - px) ** 2 + (pts[k * 3 + 1] - py) ** 2 + (pts[k * 3 + 2] - pz) ** 2 < near) good = false;
       for (const q of c.slides) for (let k = 0; k < q.pts.length && good; k += 6) if ((q.pts[k] - px) ** 2 + (q.pts[k + 1] - py) ** 2 + (q.pts[k + 2] - pz) ** 2 < near + 0.3) good = false;
@@ -73,6 +76,19 @@ export function slide(c, r, x, y, z, dx, dz, end, ok, o = {}) {
     return true;
   }
   return false;
+}
+// Is there nothing solid in the plastic at (x, y, z), heading a, nor within 0.3 m of either side of it? (The cells of the zone as they are:
+// whatever is to be built must be there already)
+function clear(c, x, y, z, a, r) {
+  const sx = Math.cos(a), sz = -Math.sin(a), open = (u, h) => {
+    const gx = Math.floor((x + sx * u) / CELL) - c.gx0, gz = Math.floor((z + sz * u) / CELL) - c.gz0;
+    if (!c.inb(gx, gz)) return false;
+    const i = c.i(gx, gz), inside = (q) => q.F[i] < 5000 && y + h >= q.F[i] - 0.02 && y + h <= q.C[i] + 0.02;
+    return inside(c) || c.decks.some(inside);
+  };
+  // (round the plastic itself, and 0.3 m out from it on both sides)
+  for (let k = 0; k < 12; k++) { const t = (k / 12) * 2 * Math.PI; if (!open((r + 0.03) * Math.sin(t), r - (r + 0.02) * Math.cos(t))) return false; }
+  return open(r + 0.32, r) && open(-r - 0.32, r);
 }
 // what holds a slide up, every few metres, wherever it hangs clear of the ground
 export function poles(c, s) {
@@ -236,20 +252,21 @@ PLAY.frame = {
       setE(s.L, s.m, s.d, STAIR); setE(s.L + 1, s.m, s.d, FREE);
     }
     // ---- slides, out over the balls
-    const rim = 0.58 + 0.2;
+    const rim = TUBE + 0.31, chutes = [];
     for (const [L, m, d, q] of list) {
-      if (!L || q < 0 || !pit[q] || K[L][m] !== ROOM || c.slides.length >= 2 + big * 2) continue;
+      if (!L || q < 0 || !pit[q] || K[L][m] !== ROOM) continue;
       if (r() > 0.62 || getE(L, m, d) === OPEN || stairs.some((s) => s.L === L - 1 && s.q === m)) continue;
+      if (chutes.length >= 2 + big * 2 || chutes.some((s) => s.m === m && s.d === d)) continue;   // (one hole over another would stop it up)
       const b = pits[pit[q] - 1], i = m % nx, j = (m / nx) | 0, dx = [1, -1, 0, 0][d], dz = [0, 0, 1, -1][d];
       const mx = (c.gx0 + ox + i * P + (d === 0 ? P + 1 : d === 1 ? 0 : 3)) * CELL, mz = (c.gz0 + oz + j * P + (d === 2 ? P + 1 : d === 3 ? 0 : 3)) * CELL;
       const x0 = (c.gx0 + ox + b.i0 * P + 1) * CELL + rim, x1 = (c.gx0 + ox + b.i1 * P) * CELL - rim, z0 = (c.gz0 + oz + b.j0 * P + 1) * CELL + rim, z1 = (c.gz0 + oz + b.j1 * P) * CELL - rim;
       const tube = r() < 0.62;
       // (the first metre is still in the doorway of it)
       const ok = (x, z) => ((x - mx) * dx + (z - mz) * dz < rim + 0.1 && Math.abs((x - mx) * dz + (z - mz) * dx) < 0.05) || (x > x0 && x < x1 && z > z0 && z < z1 && (!tree || Math.hypot(x / CELL - c.gx0 - tree[0], z / CELL - c.gz0 - tree[1]) > 2.8));
-      if (!slide(c, r, mx - dx * 0.5, base + L * R + 0.1, mz - dz * 0.5, dx, dz, b.level + 0.42, ok, { tube, lead: 1.5, steep: tube ? undefined : r.range(0.4, 0.5) })) continue;
+      chutes.push({ L, m, d, go: () => slide(c, r, mx - dx * 0.5, base + L * R + 0.1, mz - dz * 0.5, dx, dz, b.level + 0.42, ok, { tube, lead: 1.5, steep: tube ? undefined : r.range(0.4, 0.5), clear: true }) });
       setE(L, m, d, PORT);
       // (and nothing open right under it, or there would be more spaces in the line than a cell can have)
-      for (let k = 0; k < L; k++) if (getE(k, m, d) !== WALL && floors > 3) setE(k, m, d, k ? WALL : EDGE);
+      for (let k = 0; k < L; k++) if (getE(k, m, d) !== WALL && getE(k, m, d) !== PORT && floors > 3) setE(k, m, d, k ? WALL : EDGE);
     }
     // ---- a way out of every pit
     for (let k = 0; k < pits.length; k++) {
@@ -288,33 +305,33 @@ PLAY.frame = {
       const f = L * R;
       if (t === EDGE) return { f: f + RAIL, w: post };
       if (t === LOW) return { f, hi: f + 1.95, w: post };
-      if (t === PORT) return u > 0 && u < 3 ? { f, hi: f + 1.3, w: post } : null;
+      if (t === PORT) return u > 0 && u < 3 ? { f, hi: f + DOORWAY, w: post } : null;
       if (t === STAIR) return { f: f + tread(4), w: post };
       return { f, w: post };
     };
     const pick = [YELLOW, BLUE][r.int(0, 1)], ground = c.pal.floor;
-    for (let z = oz; z <= oz + nz * P; z++) for (let x = ox; x <= ox + nx * P; x++) {
+    const build = (x, z) => {
       const i = Math.floor((x - ox) / P), j = Math.floor((z - oz) / P), lx = (x - ox) % P, lz = (z - oz) % P, q = c.i(x, z);
       const A = lx ? at(i, j) : at(i - 1, j), C2 = lx ? at(i, j - 1) : at(i, j), here = at(i, j);
       let S;
       if (lx && lz) {
-        if (pit[here]) { const b = pits[pit[here] - 1]; c.F[q] = base - b.deep; c.fm[q] = FLOOR; c.wm[q] = pick; c.bal[q] = b.level; continue; }
+        if (pit[here]) { const b = pits[pit[here] - 1]; c.F[q] = base - b.deep; c.fm[q] = FLOOR; c.wm[q] = pick; c.bal[q] = b.level; return; }
         S = (L) => inner(L, here, lx, lz);
       } else if (lx || lz) {
         const a = lz ? A : C2, b = here;   // the modules either side of the line (a: west or north of it)
-        if (a >= 0 && b >= 0 && pit[a] && pit[a] === pit[b]) { const p = pits[pit[a] - 1]; c.F[q] = base - p.deep; c.fm[q] = FLOOR; c.wm[q] = pick; c.bal[q] = p.level; continue; }
+        if (a >= 0 && b >= 0 && pit[a] && pit[a] === pit[b]) { const p = pits[pit[a] - 1]; c.F[q] = base - p.deep; c.fm[q] = FLOOR; c.wm[q] = pick; c.bal[q] = p.level; return; }
         const E = lz ? ev : eh, k = lz ? i + j * (nx + 1) : i + j * nx;
-        if ((lz && j >= nz) || (lx && i >= nx)) continue;
+        if ((lz && j >= nz) || (lx && i >= nx)) return;
         S = (L) => edge(L, a, b, E[L][k], (lz || lx) - 1);
       } else {
         const four = [at(i - 1, j - 1), here, at(i - 1, j), at(i, j - 1)];
-        if (four.every((m) => m >= 0 && pit[m] && pit[m] === pit[four[0]])) { const p = pits[pit[here] - 1]; c.F[q] = base - p.deep; c.fm[q] = FLOOR; c.wm[q] = pick; c.bal[q] = p.level; continue; }
+        if (four.every((m) => m >= 0 && pit[m] && pit[m] === pit[four[0]])) { const p = pits[pit[here] - 1]; c.F[q] = base - p.deep; c.fm[q] = FLOOR; c.wm[q] = pick; c.bal[q] = p.level; return; }
         S = (L) => (four.some((m) => m >= 0 && K[L][m]) ? null : { f: null, w: post });
       }
       const spec = [];
       let any = false;
       for (let L = 0; L < floors; L++) { const s = S(L); spec.push(s); if (!s || s.f !== null || s.well) any = true; }
-      if (!any) continue;   // (the hall's own floor)
+      if (!any) return;   // (the hall's own floor)
       const out = [];
       for (let L = 0; L < floors; L++) {
         const s = spec[L];
@@ -330,7 +347,8 @@ PLAY.frame = {
       }
       while (out.length > 4) out.shift();
       c.column(x, z, out.map(([lo, hi, m]) => [base + lo, base + hi, hi > H - 0.01 ? { ...m, c: c.pal.ceil } : m]));
-    }
+    };
+    for (let z = oz; z <= oz + nz * P; z++) for (let x = ox; x <= ox + nx * P; x++) build(x, z);
     // the outside of it, as the hall sees it, a colour to a module
     for (let z = oz - 1; z <= oz + nz * P + 1; z++) for (let x = ox - 1; x <= ox + nx * P + 1; x++) {
       if (!c.inb(x, z)) continue;
@@ -349,9 +367,15 @@ PLAY.frame = {
       const x = ox + (m % nx) * P + 2, z = oz + ((m / nx) | 0) * P + 2, f = frand(c.zd.seed, m, L, 71);
       if (L < floors - 1 && K[L + 1][m] && f < 0.3) c.light(x, z, 2, 2, { up: spaceOf(x, z, base + L * R), E: 0.8, col: f < 0.17 ? undefined : 2 + (hash(c.zd.seed, m, L, 72) % 4) });
     }
+    if (tree) plant(c, r, ...tree, { form: 'broad', near: 1, R: r.range(2.2, 2.9), h: Math.min(H - 1.2, r.range(4.6, 6.4)), thick: true });
+    // ---- the slides, out of their holes, when everything they might run into is there. One that finds no way down leaves no hole: the line is a wall there after all
+    for (const s of chutes) if (!s.go()) {
+      setE(s.L, s.m, s.d, WALL);
+      const i = s.m % nx, j = (s.m / nx) | 0;
+      for (let t = 1; t < P; t++) build(ox + (s.d === 0 ? i * P + P : s.d === 1 ? i * P : i * P + t), oz + (s.d === 2 ? j * P + P : s.d === 3 ? j * P : j * P + t));
+    }
     for (const s of c.slides) poles(c, s);
     lamps(c, r, r.pick([9, 10, 11]), { E: 1.05 });
-    if (tree) plant(c, r, ...tree, { form: 'broad', near: 1, R: r.range(2.2, 2.9), h: Math.min(H - 1.2, r.range(4.6, 6.4)), thick: true });
     strays(c, r);
     if (r() < 0.5) balloons(c, r, W / 2, D / 2, 5 * big, W / 3, 0.1);
   },
@@ -479,19 +503,19 @@ PLAY.shafts = {
       // the slide's own landing: a panel across the end of it with a hole in it
       if (a >= 6 && r() < 0.85) {
         // (it goes in beside the middle, so as to wind round it)
-        const lim = a * CELL - 0.72, off = (r() < 0.5 ? 1 : -1) * Math.floor((lim - 0.33) / CELL), side = r() < 0.5 ? 1 : 3, cells = board(side, 4, 0, off);
+        const lim = a * CELL - 0.8, off = (r() < 0.5 ? 1 : -1) * Math.floor((lim - 0.33) / CELL), side = r() < 0.5 ? 1 : 3, cells = board(side, 4, 0, off);
         if (cells) {
           for (const [x, z, k, t] of cells) if (k === w) {
             const i = c.i(x, z), low = c.F[i];
             if (t === 0 || t === 3) c.column(x, z, [[low, base - 0.3, { f: c.fm[i], w: hueDeep, c: PLY }], [base + 2, base + H, { f: hue[3], w: hue[1], c: c.pal.ceil }]]);
-            else c.column(x, z, [[low, base - 0.3, { f: c.fm[i], w: hueDeep, c: PLY }], [base, base + 1.3, { f: hue[3], w: hue[3], c: hue[3] }], [base + 2, base + H, { f: hue[3], w: hue[1], c: c.pal.ceil }]]);
+            else c.column(x, z, [[low, base - 0.3, { f: c.fm[i], w: hueDeep, c: PLY }], [base, base + DOORWAY, { f: hue[3], w: hue[3], c: hue[3] }], [base + 2, base + H, { f: hue[3], w: hue[1], c: c.pal.ceil }]]);
           }
           // where the middle of the hole's side is, and the way in from it
           const e = cells.filter((q) => q[2] === w && (q[3] === 1 || q[3] === 2)), s0 = cells.find((q) => q[2] === w - 1 && q[3] === 1), e0 = cells.find((q) => q[2] === w && q[3] === 1);
           const dx = e0[0] - s0[0], dz = e0[1] - s0[1], ex = ((e[0][0] + e[1][0]) / 2 + 0.5 + dx * 0.5 + c.gx0) * CELL, ez = ((e[0][1] + e[1][1]) / 2 + 0.5 + dz * 0.5 + c.gz0) * CELL;
           const mx = (c.gx0 + cx) * CELL, mz = (c.gz0 + cz) * CELL, turnR = Math.abs(off) * CELL, sx = mx - ex + dx * a * CELL * -1, sz = mz - ez + dz * a * CELL * -1;
           const ok = (x, z) => ((x - ex) * dx + (z - ez) * dz < 0.9 && Math.abs((x - ex) * dz + (z - ez) * dx) < 0.06) || (Math.abs(x - mx) < lim && Math.abs(z - mz) < lim);
-          slide(c, r, ex - dx * 0.5, base + 0.1, ez - dz * 0.5, dx, dz, level + 0.45, ok, { spiral: (dz * sx - dx * sz > 0 ? 1 : -1) * turnR, lead: a * CELL + 0.5, steep: r.range(0.44, 0.52), tries: 6 });
+          slide(c, r, ex - dx * 0.5, base + 0.1, ez - dz * 0.5, dx, dz, level + 0.45, ok, { spiral: (dz * sx - dx * sz > 0 ? 1 : -1) * turnR, lead: a * CELL + 0.5, steep: r.range(0.44, 0.52), tries: 6, clear: true });
         }
       }
       // it is lit from the bottom
@@ -834,14 +858,14 @@ PLAY.chute = {
       c.F[i] = base + k * 0.4; c.fm[i] = v >= 1 ? RED : [RED, YELLOW][k & 1];
       if (v >= 1 && u === -a - 1) {   // the panel, and the hole in it
         const hole = v === 3 || v === 4;
-        c.column(x, z, hole ? [[base + h, base + h + 1.3, { f: RED, w: RED, c: RED }], [base + h + 2, base + H, { f: YELLOW, w: BLUE, c: c.pal.ceil }]] : [[base + h + 2, base + H, { f: YELLOW, w: BLUE, c: c.pal.ceil }]]);
+        c.column(x, z, hole ? [[base + h, base + h + DOORWAY, { f: RED, w: RED, c: RED }], [base + h + 2, base + H, { f: YELLOW, w: BLUE, c: c.pal.ceil }]] : [[base + h + 2, base + H, { f: YELLOW, w: BLUE, c: c.pal.ceil }]]);
       } else if (v === 7 || (v >= 1 && u === -a - 5)) c.F[i] = base + h + RAIL;
     }
     for (let v = -a - 6; v < 9; v++) for (const u of [-a - 6, -a]) { const [x, z] = at(u, v); if (onFloor(c, c.i(x, z))) c.wm[c.i(x, z)] = YELLOW; }
     // straight in, then round and round. (Cells to metres: the middle of the hole, and 2 m out from it)
     const [x0, z0] = at(-a, 4), [x1, z1] = at(-a + 1, 4), dx = x1 - x0, dz = z1 - z0, across = at(-a, 5), sx = across[0] - x0, sz = across[1] - z0;
     const mx = (c.gx0 + px) * CELL, mz = (c.gz0 + pz) * CELL, ex = mx - dx * a * CELL + sx * 2, ez = mz - dz * a * CELL + sz * 2;
-    slide(c, r, ex - dx * 0.5, base + h + 0.1, ez - dz * 0.5, dx, dz, base - 42, () => true, { spiral: (dx * sz - dz * sx > 0 ? 1 : -1) * COIL.radius, lead: a * CELL + 0.5, steep: COIL.steep, tries: 1, r: COIL.r, colour: COIL.colour, glow: COIL.glow });
+    slide(c, r, ex - dx * 0.5, base + h + 0.1, ez - dz * 0.5, dx, dz, base - 42, () => true, { spiral: (dx * sz - dz * sx > 0 ? 1 : -1) * COIL.radius, lead: a * CELL + 0.8, steep: COIL.steep, tries: 1, r: COIL.r, colour: COIL.colour, glow: COIL.glow });
     // (it has no end: arrival.js. Far enough down there is no other light on it than its own)
     const way = c.slides.at(-1); Object.assign(way, { coil: [20, way.pts.length / 3 - 10], endless: true, own: [base - 2, base - 7] });
     for (const y of [0.6, 2.2, 4]) c.light(px - 1, pz - 1, 2, 2, { ghost: true, y: base + y, E: 1, col: 6 });

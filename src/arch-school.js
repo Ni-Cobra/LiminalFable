@@ -7,7 +7,7 @@
 import { piece } from './setpieces.js';
 import { CELL, STEP, LAYER } from './genlib.js';
 import { noted } from './threshold.js';
-import { slide, strays, balloons, toy, colours, q2, KIT, MURAL, LINO, TILES, PLY, FLOOR, PAINT, PARTY, MATS, ROADS, WET, FELT, RED, BLUE, GREEN, YELLOW, ORANGE } from './arch-play.js';
+import { DOORWAY, slide, strays, balloons, toy, colours, q2, KIT, MURAL, LINO, TILES, PLY, FLOOR, PAINT, PARTY, MATS, ROADS, WET, FELT, RED, BLUE, GREEN, YELLOW, ORANGE } from './arch-play.js';
 
 export const SCHOOL = {};
 const DOWN = 2.6, UNDER = 2.2;     // how far down the floor below is, and how high it is under the rooms (m)
@@ -181,8 +181,8 @@ function well(c, r, m, { at, I, U, V, open, solid, doorAt, near, side, hue, room
     // (the middle of the hole's outer face)
     const ex = (c.gx0 + x0 + (dx ? .5 + dx * .5 : 0)) * CELL, ez = (c.gz0 + z0 + (dz ? .5 + dz * .5 : 0)) * CELL, inside = (px, pz) => { const gx = Math.floor(px / CELL) - c.gx0, gz = Math.floor(pz / CELL) - c.gz0; return c.inb(gx, gz) && c.bal[c.i(gx, gz)] > -5000; };
     const ok = (px, pz) => ((px - ex) * dx + (pz - ez) * dz < .9 ? Math.abs((px - ex) * dz + (pz - ez) * dx) < .06 : [[.78, 0], [-.78, 0], [0, .78], [0, -.78]].every(([p, s]) => inside(px + p, pz + s)));
-    if (slide(c, r, ex - dx * .5, base + .1, ez - dz * .5, dx, dz, balls + .42, ok, { tube: r() < .5, lead: r.range(1.3, 2.2), steep: r.range(.48, .6), tries: 90 })) {
-      for (const u of [a, b]) { open(u, door, 0, 1.3, hue[2]); for (let k = 1; k < 3; k++) near[I(u, door + (sp ? k : -k))] = 1; }
+    if (slide(c, r, ex - dx * .5, base + .1, ez - dz * .5, dx, dz, balls + .42, ok, { tube: r() < .5, lead: r.range(1.3, 2.2), steep: r.range(.48, .6), tries: 90, clear: true })) {
+      for (const u of [a, b]) { open(u, door, 0, DOORWAY, hue[2]); for (let k = 1; k < 3; k++) near[I(u, door + (sp ? k : -k))] = 1; }
     }
   }
   // windows on it from the rooms either side; and under one of those a room at the bottom of the stair
