@@ -305,8 +305,10 @@ export class Player {
       return;
     }
     if (this.ride.on) {    // lying on a belt, through a wall
+      if (this.opening) this.opening.advance(dt, this, keys);   // (their hands go on with what they were at)
       this.ride.advance(dt, this, keys);
       this.body.update(dt, this, firstEvent, shake);
+      if (!this.ride.on) this.camFeet = this.y;   // (up again: from here on what is left of "low" is taken off as for anybody on their feet)
       this.glass.advance(dt, this, firstEvent);
       return;
     }

@@ -10,6 +10,8 @@
 // nothing else, but for what is got up onto with the hands (getup.js): no way needs that, so it is only looked for with `{ ledges: true }`,
 // and is worth a long way round.
 //
+// A slide hangs in the way of a body on foot, which the cells know nothing of: with `{ slides: true }` it goes round them.
+//
 // Flying (`{ fly: true }`) is for a body that is carried through the air: a node is a 2x2
 // footprint with an open band at least GAP tall (on any storey), and it may move to the next
 // footprint if the two bands overlap by GAP. Pits, railings, stairs and the voids between storeys
@@ -35,7 +37,7 @@ export class Nav {
   constructor(cells, opts = {}) {
     this.src = cells; this.J = 0;
     const WS = this.wide = opts.wide || WIDE, WN = WS * WS, NODES = WN * STOREYS;
-    this.fly = !!opts.fly; this.climbs = !!opts.climb; this.ledges = !!opts.ledges; this.limit = opts.limit || 90000;   // (places looked at before it gives up)
+    this.fly = !!opts.fly; this.climbs = !!opts.climb; this.ledges = !!opts.ledges; this.slides = !!opts.slides; this.limit = opts.limit || 90000;   // (places looked at before it gives up)
     this.spot = [0, 0, 0, null];
     this.known = this.tiers = false;
     this.lo = 0; this.hi = 0; this.wet = false;   // the band bandAt() found (wet: it starts at a water surface)
@@ -89,7 +91,9 @@ export class Nav {
     let id = p * STOREYS;
     const pipes = this.fly && n ? this.pipes(x, z) : null;
     if (pipes) return (this.count[p] = this.around(id, n, pipes, (this.ox + x + 1) * CELL, (this.oz + z + 1) * CELL));
+    const tubes = this.slides && n ? this.pipes(x, z) : null;
     for (let k = 0; k < n; k++) {
+      if (tubes && this.barred(tubes, S.stand[k], (this.ox + x + 1) * CELL, (this.oz + z + 1) * CELL)) continue;
       if (S.steep[k] && !this.gym(p, S.stand[k])) continue;   // (in the rooms a slope is a flight of blocks, with nothing to hold)
       this.stand[id] = S.stand[k]; this.head[id] = S.head[k]; this.spaces[id] = S.at[k]; this.swim[id] = S.swim[k]; this.out[id] = S.out[k]; this.steep[id++] = S.steep[k];
     }
@@ -100,6 +104,8 @@ export class Nav {
     const c = this.cells.cell(this.ox + x + 1, this.oz + z + 1);
     return c && pipesAt(this.cells, c, this.ox + x + 1, this.oz + z + 1);
   }
+  // does a slide hang in the way of somebody who stands there? (as Slide.fend has it)
+  barred(pipes, y, wx, wz) { return pipes.some((q) => q.y - q.r < y + 1.7 && q.y + (q.tube ? 1 : .1) * q.r > y + STEP_UP && (q.x - wx) ** 2 + (q.z - wz) ** 2 < (q.r + .3) ** 2); }
   // the n bands in S, less the slides that go through them, as nodes from `id` on
   around(id, n, pipes, wx, wz) {
     const S = this.S, near = pipes.filter((q) => (q.x - wx) ** 2 + (q.z - wz) ** 2 < (q.r + RH) ** 2).sort((a, b) => a.y - a.r - b.y + b.r);

@@ -27,6 +27,7 @@ import { Player, RISE } from '../src/player.js';
 import { CELL, SWIM, STOREYS } from '../src/genlib.js';
 import { Monster, TUNE } from '../src/monster.js';
 import { Nav, MOVES } from '../src/nav.js';
+import { TICKET, PLATFORM } from '../src/airport-plan.js';
 import { Happenings } from '../src/happenings.js';
 import { Cells } from './lib/cells.mjs';
 
@@ -76,7 +77,7 @@ class Sim {
     this.cam = new THREE.PerspectiveCamera(LENS.fov, LENS.aspect, 0.06, 260);
     this.cam.rotation.order = 'YXZ';
     this.monster = new Monster(new THREE.Scene(), this.cells, { uFogCol: { value: new THREE.Vector3() }, uFogDen: { value: LOOK[level].fogDen } });
-    this.nav = new Nav(this.cells, { climb: true });   // the scripted player's own sense of direction
+    this.nav = new Nav(this.cells, { climb: true, slides: true });   // the scripted player's own sense of direction (they see a slide that hangs in their way)
     this.hunter = new Nav(this.cells, { fly: true });  // ... and of its
     this.player.spawn(this.world.findStart());
     this.t = 0; this.route = null; this.ri = 0; this.stuck = 0; this.replan = 0; this.tag = '';
@@ -160,6 +161,20 @@ class Sim {
       return true;
     }
     return false;
+  }
+  // (level 6) put down somewhere in the metro instead: in a corridor, or on a platform or in a train
+  under(deep) {
+    const p = this.player, w = this.world, [bi, bj] = w.startBlock, zones = new Map();
+    for (let b = -4; b <= 4; b++) for (let a = -4; a <= 4; a++) { const z = w.zoneAt(bi + a, bj + b); if (z.arch === 'underground') zones.set(z.key, z); }
+    const all = [...zones.values()], y = deep ? PLATFORM : TICKET;
+    for (let k = 0; k < 4000; k++) {
+      const d = w.getData(all[Math.random() * all.length | 0]), x = (d.gx0 + 6 + Math.random() * (d.W - 12)) * CELL, z = (d.gz0 + 6 + Math.random() * (d.D - 12)) * CELL;
+      this.nav.recentre(x, z);
+      const id = this.nav.nodeAt(x, y, z, 1, .3);
+      if (id < 0 || this.nav.head[id] - this.nav.stand[id] > 5) continue;
+      p.spawn({ x: this.nav.wx(id), y: this.nav.stand[id], z: this.nav.wz(id), yaw: Math.random() * 6.3, falling: false }); this.cells.follow(p.y);
+      return;
+    }
   }
   inGym() { const p = this.player, n = this.nav.nodeAt(p.x, p.y, p.z); return n >= 0 && this.nav.gym((n / STOREYS) | 0, p.y); }
   stop() { this.keys = {}; this.up = false; }
@@ -337,11 +352,12 @@ class Sim {
 const fails = [];
 const fail = (msg) => { fails.push(msg); if (fails.length <= 30) console.log('  FAIL ' + msg); };
 
-function encounter(level, seed, policy, k = 0) {
+function encounter(level, seed, policy, k = 0, metro = false) {
   seedRandom(seed * 7919 + level * 131 + policy.length);
   const sim = new Sim(level, seed), m = sim.monster, p = sim.player;
+  if (metro) sim.under(k % 2 === 1);
   const dive = policy === 'dive', comeUp = dive && k % 2 === 1;   // divers: half of them stay down, half come back up
-  const tag = `L${level} seed ${seed} ${policy}${dive ? (comeUp ? ' (comes up)' : ' (stays down)') : ''}`;
+  const tag = `L${level} seed ${seed} ${policy}${metro ? ' in the metro' : ''}${dive ? (comeUp ? ' (comes up)' : ' (stays down)') : ''}`;
   sim.tag = tag;
   sim.travel(8 + Math.random() * 20, false, false);        // wander off somewhere first
   sim.stop();
@@ -664,6 +680,14 @@ if (!ONLY && LVS.includes(6)) {
   const R = []; for (let k = 0; k < 4; k++) { const r = uphill(7000 + k * 17); if (r !== null) R.push(r); }
   console.log(`L6 belts : ${R.length} ran against a walkway with it behind them, and gained ${R.map((r) => r.toFixed(1)).join(', ')} m`);
   if (!R.length) fail('L6 belts: nobody ran on one');
+}
+// ... and in the metro under it, where everything is narrow and there are few ways on: it must find somewhere to be there, and whoever runs must have somewhere to run
+if (!ONLY && LVS.includes(6)) {
+  const n = Math.max(6, 2 * N), R = []; for (let k = 0; k < n; k++) R.push(encounter(6, 8000 + k * 37, 'flee', k, true));
+  const saw = R.filter((r) => r.seenAt !== null), away = saw.filter((r) => r.outcome === 'escaped').length;
+  console.log(`L6 metro : ${R.filter((r) => r.arrived).length}/${n} somewhere to be, ${saw.length} seen (${saw.filter((r) => /^underground/.test(r.where)).length} down there), ${away} got away`);
+  if (saw.length < n * .5) fail(`L6 metro: only seen ${saw.length}/${n} times in 90 s`);
+  if (away < saw.length * .7) fail(`L6 metro: only ${away}/${saw.length} runners got away`);
 }
 // Climbing with it after you (level 3): at the foot of a real wall with it some 10 m off and
 // already coming. Going straight up must nearly always work (it is slower than you there too);

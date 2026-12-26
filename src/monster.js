@@ -556,8 +556,10 @@ export class Monster {
     if (Math.random() < 0.6) V = this.walk(V, a + rnd(-1.6, 1.6), rnd(0, TUNE.stroll[1]));
     const [near, far] = TUNE.lurk, vy = V.y + 1.6;
     let q = null;
-    for (let k = 0; k < 3 && !q; k++) {
+    for (let k = 0; k < 4 && !q; k++) {
       a = some(1.2);
+      // (nothing far enough either way: there are walls on both sides, then, and what there is to see is down along them)
+      if (k > 1) a = Math.round(a / (Math.PI / 2)) * Math.PI / 2;
       const dx = -Math.sin(a), dz = -Math.cos(a), up = Math.random() < 0.3 ? rnd(-0.15, 0.15) : 0;
       let end = 0.5;
       while (end < far + 16 && this.open(V.x + dx * end, vy + up * end, V.z + dz * end)) end += 0.5;

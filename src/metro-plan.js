@@ -15,7 +15,11 @@ import { linksOf, W, E, N, S } from './airport-plan.js';
 
 export const PITCH = 12;
 export const WELL = 26;                  // a stair down that is in the metro: how many cells it takes from the edge to its foot
+export const BEYOND = 17;                // cells of tunnel at least at either end of a station
 export const DOWN = 17;                  // steps from the corridors to the platforms
+export const UP = 21;                    // steps from the rails to the corridors
+const LONG = 5;                          // the straight one: so many times PITCH at most
+const STRAIGHT = .35;                    // how much less the steps of the two straight corridors cost
 export const middle = (k) => PITCH * k + PITCH / 2;
 
 export function metroPlan(world, d) {
@@ -30,7 +34,7 @@ function lay(world, d) {
   for (let go = 0; ; go++) { const p = attempt(world, d, makeRng(hash(d.seed, 850, go)), go); if (p) return p; }
 }
 function attempt(world, d, r, go) {
-  const swap = r() < .5, U = (swap ? d.bh : d.bw) * B, V = (swap ? d.bw : d.bh) * B, nu = U / PITCH, nv = V / PITCH, id = (i, j) => i + j * nu, inside = (i, j) => i >= 0 && j >= 0 && i < nu && j < nv;
+  const swap = d.bh === d.bw ? r() < .5 : d.bh > d.bw, U = (swap ? d.bh : d.bw) * B, V = (swap ? d.bw : d.bh) * B, nu = U / PITCH, nv = V / PITCH, id = (i, j) => i + j * nu, inside = (i, j) => i >= 0 && j >= 0 && i < nu && j < nv;
   const side = swap ? { [W]: 'v0', [E]: 'v1', [N]: 'u0', [S]: 'u1' } : { [W]: 'u0', [E]: 'u1', [N]: 'v0', [S]: 'v1' };
   const taken = new Uint8Array(nu * nv), at = (sd, k, dep) => (sd === 'u0' ? [dep, k] : sd === 'u1' ? [nu - 1 - dep, k] : sd === 'v0' ? [k, dep] : [k, nv - 1 - dep]);
   // ---- where one comes in: straight from a stair in the terminal, or at the foot of one that is here
@@ -42,13 +46,16 @@ function attempt(world, d, r, go) {
   const doors = new Set(links.map((l) => id(...l.node)));
   const free = (i, j) => inside(i, j) && !taken[id(i, j)] && !doors.has(id(i, j));
   // ---- the station: what stands beside what, from its first cell across on, in cells
-  const kind = r.weighted([['sides', nv >= 6 ? 40 : 0], ['island', 34], ['single', 26]]), rows = { sides: 4, island: 3, single: 2 }[kind], j0 = r.int(0, nv - rows), o = PITCH * j0;
+  const kind = r.weighted([['sides', nv >= 6 ? 40 : 0], ['island', U > 100 ? 34 : 0], ['single', U > 100 ? 26 : 0]]), rows = { sides: 4, island: 3, single: 2 }[kind], j0 = r.int(0, nv - rows), o = PITCH * j0;
   const st = kind === 'sides' ? { platforms: [{ v0: o + 3, v1: o + 17, edge: [1], row: j0 }, { v0: o + 31, v1: o + 45, edge: [-1], row: j0 + 3 }], tracks: [{ v0: o + 17, by: -1 }, { v0: o + 25, by: 1 }] }
     : kind === 'island' ? { platforms: [{ v0: o + 9, v1: o + 27, edge: [-1, 1], row: j0 + 1 }], tracks: [{ v0: o + 3, by: 1 }, { v0: o + 27, by: -1 }] }
       : { platforms: [{ v0: o + 3, v1: o + 17, edge: [1], row: j0 }], tracks: [{ v0: o + 17, by: -1 }] };
-  const len = Math.min(U - 20, r.int(62, 104)), u0 = r.int(8, U - 12 - len);
+  // (beyond either end of it there is room for some of the tunnel, and for the way round behind it: metro-station.js, `round`)
+  const len = Math.min(U - 2 * BEYOND, r.int(kind === 'sides' ? 62 : 86, 104)), u0 = r.int(BEYOND, U - BEYOND - len);
   Object.assign(st, { kind, u0, u1: u0 + len });
   // the stairs down to it: { node: where they begin, way: which way along u they go down, platform }
+  // (at one end of it and at the other, those of two platforms as well: whichever way somebody runs down there, there is a way up before them)
+  let end_ = r() < .5 ? 1 : -1;
   const stairs = [], stairAt = (p, most) => {
     const can = [];
     for (let i = 0; i < nu; i++) for (const way of [1, -1]) {
@@ -57,13 +64,26 @@ function attempt(world, d, r, go) {
       if ([0, 1, 2].every((q) => (q < 2 ? free(i + way * q, p.row) : inside(i + way * q, p.row)))) can.push([i, way]);
     }
     for (let n = 0; n < most && can.length; n++) {
-      const [i, way] = r.pick(can); stairs.push({ node: [i, p.row], way, platform: st.platforms.indexOf(p) });
+      const foot = ([i, way]) => end_ * (middle(i) + 20 * way), [i, way] = can.reduce((a, b) => (foot(b) > foot(a) ? b : a)); end_ = -end_; stairs.push({ node: [i, p.row], way, platform: st.platforms.indexOf(p) });
       taken[id(i + way, p.row)] = 1; doors.add(id(i, p.row));
       for (let k = can.length - 1; k >= 0; k--) { const [a, b] = can[k], lo = Math.min(a, a + 2 * b), hi = Math.max(a, a + 2 * b); if (hi >= Math.min(i, i + 2 * way) - 1 && lo <= Math.max(i, i + 2 * way) + 1) can.splice(k, 1); }
     }
     return n_(stairs, st.platforms.indexOf(p));
   };
   for (const p of st.platforms) if (!stairAt(p, kind === 'sides' ? (r() < .3 ? 2 : 1) : 2)) return null;
+  if (kind !== 'sides' && stairs.length < 2) return null;
+  // ... and from the far end of a tunnel, where there is room for them, narrow steps up for whoever saw to the line: { n: at which end, d: which way across they go up, from: where the
+  // tunnel ends across, node }
+  const ups = [], lo = Math.min(...st.tracks.map((t) => t.v0)), hi = Math.max(...st.tracks.map((t) => t.v0)) + 6;
+  for (const n of [0, 1]) for (const d of r.shuffle([-1, 1])) {
+    if (ups.some((q) => q.n === n)) break;
+    const from = d < 0 ? lo : hi, i = n ? nu - 1 : 0, j = d < 0 ? Math.floor((from - UP - PITCH / 2) / PITCH) : Math.ceil((from + UP - 1 - PITCH / 2) / PITCH), rows = [];
+    for (let k = j - d; d * middle(k) + 6 > d * from - 6 + 14 && inside(i, k); k -= d) rows.push(k);
+    if (!free(i, j) || rows.some((k) => !free(i, k))) continue;
+    for (const k of rows) taken[id(i, k)] = 1;
+    ups.push({ n, d, from, node: [i, j] }); doors.add(id(i, j));
+  }
+  st.ups = ups;
   const split = go < 40 && d.seed % 100 < 45 && links.length > 1;
   if (split && stairs.length < 2) return null;
   // ---- the ticket hall: a rectangle of places with no walls between them
@@ -77,6 +97,9 @@ function attempt(world, d, r, go) {
   const inHall = (n) => { const i = n % nu, j = (n / nu) | 0; return i >= hall.i0 && i < hall.i1 && j >= hall.j0 && j < hall.j1; };
   // ---- the ways. cost: of every place's step to the east (0) and to the south (1)
   const cost = Float32Array.from({ length: nu * nv * 2 }, () => .4 + 2 * r() ** 1.5), edges = new Map(), key = (a, b) => (a < b ? a * 4096 + b : b * 4096 + a);
+  // (one line of places across it and one along it are cheap from end to end: so somewhere there is a corridor that one can see down)
+  const down = r.int(1, nu - 2), over = r.int(1, nv - 2);
+  for (let k = 0; k < nu; k++) cost[id(k, over) * 2] *= STRAIGHT; for (let k = 0; k < nv; k++) cost[id(down, k) * 2 + 1] *= STRAIGHT;
   const steps = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   // the cheapest way from place `from` to any for which `goal` holds. price(edge, a, b): what an edge costs more, or less
   const route = (from, goal, may, price) => {
@@ -101,7 +124,7 @@ function attempt(world, d, r, go) {
   const width = () => r.pick([6, 6, 8, 8]), L = r.shuffle(links.map((l) => ({ n: id(...l.node), stair: null }))), G = r.shuffle(stairs.map((s) => ({ n: id(...s.node), stair: s })));
   // (split: the first net has the hall in it, one end of the platforms and some of the links; the second the rest)
   const cut = split ? Math.max(1, L.length >> 1) : L.length, first = [...L.slice(0, cut), ...(split ? G.slice(0, 1) : G)], second = split ? [...L.slice(cut), ...G.slice(1)] : [];
-  const nets = [new Set(), new Set()], ends = new Set([...L, ...G].map((q) => q.n)), corner = id(hall.i0, hall.j0);
+  const nets = [new Set(), new Set()], ends = new Set([...L.map((q) => q.n), ...G.map((q) => q.n), ...ups.map((q) => id(...q.node))]), corner = id(hall.i0, hall.j0);
   nets[0].add(corner); for (let j = hall.j0; j < hall.j1; j++) for (let i = hall.i0; i < hall.i1; i++) nets[0].add(id(i, j));
   for (const [k, list] of [first, second].entries()) for (const q of list) {
     if (k && !nets[1].size) { nets[1].add(q.n); continue; }
@@ -110,11 +133,42 @@ function attempt(world, d, r, go) {
     if (!way) return null;
     lay_(way, nets[k], width());
   }
+  for (const q of ups) {
+    const n = id(...q.node), way = route(n, (k) => k !== n && (nets[0].has(k) || nets[1].has(k)) && !ends.has(k), (k) => !ends.has(k), (used) => (used ? .3 : 1));
+    if (!way) return null;
+    lay_(way, nets[nets[0].has(way[0]) ? 0 : 1], 6);
+  }
+  // one long corridor in each net, wide and dead straight, so that there is somewhere one sees all the way down (and somebody could stand at the end of it), and from
+  // either end of it a way back to the rest
+  const straight = [];
+  for (const [k, net] of nets.entries()) if (net.size > 3) {
+    const ok = (i, j) => inside(i, j) && !taken[id(i, j)] && !ends.has(id(i, j)) && !nets[1 - k].has(id(i, j)), runs = [];
+    for (const x of [0, 1]) for (let a = 0; a < (x ? nu : nv); a++) for (let b = 0, n = x ? nv : nu; b < n;) {
+      const at_ = (t) => (x ? [a, t] : [t, a]); if (!ok(...at_(b))) { b++; continue; }
+      let e = b; while (e < n && ok(...at_(e))) e++;
+      for (let c = b; c === b || c + LONG < e; c++) { const run = []; for (let t = c; t < Math.min(e, c + LONG + 1); t++) run.push(id(...at_(t))); const on = run.filter((q) => net.has(q)).length; if (run.length > 3 && on && !run.every(inHall)) runs.push([run.length + .4 * Math.min(on, 4) + r(), run]); }
+      b = e;
+    }
+    if (!runs.length) continue;
+    const run = runs.reduce((a, b) => (b[0] > a[0] ? b : a))[1], line = new Set(run);
+    lay_(run, net, 8); straight.push(...run);
+    for (const e of [run[0], run.at(-1)]) {
+      if (inHall(e) || [...edges.keys()].filter((q) => Math.floor(q / 4096) === e || q % 4096 === e).length > 1) continue;
+      const way = route(e, (n) => net.has(n) && !line.has(n) && !ends.has(n), (n) => !nets[1 - k].has(n) && (n === e || !line.has(n)) && !ends.has(n), (used) => (used ? 7 : 1));
+      if (way) lay_(way, net, 6);
+    }
+  }
   // some again, by another way; and some that go nowhere
   for (const net of nets) if (net.size > 6) for (let n = r.int(1, 2); n > 0; n--) {
     const [a, b] = [r.pick([...net]), r.pick([...net])], other = net === nets[0] ? nets[1] : nets[0]; if (a === b || inHall(a) || inHall(b)) continue;
     const way = route(a, (k) => k === b, (k) => !other.has(k) && (k === b || !ends.has(k)), (used) => (used ? 7 : 1));
     if (way) lay_(way, net, width());
+  }
+  // (nor is the ticket hall ever the end of a way: there are two out of it)
+  const gates = () => [...edges.keys()].map((e) => [Math.floor(e / 4096), e % 4096]).filter(([a, b]) => inHall(a) !== inHall(b)).map(([a, b]) => (inHall(a) ? b : a));
+  if (new Set(gates()).size < 2) {
+    const had = new Set(gates()), way = route(corner, (n) => nets[0].has(n) && !inHall(n) && !had.has(n), (n) => !nets[1].has(n) && !had.has(n) && (inHall(n) || nets[0].has(n) || !ends.has(n)), (used) => (used ? 7 : 1));
+    if (way) lay_(way, nets[0], width());
   }
   const stubs = [];
   for (let t = 0, n = r.int(1, 3); t < 40 && n; t++) {
@@ -133,7 +187,7 @@ function attempt(world, d, r, go) {
     if (!inside(i, j) || taken[id(i, j)] || used.has(id(i, j)) || r() < .3) continue;
     rooms.push({ node: [i, j], di, dj }); used.add(id(i, j));
   }
-  return { U, V, nu, nv, swap, links, station: st, stairs, hall, split, stubs, rooms, seed: d.seed,
+  return { U, V, nu, nv, swap, links, station: st, stairs, hall, split, stubs, rooms, straight: straight.map((n) => [n % nu, (n / nu) | 0]), seed: d.seed,
     ways: [...edges].map(([k, w]) => { const a = Math.floor(k / 4096), b = k % 4096; return { a: [a % nu, (a / nu) | 0], b: [b % nu, (b / nu) | 0], w }; }) };
 }
 const n_ = (stairs, p) => stairs.filter((s) => s.platform === p).length;

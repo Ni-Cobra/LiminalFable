@@ -13,7 +13,7 @@ It has no reflection: neither floor nor water shows it (layer 1, `reflection.js`
   round you where it might be, 20–50 m off, at least 9 m apart, most of them the way you have been going and looking (`track` / `heading`, the last 5 s).
   A place is a few numbers: nothing is drawn, no leg is simulated. `seek` makes one try at one a frame until there are six, then eight a second, for better ones:
   from where you are a little way on (`walk`: up to 14 m, and perhaps 9 m more round a corner; `bearing`: rather through the opening you are making for, the way on that leads
-  furthest of those near the way you go and look), from there the way somebody would look, as far as there is air, and
+  furthest of those near the way you go and look), from there the way somebody would look, as far as there is air (if there is too little of it two times running there are walls on both sides: then along them, which is how it finds the far end of a corridor in the metro), and
   there it stands: somewhere that *you could see from where you may be in a moment*, but do not see now. All in straight lines, so it costs some hundred cell
   lookups. Three times out of four it is then pushed into the corner of wherever that is (`tuck`: along the wall it would be seen against, and up to it, 1.4 m off both). Then a route from it to you is looked for, a little a frame, and it must not be a long way round.
 - **Not where you have just looked** (`remember`, `shown`, `TUNE.recall`): every step and small turn of the camera is a view, kept for 12 s, and no place is one that a
@@ -137,10 +137,12 @@ It has no reflection: neither floor nor water shows it (layer 1, `reflection.js`
   both neighbours in the air. Knees bend toward open air (a few candidate planes are tested
   against the cells).
 - **The runner in the test** runs as somebody would who keeps their head: every second it works out how soon the creature could be anywhere, and
-  takes a way, eight seconds long, on which it is everywhere first (`escape`); it goes up a wall only with the time for it, and slows for tight corners. It knows its
+  takes a way, eight seconds long, on which it is everywhere first (`escape`); it goes up a wall only with the time for it, and slows for tight corners. It sees a slide that hangs in its way (`slides` in nav.js), and knows its
   way about as no player does, so what it measures is whether there *is* a way out, not how hard it is to find.
 - How often it is met is measured, not checked: `BAKED=1 ... monster.test.mjs 32 0,1 meet` (tools.md). Somebody who explores without a rest meets it first after about 50 s (40 in the airport)
   and three times in six minutes; when nothing waited but one, 20 s later and twice. Longer pauses (`first`, `again`) make it rarer.
+- **Where runners are caught it is nearly always a dead end**, not a race lost: a room with one door, the end of a platform. The cure is another way out (`airport-loops.js`, `round` in metro-station.js),
+  not a slower creature. In the airport nine in ten get away, begun in the terminal or down in the metro (`L6 metro` in the test: half of them in its corridors, half on its platforms).
 - Change `TUNE`, then run the encounter test: it fails if a frozen or walking player escapes, if
   runners mostly do not, if it takes longer than `stare` to come, comes nearer or moves unseen, is first seen from under 20 m, is drawn while it is nowhere, or is mostly not in the middle of the picture when it comes, if it is in reach and does not catch, if it
   ever has someone whose head is under water, if it does not camp over a diver or gives up over

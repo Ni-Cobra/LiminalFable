@@ -20,7 +20,7 @@ export class Ride {
     this.on = null;              // the belt they lie on
     this.under = null;           // the one they stand on
     this.vx = this.vz = 0;       // how fast the ground goes under them
-    this.s = 0; this.v = 0; this.t = 0; this.low = 0; this.side = 0; this.dir = 1; this.from = null; this.in = false;
+    this.s = 0; this.v = 0; this.t = 0; this.low = this.was = 0; this.side = 0; this.dir = 1; this.from = null; this.in = false;
   }
   belts(p, x = p.x, z = p.z) { return p.chunks.cell(Math.floor(x / CELL), Math.floor(z / CELL), p.y)?.belts || null; }
   // the belt that goes over (x, z) at height y, and in Q where along it that is
@@ -90,7 +90,7 @@ export class Ride {
       hole = h < BODY;
     }
     if (!hole) return false;
-    Object.assign(this, { on: b, s, side: clamp(side, -.4, .4), t: 0, dir, v: b.v + dir * Math.min(1.2, Math.max(0, dir * (p.vx * Q.tx + p.vz * Q.tz))), from: { x: p.x, y: p.y, z: p.z }, in: false });
+    Object.assign(this, { on: b, s, side: clamp(side, -.4, .4), t: 0, dir, v: b.v + dir * Math.min(1.2, Math.max(0, dir * (p.vx * Q.tx + p.vz * Q.tz))), from: { x: p.x, y: p.y, z: p.z }, in: false, was: this.low });   // (was: they may not be quite up yet from the last time)
     p.vx = p.vy = p.vz = p.sink = 0; L.ax = L.az = 0;
     p.events.push({ type: 'lieDown' });
     return true;
@@ -108,7 +108,8 @@ export class Ride {
     let s = this.s + this.v * dt;
     if (!b.loop && (s < 0 || s > b.len)) {   // on to the next, where there is one
       const e = pointAt(b, s < 0 ? -.12 : b.len + .12, S), x = e.x, z = e.z, n = this.find(p, x, z, e.y, b);
-      if (n) { b = this.on = n; s = Q.s; this.v = clamp(this.v, n.v - CRAWL, n.v + CRAWL); } else { s = clamp(s, 0, b.len); this.v = 0; }
+      if (n) { b = this.on = n; s = Q.s; this.side = Q.side;   // (from where they are: it may lie across the way they came)
+        this.v = clamp(this.v, n.v - CRAWL, n.v + CRAWL); } else { s = clamp(s, 0, b.len); this.v = 0; }
     }
     this.s = s;
     const q = pointAt(b, s, Q), bend = q.bend * this.v * dt, k = ease(this.t / DOWN);
@@ -119,7 +120,7 @@ export class Ride {
     p.x = F.x + (x - F.x) * k; p.z = F.z + (z - F.z) * k; p.y = F.y + (q.y - F.y) * k;
     p.vx = q.tx * this.v; p.vz = q.tz * this.v; p.vy = 0; p.speed = 0; p.grounded = false; p.frozen = false;
     const up = this.room(p, b, s), near = Math.min(up, this.room(p, b, s + .4), this.room(p, b, s - .4));
-    p.roof = q.y + near + 2 * (1 - k); this.low = (STAND - SEAT) * k;
+    p.roof = q.y + near + 2 * (1 - k); this.low = (STAND - SEAT) * k + this.was * (1 - k);
     p.camFeet = p.y - this.low; p.camRise = 0;
     if ((up < BODY) !== this.in) { this.in = !this.in; p.events.push({ type: 'flaps', v: Math.abs(this.v), in: this.in }); p.body.rotation.x.v -= .5; }
     // room to stand, and nothing coming: up again
@@ -127,7 +128,7 @@ export class Ride {
     const on = Math.sign(this.v);
     for (let d = .5; on && d <= AHEAD; d += .3) if (this.room(p, b, s + on * d) < BODY && this.room(p, b, s + on * d) > .7) return;
     this.on = null; this.under = b; this.vx = b.v * q.tx; this.vz = b.v * q.tz;
-    p.vx -= this.vx; p.vz -= this.vz; p.grounded = true; p.camFeet = p.y; p.roof = 1e9; p.jump.reset();
+    p.vx -= this.vx; p.vz -= this.vz; p.grounded = true; p.camFeet = p.y - this.low; p.roof = 1e9; p.jump.reset();
     p.body.legs.replant(p);
     p.events.push({ type: 'getUp' });
   }

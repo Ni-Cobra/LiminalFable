@@ -7,6 +7,7 @@ import { stand, solid, room, lamps, skylight, belt, clearOf, STONE, CARPET, PANE
 import { HIGH, MOUTH } from './belts.js';
 import { AIRSIDE, sorting } from './arch-airside.js';
 import { dress } from './terminal-walls.js';
+import { loops } from './airport-loops.js';
 
 // The room q as somebody sees it who comes in from the corridor it is on: from the side with the most of a front to it
 const TURN = { v0: { v0: 'v0', v1: 'v1', u0: 'u0', u1: 'u1' }, v1: { v0: 'v1', v1: 'v0', u0: 'u0', u1: 'u1' }, u0: { v0: 'u0', v1: 'u1', u0: 'v0', u1: 'v1' }, u1: { v0: 'u0', v1: 'u1', u1: 'v0', u0: 'v1' } };
@@ -168,11 +169,12 @@ export const ROOMS = {
     build(P, r, q) {
       const { a, b, way } = q.front, D = Math.min(P.D, 20), W = Math.min(P.W, r.int(18, 30)), s = Math.max(a, 0) + r.int(0, Math.max(0, Math.min(b, P.W) - Math.max(a, 0) - W)), R = P.part(s, 0, Math.min(s + W, P.W), D);
       hollow(R, 2.6, STUDS, TILED);
-      const lt = r() < .5 ? 1 : R.W - 5;
+      // (in, and round a corner. If there is room for it at both ends, and it has two doors: nobody has to come out the way they went in)
+      const both = R.W >= 18, lt = both || r() < .5 ? 1 : R.W - 5, gap = (u) => (u >= lt && u < lt + 4) || (both && u >= R.W - 5);
       room(R, 1, 1, R.W - 1, 5, 2.6, STUDS, TILED, PLASTER);
-      for (let u = 1; u < R.W - 1; u++) if (u < lt || u >= lt + 4) R.setSolid(u, 5);   // (in, and round a corner)
-      const d = lt === 1 ? R.W - 6 : 2; open(R, 'v0', Math.max(1, Math.min(R.W - 5, d)), Math.max(1, Math.min(R.W - 5, d)) + 4, 2.3, way.h);
-      for (let u = lt === 1 ? 6 : 2; u + 2 < (lt === 1 ? R.W - 1 : R.W - 5); u += 2) stand(R, 'basin', u, 6, 2, 1, [0, 1], .85);
+      for (let u = 1; u < R.W - 1; u++) if (!gap(u)) R.setSolid(u, 5);
+      const m = R.W >> 1; for (const d of both ? [m - 5, m + 1] : [lt === 1 ? R.W - 6 : 2]) { const at = Math.max(1, Math.min(R.W - 5, d)); open(R, 'v0', at, at + 4, 2.3, way.h); }
+      for (let u = lt === 1 ? 6 : 2; u + 2 < (lt === 1 && !both ? R.W - 1 : R.W - 5); u += 2) stand(R, 'basin', u, 6, 2, 1, [0, 1], .85);
       for (let u = 1; u + 3 <= R.W - 1; u += 3) if (D >= 13) stand(R, 'cubicle', u, D - 4, 3, 3, [0, -1], 2);
       lamps(R, r, 3, 3, R.W - 2, 5, 6, 4, 2, 1, { dead: .15, E: .9 }); lamps(R, r, 3, 8, R.W - 2, D - 5, 6, 5, 2, 1, { dead: .25, flick: .12, E: .9 });
     },
@@ -213,6 +215,7 @@ export function join(T, r, rooms) {
       break;
     }
   }
+  loops(T, r);
   for (const { room: P } of rooms) if (P && P.h > 3.3) dress(P, r, { u0: 1, v0: 1, u1: P.W - 1, v1: P.D - 1 }, P.h, ['v0', 'u0', 'u1', ...(P.own ? [] : ['v1'])], .6);
 }
 // Along the far wall: gates, shut, their signs out, a desk before each, and between them tall blinds with something pale behind them

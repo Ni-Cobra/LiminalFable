@@ -36,7 +36,8 @@ const LIFT = 1;
 function corridors(M, r, plan, look) {
   const { nu, ways, hall: H } = plan, level = new Set(), half = new Map(), rails = [], id = (i, j) => i + j * nu;
   // (but not those beside a stair, which may be wider than a corridor)
-  for (const [i, j] of [...plan.links.map((l) => l.node), ...plan.stairs.map((s) => s.node)]) for (const [p, q] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) level.add(id(i + p, j + q));
+  for (const [i, j] of [...plan.links.map((l) => l.node), ...plan.stairs.map((s) => s.node), ...plan.station.ups.map((s) => s.node)]) for (const [p, q] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) level.add(id(i + p, j + q));
+  for (const [i, j] of plan.straight) level.add(id(i, j));
   const inHall = (i, j) => i >= H.i0 && i < H.i1 && j >= H.j0 && j < H.j1;
   const up = (plan.up = (i, j) => (level.has(id(i, j)) || inHall(i, j) || frand(plan.seed, i >> 1, j >> 1, 861) > .3 ? 0 : LIFT));
   for (const { a, b, w } of ways) for (const [i, j] of [a, b]) half.set(id(i, j), Math.max(half.get(id(i, j)) || 0, w / 2));
@@ -124,7 +125,8 @@ function service(M, r, s) {
   const put = (...a) => standAt(P, F, ...a);
   if (kind === 'switch') { for (let k = 0; k < 10; k += 2) if (r() < .9) put('cabinet', k, 9, 2, 1, [0, -1], 2); for (let k = 3; k < 8; k += 2) if (r() < .6) put('cabinet', 0, k, 1, 2, [1, 0], 2); }
   else if (kind === 'pumps') { for (const a of [1, 5]) put('pump', a, 5, 3, 3, [0, -1], 1.1); put('cabinet', 0, 9, 2, 1, [0, -1], 2); }
-  else if (kind === 'store') for (let t = 0; t < 14; t++) { const n = r.pick(['cartons', 'cartons', 'shelf', 'rollcage']); if (n === 'shelf') put('shelf', r.int(0, 6), 9, 4, 1, [0, -1], 1.9); else put(n, r.int(0, 8), r.int(3, 8), 2, n === 'cartons' ? 1 : 2, [0, -1], n === 'cartons' ? .84 : 1.7); }
+  // (along its walls, and one thing in the middle: anywhere else three of them might shut somebody in)
+  else if (kind === 'store') { for (let t = 0; t < 16; t++) { const n = r.pick(['cartons', 'cartons', 'shelf', 'rollcage']), [u, v] = r.pick([[0, r.int(3, 8)], [8, r.int(3, 8)], [r.int(0, 8), 8]]); if (n === 'shelf') put('shelf', Math.min(u, 6), 9, 4, 1, [0, -1], 1.9); else put(n, u, v, 2, n === 'cartons' ? 1 : 2, [0, -1], n === 'cartons' ? .84 : 1.7); } if (r() < .6) put('rollcage', 4, 5, 2, 2, [0, -1], 1.7); }
   else if (kind === 'rest') { put('lockers', 0, 9, 2, 1, [0, -1], 1.9); put('lockers', 2, 9, 2, 1, [0, -1], 1.9); put('table', 4, 5, 3, 2, [0, 1], .75); put('chair', 5, 7, 2, 2, [0, -1], .46); put('bench', 0, 3, 1, 4, [1, 0], .45); }
   lampAt(P, F, 4, 5, 2, 1, { col: r() < .5 ? COLD : WARM, E: .8, dead: kind === 'dark' || r() < .25, flick: r() < .1 });
 }
