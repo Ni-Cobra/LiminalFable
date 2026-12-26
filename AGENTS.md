@@ -158,7 +158,7 @@ Two warnings that matter more than anything in the docs:
   `water.js` waves and spray, `falls.js` water going over an edge, `lens-water.js` drops and condensation, `reflection.js`,
   `post.js` and `tape.js` the camcorder and the tape, `osd.js` the words on it.
 - **Sound**: `ambience.js` what each level sounds like, music; `audio.js` microphone and body; `footsteps.js` one buffer per step;
-  `roomtone.js` the rooms and happenings that are heard from somewhere; `recording.js` the camcorder's auto level, the tape and the deck it all plays back through.
+  `rush.js` the air going by somebody who falls; `roomtone.js` the rooms and happenings that are heard from somewhere; `recording.js` the camcorder's auto level, the tape and the deck it all plays back through.
 - **Time**: `clock.js` the footage's clock, which stands still while the tape is paused, and the room's, which does not; `deck.js` the deck's own sound.
 - **Glue**: `main.js` boot, input, pause, levels, exits, fades, chase effects, death; `touch.js`
   touch screens (the deck's arrows and fast-forward, drags and taps, turned into the same wishes);

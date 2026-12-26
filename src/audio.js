@@ -14,6 +14,7 @@
 import { footfall, stepSeconds, SHOE_RATE } from './footsteps.js';
 import { Tape, Place, CENTRE, Valve, alcStep, filter, glide, loosen } from './recording.js';
 import { Deck } from './deck.js';
+import { Rush } from './rush.js';
 import { wall, soon } from './clock.js';
 import { RoomTone } from './roomtone.js';
 import { SOUND, tuneBehind } from './ambience.js';
@@ -135,7 +136,7 @@ export class GameAudio {
     this.breathing = this.loop(this.white, 'bandpass', 800, 1, 0, this.master);
     this.gripT = 0;
     // (and these are only there while there is something of them to hear)
-    this.wind = this.sometimes(this.white, 'bandpass', 500, 0.7);
+    this.rush = new Rush(this);
     this.rumble = this.sometimes(this.brown, 'lowpass', 320, 0.5);
     this.scrape = this.sometimes(this.white, 'bandpass', 400, 0.8);
     this.barrel = this.sometimes(this.brown, 'bandpass', 150, 2.2);
@@ -414,10 +415,8 @@ export class GameAudio {
     const pull = Math.min(1, rig.rub + .48 * turn + .38 * brake);
     glide(this.rub.gain.gain, .052 * pull, now, .045);
     glide(this.rub.filter.frequency, 92 + 72 * pull, now, .07);
-    // (and falling, the air tears at the sleeves and the mic)
-    const fall = player.grounded || player.swimming ? 0 : Math.max(0, Math.min(1, (-player.vy - 4) / 18));
-    glide(this.sleeve.gain.gain, .011 * pull + .002 * gait + .05 * fall, now, .074);
-    glide(this.sleeve.filter.frequency, 800 + 900 * pull + 500 * fall, now, .1);
+    glide(this.sleeve.gain.gain, .011 * pull + .002 * gait, now, .074);
+    glide(this.sleeve.filter.frequency, 800 + 900 * pull, now, .1);
 
     // Air past the mic after a run. Move with the operator's chest.
     // In the pool the player's own breath and dive events take over; in a chase, the panting.
@@ -476,6 +475,7 @@ export class GameAudio {
   }
   splash(v) {
     const k = Math.min(1, v / 9);
+    this.rush?.stop();   // (the water shuts it off)
     this.burst({ type: 'bandpass', f: 320, f2: 2400, q: 0.5, a: 0.02, d: 1.1, peak: 0.5 * k, send: 1 });
     this.burst({ type: 'highpass', f: 1800, a: 0.05, d: 1.6, peak: 0.16 * k, send: 1, delay: 0.06 });
     this.tone({ f: 120, f2: 40, a: 0.01, d: 0.5, peak: 0.45 * k, send: 0.5 });
@@ -810,9 +810,7 @@ export class GameAudio {
     set(this.barrel.filter.frequency, 120 + 90 * ride, .1);
     this.rattle.valve.set(Math.min(.05, .05 * (s.wade || 0)), now, .09);
     this.rumble.valve.set(s.under ? 0.5 : 0, now, 0.15);
-    const fs = Math.max(0, s.fall - 5) / 25;
-    this.wind.valve.set(Math.min(1, fs * fs) * 0.5, now, 0.2);
-    set(this.wind.filter.frequency, 380 + s.fall * 40, 0.2);
+    this.rush.update(s.under || s.swim ? 0 : s.fall, s.shaft || 0, now);
     set(this.wet.gain, level.room(s.roomH), 1.0);
     if (!s.held) this.nextEvent -= dt;   // (nothing far off while something is happening)
     if (this.nextEvent <= 0) { if (this.strain < 2) this.event(); this.nextEvent = level.gap[0] + Math.random() * level.gap[1]; }

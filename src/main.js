@@ -116,6 +116,7 @@ const state = {
   refused: -1,        // when the deck last refused a pause (s, wall clock)
   menuAt: 0,          // when the deck was last paused (s, wall clock; its page of controls comes up a moment later)
   cue: 0,             // paused, and wound to another place: until when (s, wall clock) that is still filling in
+  bore: 1e9,          // how far down the shaft they came by goes (y): there are walls close by until there (`arrive`)
   exitD: 1e9,         // how far the nearest way out was, last frame
   caughtT: 0,
 };
@@ -302,7 +303,7 @@ async function loadLevel(level, view = null, tape = null, way = null) {
   renderer.setClearColor(new THREE.Color(...k.clear), 1);
   logic = chunks.world;
   chunks.holdSeed = logic.seed;   // (the holds on a wall are where the mesher put them: holds.js)
-  exitCache.clear(); foothold.at = null;
+  exitCache.clear(); foothold.at = null; state.bore = 1e9;
   audio.setLevel(level);
   boarding.reset(); voice.hush(); monster.reset(level); player.boost = 1; lamp.reset(); happenings.reset(SEED, level); worldMat.uniforms.uGone.value = 0;
   player.spawn(start);
@@ -335,6 +336,7 @@ function onTheWay(dt, w) {
 }
 function arrive(w, start) {
   if (start.falling) {   // the same fall, out of the dark over the pool: from higher up, as it is faster
+    state.bore = start.y - 8.5;   // (the ceiling they come out of: arch-baths.js `arrival`)
     if (w.fall) { player.y = start.y + 13; player.vy = -Math.min(20, w.fall); }
   } else if (w.slide || w.fall) {   // thrown out, sitting, and on to their feet
     player.y = start.y + .45; player.vy = -3; player.grounded = false;
@@ -788,11 +790,12 @@ function updateSound(dt, ex, playing) {
       board: e?.cells ? { in: Math.max(0, Math.min(1, player.y > -2 && Math.abs(player.x - e.aisle) < 5 ? (player.z - e.z) / 18 : 0)), ...boarding.sound } : null,
       hush: monster.staring ? 1 : happenings.hush, pa: happenings.pa, held: !!happenings.on,
       under: player.under, swim: player.swimming, buried: ballpit.dark, slide: player.slide.on ? player.slide.v : 0, tube: player.slide.tube, brake: player.slide.braking, wade: player.pit.depth > .1 ? player.pit.depth * player.speed : 0, fall: player.grounded || player.slide.on ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
+      shaft: (LEVELS[state.level].exit.shaft && ex.fade > 0) || player.y > state.bore ? 1 : 0,   // (down the pit; and out of the dark at the end of it)
     });
   }
   if (state.way && heard) {   // (still on the way there: it only goes on)
     onTheWay(dt, state.way);
-    audio.update(dt, { ...heard, ...state.way });
+    audio.update(dt, { ...heard, shaft: 1, ...state.way });
   }
   const r = monster.active ? rel(monster.x, monster.z) : { d: 99, way: 0 };
   voice.update(dt, { on: monster.chasing && !monster.camping && playing, camp: monster.camping && playing, dist: r.d, way: r.way, los: monster.los });

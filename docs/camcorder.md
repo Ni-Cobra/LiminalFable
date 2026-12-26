@@ -292,7 +292,7 @@ are busy, so every reach, slip and pull goes straight into the picture. `climb.j
 **Landing** (`Player.land`). Anything harder than a jump down of a metre (`HARD`) goes into the knees: the eyes go down with it (`FOLD`, up to about
 half a metre) and come up again, slower the further the fall was, the case is thrown down and round, and the legs carry little until it
 is shaken off (`sink`, 0 to 1 at a drop of 15 m, `RECOVER` a second). In the sound: the knees, both hands on the floor and the
-breath knocked out (`audio.land`), after the air tearing at the sleeves on the way down. It never hurts them.
+breath knocked out (`audio.land`), after the air on the way down (`rush.js`). It never hurts them.
 
 ### What makes the operator vary (`handheld.js`, `legs.js`, `climb.js`)
 
@@ -642,6 +642,13 @@ Measured offline in Chromium on one server core, 40 s of each level, half of it 
 the calm part of that). Every octave up to 4 kHz is within about 1 dB of what it was; the one at 8 kHz is 2 to 5 dB lower.
 Two channels cost a quarter more than one (levels 0, 1, 2 and 6, measured the same way: 6.7, 9.5, 12.3 and 8.5% became 8.1, 11.6, 15.3 and 11.1%), nearly all of it the second half of the echoes, which are also the first thing `shed` leaves out.
 
+### Falling (`rush.js`)
+
+Three loops, another noise in either ear, on tapes that run faster the faster they fall: `roar` (the air, in gusts, beating on each ear by itself; its top opens with the speed), `cloth` (sleeves and a jacket) and, in a shaft, `walls`
+(seams going by, left and right in turn, each dropping in pitch as it passes, and a whistle over them). It begins at 5 m/s, in a shaft at 1, and is all there at 24 (`FALL`). Down the pit of level 0
+and out of the dark over the pool of the baths that is one sound, across the change of level; measured, it comes up from under the room to 8 dB over it, and the water shuts it off within 30 ms (`stop`).
+The loops are made a slice a frame (850 of them) while a level is played, and are off the graph while nobody falls.
+
 ### Footsteps (`footsteps.js`)
 
 One buffer a step, written from the floor's row in `floors`. A phone's speaker has nothing below 300 to 400 Hz, so a floor has to be told by what is above that: how bright the knock is, how long it rings, and what
@@ -685,6 +692,7 @@ Runs, jumps and landings use the same rows. To compare floors, measure them behi
 | Tape sound: wow, flutter, band, hiss, dropouts | `recording.js` | `DECK`, `Tape.update` |
 | A chase's sound cuts | `recording.js` | `DECK.cuts`, `DECK.cut`, `cutStep` |
 | The operator's panting | `audio.js` | `pant`, `inhale`, `exhale`, `lungs` (its tone) |
+| Falling: when it is heard, how much of what | `rush.js` | `FALL` |
 | Mic EQ, preamp, camcorder motor | `audio.js` | `start` |
 
 After touching any of it, run `npm test`. The footage test checks:

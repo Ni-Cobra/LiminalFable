@@ -4,6 +4,7 @@
 //   place(world, bi, bj, base)  the same in world metres, as much of it as `through` needs: x, z, and y, where it is heard
 //   through(e, x, y, z)       how far through it a body is: the screen fades with it, to white or black, then the level ends
 //   boards                    going through it is not a matter of where they are (`through` never says so) but of what happens there: boarding.js
+//   shaft                     there are walls close by all the way down it (audio.js: they go by)
 //   deep                      going down it brings you no further from the sound of it
 //   tune                      there is a tune in it, which is heard once more on the other side, behind them (ambience.js)
 //   light                     its bottom is pure light (materials.js uGlow): `floor` is how high that is, `half` half its width
@@ -20,17 +21,19 @@ export const NONE = { fade: 0, white: false, done: false };
 const metres = (b, v) => (b * B + v) * CELL;
 // is (x, z) in the block it is in?
 const inBlock = (e, x, z) => { const half = (B * CELL) / 2; return Math.abs(x - (e.bi + 0.5) * B * CELL) < half && Math.abs(z - (e.bj + 0.5) * B * CELL) < half; };
+const DARK = [.9, 2];   // m down the pit: where the light begins to go, and where there is none
 const side = (h) => ({ dir: (h >>> 4) % 4 });
 
 // a hole in the carpet
+// Black once their eyes are under the edge of it, and nothing after that: not the lit rim going up, not the far wall. (Feet 1.4 m down are eyes level with it)
 export const PIT = {
-  deep: true,
+  deep: true, shaft: true,
   spot: (h) => ({ px: 22 + (h % 13), pz: 22 + ((h >>> 8) % 13) }),
   place(world, bi, bj, base) { const { px, pz } = world.exitSpot(bi, bj); return { x: metres(bi, px + 2), z: metres(bj, pz + 2), y: base }; },
   through(e, x, y, z) {
     const depth = e.base - y;
-    if (depth <= 3 || Math.hypot(e.x - x, e.z - z) >= 6) return NONE;
-    return { fade: Math.min(1, (depth - 3) / 20), white: false, done: depth > 30 };
+    if (depth <= DARK[0] || Math.hypot(e.x - x, e.z - z) >= 6) return NONE;
+    return { fade: unit((depth - DARK[0]) / (DARK[1] - DARK[0])), white: false, done: depth > 30 };
   },
 };
 // a pool with light at the bottom (y: its surface). The picture goes white from 6 m under, and is gone just over the bottom
