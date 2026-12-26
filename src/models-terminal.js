@@ -106,21 +106,6 @@ export const MODELS = {
     for (const s of pair) box(s * (w / 2 - .08), h / 2, z, .16, h, .12, c, METAL);
   },
   // three seats of an aircraft, belts crossed on them
-  cabinseats(w, d, h, r, box) {
-    const c = 0x33455c;
-    box(0, .2, .02, w - .1, .05, .3, dull, METAL); for (const s of pair) box(s * .45, .1, 0, .04, .2, .34, dull, METAL);
-    for (let k = -1; k < 2; k++) {
-      const x = k * .49; box(x, h - .06, .05, .44, .13, .46, c, FABRIC, 0, -.05); box(x, h + .32, -.17, .44, .72, .1, c, FABRIC, 0, -.16); box(x, h + .6, -.2, .26, .17, .1, 0xc9c6ba, 0, 0, -.16);
-      box(x, h + .012, .05, .4, .012, .05, 0x8f9294, METAL, r.range(-.3, .3), -.05);
-    }
-    for (const q of [-1.5, -.5, .5, 1.5]) box(q * .49, h + .17, .02, .05, .04, .4, 0x55585c);
-  },
-  // three metres of lockers over them, shut, and the lamps under those. (w: along the cabin)
-  bins(w, d, h, r, box) {
-    box(0, h + .22, -d / 2 + .46, w, .42, .1, 0xcfcec6, 0, 0, -.25); box(0, h + .015, -d / 2 + .36, w, .04, .72, 0xc6c5bd);
-    for (let x = -w / 2 + .5; x < w / 2; x += 1) { box(x, h + .08, -d / 2 + .53, .14, .035, .02, 0x8f9294, METAL); box(x, h - .01, -d / 2 + .44, .3, .012, .1, 0xf0e8d0, OPAL); }
-    for (let x = -w / 2; x <= w / 2; x += 1) box(x, h + .22, -d / 2 + .5, .012, .42, .05, 0x7d7d78, 0, 0, -.25);
-  },
   // four metres of the side of a moving walkway: a skirt, a pane, a rail of rubber
   handrail(w, d, h, r, box) {
     box(0, .07, 0, w, .14, d - .02, 0x6d7274, METAL); box(0, .2, 0, w, .13, .2, steel, METAL);

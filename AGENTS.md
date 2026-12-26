@@ -74,7 +74,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    coming down from its ceiling speakers (clear only out in the hallways, through the walls in the
    shops, gone during a chase), the level 0 tune heard clearly, coming from the lit house
    in the middle of a dark stadium, once more out of the door behind you on the other side of it, and then never again, and the musical box down in the playground's last slide. The creature's voice is the one loud thing in the game, and only during a
-   chase, but for the last ten seconds of it all, when an aircraft comes apart round you and then there is no sound (when it has been seen the building goes quiet, and there is something small and wet).
+   chase, but for the last quarter of a minute of it all, when an aircraft comes apart round you and then there is no sound (when it has been seen the building goes quiet, and there is something small and wet).
 8. **Frightening, but fair.** The creature may be in several places, all round you, 20 to 50 m off, wherever there is light to see it by; but these
    are only places, and the first you look at is the one it was in: there is one on the picture and never a sign of another. (The next room, round
    the next corner, across the pool, in the far corner of the room you are heading for: never where you have looked in the last while.) It never comes from behind
@@ -175,7 +175,7 @@ other. Details in [docs/world-model.md](docs/world-model.md).
 The levels, by number (the order they are played in is `ORDER` in worldgen.js: 0, 1, 2, 3, 5, 6): 0 carpet offices, on flat sections at different heights joined by staircases (exit: a pit), 1 tiled baths (a pool with light at the bottom),
 2 a shopping mall (an escalator down into black), 3 a sports centre (a house with every light on in
 the middle of a dark stadium: in at its door, and out of a playhouse in the playground). 4, a housing estate at night, is kept but not played (`?level=4`). 5 a playground, played after the sports centre (a slide lit from inside that goes down through the floor), and 6 an airport at night, the last
-level (a jet bridge that turns into the inside of an aircraft, which then leaves, comes apart, and leaves nothing but white). See [docs/levels.md](docs/levels.md).
+level (a jet bridge to the side door of an airliner, which then leaves, comes apart, and leaves nothing but white). See [docs/levels.md](docs/levels.md).
 
 ## Conventions and pitfalls
 

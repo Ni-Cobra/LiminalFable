@@ -92,7 +92,7 @@ const ballpit = new BallPit(scene, chunks, worldMat.uniforms), toys = new Toys(s
 const skittles = new Skittles(scene, chunks, worldMat.uniforms);   // (the sports centre's bowling alleys)
 const loose = new Loose(scene, chunks);   // what gives when somebody walks into it
 const cargo = new Cargo(scene, chunks, worldMat.uniforms);   // what the belts of the airport carry
-const boarding = new Boarding(scene, new THREE.MeshBasicMaterial({ color: new THREE.Color(.115, .114, .109) }), worldMat.uniforms);   // and its way out, the end of it all
+const boarding = new Boarding(scene, worldMat.uniforms);   // and its way out, the end of it all
 // the camcorder's clock in the picture, and the deck's words over it
 const osd = new Osd();
 osd.seed(SEED);
@@ -687,7 +687,7 @@ function board(dt) {
   for (const ev of b.events) {
     audio.boarded(ev, ev.x === undefined ? null : rel(ev.x, ev.z));
     // (whatever was after them: the door shuts it out, or it is not there any more when the lights come back)
-    if (monster.active && (ev.type === 'relay' || (ev.type === 'latch' && monster.z < ev.z))) { monster.remove(); voice.hush(); }
+    if (monster.active && (ev.type === 'relay' || (ev.type === 'latch' && monster.x < ev.x))) { monster.remove(); voice.hush(); }
     if (player.deck) player.deck.jolt += ev.type === 'joint' ? .3 * ev.v : ev.type === 'off' && ev.size > .3 ? .5 * ev.size * Math.exp(-Math.abs(ev.z - player.z) / 9) : 0;
   }
   if (!b.on) { player.deck = null; return; }
@@ -816,7 +816,7 @@ function updateSound(dt, ex, playing) {
       rooms: sense.rooms && !failing.all && Object.fromEntries(Object.entries(sense.rooms).map(([k, q]) => [k, placed(q)])),
       what: happenings.sound && placed(happenings.sound, clear(happenings.sound.x, happenings.sound.y, happenings.sound.z)),
       chase: monster.chasing, below: LOOK[state.level].below ? sunk(LOOK[state.level].below) : 0,
-      board: e?.cells ? { in: Math.max(0, Math.min(1, player.y > -2 && player.z < e.end && Math.abs(player.x - e.aisle) < 5 ? (player.z - e.z) / 18 : 0)), ...boarding.sound } : null,
+      board: e?.cells ? { in: Math.max(0, Math.min(1, player.y > -2 && player.z < e.end && Math.abs(player.x - e.aisle) < 10 ? (player.z - e.z) / 18 : 0)), ...boarding.sound } : null,
       hush: monster.staring || failing.all ? 1 : happenings.hush, pa: happenings.pa, held: !!happenings.on,
       under: player.under, swim: player.swimming, buried: ballpit.dark, slide: player.slide.on ? player.slide.v : 0, tube: player.slide.tube, brake: player.slide.braking, wade: player.pit.depth > .1 ? player.pit.depth * player.speed : 0, fall: player.grounded || player.slide.on ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
       shaft: (LEVELS[state.level].exit.shaft && ex.fade > 0) || player.y > state.bore ? 1 : 0,   // (down the pit; and out of the dark at the end of it)
@@ -939,7 +939,7 @@ function frame(now) {
 // Every shader there is, compiled now and not when the first ball, leaf or leg comes into view.
 {
   const all = new THREE.Scene(), one = new THREE.PlaneGeometry();
-  for (const m of [worldMat, waterMat, ...chunks.instances.materials, chunks.ballMat(0), chunks.fallMat, boarding.wreck.material]) all.add(new THREE.Mesh(one, m));
+  for (const m of [worldMat, waterMat, ...chunks.instances.materials, chunks.ballMat(0), chunks.fallMat, boarding.wreck.material, boarding.wreck.bridgeMaterial]) all.add(new THREE.Mesh(one, m));
   renderer.setRenderTarget(ahead.target);
   renderer.compile(all, camera); renderer.compile(scene, camera);
   renderer.setRenderTarget(null);

@@ -31,7 +31,7 @@ One row per file: what it owns and the names worth knowing. Keep it in step with
 | `src/metro-plan.js` | A piece of the metro as numbers: the station, the stairs, the ticket hall, the corridors over a lattice, dead ends, rooms. |
 | `src/arch-metro.js` | ... and built, but for the station. |
 | `src/metro-station.js` | The platforms, the tracks, the trains, the tunnels and their ends. |
-| `src/arch-aircraft.js` | The way out of the airport: the jet bridge (`bridge`), the cabin (`cabin`), where they lie (`craftAt`, `CRAFT`). |
+| `src/arch-aircraft.js` | The way out of the airport: the jet bridge (`bridge`), which comes past the nose and turns into the side of the aircraft, the empty floor the aircraft stands on, and where it all lies (`craftAt`, `CRAFT`). |
 | `src/arrival.js` | The one slide from the playground into the airport: what is the same in both (`COIL`, `ROUND`, `alike`), and the end of it (`lastSlide`). |
 | `src/arch-airside.js` | The airport behind its walls: the sorting halls and where you arrive (`sorting`), the `stowage`, the `staff`'s corridors and rooms, the `jetways` of false gates. |
 | `src/airport-roof.js` | GLSL: the airport's roof (`roof`), and the one number for how bright it is (`uRoof`). Called by the world shader. |
@@ -39,9 +39,9 @@ One row per file: what it owns and the names worth knowing. Keep it in step with
 | `src/beltmesh.js` | `meshBelts` (pure; worker): the surface, steel edges and foot of the belts of a block, and how fast each face runs (`RUNS`). |
 | `src/ride.js` | `Ride` (`player.ride`): the body on a belt. `carry` (taken along and turned with it, keeping its momentum getting on and off), `ground`, `fend` (what else is on it), `prepare` / `advance` (lying down where it goes through a wall). Pure. |
 | `src/cargo.js` | `Cargo` (`__game.cargo`): cases, trays and the strips of rubber, from the clock and the belts near you. |
-| `src/boarding.js` | `Boarding` (`__game.boarding`): the door of the aircraft and what happens behind it, to the end of the game (`FLIGHT`: when; `scene`: what is drawn instead of the level once the lights have blinked; `hold`: no walking where the floor is gone). `board` in main.js passes it on to the body (`player.deck`), the sound, the lights and the fade. |
-| `src/fuselage.js` | The aircraft that comes apart: `build` (its parts, and the groups they come off in), `Breakup` (which goes when, `release`: how; `motion`, `open`: what the shader is told). Pure. |
-| `src/wreck.js` | `Wreck` draws it: one mesh, moved in the vertex shader, in a scene of its own. |
+| `src/boarding.js` | `Boarding` (`__game.boarding`): the door of the aircraft and what happens behind it, to the end of the game (`FLIGHT`: when; `scene`: what is drawn instead of the level once the lights have blinked; `solid`: what of the aircraft can be walked into; `hold`: no walking where the floor is gone). `board` in main.js passes it on to the body (`player.deck`), the sound, the lights and the fade. |
+| `src/fuselage.js` | The aircraft: its measures, `build` (its parts, and the groups they come off in), `buildBridge` (the end of the bridge), `SOLIDS` (where nobody stands), `Breakup` (which goes when, `LOAD`; `release`: how; `motion`, `open`: what the shader is told). Pure. |
+| `src/wreck.js` | `Wreck` draws it: one mesh of boxes with rounded corners, lit by its own lamps, moved in the vertex shader; in the level until the lights blink, then in a scene of its own (`leave`). |
 | `src/wreck-sound.js` | `makings` (every sound of it, made in slices; pure) and `WreckSound`, which plays them. |
 | `src/pa.js` | The announcer: `script` (the melody; of a last call too), `announce` (a generator: a whole announcement as samples, a little at a time), `Announcer` (has one ready, and when it plays). |
 | `src/slidemesh.js` | `meshSlides` (pure; worker): the tubes and chutes of a block, inside and out, tinted through the light. `frameAt`: the directions along a slide, which the rider uses too. |
@@ -70,7 +70,7 @@ One row per file: what it owns and the names worth knowing. Keep it in step with
 | `src/places.js` | What in a block could make a sound (`placesOf`: telephones, showers, treadmills, screens, counters, docks, fountains, shut doors, sent along as `places`), `each` of a kind near somebody, and `listen`: which rooms with a sound of their own can be heard from here (`mallRooms`, `stairwell`, `gymNextDoor`), how well, and whether through a wall. Pure. |
 | `src/details.js` | Final fit-out of a block after walls and lights are resolved (`fitOut`): turns props into instanced assemblies from `models.js`, decided in absolute cells so a seam agrees; holds (`bolt`), painted lines, and the sports centre's lost and stuck equipment; `INSTANCE_FLOATS` is the per-instance layout. Escalators and copings are `graded`: each part is lit from where it stands, and from one end to the other if it is long (the difference goes in the fraction of its finish). |
 | `src/models.js` | Parametric furniture and sports equipment assemblies in metres (`model(name, w, d, h, r, box)`), shared by the worker and Sculta. |
-| `src/models-terminal.js` | The terminal's furniture, for `model` (`MODELS`, by name): seats, desks, boards with nothing on them, blinds, shutters, rails, an aircraft's seats and lockers. |
+| `src/models-terminal.js` | The terminal's furniture, for `model` (`MODELS`, by name): seats, desks, boards with nothing on them, blinds, shutters, rails. |
 | `src/models-metro.js` | The metro's (`METROMODELS`): barriers, ticket machines, rails, the front of a train, bulkheads, cabinets, posters. |
 | `src/traces.js` | What is left of what was there, and what somebody left behind (`furnish` of levels 0, 1 and 2, last of all over a zone): `officeTraces`, `bathers`, `shopThings`, and `Room`, which knows where there is room for a thing. |
 | `src/models-traces.js` | What traces.js puts down, for `model` (`TRACES`, by name): patches in a carpet and on a wall, floor sockets, pictures; loungers, floats, wet-floor signs; vending machines, freezers, a dress form, trolleys. |

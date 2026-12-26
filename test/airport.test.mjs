@@ -129,15 +129,18 @@ assert.ok(stats.loops && stats.on > 15);
 }
 
 // ---- the way out of the same level: from its gate somebody walks down the bridge and on into the cabin, through a doorway that is exactly the cells the
-// door shuts (boarding.js), and with it shut there is no way back
+// door shuts (boarding.js), past the galley and down the aisle between the seats that are only there for the aircraft (`SOLIDS` in fuselage.js), and with the
+// door shut there is no way back
 {
   const { Nav } = await import('../src/nav.js');
+  const { SOLIDS } = await import('../src/fuselage.js');
   let n = 0;
   for (const seed of SEEDS) {
     const world = new World(6, seed), cells = new Cells(world), nav = new Nav(cells);
     for (let rz = -1; rz <= 1; rz++) for (let rx = -1; rx <= 1; rx++) {
       const e = world.exitInfo(rx, rz);
       if (!e) continue;
+      for (const [x0, x1, z0, z1] of SOLIDS) for (let x = x0 + .25; x < x1; x += .5) for (let z = z0 + .25; z < z1; z += .5) { const c = cells.cell(Math.floor((e.aisle + x) / .5), Math.floor((e.front + z) / .5)); c.F[cells.ci] = 1e4; }
       const way = () => { nav.recentre(e.x, (e.z + e.aboard) / 2); nav.begin(e.x, 0, e.z, e.aisle, 0, e.aboard + 2); while (nav.step(5000) === 'busy'); return nav.state === 'done'; };
       assert.ok(way(), `seed ${seed}: no way from the gate of ${e.bi},${e.bj} to the cabin`);
       assert.ok(nav.path.every((q) => q.z < e.aboard + 3) && nav.path.length > 50);
@@ -152,8 +155,9 @@ assert.ok(stats.loops && stats.on > 15);
 // ---- and then it comes apart (fuselage.js): not before its time, all of it by the end, differently each time, and never the floor under whoever is there
 {
   const { build, Breakup, HELD, LENGTH, LOAD } = await import('../src/fuselage.js');
+  const many = LOAD.to - LOAD.from;
   const orders = [];
-  for (const seed of [1, 2, 3]) for (const [z0, vz] of [[1, 0], [6, .5], [16, 1.4], [30, -1.6]]) {
+  for (const seed of [1, 2, 3]) for (const [z0, vz] of [[1, 0], [6, .5], [12, 1.4], [20, -1.6]]) {
     const craft = build(seed), b = new Breakup(craft), p = { x: 0, z: z0, look: 1 };
     let half = 0;
     for (let t = 0; t < LOAD.to + 1; t += DT) {
@@ -168,10 +172,15 @@ assert.ok(stats.loops && stats.on > 15);
     }
     const left = craft.groups.filter((g) => !g.gone);
     assert.ok(left.every((g) => g.kind === 'aisle' || g.kind === 'floor') && left.some((g) => g.kind === 'aisle' && Math.abs(g.z - p.z) < .7), 'what is left is the floor they stand on: ' + left.map((g) => g.kind));
-    assert.ok(half > 11 && half < 16 && b.motion.every(Number.isFinite), `half of it was gone after ${half} s`);
+    assert.ok(half > LOAD.from + .25 * many && half < LOAD.from + .75 * many && b.motion.every(Number.isFinite), `half of it was gone after ${half} s`);
     if (!vz) orders.push(craft.groups.map((g) => g.t0.toFixed(1)).join());
   }
   assert.equal(new Set(orders).size, 3);
+  // from the door to the white it is the better part of half a minute, and nothing comes off before it has left the ground
+  await import('./lib/three-loader.mjs');
+  const { FLIGHT } = await import('../src/boarding.js');
+  const white = FLIGHT.white[1] + .6;
+  assert.ok(white >= 28 && white <= 30 && LOAD.from > FLIGHT.air && LOAD.to < FLIGHT.white[0] + .1, `white after ${white} s`);
   const { makings } = await import('../src/wreck-sound.js');
   let made = 0; for (const v of makings()) if (v) { made++; assert.ok(v.data.every((x) => Math.abs(x) <= 1), v.name); }
   console.log(`OK: the aircraft comes apart, and ${made} sounds of it`);
