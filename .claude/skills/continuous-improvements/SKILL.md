@@ -1,6 +1,6 @@
 ---
 name: continuous-improvements
-description: Improve Liminal Fable in an endless loop. This session becomes the orchestrator - each round it finds ideas, has three Opus developer subagents build them in parallel, integrates the results into the current branch and pushes. Use only when the user asks to start (or resume) continuous improvements, since it runs until told to stop and pushes to the remote.
+description: Improve Liminal Fable in an endless loop. This session becomes the orchestrator - each round it finds ideas, has two developer subagents (Sonnet for most work, Opus for engineering) build them in parallel, integrates the results into the current branch and pushes. Use only when the user asks to start (or resume) continuous improvements, since it runs until told to stop and pushes to the remote.
 ---
 
 # Continuous improvements
@@ -26,6 +26,17 @@ A message from the user during the loop is a steer: take it into account and car
 you to stop, launch nothing new, integrate and push the round in flight (or drop it, if they want it
 stopped at once), clean up, and say where things stand.
 
+**Stop at 85% of the weekly limit.** Before each round, read how much of the weekly usage limit is
+spent: `list_events` on this session (claude-code-remote) with `kinds: ["rate_limit_event"]` and
+`limit: 100`; the newest event's `unifiedWindows.seven_day.utilization` is the figure (0.85 is 85%).
+From 0.85 on, start nothing new: let the round in flight finish, integrate and push it, clean up,
+delete the hourly check described below, and say where things stand.
+
+**The five-hour limit** will interrupt developers; it costs nothing but time. So that work starts
+again by itself, keep one recurring scheduled task (`create_trigger`, hourly, into this session) that
+checks on the developers. When one was cut off, look over its unreviewed changes for anything
+suspicious, then resume it with SendMessage where it stopped.
+
 ## Before the first round
 
 Work from the main checkout, with a clean tree. The loop runs on whatever branch is checked out when
@@ -41,12 +52,18 @@ Never touch any other branch, and never force-push.
 
 ## A round
 
-### 1. Find three ideas
+### 1. Find the work of the round
+
+What the user has asked for comes first, until all of it is done. Put small, simple items that live
+in the same part of the code together into one developer's task rather than giving each its own: a
+developer costs a lot to start, and little to keep going. When nothing they asked for is left and no
+better idea comes up, add variations to the existing levels: general content and props, nothing too
+crazy, so that exploring stays fresh and interesting.
 
 The directions the user wants, all of them open-ended:
 
-- **More content.** More worldgen variations in the existing levels, more props, unexpected things,
-  even whole new levels.
+- **More content.** More worldgen variations in the existing levels, more props, unexpected things.
+  No new levels, unless the user asks for one: there are enough.
 - **Little details everywhere.** Any part of the app is fair game: look at it with a critical eye
   and fix what is slightly off.
 - **More realism.** Textures, better 3D models, the player, movement, physics, the camera, the
@@ -59,7 +76,7 @@ direction for many rounds. `AGENTS.md` and `docs/` say what the game is; its des
 decides whether an idea belongs in it. Read source only as far as you need to judge an idea.
 
 Within a round, pick ideas that live in different parts of the code. Two developers rewriting the
-same file costs more in conflicts than it gains. Sizes can differ: a whole level is a fine task for
+same file costs more in conflicts than it gains. Sizes can differ: rebuilding a whole level is a fine task for
 one developer, and so is a sweep of small fixes in one area.
 
 When you lack inspiration, launch a Sonnet subagent (`model: "sonnet"`) asking for 10 random and
@@ -67,14 +84,26 @@ creative things to do for the game. Give it the directions above and the recent 
 at `AGENTS.md`, and tell it only to report ideas, not to change files. Then pick what you like, or
 let one of its ideas lead you to a better one.
 
-### 2. Launch three developers at once
+### 2. Launch two developers at once
 
-Three Agent calls in one message, each with `subagent_type: "general-purpose"`, `model: "opus"` and
-`isolation: "worktree"`.
+Two Agent calls in one message, each with `subagent_type: "general-purpose"`,
+`isolation: "worktree"`, and the model and effort that the task needs:
+
+- **`model: "sonnet"` is the default**, and what most work should go to: simple changes, new content
+  and props, room variations, 3D models, textures, tuning numbers, small fixes, sweeps, docs.
+- **`model: "opus"`** is for what is really challenging: engineering (physics, streaming, shaders,
+  the sound graph, the creature's behaviour), big things (a level's structure), hard bugs, and
+  whatever keeps the project maintainable.
+- **`effort`** is `"low"`, `"medium"` or `"high"`, by need: low for mechanical changes that are fully
+  described, medium for most, high for difficult design or debugging. Always set it.
+
+A Sonnet developer needs a more exact prompt: name the files, say what done looks like, and give the
+numbers. When one developer finishes long before the other, start the next task at once rather than
+leaving the place empty.
 
 Each prompt starts with the goal: what should be better for the player (or for the code), why, where
-in the project it lives, and what the other two developers are working on so that they keep out of
-each other's way. Describe the result, not the implementation. The developers bring their own
+in the project it lives, and what the other developer is working on so that they keep out of each
+other's way. Describe the result, not the implementation. The developers bring their own
 creativity, and they will know the code better than you do by the time they decide.
 
 Then include this, as is except for `<branch>`, which you replace with the branch's name:
@@ -96,10 +125,11 @@ Then include this, as is except for `<branch>`, which you replace with the branc
 >   which may be the user's. Keep the script and its screenshots out of the repository. Use the
 >   browser only when you need to see something; `docs/tools.md` explains how, and lists cheaper ways
 >   to look at a model or a zone.
-> - Do not test too much. Run the test files that cover what you changed, once you think you are
->   done, rather than the whole suite again and again. The full suite is run after integration. Add
->   a test only for a new rule that nothing else would catch.
-> - When you are done, leave exactly one commit on top of `<branch>`, with a message in the style of
+> - Do not test too much. Run `npm run test:quick` once, when you think you are done, and never the
+>   full `npm test`. Add a test only for a new rule that nothing else would catch, and keep it to a
+>   few seconds.
+> - Commit work in progress on your worktree's branch now and then: a usage limit may interrupt you.
+> - When you are done, squash it, leaving exactly one commit on top of `<branch>`, with a message in the style of
 >   `git log`.
 > - Reply with a short report: what changed, what you ran and what it showed, anything you could not
 >   verify or left unfinished, and any idea worth a later round.
@@ -115,7 +145,9 @@ If it conflicts, run `git cherry-pick --abort` and send that developer a message
 their context) to rebase their commit onto the current `<branch>`, resolve the conflicts so that both
 changes survive, and report back.
 
-Once all three are in, run `npm test` once. If it fails, send the output to the developer whose
+When a developer rebased onto the current `<branch>` and ran `npm run test:quick` there, and your
+cherry-pick gives the same tree (`git diff --quiet HEAD <their commit>`), it is tested: push it.
+Otherwise run `npm run test:quick` once. If it fails, send the output to the developer whose
 change is the likely cause, and have them bring their branch up to the current `<branch>` and commit the
 fix on top, for you to cherry-pick. If the change still does not work after a couple of attempts,
 take it out with `git revert` and move on: one lost idea matters less than a stuck loop. The same
