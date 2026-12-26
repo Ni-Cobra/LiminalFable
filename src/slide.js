@@ -136,7 +136,7 @@ export class Slide {
     for (const f of b.legs.feet) f.yaw += d;
   }
   // The outside of a slide is something to walk into: pushes the body out from under or beside one.
-  fend(p) {
+  fend(p, feet = p.y) {
     const list = this.near(p);
     if (!list.length) return;
     for (const s of list) {
@@ -145,10 +145,16 @@ export class Slide {
         const dx = p.x - P[k*3], dz = p.z - P[k*3 + 2], d2 = dx*dx + dz*dz;
         if (d2 >= R*R) { k += Math.min(20, Math.floor((Math.sqrt(d2) - R)/SEG)); continue; }
         const y = P[k*3 + 1];
-        if (y > p.y + 1.7 || y + (s.tube ? 2 : 1.1)*s.r < p.y + STEP_UP) continue;
+        if (y > feet + 1.7 || y + (s.tube ? 2 : 1.1)*s.r < feet + STEP_UP) continue;
         const d = Math.sqrt(d2) || 1e-3;
         p.x += dx/d*(R - d); p.z += dz/d*(R - d);
       }
     }
+  }
+  // how far out of the way of one they would have to go with their feet at this height (m)
+  over(p, feet) {
+    const at = { x: p.x, y: p.y, z: p.z, chunks: p.chunks };
+    this.fend(at, feet);
+    return Math.hypot(at.x - p.x, at.z - p.z);
   }
 }

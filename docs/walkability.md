@@ -9,7 +9,9 @@ walk (or swim, or climb) back. The model is written once, in `genlib.js` (`stanc
 footprint; `sameSpaces`; `climbTop`), and shared by the test, `nav.js` and the player.
 
 **Steps.** On foot the body goes up anything no higher than `STEP_UP` (0.5 m) without a jump, and down as
-much without falling. The generator's own stairs still rise 0.2 m a cell. The feet are on a step at
+much without falling. It is a step only if there is room for the whole body on it (`Player.collide`, `tight`): with a ceiling, a lintel
+or a chute too low over any part of the circle at that height it is a wall, just as the model has no stance there. A
+lintel one cell before the step is no hindrance. The generator's own stairs still rise 0.2 m a cell. The feet are on a step at
 once; the weight and the picture glide along the slope of the flight (`glide.js`, [camcorder.md](camcorder.md)).
 
 **Climbing walls in rooms** (`holds.js`, `climb.js`; levels with `climbs`). Each space of a cell has a mask of the sides

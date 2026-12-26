@@ -30,6 +30,8 @@ function ease(x) {
 
 const R = 0.28;
 const STEP = STEP_UP + .02;   // (a floor half a metre up is a step, whatever the last bit of its height says)
+const TIGHT = 2*R - CELL + .002;   // how much wider than a cell they are
+const EASE = .002;                // how fast that much is taken back, where the lintel turns out to go on (m a solve)
 const WALK = 2.7, RUN = 5.0;
 const SET_DOWN = .34, ON_FOOT = 1.63;
 // Buoyancy supports a fraction of the body's weight. Leave enough downward
@@ -56,6 +58,7 @@ export class Player {
     this.getup = new GetUp();       // onto something as high as the chest (getup.js)
     this.near = new Near();         // the faces round them, where there is rock (solid.js)
     this.rocky = false; this.wedge = null;
+    this.most = 1e9; this.give = 0;   // floors from this height up are walls for now, and how far they may be over the edge of one (collide)
     this.chunks = chunks;
     this.x = 0; this.y = 0; this.z = 0;
     this.vx = 0; this.vy = 0; this.vz = 0;
@@ -78,7 +81,7 @@ export class Player {
     this.vx = this.vy = this.vz = 0;
     this.grounded = !s.falling; this.camFeet = s.y; this.camRise = this.stride = this.bob = this.speed = this.sink = 0;
     this.events.length = 0;
-    this.jump.reset(); this.climber.reset(); this.near.forget(); this.rocky = false; this.wedge = null;
+    this.jump.reset(); this.climber.reset(); this.near.forget(); this.give = 0; this.rocky = false; this.wedge = null;
     this.climb = this.opening = null; this.plunging = false; this.glass.reset(); this.pit.reset(); this.slide.reset(); this.ride.reset(); this.getup.reset(); this.deck = null;
     this.waterLevel = -1e4; this.waterDepth = this.gasp = 0; this.dryT = 9; this.sodden = this.shed = this.soggy = this.squelch = 0;
     this.wasInWater = false; this.swimming = false; this.haul = 0; this.wasUnder = false; this.under = false; this.held = 0;
@@ -102,10 +105,10 @@ export class Player {
     if (c.F[i] > 5000) return true;
     // (ground that bends has no edge to stop at: relief.js)
     this.bends = !!c.soft && c.soft[i] === 1;
-    if (this.bends) { const f = groundNear(c, i, gx, gz, this.x, this.z), h = c.C[i]; this.fl = f; this.cl = h; return f > feet + STEP || h - Math.max(f, feet) < HEIGHT; }
+    if (this.bends) { const f = groundNear(c, i, gx, gz, this.x, this.z), h = c.C[i]; this.fl = f; this.cl = h; return f > feet + STEP || f >= this.most || h - Math.max(f, feet) < HEIGHT; }
     for (let k = 0, n = 1 + (c.decks ? c.decks.length : 0); k < n; k++) {
       const f = floorOf(c, i, k), h = ceilOf(c, i, k);
-      if (f > feet + rise) return true;
+      if (f > feet + rise || f >= this.most) return true;
       if (h - Math.max(f, feet) >= HEIGHT) { this.fl = f; this.cl = h; return false; }
     }
     return true;
@@ -122,11 +125,40 @@ export class Player {
     }
     return null;
   }
-  // push the circle out of blocked cells; returns the highest floor it rests on (and leaves the
-  // lowest ceiling over it in this.roof). A swimmer pushed back by an edge it is swimming into, low
+  // Push the circle out of what stops it; returns the highest floor it rests on. A floor up to a step higher is
+  // only a step if there is room for them on it, over the whole circle: with a lower ceiling or a lintel over any part of them it is a wall, or
+  // they would be up there with their head in it, and thrown out sideways. fromX, fromZ: where they stood before
+  collide(fromX = this.x, fromZ = this.z) {
+    const feet = this.y;
+    this.most = 1e9; this.give = Math.max(0, this.give - EASE);
+    this.keepOut(feet);
+    let ground = this.rest(feet);
+    for (let k = 0; k < 4 && ground > feet && !this.rocky; k++) {
+      const deep = this.tight(ground);
+      if (deep < .001) break;
+      // (between a lintel and a step one cell on: a little way in over the step, and they are clear of the lintel)
+      this.most = ground - 1e-4; if (deep <= TIGHT) this.give = TIGHT;
+      const mx = Math.floor(this.x / CELL), mz = Math.floor(this.z / CELL);
+      if (this.blocked(mx, mz, feet)) { this.x = fromX; this.z = fromZ; this.vx = this.vz = 0; }   // (ground that rises under them, under a roof that does not)
+      this.keepOut(feet);
+      ground = this.rest(feet);
+    }
+    this.most = 1e9;
+    return ground;
+  }
+  // how far the circle is into what there would be no room beside or under, with their feet at this height (0: it is clear)
+  tight(feet) {
+    let deep = 0;
+    for (let gz = Math.floor((this.z - R) / CELL); gz <= Math.floor((this.z + R) / CELL); gz++) for (let gx = Math.floor((this.x - R) / CELL); gx <= Math.floor((this.x + R) / CELL); gx++) {
+      const dx = this.x - clamp(this.x, gx * CELL, gx * CELL + CELL), dz = this.z - clamp(this.z, gz * CELL, gz * CELL + CELL), d2 = dx * dx + dz * dz;
+      if (d2 < R * R * .98 && this.blocked(gx, gz, feet)) deep = Math.max(deep, R - Math.sqrt(d2));
+    }
+    return Math.max(deep, this.slide.over(this, feet));   // (a chute over a plinth is as good as a lintel)
+  }
+  // push the circle out of blocked cells. A swimmer pushed back by an edge it is swimming into, low
   // enough to climb, remembers it in this.ledge
-  collide() {
-    const feet = this.y, legs = this.body.legs;
+  keepOut(feet) {
+    const legs = this.body.legs;
     for (let it = 0; it < 3; it++) {
       let hit = false;
       const gx0 = Math.floor((this.x - R) / CELL), gx1 = Math.floor((this.x + R) / CELL);
@@ -136,7 +168,9 @@ export class Player {
         const ax = gx * CELL, az = gz * CELL;
         const cx = Math.max(ax, Math.min(this.x, ax + CELL)), cz = Math.max(az, Math.min(this.z, az + CELL));
         const dx = this.x - cx, dz = this.z - cz, d2 = dx * dx + dz * dz;
-        if (d2 >= R * R) continue;
+        // (a floor that is no step for now, under a ceiling that would be: this.give)
+        const r = this.give && this.steps(gx, gz, feet) ? R - this.give : R;
+        if (d2 >= r * r) continue;
         hit = true;
         if (this.swimming && d2 > 1e-10) {
           const d = Math.sqrt(d2), into = -(dx * legs.reachX + dz * legs.reachZ) / d;
@@ -147,7 +181,7 @@ export class Player {
         }
         if (d2 > 1e-10) {
           const d = Math.sqrt(d2), nx = dx/d, nz = dz/d;
-          this.x += nx*(R-d); this.z += nz*(R-d);
+          this.x += nx*(r-d); this.z += nz*(r-d);
           const into = -(this.vx*nx + this.vz*nz);
           if (into > 0) {
             this.vx += into*nx; this.vz += into*nz;
@@ -155,12 +189,24 @@ export class Player {
           }
         }
         else {
-          const l = this.x - ax, r = ax + CELL - this.x, u = this.z - az, b = az + CELL - this.z, m = Math.min(l, r, u, b);
-          if (m === l) this.x = ax - R; else if (m === r) this.x = ax + CELL + R; else if (m === u) this.z = az - R; else this.z = az + CELL + R;
+          const l = this.x - ax, e = ax + CELL - this.x, u = this.z - az, b = az + CELL - this.z, m = Math.min(l, e, u, b);
+          if (m === l) this.x = ax - R; else if (m === e) this.x = ax + CELL + R; else if (m === u) this.z = az - R; else this.z = az + CELL + R;
         }
       }
       if (!hit) break;
     }
+  }
+  // is it only this.most that makes a wall of this cell?
+  steps(gx, gz, feet) {
+    const most = this.most;
+    this.most = 1e9;
+    const wall = this.blocked(gx, gz, feet);
+    this.most = most;
+    return !wall;
+  }
+  // the highest floor the circle rests on (the lowest ceiling over it is left in this.roof)
+  rest(feet) {
+    const legs = this.body.legs;
     let ground = -1e9, roof = 1e9, near = 0, bends = false;
     this.face = null;
     if (this.chunks.rock) {
@@ -394,7 +440,7 @@ export class Player {
       this.x += (this.vx * travel) / n; this.z += (this.vz * travel) / n;
       this.slide.fend(this);
       if (belts) this.ride.fend(this);
-      ground = this.collide();
+      ground = this.collide(safeX, safeZ);
       if (belts) ground = this.ride.ground(this, ground);
       // (whatever happens, never into the rock itself)
       if (this.chunks.rock && isRock(this.chunks, Math.floor(this.x / CELL), Math.floor(this.z / CELL), this.y + 1.1) && this.chunks.rock.value(this.x, this.y + 1.1, this.z) < 0) {

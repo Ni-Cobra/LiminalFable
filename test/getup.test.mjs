@@ -2,9 +2,10 @@
 // there is in real rooms of every level. Run with node test/getup.test.mjs [presses per level].
 import assert from 'node:assert/strict';
 import { World, ORDER, B, CELL } from '../src/worldgen.js';
-import { LEDGE_UP, STEP_UP, NOWATER, floorOf, ceilOf } from '../src/genlib.js';
+import { BODY, LEDGE_UP, STEP_UP, NOWATER, floorOf, ceilOf } from '../src/genlib.js';
 import { Player } from '../src/player.js';
 import { Cells } from './lib/cells.mjs';
+import { frand } from '../src/rng.js';
 
 const at = (F, C = 6) => ({ F: [F], C: [C], wat: [NOWATER], fm: [0] });
 const player = (cell, z, x = .25) => { const p = new Player({ cell, ci: 0 }, 20); p.spawn({ x, z, y: 0, yaw: 0 }); return p; };
@@ -85,3 +86,61 @@ for (const level of ORDER) for (const seed of [1234]) {
 }
 assert.ok(ups > want && did.step && did.knee && did.haul, JSON.stringify(did));
 console.log(`OK: ledges from a stand, at a run and with a finger, the hop, flights of stairs, and ${ups} times up onto things in real rooms ${JSON.stringify(did)}`);
+
+// ---- No step of the clock takes them further than they walk, whatever they walk into: a sill with glass over it, a step with a lintel beside or over it
+// (up there they would have their head in it, and be thrown out sideways), an edge, a door frame.
+// What it moved them more than that (m), over `secs`; up: how high it got them
+const PACES = { walking: [2.7, { KeyW: true }], running: [5, { KeyW: true, ShiftLeft: true }], 'by touch': [5, { KeyW: true, ShiftLeft: true, climb: true }] };
+function strayed(p, fps, [pace, keys], secs) {
+  let most = 0, belt = 0;   // (what a belt has given them they keep when they step off it)
+  const advance = p.advance, held = () => p.getup.on || p.climb || p.climber.on || p.ride.on || p.slide.on;
+  p.advance = (dt, ...rest) => {
+    const { x, y, z } = p, was = held();
+    advance.call(p, dt, ...rest);
+    belt = Math.max(belt, Math.hypot(p.ride.vx, p.ride.vz));
+    if (was || held()) return;
+    most = Math.max(most, Math.hypot(p.x - x, p.z - z) - (pace*1.02 + belt)*dt, p.y - y - STEP_UP - .02);
+  };
+  for (let i = 0; i < secs*fps; i++) p.update(1/fps, keys);
+  return most;
+}
+const SLACK = .003;
+for (const fps of [20, 30, 60, 144]) for (const [how, pace] of Object.entries(PACES)) {
+  // a step half a metre up under too low a ceiling, or with a door as low beside it, is a wall (with a finger they get up onto it, bent over: getup.js); a cell further on it is a step
+  for (const [what, cell, on] of [
+    ['too low over it', (x, z) => z < 0 ? at(.5, 2.2) : at(0), false], ['a lintel over the edge', (x, z) => z === 0 ? at(0, 2.2) : at(z < 0 ? .5 : 0), false], ['a lintel a cell before it', (x, z) => z === 1 ? at(0, 2.2) : at(z < 0 ? .5 : 0), true],
+    ['glass behind it', (x, z) => z < -1 ? at(1e4) : at(z < 0 ? .5 : 0), null], ['room enough', (x, z) => z < 0 ? at(.5, 2.3) : at(0), true]]) for (const a of [0, .6, -1.1]) {
+    const p = player(cell, 1.7), tag = `${what}, ${how}, ${fps} fps, ${a}`;
+    p.yaw = a;
+    const most = strayed(p, fps, pace, 2.5);
+    assert.ok(most < SLACK, `thrown ${most.toFixed(3)} m: ${tag}`);
+    if (on !== null && (on || how !== 'by touch')) assert.equal(p.y === .5 && p.z < -.3, on, `${p.y}, ${p.z}: ${tag}`);
+  }
+}
+let ran = 0;
+for (const level of [0, 2, 6]) {
+  // every kind of place with a floor a little higher beside it, by the floors and the low ceilings round it
+  const world = new World(level, 1234), cells = new Cells(world), [sx, sz] = world.startBlock, kinds = new Map();
+  const look = (gx, gz) => { const c = cells.cell(gx, gz), i = cells.ci; return [c.F[i], c.C[i], c.wat[i] > c.F[i] || !!c.soft?.[i]]; };
+  for (let gz = (sz - 2)*B; gz < (sz + 3)*B; gz++) for (let gx = (sx - 2)*B; gx < (sx + 3)*B; gx++) {
+    const [f, c, no] = look(gx, gz);
+    if (f > 5000 || no || c - f < BODY || ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, z]) => { const h = look(gx + x, gz + z)[0] - f; return h > .02 && h < STEP_UP + .02; })) continue;
+    let key = '';
+    for (let q = 0; q < 9; q++) { const [g, h] = look(gx + q % 3 - 1, gz + Math.floor(q/3) - 1); key += `${g > 5000 ? 'wall' : Math.max(-6, Math.min(6, Math.round((g - f)*10)))}${h - f < BODY + STEP_UP ? 'low' : ''} `; }
+    kinds.has(key) ? kinds.get(key).push([gx, gz, f]) : kinds.set(key, [[gx, gz, f]]);
+  }
+  const all = [...kinds.values()];
+  for (let n = 0, m = 0; m < 220; n++) {
+    const r = (k) => frand(77, level, n, k), [gx, gz, f] = all[n % all.length][Math.floor(r(0)*all[n % all.length].length)], a = r(1)*2*Math.PI, d = .3 + 2*r(2);
+    const x = (gx + r(3))*CELL + Math.sin(a)*d, z = (gz + r(4))*CELL + Math.cos(a)*d, y = look(Math.floor(x/CELL), Math.floor(z/CELL))[0];
+    if (Math.abs(y - f) > .6) continue;
+    const p = new Player(cells, 1), fps = [20, 30, 60, 144][m % 4], how = Object.keys(PACES)[m % 3];
+    p.spawn({ x, y, z, yaw: a });
+    p.slide.fend(p);
+    if (p.x !== x || p.z !== z || !p.getup.under(p, x, z, y, .02, BODY)) continue;   // (not a place to stand)
+    m++; ran++;
+    const most = strayed(p, fps, PACES[how], 1);
+    assert.ok(most < SLACK, `level ${level}: thrown ${most.toFixed(3)} m, ${how} at ${fps} fps from ${x.toFixed(2)}, ${z.toFixed(2)} heading ${a.toFixed(2)}`);
+  }
+}
+console.log(`OK: no step further than they walk, at made-up sills and in ${ran} places in real rooms`);
