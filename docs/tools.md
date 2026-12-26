@@ -22,7 +22,7 @@ node test/nav.test.mjs [radius]                         # nav.js finds a route b
 node test/footage.test.mjs                              # the operator's body, steering, the tape chain, the clock, footsteps
 node test/water.test.mjs                                # takeoff, landing, plunge, buoyancy, climb, wet lens, waves and spray
 node test/climb.test.mjs [n] [seeds] [minutes]          # climbing: made-up shapes, n real walls per seed, minutes of random keys in the gym per seed
-node test/airport.test.mjs [seeds] [minutes]            # the airport: the body on its belts, its way out, the announcer
+node test/airport.test.mjs [seeds] [minutes]            # the airport: the body on its belts, the slide it comes by, its way out, the announcer
 node --import ./test/lib/three-loader.mjs test/loose.test.mjs [seed] [n] [levels]   # walking into things: n of every kind that gives
 node test/seen.test.mjs [views]                         # nothing that can be seen is left out of what is drawn; the pace on made-up devices
 node test/assist.test.mjs                               # finding doors, the camcorder's lamp, the happenings, the fast-forward mark

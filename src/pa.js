@@ -1,12 +1,13 @@
-// The announcer of the airport: a woman's voice over a hundred ceiling speakers, with every rise and fall of somebody who has said this
-// ten thousand times, and not a word in it. `announce` makes one whole announcement, chime, hall and all, as samples: a
-// buzz of the right pitch through four moving resonances for the vowels, noise for the consonants, the loudspeaker, and
-// the other loudspeakers further off, late. It is a generator: it stops every little while (`SLICE` samples of the voice), so that it can be made a little a
-// frame, well before it is wanted, and is then one buffer and one source to play. Pure.
+// The announcer of the airport: a woman's voice a long way off, over speakers in a roof one does not see, with every rise and fall of somebody who has said this
+// ten thousand times, and not a word in it. She is only heard where the great roof is; and seldom. `announce` makes one whole announcement, chime, hall and all, as samples: a
+// buzz of the right pitch through four moving resonances for the vowels, noise for the consonants, the loudspeaker,
+// the other loudspeakers further off, late, and then the hall, which goes on with it for seconds. It is a generator: it stops every little while (`SLICE` samples of the voice), so that it can be made a little a
+// frame, well before it is wanted, and is then one buffer (left and right) and one source to play. Pure.
 import { filter, glide } from './recording.js';
 
 export const PA_RATE = 16000;
 const SLICE = 700;
+const TAIL = 4.6;   // how long the hall goes on with it (s)
 
 // what a vowel is: where its first three resonances are (Hz), for a woman
 const VOWELS = [[330, 2550, 3250], [430, 2250, 3000], [620, 2050, 2900], [860, 1500, 2700], [760, 1180, 2700], [520, 950, 2750], [370, 900, 2700], [540, 1650, 2700]];
@@ -37,7 +38,7 @@ export function* announce(rnd = Math.random, last = false) {
   const R = PA_RATE, plan = script(rnd, last), lead = last ? 1.35 : 2.35;
   let len = lead + .3;
   for (const s of plan) len += s.on[1] + s.on[2] + s.dur + (s.coda ? .06 : 0) + s.rest;
-  const N = Math.ceil((len + 1.4) * R), dry = new Float32Array(N), out = new Float32Array(N);
+  const N = Math.ceil((len + TAIL) * R), dry = new Float32Array(N), out = [new Float32Array(N), new Float32Array(N)];   // (left and right)
   // ---- the chime: four notes, soft
   for (const [k, hz] of (last ? [783.99, 659.25] : [523.25, 659.25, 783.99, 659.25]).entries()) for (let i = 0, a = Math.floor((.05 + k * .36) * R); i < 1.5 * R && a + i < N; i++) {
     const t = i / R, e = Math.min(1, t / .008) * Math.exp(-t * 3.1); dry[a + i] += .16 * e * (Math.sin(6.2832 * hz * t) + .22 * Math.exp(-t * 5) * Math.sin(6.2832 * hz * 2.003 * t));
@@ -82,42 +83,60 @@ export function* announce(rnd = Math.random, last = false) {
   // ---- out of a small horn in the ceiling, and out of all the others, later and duller
   let lo = 0, hi = 0, was = 0;
   for (let i = 0; i < N; i++) { lo += .74 * (dry[i] - lo); hi = .87 * (hi + lo - was); was = lo; dry[i] = Math.tanh(hi * 2.6) * .55; if (!(i % 9000)) yield; }
-  for (const [ms, g, dull] of [[0, 1, 1], [97, .42, .5], [171, .34, .36], [283, .25, .27], [437, .17, .2], [662, .1, .15]]) {
-    const o = Math.floor(ms * R / 1000); let y = 0;
-    for (let i = o; i < N; i++) { y += dull * (dry[i - o] - y); out[i] += g * y; if (!(i % 30000)) yield; }
+  // (the nearest of them is a good way off, overhead: hardly any of it comes straight here. The others are to one side or the other, `side`)
+  for (const [ms, g, dull, side] of [[0, .3, .42, 0], [83, .3, .36, -.8], [171, .27, .3, .9], [294, .23, .25, -.5], [451, .18, .2, .7], [688, .12, .16, -1]]) {
+    const o = Math.floor(ms * R / 1000), l = g * Math.sqrt((1 - side) / 2) * 1.41, r = g * Math.sqrt((1 + side) / 2) * 1.41; let y = 0;
+    for (let i = o; i < N; i++) { y += dull * (dry[i - o] - y); out[0][i] += l * y; out[1][i] += r * y; if (!(i % 9000)) yield; }
     yield;
   }
+  yield* hall(out, R);
   return out;
+}
+// What a hall a hundred metres long makes of it: eight echoes that feed one another, each time a little duller, for some seconds; and what either ear gets of
+// them has nothing to do with the other, so it is all round
+function* hall([a, b], R) {
+  const L = [1531, 1753, 2039, 2311, 2633, 2939, 3251, 3557], n = L.length, lines = L.map((l) => new Float32Array(l)), at = new Int32Array(n), low = new Float32Array(n), keep = L.map((l) => 10 ** (-3 * l / R / 7.5)), N = a.length, end = .5 * R;
+  for (let i = 0; i < N; i++) {
+    let sum = 0, l = 0, r = 0;
+    for (let k = 0; k < n; k++) { low[k] += .74 * (lines[k][at[k]] - low[k]); sum += low[k]; l += k & 1 ? -low[k] : low[k]; r += k & 2 ? -low[k] : low[k]; }
+    const dry = (a[i] + b[i]) / 2, mean = sum * 2 / n, out = Math.min(1, (N - i) / end);
+    for (let k = 0; k < n; k++) { lines[k][at[k]] = dry * .4 + keep[k] * (low[k] - mean); if (++at[k] === L[k]) at[k] = 0; }
+    a[i] = (a[i] * .45 + l * .62) * out; b[i] = (b[i] * .45 + r * .62) * out;
+    if (!(i % 6000)) yield;
+  }
 }
 
 // Has one ready, always, and plays it when it is time. Close to the gate that is open there is only one thing left to say: the last call, the same one every
 // time, and the closer, the sooner again. a: the GameAudio
 const CALL = { from: 62, near: 16 };   // (m from the gate)
+const LOUD = .42, WET = 1.1, DULL = 2600;   // how much of it there is, how much goes to the room as well, and nothing of it above that (Hz)
 export class Announcer {
-  constructor(a) { this.a = a; this.making = null; this.ready = null; this.call = null; this.wait = 9 + 9 * Math.random(); this.on = null; this.calling = false; }
-  // quiet: nothing begins, and what is on is faded out (a chase, the end of the level); below: 0 in the halls .. 1 underground; gate: m to it
-  update(dt, { quiet, below, gate = 1e3 }) {
-    const { a } = this, { ctx } = a, now = ctx.currentTime, last = gate < CALL.from && below < .5, close = Math.max(0, Math.min(1, (CALL.from - gate) / (CALL.from - CALL.near)));
-    if (last && !this.calling) this.wait = Math.min(this.wait, 5);
+  constructor(a) { this.a = a; this.making = null; this.ready = null; this.call = null; this.wait = 20 + 20 * Math.random(); this.on = null; this.calling = false; this.stay = 0; this.near = 0; }
+  // quiet: nothing begins, and what is on is faded out (a chase, the end of the level); open: they are where the great roof is, and nowhere else does
+  // one begin (what is on when they leave is left behind, dull and small); below: 0 in the halls .. 1 underground; gate: m to the open one
+  update(dt, { quiet, open, below, gate = 1e3 }) {
+    const { a } = this, { ctx } = a, now = ctx.currentTime, last = gate < CALL.from && open, close = Math.max(0, Math.min(1, (CALL.from - gate) / (CALL.from - CALL.near)));
+    this.stay = open ? this.stay + dt : 0; this.near += ((open ? 1 : 0) - this.near) * Math.min(1, 1.2 * dt);
+    if (last && !this.calling) this.wait = Math.min(this.wait, 8);
     this.calling = last;
     if (this.on) {
-      const { gain, dull, send } = this.on, v = quiet ? 0 : 1 - .72 * below;
-      glide(gain.gain, .5 * v, now, quiet ? .25 : .5); glide(send.gain, .8 * v, now, .3); glide(dull.frequency, 7000 * .055 ** below, now, .4);
+      const { gain, dull, send } = this.on, v = quiet ? 0 : (.3 + .7 * this.near) * (1 - .72 * below);
+      glide(gain.gain, LOUD * v, now, quiet ? .25 : .5); glide(send.gain, WET * v, now, .3); glide(dull.frequency, DULL * .22 ** (1 - this.near) * .3 ** below, now, .4);
     }
     if (!this.ready || (!this.call && gate < 2 * CALL.from)) {
       if (!this.making) { this.what = this.ready ? 'call' : 'ready'; this.making = announce(Math.random, this.what === 'call'); }
       const s = this.making.next();   // (a fraction of a millisecond, once a frame)
-      if (s.done) { const b = ctx.createBuffer(1, s.value.length, PA_RATE); b.copyToChannel(s.value, 0); this[this.what] = b; this.making = null; }
+      if (s.done) { const b = ctx.createBuffer(2, s.value[0].length, PA_RATE); s.value.forEach((x, k) => b.copyToChannel(x, k)); this[this.what] = b; this.making = null; }
     }
     if (quiet) { this.wait = Math.max(this.wait, 12); return; }
-    if ((this.wait -= dt) > 0 || !(last ? this.call : this.ready) || this.on || !a.awake) return;
-    const src = ctx.createBufferSource(), dull = filter(ctx, 'lowpass', 7000 * .055 ** below), gain = ctx.createGain(), send = ctx.createGain(), A = a.amb;
+    if ((this.wait -= dt) > 0 || this.stay < 4 || !(last ? this.call : this.ready) || this.on || !a.awake) return;
+    const src = ctx.createBufferSource(), dull = filter(ctx, 'lowpass', DULL), gain = ctx.createGain(), send = ctx.createGain(), A = a.amb;
     const say = last ? this.call : this.ready;
-    src.buffer = say; gain.gain.value = .5 * (1 - .72 * below); send.gain.value = .8 * (1 - .72 * below);
+    src.buffer = say; gain.gain.value = LOUD; send.gain.value = WET;
     src.connect(dull); dull.connect(gain); gain.connect(A.out); dull.connect(send); send.connect(a.send);
     src.onended = () => { src.disconnect(); dull.disconnect(); gain.disconnect(); send.disconnect(); this.on = null; const i = A.srcs.indexOf(src); if (i >= 0) A.srcs.splice(i, 1); };
     src.start(now + .03); A.srcs.push(src);
-    this.wait = say.duration + (last ? 13 - 9.5 * close : 16 + 26 * Math.random());
+    this.wait = say.duration + (last ? 26 - 19 * close : 36 + 56 * Math.random());
     this.on = { gain, dull, send }; if (!last) this.ready = null;
   }
 }

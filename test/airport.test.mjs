@@ -61,21 +61,25 @@ for (const seed of SEEDS) {
   // ---- with it and against it, and the push on getting off
   {
     // (somewhere long and straight)
-    let start = null;
+    let start = null, along = null;
     for (let n = 0; n < 900 && !start; n++) for (const b of world.getData(world.zoneAt(world.startBlock[0] + n % 30 - 15, world.startBlock[1] + (n / 30 | 0) - 15)).belts) {
       const P = b.pts, e = P.length - 3;
       if (!b.v || b.walk || b.loop || b.len < 12 || Math.hypot(P[e] - P[0], P[e + 2] - P[2]) < b.len - .01) continue;
-      const q = pointAt(b, b.len / 2, {}); start = { x: q.x, y: q.y, z: q.z, yaw: Math.atan2(-q.tx, -q.tz), falling: false }; break;
+      // (nor a hole in a wall ahead, nor the end of the slide)
+      const free = new Player(cells, 1).ride, tubes = world.getData(world.zoneAt(...world.startBlock)).slides.map((t) => t.pts), q = {};
+      const clear = (at) => [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].every((d) => { pointAt(b, at + d, q); return at + d > 0 && at + d < b.len && free.room({ chunks: cells }, b, at + d) > BODY && tubes.every((t) => { for (let k = 0; k < t.length; k += 3) if (Math.hypot(t[k] - q.x, t[k + 2] - q.z) < 1.5 && t[k + 1] < 3) return false; return true; }); });
+      const at = [.5, .4, .6, .3, .7].map((u) => u * b.len).find(clear); if (at === undefined) continue;
+      pointAt(b, at, q); along = [q.tx, q.tz]; start = { x: q.x, y: q.y, z: q.z, yaw: Math.atan2(-q.tx, -q.tz), falling: false }; break;
     }
     assert.ok(start, `seed ${seed}: no belt that is long and straight`);
-    const pace = (yaw) => { const p = new Player(cells, 1); p.spawn({ ...start, yaw }); for (let k = 0; k < 40; k++) p.update(DT, { KeyW: true }); const x = p.x; for (let k = 0; k < 20; k++) p.update(DT, { KeyW: true }); return p.ride.under ? 3 * (p.x - x) : null; };
+    const pace = (yaw) => { const p = new Player(cells, 1); p.spawn({ ...start, yaw }); for (let k = 0; k < 40; k++) p.update(DT, { KeyW: true }); const x = p.x, z = p.z; for (let k = 0; k < 20; k++) p.update(DT, { KeyW: true }); return p.ride.under ? 3 * ((p.x - x) * along[0] + (p.z - z) * along[1]) : null; };
     const w = pace(start.yaw), a = pace(start.yaw + Math.PI), v = new Player(cells, 1); v.spawn(start); v.update(DT, {});
-    const b = Math.abs(v.ride.vx);
+    const b = Math.hypot(v.ride.vx, v.ride.vz);
     assert.ok(b > .5 && Math.abs(Math.abs(w) - 2.7 - b) < .35 && Math.abs(Math.abs(a) - 2.7 + b) < .35 && w * a < 0, `seed ${seed}: with it ${w}, against it ${a}, by itself ${b}`);
-    const p = new Player(cells, 1); p.spawn({ ...start, yaw: 0 });
+    const p = new Player(cells, 1); p.spawn({ ...start, yaw: start.yaw + Math.PI / 2 });
     let event = null;
     for (let k = 0; k < 240 && !event; k++) { p.update(DT, { KeyS: true }); event = p.events.find((e) => e.type === 'belt' && !e.on); }
-    assert.ok(event && Math.sign(p.vx) === Math.sign(v.ride.vx) && Math.abs(p.vx) > .4 * b, `seed ${seed}: they got off as if it had stood still`);
+    assert.ok(event && p.vx * along[0] + p.vz * along[1] > .4 * b, `seed ${seed}: they got off as if it had stood still`);
   }
   // ---- anything at all, on foot and off it, near the belts
   {
@@ -93,6 +97,36 @@ for (const seed of SEEDS) {
 }
 console.log(`OK: left alone, carried ${stats.far.toFixed(0)} m through ${stats.holes} walls (${stats.down.toFixed(0)} s of it lying down) and ${(stats.loops * DT).toFixed(0)} s round a carousel; ${stats.on.toFixed(0)} s on belts at random`);
 assert.ok(stats.loops && stats.on > 15);
+
+// ---- the slide from the playground into the airport is one slide (src/arrival.js): what is about somebody in the one is just as it is in the other, they themselves with
+// it, and at the end of it they stand on the belt
+{
+  const { alike, ROUND } = await import('../src/arrival.js'), { SEG } = await import('../src/arch-play.js'), { frameAt } = await import('../src/slidemesh.js');
+  let far = 0;
+  for (const seed of SEEDS) {
+    const play = new World(5, seed), port = new World(6, seed), from = new Cells(play), to = new Cells(port), start = port.findStart(), p = new Player(from, 1);
+    let e = null; for (let r = 0; !e; r++) e = play.exitInfo(r, 0);
+    const S = play.getData(play.zoneAt(e.bi, e.bj)).slides.find((s) => s.endless), T = port.getData(port.zoneAt(...port.startBlock)).slides.find((s) => s.arrives);
+    assert.ok(S && T, `seed ${seed}: there is no slide`);
+    const P = S.pts, d = Math.hypot(P[3] - P[0], P[5] - P[2]); p.spawn({ x: P[0] - .3 * (P[3] - P[0]) / d, y: P[1] - .1, z: P[2] - .3 * (P[5] - P[2]) / d, yaw: Math.atan2(P[0] - P[3], P[2] - P[5]), falling: false });
+    let t = 0; for (; t < 40 && !(p.slide.on && t > 26); t += DT) p.update(DT, { KeyW: true });   // (longer than the tube is: they have been moved up it again)
+    assert.ok(p.slide.on === S && p.slide.deep(p), `seed ${seed}: they are not in it any more`);
+    // (everything as it lies to them: along the way they go, to the right of it, up)
+    const seen = (slide, s) => { const k = Math.floor(s / SEG), Q = slide.pts, f = frameAt(Q, k, {}), out = [k % 5, k % 12]; for (let j = k - 14; j <= k + 14; j++) { const x = Q[j * 3] - Q[k * 3], y = Q[j * 3 + 1] - Q[k * 3 + 1], z = Q[j * 3 + 2] - Q[k * 3 + 2]; out.push(x * f.tx + y * f.ty + z * f.tz, x * f.sx + z * f.sz, x * f.ux + y * f.uy + z * f.uz); } return [out, f]; };
+    const body = (f) => { const l = p.body.lens, x = l.x - p.x, z = l.z - p.z, h = Math.hypot(f.tx, f.tz); return [(x * f.tx + z * f.tz) / h, x * f.sx + z * f.sz, l.y - p.y, Math.cos(p.yaw - Math.atan2(-f.tx, -f.tz)), Math.sin(p.yaw - Math.atan2(-f.tx, -f.tz)), (p.vx * f.tx + p.vz * f.tz) / h, p.vy]; };
+    const [a, f] = seen(S, p.slide.s), A = body(f);
+    p.chunks = to; p.slide.hop(p, T, alike(T, p.slide.s));
+    const [b, g] = seen(T, p.slide.s), B2 = body(g);
+    for (const [x, y] of [[a, b], [A, B2]]) x.forEach((v, i) => { far = Math.max(far, Math.abs(v - y[i])); });
+    for (let k = 0, was = p.y; k < 20 / DT && p.slide.on; k++) { p.update(DT, {}); assert.ok(was - p.y < 8 * DT && p.y <= was + 1e-6, `seed ${seed}: jerked in it`); was = p.y; }
+    assert.ok(!p.slide.on, `seed ${seed}: it does not end`);
+    for (let k = 0; k < 2 / DT; k++) p.update(DT, {});
+    assert.ok(p.grounded && p.ride.under && Math.hypot(p.x - start.x, p.z - start.z) < 5, `seed ${seed}: they are not on the belt at its end but at (${p.x.toFixed(1)}, ${p.y.toFixed(2)}, ${p.z.toFixed(1)})`);
+  }
+  assert.ok(far < .004, `the one slide is not the other: ${far}`);
+  assert.equal(ROUND % 60, 0);
+  console.log(`OK: from the one slide into the other, nothing moves by more than ${(far * 1000).toFixed(1)} mm`);
+}
 
 // ---- the way out of the same level: from its gate somebody walks down the bridge and on into the cabin, through a doorway that is exactly the cells the
 // door shuts (boarding.js), and with it shut there is no way back
@@ -149,8 +183,9 @@ assert.ok(stats.loops && stats.on > 15);
     seed32 = 77 + k;
     const g = announce(); let r, slices = 0;
     do { r = g.next(); slices++; } while (!r.done);
-    const x = r.value, s = x.length / PA_RATE, peak = x.reduce((m, v) => Math.max(m, Math.abs(v)), 0), end = x.subarray(-400).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
-    assert.ok(x.every(Number.isFinite) && s > 5 && s < 20 && peak > .3 && peak < 1.4 && end < .02 && slices > s * 8, `${s.toFixed(1)} s, peak ${peak.toFixed(2)}, ${end.toFixed(3)} at its end, ${slices} slices`);
+    assert.ok(r.value[0].length === r.value[1].length && r.value[0].some((v, i) => Math.abs(v - r.value[1][i]) > .02), 'it is not all round');
+    const x = r.value[0], s = x.length / PA_RATE, peak = x.reduce((m, v) => Math.max(m, Math.abs(v)), 0), end = x.subarray(-400).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    assert.ok(x.every(Number.isFinite) && s > 8 && s < 24 && peak > .3 && peak < 1.4 && end < .02 && slices > s * 8, `${s.toFixed(1)} s, peak ${peak.toFixed(2)}, ${end.toFixed(3)} at its end, ${slices} slices`);
   }
   console.log('OK: the announcer');
 }

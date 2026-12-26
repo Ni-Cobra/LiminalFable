@@ -243,15 +243,18 @@ export class Happenings {
   }
   // ---- Underground: a train is coming. The rails begin to sing, then the air, then all of it; and it does not come out of the tunnel
   train(env) {
-    const { p } = env;
-    if (p.y > -6) return null;
-    const dir = this.r() < .5 ? -1 : 1, T = this.r.range(17, 23), z = Math.floor(p.z / (B * CELL)) * B * CELL + B * CELL * .46, s = this.sound = { kind: 'train', x: p.x + dir * 60, y: p.y + 1, z, v: 0, speed: 0 };
+    const { p } = env; let q = null;
+    if (p.y > -4) return null;
+    each(env.chunks, p, KIND.rails, 26, (x, y, z, yaw, d) => { if (!q || d < q.d) q = { x, y, z, yaw, d }; });
+    if (!q) return null;
+    // (along the nearest track, from one way or the other)
+    const way = this.r() < .5 ? -1 : 1, T = this.r.range(17, 23), ux = way * Math.abs(Math.cos(q.yaw)), uz = way * Math.abs(Math.sin(q.yaw)), s = this.sound = { kind: 'train', x: q.x + ux * 60, y: q.y + 1, z: q.z + uz * 60, v: 0, speed: 0 };
     let t = 0;
     return (dt, { p }) => {
       t += dt;
       const u = Math.min(1, t / T);
-      s.x = p.x + dir * (60 - 46 * u); s.speed = u; s.v = t < T ? u ** 2.2 : Math.max(0, 1 - (t - T) / .5);   // (it is as if somebody had shut a door on it)
-      return t > T + 4 || p.y > -4;
+      const on = 60 - 46 * u + (p.x - q.x) * ux + (p.z - q.z) * uz; s.x = q.x + ux * on; s.z = q.z + uz * on; s.speed = u; s.v = t < T ? u ** 2.2 : Math.max(0, 1 - (t - T) / .5);   // (it is as if somebody had shut a door on it)
+      return t > T + 4 || p.y > -2;
     };
   }
   // ---- Every board turns over at once, all of its leaves, for some seconds; and then they are as blank as before

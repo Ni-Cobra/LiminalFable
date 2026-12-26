@@ -19,7 +19,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    The player is guided by light and sound alone (the pit sits in a dead-lit room and throbs;
    a pool in a dead hall is white at the bottom and a chord rises out of it; at the end of a hallway the escalator is the one thing still
    running, down into black; in a dead hall of the playground a slide is lit from inside and goes down through the floor, a musical box playing
-   in it; in a dim corner of a bright airport one gate is open, with a rush of air in it; in the middle of a dark stadium stands a house with every light on, the tune is coming from it, and somebody's coloured balls have rolled down its hallway).
+   in it; in a dim corner of an airport one gate is open, with a rush of air in it; in the middle of a dark stadium stands a house with every light on, the tune is coming from it, and somebody's coloured balls have rolled down its hallway).
 2. **Nothing video-gamey.** Exits are places, not objects: a hole in the carpet, a pool with
    light at the bottom. No glowing collectibles, inventory or health. On foot Space loads a small
    jump, and in front of a wall with climbing holds it takes hold of it, for exactly as long as it is held (let go of
@@ -38,7 +38,7 @@ Read this before changing anything; most "obvious improvements" violate one of t
    **No room is an activity or a minigame.** What moves the player (balls, slides, belts, ladders, falls) is never there to be played with, and gives
    no power that a tired person with a camcorder would not have: it is there because the building is like that. (Trampolines that threw you
    and ice you slid on were built once, and taken out again for this. A bowling alley may stay, as long as nobody can bowl.)
-   Falls and climbs between levels fade through black or white on the tape. There is never more than one creature to be seen (see
+   Falls and climbs between levels fade through black or white on the tape, but for the slide out of the playground, which simply goes on into the airport. There is never more than one creature to be seen (see
    [docs/creature.md](docs/creature.md)); it is never explained, never shown on a HUD, and being caught simply ends the
    footage (the next tape starts on the level it stopped on). The operator is never shown: no hands, feet, shadow or reflection, and no mirrors. A body that is a little wrong
    breaks what a body that is only heard and felt holds up. The camera is held by someone: mouse and keys are wishes passed to a simulated body,
@@ -54,8 +54,8 @@ Read this before changing anything; most "obvious improvements" violate one of t
    out of solid as corridors, rings and long halls, with no doors and most of the water over
    your head, in flat sections at different heights joined by stairs, ladders and falls into water; the mall lays out its own hallways (which never meet) and packs everything else
    with shops, with an atrium, a cinema or a loading bay somewhere behind them; in the playground down is easy and up is work: padded cells up to four floors high, and floors that just end over
-   deep balls, and slides, none of which lead back, with gardens under a ceiling and a school round a pit of balls in between; the airport is islands of one vast bright hall, under a roof and in a night that are only drawn,
-   joined from below by a dead underground line, and by baggage belts that go one way through the walls, into what is behind them; the sports centre is built upwards: its rooms are floors set 48 m apart into an endless
+   deep balls, and slides, none of which lead back, with gardens under a ceiling and a school round a pit of balls in between; the airport is corridors and lounges under a roof that is only drawn, in pieces that never touch:
+   between every two of them lies a piece of a dead metro, and the way on is down, through and up again; baggage belts go one way through the walls, into what is behind them; the sports centre is built upwards: its rooms are floors set 48 m apart into an endless
    climbing gym, a volume of flat faces at any angle, and the only way from floor to floor is to climb.
    A new level should bend the generator's rules, not re-skin the old ones.
 5. **Mundane materials, wrong proportions.** Liminal means familiar finishes (carpet, wallpaper,
@@ -136,8 +136,8 @@ Two warnings that matter more than anything in the docs:
 
 - **Generator** (pure, no three.js or DOM; runs in a worker and in Node): `rng.js` hashes,
   `genlib.js` shared pieces and the swimming rule, `worldgen.js` what each level is and their order, zones, portals and
-  the start, `exits.js` the ways out, `arch-carpet.js` / `arch-baths.js` / `arch-mall.js` (`mall-rooms.js`: its big rooms) / `arch-play.js` (`arch-garden.js`, `arch-school.js`: its gardens and its school; `growth.js` trees and what else is painted by the vertex) / `arch-terminal.js` (`arch-airside.js`: its hidden side) / `arch-sports.js` each level's own archetypes and
-  plan (`belts.js` / `beltmesh.js` the airport's belts, `airport-sky.js` its roof and its night, `sections.js` the heights of the baths and what joins them, `arch-estate.js`: a sixth level, kept but not played), `stairs.js` the sections level 0 stands on and the staircases between them, `slidemesh.js` the slides, `threshold.js` the finish inside doorways, `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `traces.js` (`models-traces.js`) what has been taken out of the plainest rooms or left in them, `bake.js` the light, `chunkgen.js`
+  the start, `exits.js` the ways out, `arch-carpet.js` / `arch-baths.js` / `arch-mall.js` (`mall-rooms.js`: its big rooms) / `arch-play.js` (`arch-garden.js`, `arch-school.js`: its gardens and its school; `growth.js` trees and what else is painted by the vertex) / `arch-terminal.js` (`airport-plan.js`, `terminal-plan.js`, `terminal-rooms.js`, `arch-airside.js`: its hidden side) and `arch-metro.js` (`metro-plan.js`, `metro-station.js`) and `arch-aircraft.js` / `arch-sports.js` each level's own archetypes and
+  plan (`belts.js` / `beltmesh.js` the airport's belts, `airport-kit.js` what it is built with, `airport-roof.js` its roof, `part.js` a room that lies any way round, `sections.js` the heights of the baths and what joins them, `arch-estate.js`: a sixth level, kept but not played), `stairs.js` the sections level 0 stands on and the staircases between them, `slidemesh.js` the slides, `arrival.js` the one from the playground into the airport, `threshold.js` the finish inside doorways, `rock.js` / `rockmesh.js` / `air.js` the climbing gym (a volume, not cells), `holds.js` the holds on the climbing walls, `setpieces.js` / `models.js` / `props.js` / `details.js` props and their assemblies, `traces.js` (`models-traces.js`) what has been taken out of the plainest rooms or left in them, `bake.js` the light, `chunkgen.js`
   the mesh, `worker.js` the shell around them.
 - **World on the main thread**: `chunks.js` streams blocks and answers collision queries,
   `seen.js` what of it is not behind a wall, `ahead.js` has the next level ready before you get there, `paints.js` puts its surfaces on the GPU, `instances.js` draws the props, `nav.js` finds routes on foot and through the air,

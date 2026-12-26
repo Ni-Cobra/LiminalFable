@@ -384,7 +384,7 @@ export function buildChunk(world, bi, bj) {
         for (let j = 0; j < 3; j++) direction.a[direction.n - 3 + j] = Math.round(127 * facing[k][j]);   // (which way it faces, in place of where the light is from)
       }
       face(layer * 4 + 3, -1e4);
-    });
+    }, cfg.plastic);
     yMin = Math.min(yMin, lo); yMax = Math.max(yMax, hi);
   }
   const crowns = [0, 0, 0, 0];   // (how far what grows here hangs over the edges of the block)

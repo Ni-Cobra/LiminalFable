@@ -471,6 +471,11 @@ export const SOUND = [
       keep(a.loop(a.wide.brown, 'lowpass', 160, 0.5, 0.26, hall));
       const vent = keep(a.loop(a.wide.white, 'bandpass', 520, 0.5, 0.0046, hall)); keep(a.osc('sine', 0.047, 140, vent.filter.frequency));
       keep(a.osc('sine', 48.8, 0.02, hall)); keep(a.osc('triangle', 97.9, 0.004, hall));
+      // and the metro: none of that, but the draught that is always in it, up one tunnel and down the next, and whatever hums behind the doors
+      const deep = ctx.createGain(); deep.gain.value = 0; A.hall = hall; A.metro = new Valve(deep, out, rs);
+      keep(a.loop(a.brown, 'lowpass', 95, 0.7, 0.42, deep));
+      const moan = keep(a.loop(a.white, 'bandpass', 215, 4, 0.03, deep)); keep(a.osc('sine', 0.061, 60, moan.filter.frequency)); keep(a.osc('sine', 0.023, 0.014, moan.gain.gain));
+      keep(a.osc('triangle', 100, 0.0035, deep)); keep(a.osc('sine', 58.4, 0.012, deep));
       A.hum = ctx.createGain(); A.hum.gain.value = 0; A.hum.connect(out);
       const lp = filter(ctx, 'lowpass', 900); lp.connect(A.hum);
       keep(a.osc('sawtooth', 100, 0.011, lp)); keep(a.osc('sine', 100.2, 0.02, A.hum)); keep(a.osc('sine', 300.4, 0.004, A.hum));
@@ -491,10 +496,11 @@ export const SOUND = [
     // (from far off it is the notes; close to there is hardly anything but the air)
     frame(a, dt, s, A, now, loud) {
       const b = s.board || { in: 0, power: 0, roll: 0 }, J = A.jet, to = (p, v, tc = 0.3) => glide(p, v, now, tc);
+      A.down = s.below || 0; to(A.hall.gain, 1 - 0.75 * A.down, 0.8); A.metro.set(A.down, now, 0.8);
       const left = (1 - (b.gone || 0)) ** 2 * (1 - 0.7 * (b.thin || 0));   // (of the engines and the way in, when it is all gone into the white)
       A.wreck.update(s.exitDist < 60, s.board);
       if (b.on) { A.cueOn.set(loud * left, now, 0.2); to(A.bed.gain, (1 - (b.gone || 0)) * (1 - 0.6 * b.air)); }
-      to(A.rush.gain, left * (b.on ? 0.3 : 1) * (0.12 + 1.5 * Math.max(0, 1 - s.exitDist / 26) ** 2)); A.pa.update(dt, { quiet: !!s.chase || b.in > 0.5 || !!s.held, below: s.below || 0, gate: s.exitDist });
+      to(A.rush.gain, left * (b.on ? 0.3 : 1) * (0.12 + 1.5 * Math.max(0, 1 - s.exitDist / 26) ** 2)); A.pa.update(dt, { quiet: !!s.chase || b.in > 0.5 || !!s.held, open: s.roomH > 9 && !(s.below > 0.05), below: s.below || 0, gate: s.exitDist });
       J.on.set(0.5 * b.in * left, now, 0.3);
       if (b.in > 0) { to(J.low.filter.frequency, 110 + 260 * b.power + 160 * b.roll); to(J.low.gain.gain, 0.45 + 0.75 * b.power + 0.7 * b.roll);
       to(J.roar.gain.gain, 0.02 + 0.26 * b.power ** 2); to(J.roar.filter.frequency, 380 + 900 * b.power);
@@ -503,6 +509,7 @@ export const SOUND = [
     },
     event(a, far, r) {
       const p = far();
+      if (a.amb.down > 0.5) { metro(a, p, r); return; }
       if (r < 0.2) {          // the chime, and nobody after it, from the far end of another pier
         [659.25, 523.25, 392].forEach((f, i) => { a.tone({ f, a: 0.01, d: 1.9, peak: 0.011, way: p, dry: 0.06, send: 1.8, lp: 1500, delay: i * 0.62 }); });
       } else if (r < 0.44) {  // wheels on stone, a long way off, a joint every metre; they do not come nearer
@@ -521,10 +528,26 @@ export const SOUND = [
         a.tone({ f: 96, f2: 58, a: 0.004, d: 0.5, peak: 0.1, way: p, dry: 0.12, send: 1.5 });
         a.burst({ type: 'bandpass', f: 720, q: 1.3, a: 0.002, d: 0.1, peak: 0.05, way: p, dry: 0.1, send: 1.6 });
         a.burst({ type: 'bandpass', f: 1500, q: 3, a: 0.001, d: 0.03, peak: 0.02, way: p, dry: 0.08, send: 1.6, delay: 0.09 });
-      } else {                // engines, on the other side of all that glass, going up and thinking better of it
+      } else {                // engines, somewhere over the roof, going up and thinking better of it
         a.burst({ brown: true, type: 'bandpass', f: 130, f2: 310, q: 0.6, a: 4.5, d: 6, peak: 0.16, way: p, dry: 0.4, send: 0.8 });
         a.tone({ f: 610, f2: 880, ft: 4, a: 4, d: 5, peak: 0.0022, way: p, dry: 0.3, send: 1 });
       }
     },
   },
 ];
+
+// What is heard now and then in the metro under the airport, a tunnel or two away
+function metro(a, p, r) {
+  if (r < 0.34) {         // water, a drop at a time, into what there is of it already
+    for (let i = 0, n = 2 + Math.floor(Math.random() * 4), t = 0; i < n; i++, t += 0.9 + Math.random() * 1.5) { const f = 900 + Math.random() * 700; a.tone({ f, f2: f * 1.5, a: 0.001, d: 0.05, peak: 0.02, way: p, dry: 0.12, send: 2, delay: t }); }
+  } else if (r < 0.58) {  // the rails, cooling, or something a long way along them
+    for (let i = 0, n = 3 + Math.floor(Math.random() * 5), t = 0; i < n; i++, t += 0.08 + Math.random() ** 3 * 1.4) for (const k of [1, 2.76]) a.tone({ f: 1350 * k * (0.97 + 0.06 * Math.random()), a: 0.001, d: 0.22 / k, peak: 0.0055 / k, way: p, dry: 0.08, send: 1.9, delay: t });
+  } else if (r < 0.78) {  // a door that the draught shuts, and opens again a little
+    a.tone({ f: 82, f2: 51, a: 0.004, d: 0.55, peak: 0.13, way: p, dry: 0.12, send: 1.7 }); a.burst({ type: 'bandpass', f: 610, q: 1.2, a: 0.002, d: 0.12, peak: 0.045, way: p, dry: 0.1, send: 1.8 });
+    a.tone({ type: 'triangle', f: 310, f2: 270, a: 0.2, d: 0.9, peak: 0.0035, way: p, dry: 0.06, send: 1.6, lp: 900, delay: 1.3, wow: 30 });
+  } else if (r < 0.9) {   // the air pushed ahead of something, and nothing after it
+    a.burst({ brown: true, type: 'bandpass', f: 120, f2: 260, q: 0.8, a: 3.5, d: 4.5, peak: 0.2, way: p, dry: 0.3, send: 0.9 });
+  } else {                // a relay behind a panel, and a fan that runs up to speed for nobody
+    a.burst({ type: 'bandpass', f: 1900, q: 2, a: 0.001, d: 0.025, peak: 0.04, way: p, dry: 0.1, send: 1.6 }); a.tone({ type: 'sawtooth', f: 40, f2: 96, ft: 2.5, a: 1.2, d: 5, peak: 0.007, way: p, dry: 0.08, send: 1.1, lp: 420, delay: 0.2 });
+  }
+}

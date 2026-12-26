@@ -22,7 +22,7 @@
 //     flats thirty metres deep on the lines between them; the sports centre is built upwards: its
 //     zones are metres above and below each other, and its rooms are stacked inside them
 //
-// Archetypes live in arch-carpet.js / arch-baths.js / arch-mall.js / arch-sports.js / arch-estate.js / arch-play.js / arch-terminal.js.
+// Archetypes live in arch-carpet.js / arch-baths.js / arch-mall.js / arch-sports.js / arch-estate.js / arch-play.js / arch-terminal.js / arch-metro.js.
 
 import { hash, frand, makeRng, vnoise } from './rng.js';
 import { CELL, B, STEP, RG, SOLID, NOWATER, FLOOR, PIT_DEPTH, CLIMB_OVER, Ctx } from './genlib.js';
@@ -34,7 +34,12 @@ import { SPORTS, sportsBase, sportsExit, sportsPlan, sportsBounds, rockFinish } 
 import { PLAY } from './arch-play.js';
 import { GARDEN } from './arch-garden.js';
 import { SCHOOL } from './arch-school.js';
-import { TERMINAL, terminalPlan, terminalPortal, terminalExit, terminalStart, terminalPost } from './arch-terminal.js';
+import { TERMINAL } from './arch-terminal.js';
+import { METRO } from './arch-metro.js';
+import { AIRCRAFT_ZONE } from './arch-aircraft.js';
+import { airportPlan, airportPortal, airportExit } from './airport-plan.js';
+import { airportStart } from './airport-way.js';
+import { airportPost } from './airport-kit.js';
 import { ESTATE, streets, estatePortal, estateBand, estateForced, estateExit, estateStartable } from './arch-estate.js';
 import { sectionBase, stairs } from './stairs.js';
 import * as sections from './sections.js';
@@ -215,13 +220,12 @@ export const LEVELS = [
     portals: [['door', 20, 2, 2], ['opening', 38, 4, 6], ['wide', 30, 8, 14], ['grand', 12, 16, 22]],
     patterns: [30, 24, 23, 23],
   },
-  { // 6 — (the last one: see ORDER) an airport at night: islands of one vast bright hall, under a roof that is
-    // not there (`sky` in LOOK), and an underground line beneath them, which is the only way between most of them. The whole plan is
-    // the level's own (`plan`, `portal`), in bands four blocks deep. Baggage belts go through some of the walls (`belts`: belts.js)
-    water: false, levelAmp: 0, cuts: 0.2, layers: 2, belts: true, slab: [0, -8], deep: 20, high: 99, rg: 8, pa: true,
-    plan: terminalPlan, portal: terminalPortal, exitAt: terminalExit, startable: terminalStart, post: terminalPost,
-    arch: [['lounge', 1], ['checkin', 1], ['kiosks', 1], ['movers', 1], ['boards', 1], ['security', 1], ['reclaim', 1], ['floor', 1], ['stairhead', 1],
-      ['bridge', 1], ['sorting', 1], ['night', 1], ['station', 1], ['tunnel', 1]],   // (`plan` says which)
+  { // 6 — (the last one: see ORDER) an airport at night: districts two or three blocks a side, like a chessboard, one of terminal and one of metro
+    // by turns, so that the way on is always down, through and up again. The whole plan is the level's own (`plan`, `portal`: airport-plan.js), and each
+    // district is one zone. Under the high places there is a roof that is not there (`sky` in LOOK); baggage belts go through some of the walls (`belts`: belts.js)
+    water: false, levelAmp: 0, cuts: 0.2, layers: 3, belts: true, slab: [0, -5.5, -9.75], deep: 20, high: 99, rg: 8, pa: true, plastic: 12,
+    plan: airportPlan, portal: airportPortal, exitAt: airportExit, begin: airportStart, post: airportPost,
+    arch: [['concourse', 1], ['underground', 1]],   // (`plan` says which)
     startArch: 'arrivals', exitArch: 'aircraft', exit: AIRCRAFT, start: 'belt',
     light: { ambient: [0.012, 0.014, 0.017], bounce: 0.46, gain: 0.36 },
     fit: { frames: 0x868c90, openings: 0x868c90, sunk: 0.055, silhouettes: true },
@@ -230,7 +234,7 @@ export const LEVELS = [
     // cold, warm, sodium, the light of a screen with nothing on it, and the light of the halls
     lightCols: [[0.86, 1.0, 1.1], [1.0, 0.82, 0.6], [1.15, 0.58, 0.2], [0.42, 0.62, 1.2], [1.02, 1.03, 1.0]],
     lightColW: [[0, 1]],
-    fakeDoors: { sorting: 0.03, station: 0.02 },
+    fakeDoors: {},
     patterns: [100, 0, 0, 0],
   },
 ];
@@ -256,7 +260,7 @@ const OUTAGE = { size: 56, edge: 0.05 };   // cells between the noise's nodes; h
 
 // every archetype there is, by name (all levels share the names: two of the same would quietly be one)
 const ARCH = {};
-for (const own of [CARPET, BATHS, MALL, SPORTS, ESTATE, PLAY, GARDEN, SCHOOL, TERMINAL]) for (const name in own) {
+for (const own of [CARPET, BATHS, MALL, SPORTS, ESTATE, PLAY, GARDEN, SCHOOL, TERMINAL, METRO, AIRCRAFT_ZONE]) for (const name in own) {
   if (ARCH[name]) throw new Error(`two archetypes are called ${name}`);
   ARCH[name] = own[name];
 }
@@ -395,6 +399,7 @@ export class World {
   // that is left once the ones closer than that have been taken away (and, on a level with
   // `startable`, a block it allows)
   _pickStart() {
+    if (this.cfg.begin) return this.cfg.begin(this);   // (the level finds a place itself)
     const exits = [];
     for (let rz = -4; rz <= 4; rz++) for (let rx = -4; rx <= 4; rx++) exits.push(this.rawExitBlock(rx, rz));
     const all = [];
@@ -455,7 +460,7 @@ export class World {
     const cfg = this.cfg;
     const seed = hash(this.seed, bx, bz, 7);
     const r = makeRng(seed);
-    const isExit = this.isExit(bx, bz), isStart = this.isStart(bx, bz);
+    const isExit = this.isExit(bx, bz), S = this.startBlock, isStart = !this.L && S[0] >= bx && S[0] < bx + bw && S[1] >= bz && S[1] < bz + bh;   // (the block of the start may be any of its zone's: `plan`)
     const big = bw * bh, si = big >= 4 ? 2 : big === 2 ? 1 : 0;
     let arch;
     if (isExit) arch = cfg.exitArch;

@@ -7,6 +7,7 @@ import { GRAVITY } from './jump.js';
 import { clamp, ease, wrap } from './kinematics.js';
 import { frameAt } from './slidemesh.js';
 import { SEG } from './arch-play.js';
+import { ROUND } from './arrival.js';
 
 const RUB = .115, AIR = .055, BRAKE = .3;   // friction of a trouser seat, of the air (per metre, at speed squared), of two hands and two shoes
 const SIT = .7;                             // seconds to sit down in it
@@ -88,12 +89,43 @@ export class Slide {
     // the case leans with them
     p.body.rotation.z.v -= dt*300*this.swing*sit;
     if (Math.floor(this.s/(5*SEG)) !== this.seam && sit === 1) { this.seam = Math.floor(this.s/(5*SEG)); p.events.push({ type: 'seam', v: this.v }); p.body.mount.y.v -= .012*this.v; }
-    if (this.s >= len) {
+    // (one that has no end: up again, a whole number of rounds)
+    if (S.endless && this.s > S.coil[1]*SEG) this.hop(p, S, this.s - ROUND*SEG);
+    else if (this.s >= len) {
       this.on = null; this.push = 0;
       p.events.push({ type: 'slideOut', v: this.v });
       p.jump.reset();
       p.body.legs.replant(p);
     }
+  }
+  // far enough down one that has no end for there to be nothing to see but the tube, and it the same as ever (arrival.js)
+  deep(p) { const S = this.on; return this.t > SIT && this.s > S.coil[0]*SEG && p.y < S.own[1] - 1; }
+  // the slide somebody arrives by, if there is one about `at`
+  arriving(chunks, at) {
+    const bi = Math.floor(at.x/24), bj = Math.floor(at.z/24);
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) for (const s of (!chunks.rock && chunks.get(bi + a, bj + b)?.slides) || []) if (s.arrives) return s;
+    return null;
+  }
+  // ... and on it, all at once: sitting, some two seconds before its end
+  board(p, S) {
+    const s = Math.max(0, (S.pts.length/3 - 1)*SEG - 13); this.on = S; this.s = s;
+    const q = this.point(s); p.x = q.x; p.y = q.y; p.z = q.z; p.grounded = false;
+    this.carry(p, wrap(Math.atan2(-q.tx, -q.tz) - p.yaw));
+    Object.assign(this, { v: 6.6, t: 9, swing: 0, sway: 0, seam: Math.floor(s/(5*SEG)), from: { x: q.x, y: q.y, z: q.z } });
+    p.update(1/60, {});
+  }
+  // From where they are on this slide to the point s metres along slide `to`, which is just like it there (arrival.js): the body and all it is
+  // doing are turned and moved as the one place lies to the other, so that nothing in the picture changes
+  hop(p, to, s) {
+    const a = this.point(this.s), ax = a.x, ay = a.y, az = a.z, yaw = Math.atan2(-a.tx, -a.tz);
+    this.on = to; this.s = s; this.seam = Math.floor(s/(5*SEG));
+    const b = this.point(s), d = wrap(Math.atan2(-b.tx, -b.tz) - yaw), c = Math.cos(d), q = Math.sin(d), H = p.body;
+    const turn = (o, x, z, X = 0, Z = 0, u = 0, v = 0) => { const k = o[x] - X, m = o[z] - Z; o[x] = u + k*c + m*q; o[z] = v + m*c - k*q; };
+    turn(p, 'x', 'z', ax, az, b.x, b.z); p.y += b.y - ay; p.camFeet += b.y - ay; p.roof = 1e9;
+    turn(H.lens, 'x', 'z', ax, az, b.x, b.z); H.lens.y += b.y - ay;
+    turn(p, 'vx', 'vz'); turn(H, 'lastX', 'lastZ'); turn(H, 'forceX', 'forceZ');
+    this.carry(p, d);
+    this.bi = NaN; this.list = [];
   }
   // the whole of the operator turned by d: what they look at turns with them
   carry(p, d) {

@@ -25,6 +25,7 @@ import { Osd } from './osd.js';
 import { Touch } from './touch.js';
 import { Lamp, LAMP, brightness } from './lamp.js';
 import { GRAVITY } from './jump.js';
+import { alike } from './arrival.js';
 import { Happenings } from './happenings.js';
 import { listen } from './places.js';
 import { puddle } from './footsteps.js';
@@ -298,28 +299,37 @@ async function loadLevel(level, view = null, tape = null, way = null) {
   state.level = level;
   applyLook(level, worldMat, got.paints);
   if (paints !== got.paints) { paints?.dispose(); paints = got.paints; }   // there is no going back
-  const k = LOOK[level], u = post.final.uniforms;
-  u.uExposure.value = k.exposure; u.uNoise.value = k.noise; u.uTint.value.set(...k.tint); u.uBloom.value = k.bloom;
+  const k = LOOK[level], tube = view && player.slide.arriving(chunks, start), ride = !!way?.endless && !!tube;   // (ride: from one slide into the other, and nobody is to see it: arrival.js)
+  grade.to = k; if (!ride) grading(1e3);
   renderer.setClearColor(new THREE.Color(...k.clear), 1);
   logic = chunks.world;
   chunks.holdSeed = logic.seed;   // (the holds on a wall are where the mesher put them: holds.js)
   exitCache.clear(); foothold.at = null; state.bore = 1e9;
   audio.setLevel(level);
-  boarding.reset(); voice.hush(); monster.reset(level); player.boost = 1; lamp.reset(); happenings.reset(SEED, level); worldMat.uniforms.uGone.value = 0;
-  player.spawn(start);
+  boarding.reset(); voice.hush(); monster.reset(level); player.boost = 1; lamp.reset(); happenings.reset(SEED, level);
+  if (ride) player.slide.hop(player, tube, alike(tube, player.slide.s)); else player.spawn(start);
   // (a start inside somewhere faces its way out; and whoever comes on foot, or out of a slide, comes out of the dark facing the room, not the wall)
-  if (view) { if (!start.face && (start.falling || !way)) player.yaw = view.yaw; player.pitch = view.pitch; }
+  if (view && !ride) { if (!start.face && (start.falling || !way)) player.yaw = view.yaw; player.pitch = view.pitch; }
   if (DEBUG && params.has('pitch')) player.pitch = +params.get('pitch');
-  if (way) { arrive(way, start); if (tune) audio.behind(); }
-  handheld.reset(player);
+  if (way && !tube) arrive(way, start);
+  if (tune && way) audio.behind();
+  if (!ride) handheld.reset(player);
+  if (tube && !ride) player.slide.board(player, tube);   // (or somewhere on the last of it, out of the dark)
   if (tape && got.near) player.begin(tape, got.near.parts);
   camera.position.set(player.x, player.eyeY(), player.z);
   camera.rotation.set(player.pitch, player.yaw, 0);
-  if (player.opening) handheld.view(camera);   // (the picture behind the deck's page, before PLAY)
-  post.cut();
+  if (player.opening || ride) handheld.view(camera);   // (the picture behind the deck's page, before PLAY)
+  if (!ride) post.cut();
   state.loading = false;
   chunks.update(player.x, player.z, player.y);
   sight(1e9);
+}
+// What a level does to the picture as a whole. It changes with the level, or over a second where nobody is to notice
+const grade = { to: LOOK[0] };
+function grading(dt) {
+  const u = post.final.uniforms, { to } = grade, q = Math.min(1, dt * 1.6);
+  for (const [k, v] of [['uExposure', to.exposure], ['uNoise', to.noise], ['uBloom', to.bloom]]) u[k].value += (v - u[k].value) * q;
+  to.tint.forEach((v, k) => u.uTint.value.setComponent(k, u.uTint.value.getComponent(k) + (v - u.uTint.value.getComponent(k)) * q));
 }
 // (?x=, ?z=, ?y=, ?yaw=: the first tape begins there; or where one was cut off)
 function place(start) {
@@ -329,7 +339,7 @@ function place(start) {
 }
 // How somebody goes through a way out: falling, sliding or sinking, and how fast. It goes on for as long as the dark
 // does, which is mostly no time at all; and the next level takes it up from there.
-const passage = () => ({ fall: player.grounded || player.slide.on ? 0 : Math.max(0, -player.vy), slide: player.slide.on ? player.slide.v : 0, tube: player.slide.tube, under: player.under, run: 0 });
+const passage = () => ({ fall: player.grounded || player.slide.on ? 0 : Math.max(0, -player.vy), slide: player.slide.on ? player.slide.v : 0, tube: player.slide.tube, endless: !!player.slide.on?.endless, under: player.under, run: 0 });
 function onTheWay(dt, w) {
   if (w.fall) w.fall = Math.min(36, w.fall + GRAVITY * dt);
   if (w.slide && (w.run += w.slide * dt) > SEAM) { w.run -= SEAM; audio.seam(w.slide); }
@@ -663,17 +673,19 @@ function wayOut() {
   if (!logic || state.loading) return { e: null, d: 1e9, fade: 0 };
   let ex = nearestExit();
   state.exitD = ex.d;
-  const pr = boarding.on ? { fade: boarding.fade, white: boarding.fade > 0, done: boarding.done } : onFloor(floorAt(player.y)).exitProgress(ex.e, player.x, player.y, player.z);
+  // (in a slide that has no end nothing goes dark. They are through as soon as they are far enough down it and the next level is there: arrival.js)
+  const tube = !!player.slide.on?.endless;
+  const pr = tube ? { fade: 0, white: false, done: player.slide.deep(player) && ahead.ready } : boarding.on ? { fade: boarding.fade, white: boarding.fade > 0, done: boarding.done } : onFloor(floorAt(player.y)).exitProgress(ex.e, player.x, player.y, player.z);
   if (!state.arriving && state.mode !== 'ending') state.white = pr.white ? 1 : 0;
   const to = nextLevel(state.level);
   if (to !== null && state.mode === 'play' && !state.switching) {   // on the way out? then have the next one ready
-    if (ex.d < SOON || pr.fade > 0) { ahead.want(to, SEED); ahead.hurry = pr.fade > 0; } else if (ex.d > LATER) ahead.drop();
+    if (ex.d < SOON || pr.fade > 0) { ahead.want(to, SEED); ahead.hurry = pr.fade > 0 || tube; } else if (ex.d > LATER) ahead.drop();
   }
   if (pr.done && state.mode === 'play' && !state.switching) {
     if (to === null) finish();
     else {
       const white = pr.white;
-      state.switching = true; state.fade = 1; state.fadeTo = 1; state.white = white ? 1 : 0; state.arriving = white;
+      state.switching = true; if (!tube) state.fade = state.fadeTo = 1; state.white = white ? 1 : 0; state.arriving = white;
       loadLevel(to, { yaw: player.yaw, pitch: player.pitch }, null, passage()).then(() => { state.switching = false; state.fadeTo = 0; state.fadeRate = LEVELS[state.level].arrive ?? 0.45; });
       if (!state.loading) ex = nearestExit();   // (they are there)
     }
@@ -700,7 +712,6 @@ function holdCamera(dt, playing) {
   }
 }
 // The haze there is where they are: on a level with an underground (`below` in LOOK) another one down there
-let away = false;
 const mixed = { fogCol: [0, 0, 0], clear: [0, 0, 0], fogDen: 0 }, deepClear = new THREE.Color(), ends = new THREE.Vector3();
 const sunk = (b) => { const t = Math.max(0, Math.min(1, (player.y - b.y0) / (b.y1 - b.y0))); return t * t * (3 - 2 * t); };
 function air(look, dt) {
@@ -713,8 +724,6 @@ function air(look, dt) {
   if (!b || state.loading) return look;
   const k = sunk(b);
   for (let i = 0; i < 3; i++) { mixed.fogCol[i] = look.fogCol[i] + (b.fogCol[i] - look.fogCol[i]) * k; mixed.clear[i] = look.clear[i] + (b.clear[i] - look.clear[i]) * k; }
-  // (while they are down there, where nobody sees them go, a few of the aircraft leave)
-  const gone = worldMat.uniforms.uGone; if (k > .98 && !away) { away = true; gone.value = Math.min(.9, gone.value + .16); } else if (k < .3) away = false;
   mixed.fogDen = look.fogDen + (b.fogDen - look.fogDen) * k;
   worldMat.uniforms.uFarCol.value.set(...mixed.clear); renderer.setClearColor(deepClear.setRGB(...mixed.clear), 1);
   return mixed;
@@ -738,6 +747,7 @@ function updateAir(dt) {
   if (under) tint.set(0.12 * murk, 0.5 * murk, 0.55 * murk); else tint.set(...look.fogCol);
   u.uFogCol.value.lerp(tint, k);
   sight(dt);
+  grading(dt);
   if (dev && dev.noclip) dev.fog(u, FAR);
   chunks.haze.flush(renderer);
   const pu = post.final.uniforms;
@@ -787,7 +797,7 @@ function updateSound(dt, ex, playing) {
       rooms: sense.rooms && Object.fromEntries(Object.entries(sense.rooms).map(([k, q]) => [k, placed(q)])),
       what: happenings.sound && placed(happenings.sound, clear(happenings.sound.x, happenings.sound.y, happenings.sound.z)),
       chase: monster.chasing, below: LOOK[state.level].below ? sunk(LOOK[state.level].below) : 0,
-      board: e?.cells ? { in: Math.max(0, Math.min(1, player.y > -2 && Math.abs(player.x - e.aisle) < 5 ? (player.z - e.z) / 18 : 0)), ...boarding.sound } : null,
+      board: e?.cells ? { in: Math.max(0, Math.min(1, player.y > -2 && player.z < e.end && Math.abs(player.x - e.aisle) < 5 ? (player.z - e.z) / 18 : 0)), ...boarding.sound } : null,
       hush: monster.staring ? 1 : happenings.hush, pa: happenings.pa, held: !!happenings.on,
       under: player.under, swim: player.swimming, buried: ballpit.dark, slide: player.slide.on ? player.slide.v : 0, tube: player.slide.tube, brake: player.slide.braking, wade: player.pit.depth > .1 ? player.pit.depth * player.speed : 0, fall: player.grounded || player.slide.on ? 0 : Math.max(0, -player.vy), roomH: sense.roomH,
       shaft: (LEVELS[state.level].exit.shaft && ex.fade > 0) || player.y > state.bore ? 1 : 0,   // (down the pit; and out of the dark at the end of it)
@@ -854,7 +864,7 @@ function frame(now) {
   aside('lamp', () => updateLamp(dt, playing));
 
   // (neither happens while a level is changing, and both wait while a debugger flies about)
-  const live = playing && logic && !dev?.noclip, quiet = state.switching || state.arriving || state.fade > .3 || ex.fade > 0 || player.frozen || boarding.on;
+  const live = playing && logic && !dev?.noclip, quiet = state.switching || state.arriving || state.fade > .3 || ex.fade > 0 || player.frozen || boarding.on || !!player.slide.on?.endless;
   if (live) aside('happenings', () => updateHappenings(dt, ex.d, quiet));
   CIRCUIT.uOutBox.value.set(...happenings.out.box); CIRCUIT.uOutRun.value.set(...happenings.out.run); CIRCUIT.uOutAir.value.set(...happenings.out.air); CIRCUIT.uBoards.value = happenings.flutter;
   if (boarding.on) { const z = player.z; CIRCUIT.uOutBox.value.set(player.x - 9, z - 50, player.x + 9, z + 50); CIRCUIT.uOutRun.value.set(1, 0, -1e5, 1e5); CIRCUIT.uOutAir.value.set(-1, 4, 2, boarding.dim); }   // (the cabin lights go down)

@@ -2,7 +2,7 @@
 // All of it is blank: there is a board, a sign or a screen wherever there would be one, and never anything on it.
 const WOOD = 1, METAL = 2, FABRIC = 3, OPAL = 4, PANE = 5, FLAPS = 26;   // (FLAPS: a split-flap board, materials.js)
 const PI = Math.PI, pair = [-1, 1];
-const ink = 0x202326, rubber = 0x141519, chrome = 0xb7bbb8, steel = 0x858a8c, dull = 0x5f6467, pale = 0xc9ccc8, yellow = 0xe0a81e, screen = 0xaebfd8;
+const ink = 0x202326, rubber = 0x141519, chrome = 0xb7bbb8, steel = 0x858a8c, dull = 0x5f6467, pale = 0xc9ccc8, yellow = 0xe0a81e;
 
 // each: (w, d, h, r, box, rod): see models.js
 export const MODELS = {
@@ -72,18 +72,6 @@ export const MODELS = {
     for (const s of pair) { box(s * (w / 2 - .5), h / 2, z, .3, h, .14, 0x6d7376, METAL); box(s * (w / 2 - .5), h + .12, z + .06, .14, .22, .14, 0xc06a16, r() < .5 ? OPAL : 0); }
     box(0, h - .12, z, w - 1, .26, .14, 0x6d7376, METAL); for (let k = 0; k < 8; k++) box((k - 3.5) * .3, h - .12, z + .074, .11, .2, .008, k & 1 ? ink : yellow, 0);
   },
-  // ---- a barrier: a steel box with a slot in it, its flaps folded away
-  barrier(w, d, h, r, box) {
-    box(0, h / 2 - .02, 0, .3, h - .1, d - .1, 0x8d9294, METAL); box(0, h - .03, 0, .34, .06, d - .04, 0x34383b, METAL); box(0, .05, 0, .34, .1, d - .02, ink);
-    for (const s of pair) { box(0, h + .004, s * (d / 2 - .22), .14, .012, .2, r() < .4 ? 0x2f7a4a : 0x23282a, OPAL); box(s * .155, h * .6, 0, .012, .5, .34, 0x23272a); box(0, h * .72, s * (d / 2 - .045), .2, .18, .012, 0x1b1e20); }
-  },
-  ticketbooth(w, d, h, r, box) {
-    box(0, .5, 0, w - .04, 1, d - .04, 0x6b7376, METAL); box(0, 1.03, 0, w, .06, d, 0x3a3f42, METAL); box(0, h - .12, 0, w, .24, d, 0x4b5154, METAL);
-    for (const a of pair) for (const b of pair) box(a * (w / 2 - .04), 1.6, b * (d / 2 - .04), .06, 1.1, .06, steel, METAL);
-    // (a blind, down on all sides)
-    for (const s of pair) { box(0, 1.62, s * (d / 2 - .06), w - .12, 1.04, .02, 0xa39c88); box(s * (w / 2 - .06), 1.62, 0, .02, 1.04, d - .12, 0xa39c88); }
-    box(0, 1.1, d / 2 - .02, .3, .08, .05, ink);
-  },
   // cases, all of those that ever came down here, thrown on one another
   caseheap(w, d, h, r, box, rod) {
     for (const [n, R, y] of [[30, 1, .13], [22, .78, .4], [13, .5, .66], [6, .25, .9]]) for (let k = 0; k < n; k++) {
@@ -93,9 +81,9 @@ export const MODELS = {
   },
   // a board hung across the way, yellow and lit from inside, with nothing on it
   overhead(w, d, h, r, box, rod) {
-    const y = Math.max(2.75, Math.min(h - .75, 3.5)), part = r.range(.3, .6) * w;
+    const low = h < 3.5, y = low ? Math.max(2.4, h - .29) : Math.min(h - .75, 3.5), part = r.range(.3, .6) * w;   // (right under a low ceiling, or hung from a high one)
     box(0, y, 0, w, .5, .15, 0x26292c, METAL);
-    for (const s of pair) { box(-(w - part) / 2 + .02, y, s * .078, part - .08, .4, .01, yellow, OPAL); box(part / 2, y, s * .078, w - part - .08, .4, .01, 0x33383c); rod(s * w * .36, (y + h) / 2 + .12, 0, .025, h - y - .24, steel); }
+    for (const s of pair) { box(-(w - part) / 2 + .02, y, s * .078, part - .08, .4, .01, yellow, OPAL); box(part / 2, y, s * .078, w - part - .08, .4, .01, 0x33383c); if (!low) rod(s * w * .36, (y + h) / 2 + .12, 0, .025, h - y - .24, steel); }
   },
   flapboard(w, d, h, r, box, rod) {
     const H = 1.55, y = Math.max(2.35 + H / 2, Math.min(h - H / 2 - .25, 4.3));
@@ -116,22 +104,6 @@ export const MODELS = {
     const c = r.pick([0x2b3338, 0x43302c, 0x2f3d38, 0x35323d]), z = -d / 2 + .07;
     box(0, h - .42, z, w, .72, .12, c, METAL); box(0, h - .42, z + .064, w * r.range(.4, .7), .34, .01, r.pick([0xe9e4d6, 0xe9e4d6, 0xcfdcea, yellow]), OPAL);
     for (const s of pair) box(s * (w / 2 - .08), h / 2, z, .16, h, .12, c, METAL);
-  },
-  // two rails, and what they lie on (3 m of them)
-  rails(w, d, h, r, box) {
-    for (let x = -w / 2 + .3; x < w / 2; x += .6) box(x, .03, 0, .24, .1, 2.35, 0x3a332c, 0, r.range(-.02, .02));
-    for (const s of pair) { box(0, .12, s * .72, w, .1, .03, 0x4a413a, METAL); box(0, .175, s * .72, w, .035, .07, 0x8d8f8f, METAL); box(0, .08, s * .72, w, .02, .13, 0x3d3733, METAL); }
-    box(0, .2, 1.18, w, .07, .1, 0x8a7a4a); for (let x = -w / 2 + .75; x < w / 2; x += 1.5) box(x, .12, 1.18, .1, .14, .08, 0x5a3b30);
-  },
-  signal(w, d, h, r, box, rod) {
-    rod(0, h / 2, 0, .06, h, dull); box(.04, h - .2, 0, .16, .62, .26, ink, METAL);
-    const red = r() < .8; box(.125, h - .06, 0, .012, .13, .13, red ? 0xd03020 : 0x24120f, red ? OPAL : 0); box(.125, h - .32, 0, .012, .13, .13, red ? 0x10221a : 0x40c080, red ? 0 : OPAL);
-  },
-  coachseat(w, d, h, r, box) {
-    const c = 0x3a4a5e, n = Math.round(w / .5);
-    box(0, h / 2 - .06, -.02, w, h - .12, d - .1, 0x55585a, METAL);
-    for (let k = 0; k < n; k++) { const x = (k + .5 - n / 2) * .5; box(x, h - .03, .01, .47, .1, .46, c, FABRIC); box(x, h + .3, -.19, .47, .55, .09, c, FABRIC, 0, -.1); }
-    for (const s of pair) box(s * (w / 2 - .01), h + .16, .02, .03, .5, .44, chrome, METAL);
   },
   // three seats of an aircraft, belts crossed on them
   cabinseats(w, d, h, r, box) {
@@ -207,14 +179,6 @@ export const MODELS = {
     for (let k = 0; k < 4; k++) box(-.24 + k * .16, h * .52, d / 2 - .055, .05, .05, .03, [0x2f6a3c, 0x9a2a22, 0x8a8d8a, 0x8a8d8a][k], k < 1 && r() < .6 ? OPAL : 0);
     box(.24, h * .4, d / 2 - .04, .1, .1, .06, 0xa8281e); box(0, h + .06, 0, .1, .12, .1, 0xd8761a, OPAL);
   },
-  // what threw you out: a steel trough down from a hole in the wall
-  chute(w, d, h, r, box, rod) {
-    const y0 = 4.4, y1 = 1.55, L = d - .3, a = Math.atan2(y0 - y1, L), l = Math.hypot(y0 - y1, L), y = (y0 + y1) / 2;
-    box(0, y, -.15, w - .06, .05, l, chrome, METAL, 0, a);
-    for (const s of pair) { box(s * (w / 2 - .02), y + .2, -.15, .05, .5, l, steel, METAL, 0, a); for (const z of [-d * .12, d * .3]) { const top = y - Math.tan(a) * (z + .15); rod(s * (w / 2 + .02), top / 2, z, .07, top, dull); } }
-    box(0, y0 + .28, -d / 2 + .02, w + .24, 1.1, .08, dull, METAL); box(0, y0 + .32, -d / 2 + .065, w - .08, .8, .02, 0x070808);
-    for (let k = 0; k < 6; k++) box((k - 2.5) * .15, y0 + .3, -d / 2 + .1, .14, .78, .012, rubber, 0, 0, -.2 - .1 * r());
-  },
   trolleys(w, d, h, r, box, rod) {
     for (let k = 0; k < 6; k++) {
       const x = -w / 2 + .42 + k * .32;
@@ -236,4 +200,46 @@ export const MODELS = {
     const q = r();   // (what was in somebody's pockets)
     if (q < .2) box(.08, .05, .03, .24, .05, .1, 0x2a2724, FABRIC); else if (q < .32) for (const s of pair) box(s * .1, .07, 0, .09, .08, .27, 0x2b2320);
   },
+  // ---- on a wall at the height of somebody
+  // tall blinds before a window that has nothing behind it but something pale; and one with a slat or two gone, where one sees that
+  blindwall(w, d, h, r, box) { blinds(w, d, h, r, box, 0); },
+  blindgap(w, d, h, r, box) { blinds(w, d, h, r, box, r.int(2, 4)); },
+  // an advertisement one could read, if there were anything on it; and one whose face is off
+  lightbox(w, d, h, r, box) {
+    const z = -d / 2 + .09, c = r.pick([[0xa9b4b6, 0x93a0a3], [0xb7ae9c, 0xa39882], [0xa5b0a2, 0x8f9c8c], [0xb3a7a2, 0x9d8f8a]]), k = r.range(.25, .6);
+    box(0, h / 2, z - .02, w, h, .16, 0x3a3e41, METAL); box(0, h * (1 + k) / 2 - .05, z + .063, w - .14, h * (1 - k) - .1, .008, c[0], OPAL); box(0, h * k / 2 + .05, z + .063, w - .14, h * k - .1, .008, c[1], OPAL);
+  },
+  boxout(w, d, h, r, box) {
+    const z = -d / 2 + .09; box(0, h / 2, z - .02, w, h, .16, 0x3a3e41, METAL); box(0, h / 2, z + .062, w - .14, h - .14, .006, 0x585d5e);
+    if (r() < .6) for (let k = 0; k < 4; k++) box((k - 1.5) * (w - .3) / 4, h / 2, z + .075, .04, h - .24, .04, 0x8f9596);
+  },
+  // a shutter, down; and what shows of one that has stopped halfway
+  shutter(w, d, h, r, box) {
+    const z = -d / 2 + .05; box(0, h / 2, z, w, h, .06, 0x7c8285, METAL); for (let y = .12; y < h - .2; y += .16) box(0, y, z + .035, w - .1, .1, .022, 0x8d9396, METAL, 0, .16);
+    for (const s of pair) box(s * (w / 2 - .04), h / 2, z + .03, .08, h, .12, 0x565c5f, METAL); box(0, h - .12, z + .08, w, .24, .22, 0x6b7174, METAL); box(0, .05, z + .04, w - .1, .1, .07, 0x4b5053, METAL); box(0, .3, z + .06, .2, .05, .04, ink, METAL);
+  },
+  shuttertop(w, d, h, r, box) {
+    const z = -d / 2 + .02; box(0, h / 2, z, w, h, .05, 0x7c8285, METAL); for (let y = .16; y < h - .2; y += .16) box(0, y, z + .03, w - .1, .1, .022, 0x8d9396, METAL, 0, .16); box(0, .03, z + .02, w, .09, .09, 0x4b5053, METAL); box(0, h - .12, z + .08, w, .24, .22, 0x6b7174, METAL);
+  },
+  // steel round a wide way through a wall, with a dark strip over it where it would say what of
+  portalframe(w, d, h, r, box) {
+    const z = -d / 2 + .06; for (const s of pair) { box(s * (w / 2 + .06), h / 2 + .06, z, .24, h + .12, .16, 0x6d7376, METAL); box(s * (w / 2 + .06), .3, z + .01, .26, .6, .17, 0x565c5f, METAL); }
+    box(0, h + .22, z, w + .36, .44, .18, 0x2b2f32, METAL); box(0, h + .22, z + .095, w * .7, .24, .008, r() < .5 ? yellow : 0x3b4043, r() < .8 ? OPAL : 0);
+  },
+  // what a board stands on where there is no ceiling to hang it from
+  boardposts(w, d, h, r, box) { for (const s of pair) { box(s * (w / 2 - .25), h / 2, 0, .2, h, .2, 0x6d7376, METAL); box(s * (w / 2 - .25), .03, 0, .5, .06, .4, dull, METAL); } box(0, h, 0, w - .3, .16, .16, 0x6d7376, METAL); },
+  // a cradle under a tube that comes down over something (h: how high the underside of it is)
+  slidefoot(w, d, h, r, box, rod) { for (const s of pair) { rod(s * (w / 2 - .06), (h + .5) / 2, 0, .08, h + .5, 0x6d7376); box(s * (w / 2 - .06), .02, 0, .3, .04, .3, dull, METAL); box(s * w * .3, h + .08, 0, w * .42, .07, .1, 0x6d7376, METAL); } box(0, h - .05, 0, w * .5, .07, .14, 0x6d7376, METAL); },
+  cubicle(w, d, h, r, box) {
+    const c = 0x7d8a88, z = d / 2 - .04;
+    for (const s of pair) box(s * (w / 2 - .02), h / 2 + .06, 0, .035, h - .12, d - .04, c); box(0, h / 2 + .06, z, w - .04, h - .14, .035, c);
+    for (const s of pair) { box(s * .36, h / 2 + .06, z + .02, .012, h - .16, .008, ink); box(s * (w / 2 - .04), .07, z, .05, .14, .05, chrome, METAL); } box(.27, 1.02, z + .03, .05, .05, .02, r() < .3 ? 0x9a2a22 : 0x3b7a4a); box(0, h - .02, z, w, .05, .05, chrome, METAL); box(0, h - .16, -.05, w - .06, .01, d - .16, 0x1a1c1e);
+  },
 };
+function blinds(w, d, h, r, box, gone) {
+  const z = -d / 2 + .06, n = Math.round(w / .25), a = r.range(.25, .7), from = r.int(1, Math.max(1, n - gone - 1)), c = r.pick([0xa8a497, 0xa8a497, 0x9aa0a0]);
+  box(0, h / 2, z - .03, w, h, .04, 0x8b98a6, OPAL); frameOf(w, h, z + .02, box);
+  for (let k = 0; k < n; k++) { if (gone && k >= from && k < from + gone) { if (k === from && r() < .6) box((k + .5 - n / 2) * w / n + .08, h * .42, z + .05, .22, h * .8, .012, c, 0, a, .05); continue; } box((k + .5 - n / 2) * (w - .1) / n, h / 2, z + .045, .24, h - .2, .012, c, FABRIC, a); }
+  box(0, h - .07, z + .06, w, .1, .1, 0xb5b1a5);
+}
+const frameOf = (w, h, z, box) => { for (const s of pair) { box(s * (w / 2 - .03), h / 2, z, .07, h, .1, 0x6d7376, METAL); box(0, h / 2 + s * (h / 2 - .03), z, w, .07, .1, 0x6d7376, METAL); } };

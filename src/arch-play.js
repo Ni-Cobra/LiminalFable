@@ -19,6 +19,7 @@ import { hash, frand, vnoise } from './rng.js';
 import { B, CELL, STEP, LAYER, distField } from './genlib.js';
 import { noted } from './threshold.js';
 import { plant, GRASS } from './growth.js';
+import { COIL } from './arrival.js';
 
 export const PLAY = {};
 
@@ -840,7 +841,9 @@ PLAY.chute = {
     // straight in, then round and round. (Cells to metres: the middle of the hole, and 2 m out from it)
     const [x0, z0] = at(-a, 4), [x1, z1] = at(-a + 1, 4), dx = x1 - x0, dz = z1 - z0, across = at(-a, 5), sx = across[0] - x0, sz = across[1] - z0;
     const mx = (c.gx0 + px) * CELL, mz = (c.gz0 + pz) * CELL, ex = mx - dx * a * CELL + sx * 2, ez = mz - dz * a * CELL + sz * 2;
-    slide(c, r, ex - dx * 0.5, base + h + 0.1, ez - dz * 0.5, dx, dz, base - 42, () => true, { spiral: (dx * sz - dz * sx > 0 ? 1 : -1) * 2, lead: a * CELL + 0.5, steep: 0.4, tries: 1, r: 0.62, colour: [0.86, 0.17, 0.014], glow: 0.5 });
+    slide(c, r, ex - dx * 0.5, base + h + 0.1, ez - dz * 0.5, dx, dz, base - 42, () => true, { spiral: (dx * sz - dz * sx > 0 ? 1 : -1) * COIL.radius, lead: a * CELL + 0.5, steep: COIL.steep, tries: 1, r: COIL.r, colour: COIL.colour, glow: COIL.glow });
+    // (it has no end: arrival.js. Far enough down there is no other light on it than its own)
+    const way = c.slides.at(-1); Object.assign(way, { coil: [20, way.pts.length / 3 - 10], endless: true, own: [base - 2, base - 7] });
     for (const y of [0.6, 2.2, 4]) c.light(px - 1, pz - 1, 2, 2, { ghost: true, y: base + y, E: 1, col: 6 });
     for (let z = 6; z < D - 3; z += 9) for (let x = 6; x < W - 3; x += 9) c.panel(x, z, { dead: true, well: 0, size: [2, 2] });
     strays(c, r, 3);

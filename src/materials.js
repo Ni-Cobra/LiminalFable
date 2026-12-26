@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SURFACES, scales, NL } from './textures.js';
-import { AIRPORT } from './airport-sky.js';
+import { AIRPORT } from './airport-roof.js';
 import { HAZE } from './haze.js';
 
 // sky: colour the SKY layer glows with by itself (black = it is an ordinary lit surface);
@@ -43,12 +43,12 @@ export const LOOK = [
     waterTint: [0.3, 0.75, 0.78], exposure: 1.0, noise: 0.031, tint: [1.02, 1.0, 0.97], bloom: 0.52,
     sky: [0, 0, 0], horizon: [0, 0, 0],
   },
-  { // the airport. Its sky is a roof that is not there (airport-sky.js). `below`: how it is underground, from y0 down to y1 (main.js)
+  { // the airport. Its sky is a roof that is not there (airport-roof.js). `below`: how it is underground, from y0 down to y1 (main.js)
     fogCol: [0.5, 0.545, 0.57], fogDen: 0.0054, clear: [0.225, 0.245, 0.255],
     flickCol: [0.88, 1.0, 1.1], baseboard: 0, baseCol: [0, 0, 0],
     waterTint: [0.2, 0.6, 0.66], exposure: 1.0, noise: 0.027, tint: [0.99, 1.0, 1.0], bloom: 0.5,
     sky: [1, 1, 1], horizon: [0.225, 0.245, 0.255],
-    below: { y0: -2.5, y1: -6.5, fogCol: [0.42, 0.44, 0.45], fogDen: 0.0125, clear: [0.02, 0.0215, 0.023] },
+    below: { y0: -1.2, y1: -4.6, fogCol: [0.42, 0.44, 0.45], fogDen: 0.0125, clear: [0.02, 0.0215, 0.023] },
   },
 ];
 
@@ -195,7 +195,7 @@ export function makeWorldMaterial(plain = false) {
       uFlick: { value: 1 }, uFlickCol: { value: new THREE.Vector3() },
       uBase: { value: 1 }, uBaseCol: { value: new THREE.Vector3() },
       uWaterTint: { value: new THREE.Vector3() },
-      uTime: { value: 0 }, uGone: { value: 0 },
+      uTime: { value: 0 }, uRoof: { value: 1 },
       uPanic: { value: new THREE.Vector4(0, 0, 0, 0.5) },   // x: amount, yz: which parts are out right now, w: how much of the place
       // the thing: the light dies around its body (xyz, w: how much) and under each of its feet
       uDark: { value: new THREE.Vector4(0, 0, 0, 0) }, uDarkR: { value: 8 },
@@ -247,6 +247,7 @@ export function makeWorldMaterial(plain = false) {
         }
         vec2 tuv = sampleUV * uScale[li];
         if (li == 8) tuv = vec2(vInfo.z, vInfo.y / 2.1);
+        if (uLevel == 6 && (li == 17 || li == 19)) tuv.y += 9.75 * uScale[li].y;   // (the trains: painted from the floor of a carriage up, and that is where the platforms are)
         // (the playground's painted walls: what is on them begins at their foot, and the last of it goes on up)
         if (uLevel == 5 && axis > .5 && !face && (li == 11 || li == 13)) tuv.y = clamp(vInfo.y == 100. ? .97 : (vInfo.y < 90. ? vInfo.y : vInfo.y - 100.) * uScale[li].y, .004, .97);
         vec3 alb = texture(uTex, vec3(tuv, layer)).rgb;
@@ -291,7 +292,7 @@ export function makeWorldMaterial(plain = false) {
           float l = length(q);
           N = l > 1e-14 ? q / l : V;
           // (the plastic of a slide knows which way it faces, and is round. Its light comes from over it)
-          if (uLevel == 5 && li == 14) { N = normalize(vIncident + vec3(0.,1e-5,0.)); incident = vec3(.12,.62,.2); }
+          if (uLevel == 5 && li == 14 || uLevel == 6 && li == 12) { N = normalize(vIncident + vec3(0.,1e-5,0.)); incident = vec3(.12,.62,.2); }
           if (dot(N, V) < 0.) N = -N;
           U = vec3(0.,1.,0.) - N.y * N;
           if (length(U) < .12) U = vec3(1.,0.,0.) - N.x * N;
@@ -328,7 +329,7 @@ export function makeWorldMaterial(plain = false) {
               aged += (1. - smoothstep(.012,.14,line)) * (.19 + .18 * g + .29 * micro.a);
             }
           }
-          if (uLevel == 6 && vW.y > -3.) aged *= .3;   // (the halls of the airport are wiped down every night)
+          if (uLevel == 6 && vW.y > -1.) aged *= .3;   // (the halls of the airport are wiped down every night)
           alb *= (.78 + .38 * g) * (1. - aged * vec3(.82,.93,1.));
           roughness = clamp(roughness + (g - .5) * .21 - .24 * mask, .1, 1.);
           if (uLevel == 0 && li == 2) {
@@ -365,8 +366,6 @@ export function makeWorldMaterial(plain = false) {
           col = alb * uSky * (.57 + .66 * wash);
           if (uLevel != 6) fog.rgb = uHorizon;
           else col = roof(cameraPosition, normalize(-vV), uHorizon, uPanic);
-        } else if (uLevel == 6 && li == 18 && axis > .5) {
-          col = pane(vW, V, N, light, uHorizon, uPanic, uTime);
         } else if (li != 15) {
           // The first moment is small in indirect light. Keep the bounce soft there.
           float strength = min(1., length(incident));

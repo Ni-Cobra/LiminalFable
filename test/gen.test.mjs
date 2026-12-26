@@ -153,8 +153,10 @@ function analyze(world, zd) {
     for (const s of d.slides || []) {
       const P = s.pts, n = P.length, dx = P[n - 3] - P[n - 6], dz = P[n - 1] - P[n - 4], l = Math.hypot(dx, dz) || 1;
       const ex = (P[3] - P[0]) / Math.hypot(P[3] - P[0], P[5] - P[2]), ez = (P[5] - P[2]) / Math.hypot(P[3] - P[0], P[5] - P[2]);
-      mouths.push(nodes(P[0] - ex * 0.5, P[2] - ez * 0.5, P[1], 0.4));
-      if (!zd.isExit) for (const q of [0.5, 1.5, 2.5]) ends.push(...nodes(P[n - 3] + dx / l * q, P[n - 1] + dz / l * q, P[n - 2], 1.01).filter((a) => swim[a] === 2));
+      if (!s.arrives) mouths.push(nodes(P[0] - ex * 0.5, P[2] - ez * 0.5, P[1], 0.4));
+      // (the one somebody comes in the airport by, arrival.js, lets go of them on their feet)
+      if (s.arrives) ends.push(...nodes(P[n - 3] + dx / l * 1.5, P[n - 1] + dz / l * 1.5, P[n - 2], .5));
+      else if (!zd.isExit) for (const q of [0.5, 1.5, 2.5]) ends.push(...nodes(P[n - 3] + dx / l * q, P[n - 1] + dz / l * q, P[n - 2], 1.01).filter((a) => swim[a] === 2));
     }
     return { ends, mouths };
   };

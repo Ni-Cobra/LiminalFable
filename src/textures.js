@@ -449,6 +449,11 @@ function estate(L) {
   };
   L[23] = speckle([0.42, 0.42, 0.4], 0.2, 334, 0.995);   // bare concrete: stairwells, stores
 }
+// moulded plastic, white (the slides': their colour is the light's): a seam to a length, fine scratches along it
+const moulded = (x, y) => {
+  const u = x / S, seam = Math.min(u, 1 - u);
+  return mul([.93, .93, .93], (seam < .012 ? .42 : seam < .03 ? 1.05 : 1) * (.95 + .02 * tn(x, y, 2, 190, 605) + .05 * fbm(x, y, 5, 606)));
+};
 function playground(L) {
   // vinyl over foam, in squares of a metre with a welt between them, the skin gathered where it is pulled over the edge;
   // sat on, leant on, gone dull
@@ -522,10 +527,7 @@ function playground(L) {
     if (v > 1.18) return mul([.6, .24, .12], .9 + .1 * rnd(x, y, 599));
     return mul([.24, .46, .47], .86 + .16 * fbm(x, y, 5, 600) + .05 * rnd(x, y, 601));
   };
-  L[14] = (x, y) => {   // moulded plastic, white (its colour is the light's): a seam to a length, fine scratches along it
-    const u = x / S, seam = Math.min(u, 1 - u);
-return mul([.93, .93, .93], (seam < .012 ? .42 : seam < .03 ? 1.05 : 1) * (.95 + .02 * tn(x, y, 2, 190, 605) + .05 * fbm(x, y, 5, 606)));
-  };
+  L[14] = moulded;
   L[16] = (x, y) => {   // a black roof with its ribs and ducts, so that nobody looks up
     const q = S / 4, f = (x % q) / q, k = f < .08 ? .4 : f < .16 ? .8 : f > .62 ? (f < .7 ? 1.3 : .7) : 1;
     return mul([.1, .1, .115], k * (.85 + .3 * fbm(x, y, 5, 611)));
@@ -611,8 +613,8 @@ function terminal(L) {
     for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const i = (cx + a + 40) % 40, k = (cy + b + 40) % 40, e = Math.hypot(x - (cx + a + .2 + .6 * rnd(i, k, 715)) * q, y - (cy + b + .2 + .6 * rnd(i, k, 716)) * q); if (e < d) { d = e; h = rnd(i, k, 717); } }
     return mul([.2, .19, .175], (.35 + .8 * h) * (1.15 - .085 * d) * (.8 + .4 * fbm(x, y, 5, 718)));
   };
-  L[11] = () => [.8, .8, .8];   // (never seen: airport-sky.js)
-  L[12] = (x, y) => mul([.82, .82, .795], (Math.min(x, S - 1 - x) < 1.5 ? .6 : 1) * (.97 + .03 * fbm(x, y, 4, 751) + .02 * rnd(x, y, 752)));   // moulded white plastic, a joint every metre
+  L[11] = () => [.8, .8, .8];   // (never seen: airport-roof.js)
+  L[12] = moulded;   // (what the slide is made of that one comes by, so it must be the playground's)
   const tile = tiles(12, [.6, .61, .56], [.26, .26, .24], .09, 755);
   L[13] = (x, y) => { const c = tile(x, y), v = y / S; return mul(v > .5 && v < .583 && !c[3] ? [.1, .2, .26] : c, .72 + .4 * fbm(x, y, 4, 756)); };   // the underground's: cream, a line of blue, a century of hands
   L[14] = (x, y) => {   // the wall of a jet bridge: pressed steel, painted, a rib every quarter of a metre
@@ -629,7 +631,14 @@ function terminal(L) {
     if (v > .86 && v < 1.62 && u > .06 && u < .94) return (v < .9 || v > 1.58 || u < .09 || u > .91) ? [.2, .2, .2] : mul([.022, .026, .032], .8 + .7 * tn(x, y, 3, 5, 772));
     return mul(v < .42 ? [.3, .31, .31] : [.6, .58, .49], wear);
   };
-  L[18] = plaster([.03, .034, .042], 773, .3);   // (nor this)
+  L[18] = (() => {   // the paving of the underground: squares of a foot, brown and buff, worn pale where everybody walked (2 m to the picture)
+    const n = 6, q = S / n, chip = terrazzo([.36, .33, .285], [[.2, .185, .165], [.47, .44, .385], [.28, .22, .17], [.4, .39, .36]], 785);
+    return (x, y) => {
+      const i = Math.floor(x / q), j = Math.floor(y / q), u = x - i * q, v = y - j * q, e = Math.min(u, q - u, v, q - v), h = rnd(i, j, 786);
+      if (e < 1.7) return [.085, .08, .07];
+      return mul(chip(3 + (x % (S - 6)), 3 + (y % (S - 6))), (.74 + .42 * h) * (.78 + .5 * fbm(x, y, 3, 787)) * (e < 4 ? .84 : 1));
+    };
+  })();
   L[19] = (x, y) => {   // outside of one (4 m to the picture; its floor is at the foot of it): a band of black windows, a band of colour gone chalky
     const v = y / S * 4, u = x / S * 4 % 1, soot = .8 + .25 * fbm(x, y, 5, 774) - (tn(x, y, 60, 2, 775) > .8 ? .1 : 0);
     if (v > 3) return mul([.075, .075, .08], soot);   // (the skirt under it)
@@ -700,7 +709,7 @@ export const SURFACES = [
     underfoot: { 0: 'mat', 1: 'carpet', 2: 'lino', 3: 'mat', 4: 'mat', 6: 'mat', 7: 'mat', 17: 'mat', 20: 'wood', 22: 'carpet', 5: 'sand', 9: 'rubber', 10: 'grass', 23: 'grass' } },
   { paint: terminal, tubes: true,
     scale: [0.5, 0.5, 0.5, 0.5, 1, 0.5, 1, 1, 1, 0.5, 1, 0.5, 1, 0.5, 1, 1, 1, 0.5, 0.5, 0.25, 0.5, 0.5, 0.5, 0.25],
-    rough: [.17,.97,.42,.97,.7,.84,.72,.42,.45,.9,.33,.8,.5,.4,.5,.9,.78,.5,.3,.46,.92,.97,.5,.93],
+    rough: [.17,.97,.42,.97,.7,.84,.72,.42,.45,.9,.33,.8,.3,.4,.5,.9,.78,.5,.62,.46,.92,.97,.5,.93],
     polished: mask([0]),   // the stone
     underfoot: { 1: 'carpet', 21: 'carpet', 3: 'asphalt', 20: 'concrete', 6: 'rubber', 7: 'metal', 10: 'metal', 16: 'hollow' } },
 ];

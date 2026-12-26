@@ -15,7 +15,7 @@ import { escalatorHead } from './arch-mall.js';
 import { FINAL_HOUSE } from './arch-sports.js';
 import { CHUTE } from './arch-play.js';
 import { ESTATE } from './arch-estate.js';
-import { craftAt } from './arch-terminal.js';
+import { craftAt } from './arch-aircraft.js';
 
 export const NONE = { fade: 0, white: false, done: false };
 const metres = (b, v) => (b * B + v) * CELL;

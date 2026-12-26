@@ -141,8 +141,12 @@ On the way out (as soon as the picture darkens) everything there is works on it.
 
 `loadLevel` is only the change: it takes over what is ready. If that is not all there yet (fast-forward, the arrow keys, a very quick jump), the level left behind stays
 in place, still, behind black or white, and the sound of the way down goes on (`passage`, `onTheWay`): a wait is distance, never a frozen frame. (Paused on the way, it stops like everything else, and they get there when it goes on.) The level is taken up
-from there (`arrive`): the fall from the offices comes out of the shaft over the pool at the speed it had, the playground's slide throws you out sitting.
+from there (`arrive`): the fall from the offices comes out of the shaft over the pool at the speed it had, and from the playground to the airport there is no dark at all (below).
 The tape after a catch is loaded while its card is on the screen, with the surfaces that are there already. All shaders are compiled at boot.
+
+**One slide, two levels** (arrival.js). The slide at the end of the playground and the one that comes down into the airport have the same bore, slope, bends, joints, colour and light (`COIL`; `own`: where nothing but its own light is on it), and repeat every 18 m (`ROUND`).
+So whoever is in the one is moved to where it is just the same in the other (`Slide.hop`: the body and all it is doing are turned and moved with it, to within a tenth of a millimetre), and nothing is loaded anew: no fade, no cut (`ride` in main.js).
+Until the airport is there the playground's slide has no end: they are moved up it again in the same way. What a level does to the picture as a whole (`grading`) goes over in a second. Falling down beside it, or skipping on, one begins on the last 13 m of it, out of the dark.
 
 Whatever is added to a level must keep to this: no new work on the main thread when a level begins, and new materials go in the list at the end of main.js that is compiled at boot.
 
@@ -227,10 +231,22 @@ make another prop give, add it there; if it is not a `piece`, wrap its `model` o
 - `put`: solid. Two cells clear of anything all round it, but for its back to a wall, on one level, never in a vestibule: so it can never be in the way, and nothing need be checked again.
 - A lamp for it goes in `c.pending` (`c.light`): the lamps are only counted after this.
 
+## Districts, and rooms that lie any way round
+
+The airport's zones are whole districts of up to 3 x 3 blocks (`plan` in `LEVELS`, airport-plan.js), so what is in one is laid out without the grid of blocks showing: first as rectangles
+(terminal-plan.js) or as ways over a lattice (metro-plan.js), pure numbers that can be drawn and measured without a cell, then as cells. The numbers are kept (`world.airport`).
+
+- **`Part`** (part.js) is a rectangle of a zone as seen by somebody who stands at its front: `u` along it, `v` into it. It answers to the names of `Ctx`, and turns and mirrors everything that goes through it, so a room is written once.
+  Its cells are the zone's own. A thing with a head and a tail (an escalator, a stair's rail) goes in by `pieceAlong` or `climbing`, as a mirror would turn it round.
+- **`begin`** in `LEVELS`: a level may say itself where the start is. The airport's (`airportStart`, airport-way.js) is the first place, going out from the middle of the world, from which the nearest way out is 200 to 270 m to walk by the plans, and at least two descents.
+  Walked, that came out at 190 to 370 m on sixty seeds, 255 m in the middle.
+- Where a corridor of the metro goes over a tunnel its cells have two spaces, over a train three (`lay2`, `spaceAt`, `standAt`, `lampAt` in airport-kit.js).
+- `tidy` (tidy.js), last of all, looks for floor that furniture has shut in, somewhere to jump into and not out of, and takes a piece away.
+
 ## Belts
 
 A level with `belts` has things that run (`belts.js`): moving walkways, baggage belts, carousels. A zone's `belts` are lines of points `DS` (0.25 m) apart along the middle of a
-surface, with half a width, a speed (`v`, never negative: turn the line round instead), and `loop`. `belt(c, way, v, o)` in arch-terminal.js makes one through corners it rounds itself; `lay`, last of all (`post`), puts
+surface, with half a width, a speed (`v`, never negative: turn the line round instead), and `loop`. `belt(P, way, v, o)` in airport-kit.js makes one through corners it rounds itself; `lay`, last of all (`post`), puts
 it on the cells: it raises those under it (`plinth`: the mesher draws the floor as it was and the belt by itself), or hangs a deck where there is room to walk beneath (`BED`), and where there is a wall or a
 box in the way it cuts a hole `MOUTH` (1 m) high, with strips of rubber (`flaps`) at both ends and `shut` in the cells behind them (nothing sees through those). A walkway lies flush, between rails.
 
@@ -242,9 +258,9 @@ box in the way it cuts a hole `MOUTH` (1 m) high, with strips of rubber (`flaps`
 
 ## A roof that is not there
 
-The halls of the airport end in a lid 16 m up of the layer SKY and walls of the layer NIGHT, and the world shader draws neither: `roof` and `pane` (airport-sky.js) follow the eye's ray through them to planes further off
-(the skin and the trusses of a roof, an apron, three ranks of aircraft) and draw what is there, with the size, the parallax and the haze it would have. Lines are smoothed by how wide a pixel is at that distance, never by derivatives, which jump
-at the edges of a pattern. To add something outside, give it a distance from the glass and work out where the ray is there. How many aircraft are left is one number (`uGone`), raised in main.js while somebody is underground. The light of such a hall is `ghost` lamps marked `high` (they fall off with their height, so there are no pools of it on the floor).
+What has no other ceiling in the airport ends in a lid 16 m up of the layer SKY, and the world shader does not draw it: `roof` (airport-roof.js) follows the eye's ray through it to planes further off
+(the skin of a roof, its lamps, two layers of trusses) and draws what is there, with the size, the parallax and the haze it would have, and over every wall that stops short of the lid it goes on. Lines are smoothed by how wide a pixel is at that distance, never by derivatives, which jump
+at the edges of a pattern. How bright all of it is hangs on one number (`uRoof`, 1). The light under it is `ghost` lamps marked `high` (`skylight` in airport-kit.js; they fall off with their height, so there are no pools of it on the floor).
 A level may have another haze below (`below` in `LOOK`; `air` in main.js).
 
 ## Climbing holds and painted lines

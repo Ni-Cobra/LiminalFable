@@ -3,6 +3,7 @@
 // emit(x,y,z, width,height,depth, sRGB, finish, yaw,pitch, round): round true is a cylinder, 2 a ball
 // (finish 20 and up: how its panels are drawn, materials.js)
 import { MODELS } from './models-terminal.js';
+import { METROMODELS } from './models-metro.js';
 import { PLAYMODELS } from './models-play.js';
 import { TRACES } from './models-traces.js';
 
@@ -19,6 +20,7 @@ export function model(name, w, d, h, r, box) {
   const rod = (x, y, z, diameter, length, color = chrome, pitch = 0, yaw = 0) =>
     box(x, y, z, diameter, length, diameter, color, METAL, yaw, pitch, true);
   if (Object.hasOwn(MODELS, name)) { MODELS[name](w, d, h, r, box, rod); return; }   // (the terminal's)
+  if (Object.hasOwn(METROMODELS, name)) { METROMODELS[name](w, d, h, r, box, rod); return; }   // (the metro's under it)
   if (Object.hasOwn(PLAYMODELS, name)) { PLAYMODELS[name](w, d, h, r, box, rod); return; }   // (the playground's gardens and school)
   if (Object.hasOwn(TRACES, name)) { TRACES[name](w, d, h, r, box, rod); return; }   // (what is left of what there was, and what bathers leave)
   const wood = r.pick([oak, walnut, 0x86563d, 0x906645]);

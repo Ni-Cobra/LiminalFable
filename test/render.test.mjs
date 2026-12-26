@@ -151,7 +151,7 @@ function check(world, bi, bj, repeat) {
   const floors = new Map();
   for (let i = 0; i < verts; i += 4) {
     const code = c.info[4 * i];
-    assert.ok(code >= 0 && code < NL * 4 && (code % 4 < 3 || (code >> 2) === PLASTIC || (world.level === 6 && [BELT, TREAD, STEEL].includes(code >> 2)) || (world.level === 5 && code >> 2 !== 15)) && painted.has(code >> 2), id + ' missing layer ' + (code >> 2));
+    assert.ok(code >= 0 && code < NL * 4 && (code % 4 < 3 || (code >> 2) === (world.cfg.plastic ?? PLASTIC) || (world.level === 6 && [BELT, TREAD, STEEL].includes(code >> 2)) || (world.level === 5 && code >> 2 !== 15)) && painted.has(code >> 2), id + ' missing layer ' + (code >> 2));
     if (code % 4 !== 0) continue;
     const j = i * 3;
     // Floor and ceiling quads have opposite winding.
@@ -299,19 +299,21 @@ for (const level of LEVELS.keys()) {
     for (let k = 0; k < 169; k++) { const i = x + k % 13 - 6, j = z + (k / 13 | 0) - 6, a = world.zoneAt(i, j).arch; if ((kinds[a] = (kinds[a] || 0) + 1) < 3) check(world, i, j); }
     assert.ok(Object.keys(kinds).length >= 8 && ballCells > 1500 && slides > 2 && toys > 100, 'a dull playground');
   }
-  if (level === 6) {   // a few of every kind there is, all three blocks of the way out among them; and what runs, runs
-    const kinds = {}, got = { belts: 0, flaps: 0, boards: 0 };
+  if (level === 6) {   // a block out of every district round the start, all of the one they arrive in and all three of a way out; and what runs, runs
+    const kinds = {}, got = { belts: 0, flaps: 0, slides: 0 }, seen = {};
     for (let k = 0; k < 441; k++) {
       const i = x + k % 21 - 10, j = z + (k / 21 | 0) - 10, zd = world.zoneAt(i, j), a = zd.arch;
-      if ((kinds[a] = (kinds[a] || 0) + 1) > (a === 'aircraft' ? 3 : 2)) continue;
+      seen[zd.key] = (seen[zd.key] || 0) + 1;
+      if (a === 'arrivals' || (a === 'aircraft' && (kinds[a] || 0) < 3) ? false : a === 'aircraft' || seen[zd.key] !== 2 + zd.seed % 3) continue;
+      kinds[a] = (kinds[a] || 0) + 1;
       check(world, i, j);
       const c = buildChunk(world, i, j);
-      got.belts += c.belts.length; got.flaps += c.flaps.length;
+      got.belts += c.belts.length; got.flaps += c.flaps.length; got.slides += c.slides.length;
       const runs = []; for (let v = 0; v < c.info.length; v += 4) if (c.info[v + 3] < -20001) runs.push(c.info[v] >> 2);
       assert.ok(runs.every((l) => l === BELT || l === TREAD), 'something runs that is not a belt');
       assert.equal(runs.length > 0, c.belts.some((b) => b.v > 0 && b.pts.some((_, q) => q % 3 === 0 && Math.floor(b.pts[q] / 24) === i && Math.floor(b.pts[q + 2] / 24) === j)), a + ' ' + i + ',' + j + ': a belt that runs is drawn running');
     }
-    assert.ok(Object.keys(kinds).length >= 15 && got.belts > 10 && got.flaps > 4, 'a dull airport: ' + JSON.stringify(kinds));
+    assert.ok(Object.keys(kinds).length === 4 && kinds.concourse > 9 && kinds.underground > 9 && got.belts > 10 && got.flaps > 4 && got.slides === 1, 'a dull airport: ' + JSON.stringify([kinds, got]));
   }
   if (level === 4) {
     check(world, 1, -1); // upper bathroom
