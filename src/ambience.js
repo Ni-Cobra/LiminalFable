@@ -493,24 +493,21 @@ export const SOUND = [
       keep(a.loop(a.brown, 'lowpass', 240, 0.5, 0.9, A.rush));
       const whine = keep(a.osc('sine', 1870, 0.016, A.rush)); keep(a.osc('sine', 0.13, 14, whine.src.frequency)); keep(a.osc('sine', 1122, 0.012, A.rush));
       for (const [f, g] of [[146.83, 0.12], [220, 0.09], [329.63, 0.055]]) { keep(a.osc('sine', f, g, A.cue)); keep(a.osc('sine', f * 1.0025, g * 0.7, A.cue)); }
-      // the aircraft itself, once they are on the way into it: its air, its engines, and what comes up through the floor (`frame`)
+      // the aircraft itself, once they are on the way into it: its air, its small engine, and what comes up through the floor (`frame`)
       const jet = (A.jet = { out: ctx.createGain() }); jet.out.gain.value = 0; jet.on = new Valve(jet.out, out);
-      jet.low = keep(a.loop(a.brown, 'lowpass', 120, 0.6, 0.9, jet.out)); jet.roar = keep(a.loop(a.white, 'bandpass', 420, 0.5, 0, jet.out)); jet.fan = keep(a.osc('sawtooth', 96, 0, jet.out)); jet.whine = keep(a.osc('sine', 900, 0, jet.out));
-      A.wreck = new WreckSound(a, out, keep);   // (and then as it comes apart)
+      keep(a.loop(a.brown, 'lowpass', 110, 0.6, 0.45, jet.out)); keep(a.loop(a.white, 'bandpass', 380, 0.5, 0.02, jet.out)); keep(a.osc('sawtooth', 88, 0.012, jet.out)); keep(a.osc('sine', 820, 0.004, jet.out));
+      A.wreck = new WreckSound(a, A.out, keep);   // (and from its door on)
       A.pa = new Announcer(a); a.timers.creak = 3;
     },
     // (from far off it is the notes; close to there is hardly anything but the air)
     frame(a, dt, s, A, now, loud) {
       const b = s.board || { in: 0, power: 0, roll: 0 }, J = A.jet, to = (p, v, tc = 0.3) => glide(p, v, now, tc);
       A.down = s.below || 0; to(A.hall.gain, 1 - 0.75 * A.down, 0.8); A.metro.set(A.down, now, 0.8);
-      const left = (1 - (b.gone || 0)) ** 2 * (1 - 0.7 * (b.thin || 0));   // (of the engines and the way in, when it is all gone into the white)
-      A.wreck.update(s.exitDist < 60, s.board);
-      if (b.on) { A.cueOn.set(loud * left, now, 0.2); to(A.bed.gain, (1 - (b.gone || 0)) * (1 - 0.6 * b.air)); }
-      to(A.rush.gain, left * (b.on ? 0.3 : 1) * (0.12 + 1.5 * Math.max(0, 1 - s.exitDist / 26) ** 2)); A.pa.update(dt, { quiet: !!s.chase || b.in > 0.5 || !!s.held, open: s.roomH > 9 && !(s.below > 0.05), below: s.below || 0, gate: s.exitDist });
-      J.on.set(0.5 * b.in * left, now, 0.3);
-      if (b.in > 0) { to(J.low.filter.frequency, 110 + 260 * b.power + 160 * b.roll); to(J.low.gain.gain, 0.45 + 0.75 * b.power + 0.7 * b.roll);
-      to(J.roar.gain.gain, 0.02 + 0.26 * b.power ** 2); to(J.roar.filter.frequency, 380 + 900 * b.power);
-      to(J.fan.src.frequency, 88 + 150 * b.power, 0.5); to(J.fan.gain.gain, 0.012 + 0.035 * b.power); to(J.whine.src.frequency, 820 + 2600 * b.power, 0.5); to(J.whine.gain.gain, 0.004 + 0.012 * b.power); }
+      const left = b.on ? Math.max(0, 1 - b.t / 1.75) ** 1.5 : 1;   // (of all this, as the door shuts it out)
+      A.wreck.update(s.exitDist, s.board);
+      if (b.on) { A.cueOn.set(loud * left, now, 0.1); to(A.bed.gain, left, 0.1); to(A.bedSend.gain, left, 0.1); }
+      to(A.rush.gain, left * (0.12 + 1.5 * Math.max(0, 1 - s.exitDist / 26) ** 2)); A.pa.update(dt, { quiet: !!s.chase || b.in > 0.5 || !!s.held, open: s.roomH > 9 && !(s.below > 0.05), below: s.below || 0, gate: s.exitDist });
+      J.on.set(0.5 * b.in * left, now, b.on ? 0.1 : 0.3);
       if (b.in > 0.05 && !b.on) every(a, 'creak', dt, () => { a.creak(0.5 + 0.5 * Math.random()); return 1.6 + 4 * Math.random(); });
     },
     event(a, far, r) {

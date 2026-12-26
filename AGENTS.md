@@ -149,7 +149,7 @@ Two warnings that matter more than anything in the docs:
   `doorway.js` the feet finding a door, `handheld.js` the body holding the camera, `lamp.js` the
   light on it, `kinematics.js` their joints.
 - **The airport's own**: `cargo.js` what lies on the belts, `pa.js` the announcer, and the end of the game: `boarding.js` the way out, `fuselage.js` the aircraft and the order it
-  comes apart in, `wreck.js` how that is drawn, `wreck-sound.js` how it sounds.
+  comes apart in, `wreck.js` how that is drawn, `wreck-making.js` what every piece of it sounds like, `wreck-sound.js` how that is played.
 - **Balls**: `heap.js` where every one lies and the ones that move, `balls.js` how they are drawn, `ballpit.js` the pit you
   are in, `toys.js` the loose ones and the balloons; `skittles.js` the pins and balls of the bowling alleys.
 - **What gives when walked into**: `loose.js` (which props do, and how: `GIVES` in `props.js`).

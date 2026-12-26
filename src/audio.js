@@ -48,6 +48,7 @@ export class GameAudio {
     this.soaked = new Soaked(this);   // the water in their clothes
     this.rooms = new RoomTone(this); this.hushed = 0;   // (what is somewhere, and not all round)
     this.flying = 0;        // how many sounds there are that end by themselves
+    this.shut = false;      // the door of the aircraft (`closed`)
     this.strain = 0;        // 0..STRAIN: how much is left out because the machine cannot keep up (`shed`)
     this.clock = { at: 0, was: -1, stuck: 0, tries: 0, bad: 0, base: null, low: 1e9, end: 0, seen: 0, last: -1e9, calm: 0 };   // (`watch`)
     this.gaps = { n: 0, ms: 0 };   // what has been heard of that
@@ -245,7 +246,7 @@ export class GameAudio {
     this.level = level;
     // (another room every time: a convolver given another buffer would click)
     if (this.echo) this.send.disconnect(this.conv);
-    this.conv.disconnect(); this.conv = this.reverb(...SOUND[level].echo); this.conv.connect(this.wet); this.echo = false;
+    this.conv.disconnect(); this.conv = this.reverb(...SOUND[level].echo); this.conv.connect(this.wet); this.echo = this.shut = false;
     this.strain = Math.max(0, this.strain - 1); this.shed();
     const top = ctx.createGain(); top.gain.value = 0; top.gain.setTargetAtTime(1, now, this.wasOn ? 0.6 : 0.25); this.wasOn = true;
     top.connect(this.dry);
@@ -277,7 +278,7 @@ export class GameAudio {
   // footsteps, the body, the creature or the way out: those ask for nobody's leave (`once`: vital).
   shed() {
     if (!this.ctx) return;
-    const on = this.strain < STRAIN;
+    const on = this.strain < STRAIN && !this.shut;
     if (on === this.echo) return;
     this.echo = on;
     if (on) this.send.connect(this.conv); else this.send.disconnect(this.conv);
@@ -738,14 +739,12 @@ export class GameAudio {
     this.tone({ vital: true, f: 58, f2: 44, a: .02, d: .9, peak: .12 * v, send: .9 });
   }
   // r: where it is, if it is anywhere (main.js `rel`)
-  boarded(ev, r) {
-    if (ev.type === 'blind' || ev.type === 'off') { this.amb?.wreck?.event(ev, r); return; }
-    const at = r ? { way: r.way, off: Math.min(1, r.d / 3) } : {};   // (the door: behind them)
-    if (ev.type === 'shut') this.burst({ ...at, vital: true, brown: true, type: 'bandpass', f: 260, f2: 420, q: .8, a: .3, d: .6, peak: .2, send: .4 });
-    else if (ev.type === 'latch') { this.tone({ ...at, vital: true, f: 88, f2: 42, a: .002, d: .5, peak: .4, send: .5 }); this.burst({ vital: true, type: 'bandpass', f: 900, q: 1.2, a: .001, d: .09, peak: .12, send: .4 }); this.tone({ vital: true, f: 61, f2: 50, a: .003, d: .3, peak: .2, delay: .32, send: .3 }); }
-    else if (ev.type === 'ding') { this.tone({ vital: true, f: 587.3, a: .004, d: 1.5, peak: .07, send: .25 }); this.tone({ vital: true, f: 1174.7, a: .003, d: .7, peak: .014, send: .25 }); }
-    else if (ev.type === 'relay') this.burst({ vital: true, type: 'bandpass', f: 2100, q: 2, a: .001, d: .02, peak: .06 });
-    else if (ev.type === 'joint') for (const at of [0, .11]) { this.tone({ vital: true, f: 70, f2: 38, a: .003, d: .16, peak: .22 * ev.v, delay: at }); this.burst({ vital: true, type: 'bandpass', f: 700, q: 1, a: .002, d: .05, peak: .03 * ev.v, delay: at }); }   // (and everything in the lockers)
+  boarded(ev, r) { if (this.ctx) this.amb?.wreck?.event(ev, r); }
+  // the door of the aircraft is shut: there is no hall any more to answer, nor anything that was in it (until the next level)
+  closed(shut) {
+    if (shut === this.shut) return;
+    this.shut = shut; this.shed();
+    if (shut && this.amb) this.amb.bed.disconnect();
   }
   // ------------------------------------------------------------------ belts (ride.js, cargo.js)
   // the ground starting to go, or stopping: shoes that slide a little, and a thump on what is under the rubber
@@ -849,7 +848,7 @@ export class GameAudio {
     this.rumble.valve.set(s.under ? 0.5 : 0, now, 0.15);
     this.rush.update(s.under || s.swim ? 0 : s.fall, s.shaft || 0, now);
     set(this.wet.gain, level.room(s.roomH), 1.0);
-    if (!s.held) this.nextEvent -= dt;   // (nothing far off while something is happening)
+    if (!s.held && !this.shut) this.nextEvent -= dt;   // (nothing far off while something is happening)
     if (this.nextEvent <= 0) { if (this.strain < 2) this.event(); this.nextEvent = level.gap[0] + Math.random() * level.gap[1]; }
     level.frame(this, dt, s, A, now, cg, near);
   }
@@ -1025,7 +1024,7 @@ export class GameAudio {
   // silent: it has been already (boarding.js), and nothing comes back but the tape
   end(silent) {
     if (!this.ctx) return;
-    this.quietHands();
+    this.quietHands(); if (silent) this.amb?.wreck?.forget();
     this.ended = true;
     const now = this.ctx.currentTime;
     glide(this.muffle.frequency, 20000, now, 0.1);

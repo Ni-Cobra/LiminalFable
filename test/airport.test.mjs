@@ -181,8 +181,8 @@ assert.ok(stats.loops && stats.on > 15);
   const { FLIGHT } = await import('../src/boarding.js');
   const white = FLIGHT.white[1] + .6;
   assert.ok(white >= 28 && white <= 30 && LOAD.from > FLIGHT.air && LOAD.to < FLIGHT.white[0] + .1, `white after ${white} s`);
-  const { makings } = await import('../src/wreck-sound.js');
-  let made = 0; for (const v of makings()) if (v) { made++; assert.ok(v.data.every((x) => Math.abs(x) <= 1), v.name); }
+  const { makings } = await import('../src/wreck-making.js');
+  let made = 0; for (const v of makings()) if (v) { made++; assert.ok(v.data.every((d) => d.every((x) => Math.abs(x) <= 1) && (v.loop || Math.abs(d.at(-1)) < .01)), v.name); }
   console.log(`OK: the aircraft comes apart, and ${made} sounds of it`);
 }
 // ---- the announcer: something is said, at a sensible length and level, a very little of it at a time

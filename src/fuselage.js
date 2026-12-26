@@ -392,6 +392,8 @@ export function buildBridge() {
 const NEVER = 1e6;
 // seconds after the door: when the load begins to tell and when nothing is left
 export const LOAD = { from: 13.2, to: 26 };
+const STRAIN = 1.5;   // s something great is felt before it goes
+const HOLES = { skin: 1, roof: 1.4, keel: .5, cockpit: 2, entry: 3, front: 5, tail: 5 };   // how much air each lets in
 export class Breakup {
   constructor(craft) {
     this.craft = craft; this.seed = craft.seed;
@@ -406,12 +408,13 @@ export class Breakup {
   reset() {
     this.events = []; this.dirty = true; this.load = 0; this.first = null; this.tailAt = null; this.count = 0;
     this.open.fill(0); this.want.fill(0); this.raw.fill(0); this.ends.fill(0); this.wantEnds.fill(0);
-    for (const g of this.craft.groups) { g.gone = g.held = false; g.t0 = NEVER; g.rolled = false; const m = this.at(g, 0); this.motion.set([g.x, g.y, g.z, g.R], m); this.motion.set([g.x, g.y, g.z, NEVER], this.at(g, 1)); this.motion.set([1, NEVER, g.kind === 'ribs' || g.kind === 'keel' ? .2 : g.mass < .5 ? 1 : .6, frand(this.seed, g.id, 3, 9)], this.at(g, 5)); }
+    for (const g of this.craft.groups) { g.gone = g.held = g.said = false; g.t0 = NEVER; g.rolled = false; const m = this.at(g, 0); this.motion.set([g.x, g.y, g.z, g.R], m); this.motion.set([g.x, g.y, g.z, NEVER], this.at(g, 1)); this.motion.set([1, NEVER, g.kind === 'ribs' || g.kind === 'keel' ? .2 : g.mass < .5 ? 1 : .6, frand(this.seed, g.id, 3, 9)], this.at(g, 5)); }
     this.big = [];
     const r = makeRng(hash(this.seed, 1, 2, 907));
     // whole pieces of the hull: two to four metres of one side, or of the roof
     for (let k = 0; k < 5; k++) this.big.push({ at: .4 + .11 * k + .05 * r(), z: r(), n: r.int(3, 5), side: r.pick([-1, 1, 1, -1, 0]), done: false });
     this.tail = { at: .3 + .05 * r(), done: false };
+    this.opened = this.leak = 0;   // (how much of the hull is gone, for what it sounds like: `hole`; and how much of what is in front of it)
   }
   at(g, row) { return (Math.floor(g.id / ACROSS) * ROWS + row) * ACROSS * 4 + (g.id % ACROSS) * 4; }
   // t: seconds since the door shut; p: { x, z, look } where somebody is, and the way they look along the aisle (-1 .. 1, 1 to the tail)
@@ -426,9 +429,9 @@ export class Breakup {
         const d = Math.hypot(.6 * (g.x - p.x), g.z - p.z), near = Math.exp(-((d / 3.4) ** 2)), floor = g.kind === 'aisle' || g.kind === 'floor';
         // (and of the aisle a good piece of what is in front of them, to the end)
         if (floor && d < HELD || g.kind === 'aisle' && d < HELD + 2.4 && (g.z - p.z) * p.look > 0) continue;
-        const hold = floor ? .2 * near : g.kind === 'ribs' || g.kind === 'seats' ? .3 * near : g.mass > .3 ? .16 * near : .05 * near;
-        if (u > Math.min(.985 + .03 * near, g.strength + hold)) this.release([g], t + (g.mass > .3 ? .25 + .3 * frand(this.seed, g.id, 1, 1) : .05));
+        if (u > Math.min(.985 + .03 * near, g.strength + this.hold(g, p))) this.release([g], t + (g.mass > .3 ? .25 + .3 * frand(this.seed, g.id, 1, 1) : .05));
       }
+      this.strains(u, p);
       for (const b of this.big) if (!b.done && u > b.at) { b.done = true; this.section(b, t, p); }
       if (!this.tail.done && u > this.tail.at) { this.tail.done = true; this.stern(t, p); }
     }
@@ -436,6 +439,19 @@ export class Breakup {
     for (let k = 0; k < this.open.length; k++) this.open[k] += (this.want[k] - this.open[k]) * e;
     for (let k = 0; k < 2; k++) this.ends[k] += (this.wantEnds[k] - this.ends[k]) * e;
   }
+  // What is great is felt before it goes (it is only heard: wreck-sound.js): `in` seconds from now
+  strains(u, p) {
+    const T = LOAD.to - LOAD.from, say = (o, kind, in_, x, z) => { if (o.said) return; o.said = true; this.events.push({ type: 'strain', kind, in: in_, x, y: 1, z }); };
+    for (const b of this.big) if (!b.done && u > b.at - STRAIN / T) { const { z, set } = this.where(b, p); if (set.some((g) => g.strength + this.hold(g, p) > b.at)) say(b, 'hull', (b.at - u) * T + .45, 1.8 * b.side, z); }
+    if (!this.tail.done && p.z + 5 <= LENGTH - 1.5 && u > this.tail.at - 1.5 * STRAIN / T) say(this.tail, 'stern', (this.tail.at - u) * T + .7, 0, LENGTH - 3);
+    for (const kind of ['cockpit', 'entry', 'front']) {
+      const g = (this[kind] ||= this.craft.groups.find((q) => q.kind === kind));
+      if (g.gone || g.said || u < g.strength - .1) continue;
+      const at = Math.min(.985, g.strength + this.hold(g, p)); if (u > at - .8 * STRAIN / T) say(g, kind, (at - u) * T + .4, g.x, g.z);
+    }
+  }
+  // how much longer something holds for being close to them
+  hold(g, p) { const d = Math.hypot(.6 * (g.x - p.x), g.z - p.z), near = Math.exp(-((d / 3.4) ** 2)); return g.kind === 'aisle' || g.kind === 'floor' ? .2 * near : g.kind === 'ribs' || g.kind === 'seats' ? .3 * near : g.mass > .3 ? .16 * near : .05 * near; }
   // the first of it: one blind goes up by itself, some rows off, the way they are looking
   blinds(t, p) {
     const to = Math.max(FRONT + 1, Math.min(AFT - 1, p.z + (p.look < 0 ? -3.6 : 3.6))), n = frand(this.seed, 8, 8, 1) < .5 ? 0 : 1;
@@ -443,13 +459,13 @@ export class Breakup {
     this.roll(this.first, t);
   }
   roll(g, t) { g.rolled = true; this.motion[this.at(g, 5) + 1] = t; this.dirty = true; this.light(g.slot); this.events.push({ type: 'blind', x: g.x, y: WINDOW.y, z: g.z }); }
-  // some metres of a side at once
-  section(b, t, p) {
-    const { bay } = this.craft, k0 = Math.round(3 + b.z * (SLOTS - 4 - b.n)), set = [], n = b.side < 0 ? 0 : 1;
-    if (Math.abs(bay[Math.min(SLOTS - 1, k0 + (b.n >> 1))].z - p.z) < 2.6) return;
-    for (let k = k0; k < Math.min(SLOTS, k0 + b.n); k++) set.push(...(b.side ? [bay[k].frame[n]] : [bay[k].crown, bay[k].shoulder[0], bay[k].shoulder[1]]));
-    this.release(set.filter((g) => !g.gone), t + .45, 'hull');
+  // some metres of a side at once: what there still is of it, if that is far enough from them
+  where(b, p) {
+    const { bay } = this.craft, k0 = Math.round(3 + b.z * (SLOTS - 4 - b.n)), n = b.side < 0 ? 0 : 1, set = [], z = bay[Math.min(SLOTS - 1, k0 + (b.n >> 1))].z;
+    if (Math.abs(z - p.z) >= 2.6) for (let k = k0; k < Math.min(SLOTS, k0 + b.n); k++) set.push(...(b.side ? [bay[k].frame[n]] : [bay[k].crown, bay[k].shoulder[0], bay[k].shoulder[1]]));
+    return { z, set: set.filter((g) => !g.gone) };
   }
+  section(b, t, p) { this.release(this.where(b, p).set, t + .45, 'hull'); }
   // the far end, a good deal of it, in one piece: as much as leaves some metres to whoever is watching
   stern(t, p) {
     const { groups, tail } = this.craft, from = Math.max(LENGTH - 6, p.z + 5);
@@ -482,10 +498,11 @@ export class Breakup {
       m.set([x, y, z, R], this.at(g, 0)); m.set([...H, t0], this.at(g, 1)); m.set([...hinge, h], this.at(g, 2)); m.set([...ax.map((v) => v * spin), top], this.at(g, 3)); m.set([vx, vy, sx, sy], this.at(g, 4)); m[this.at(g, 5)] = late;
     }
     this.dirty = true; this.count++;
+    for (const g of all) { this.opened += HOLES[g.kind] || 0; if (g.kind === 'panel' || g.kind === 'ceiling') this.leak += .06; }
     for (const k of new Set(all.map((g) => g.slot))) this.light(k);
     if (how === 'stern' || lead === this.craft.tail) this.wantEnds[1] = 1;
     if (lead === this.craft.front) this.wantEnds[0] = 1; else if (kind === 'cockpit') this.wantEnds[0] = Math.max(.5, this.wantEnds[0]);
-    this.events.push({ type: 'off', kind, size: how === 'stern' ? 1 : how ? .85 : light ? .1 : Math.min(.6, .2 + .25 * mass), x, y, z, at: t0 });
+    this.events.push({ type: 'off', kind, size: how === 'stern' ? 1 : how ? .85 : light ? .1 : Math.min(.6, .2 + .25 * mass), x, y, z, at: t0, top, late });
   }
   // where there is an opening for something to go out by: its own side, the roof, or the floor
   wayOut(g, inside) {
@@ -506,6 +523,8 @@ export class Breakup {
     raw[k * 4 + 3] = is(b.keel) * (is(b.aisle) + is(b.floor[0]) + is(b.floor[1])) / 3;
     for (let i = 0; i <= OPEN; i++) for (let c = 0; c < 4; c++) { let s = 0; for (let j = 0; j < SLOTS; j++) s += raw[j * 4 + c] * (bay[j].d / PITCH) * Math.exp(-Math.abs(i * LENGTH / OPEN - bay[j].z) / 1.3); this.want[i * 4 + c] = Math.min(1.1, s / 2.1); }
   }
+  // how far it is open, 0 to 1
+  get hole() { return 1 - Math.exp(-this.opened / 55); }
   // how much of it is left, 1 to 0 (for what it sounds like)
   get left() { return 1 - this.craft.groups.reduce((n, g) => n + (g.gone ? 1 : 0), 0) / this.craft.groups.length; }
 }

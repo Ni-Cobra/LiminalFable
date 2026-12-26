@@ -1,126 +1,202 @@
-// What an aircraft sounds like as it comes apart (boarding.js). Every sound of it is made beforehand, a slice a frame while somebody is still on
-// their way to the gate, and is then one buffer to play: rivets, plastic giving, sheet metal tearing, the thump of a whole side going,
-// something large passing, and a loop of everything in a cabin that is not quite fixed. `makings` is pure.
-import { Valve, filter, glide } from './recording.js';
+// How the end of it all sounds (boarding.js): the door, the engines, everything loose in the cabin, the aircraft coming apart, and the air. What is played is
+// made beforehand (wreck-making.js), a slice a frame, from the moment they are on their way to the gate; after that every sound is a buffer, and nothing is worked
+// out while it is needed.
+//
+//   beds   what is always there for a while, each behind a valve of its own: the ventilation, two engines, the wheels, what rattles, what whistles, the gale
+//   voices what happens once (`event`): each where it is and as big as it is, and then it is left behind, as fast as wreck.js draws it: quieter, duller, lower
+//
+// It is recorded by a cheap camcorder, which can do about 20 dB; so it is put together like something to be recorded (`TELL`). There are never more than ALL
+// sources at once: when there is no room the least of them goes. Of what is small only so much is heard, at first hardly anything. Whatever is great is
+// announced: the frame groans, everything that rattles is pressed together and is still, and nothing else is heard until it goes.
+import { Valve, Place, filter, glide } from './recording.js';
+import { makings } from './wreck-making.js';
 
-export const RATE = 22050;
-const TAU = 2 * Math.PI, SLICE = 1500;
+export const ALL = 24;       // sources there may be at once
+const FROM = 110;            // m from the gate at which it begins to be made
+export const TELL = {
+  small: [[13, .8], [15, 1.2], [17, 2.6], [19.5, 6], [23, 5], [25, 1.5], [27, .5]],      // how many a second are heard of what is small, at (s)
+  large: [[13, .4], [16, .8], [18.5, 2.2], [20.5, 4], [23.5, 5], [25, 2], [26.4, .7], [27.5, .3]],   // ... and of what is not
+  hush: { stern: 1, hull: .8, front: .7, cockpit: .4, entry: .4 }, still: .16,      // s nothing else is heard before a great one, and how much is left of the beds
+  after: .4,                 // s nothing small is heard after one
+};
+const SMALL = { blind: .5, card: .1, cloth: .16, cup: .2, lamp: .4, door: .75, matting: .1 };           // (how much there is of each to hear)
+const LARGE = { panel: .7, ceiling: .8, skin: .9, roof: .95, keel: .9, floor: .85, aisle: .9, ribs: .75, seats: 1, locker: 1, cupboard: 1 };
+const along = (list, t) => { let k = 0; while (k < list.length - 2 && list[k + 1][0] <= t) k++; const [a, x] = list[k], [b, y] = list[k + 1]; return x + (y - x) * Math.max(0, Math.min(1, (t - a) / (b - a))); };
+const unit = (v) => Math.max(0, Math.min(1, v)), any = (a, b) => a + (b - a) * Math.random();
 
-// each: [name, how many of it there are, seconds, (x, rnd) => generator that fills x]
-const KINDS = [
-  // a blind let go: its slats over the catch, and the stop at the top
-  ['blind', 2, .42, function* (x, rnd) {
-    for (let k = 0; k < 9; k++) hit(x, .012 * k + .02 * (k / 9) ** 2, .02, .16, [1900 + 300 * rnd(), 3100], rnd);
-    hit(x, .15, .09, .8, [310, 840, 1500], rnd); yield;
-  }],
-  // a rivet: a crack, and what it was in rings
-  ['rivet', 3, .5, function* (x, rnd) { const f = 620 + 500 * rnd(); hit(x, 0, .012, .9, [2600, 4100], rnd); hit(x, .001, .2, .34, [f, f * 1.83, f * 2.71, f * 3.9], rnd); yield; hit(x, .05 + .05 * rnd(), .05, .2, [f * 1.2, f * 2.2], rnd); }],
-  // plastic: bends, whitens, snaps, and scrapes along something on its way
-  ['plastic', 3, .9, function* (x, rnd) {
-    for (let k = 0, t = 0; t < .2; k++, t += .05 * rnd() + .008) hit(x, t, .012, .12 + .1 * rnd(), [900 + 900 * rnd(), 2300], rnd);
-    hit(x, .22, .05, .9, [420 + 120 * rnd(), 1150, 2050], rnd); yield;
-    yield* rub(x, .26, .5, .22, 1300, 700, 30, rnd);
-  }],
-  // sheet metal: it sticks and slips along the line of rivets, faster and faster, howls, and is away
-  ['tear', 3, 1.9, function* (x, rnd) {
-    const f = 260 + 130 * rnd(); let gap = .075, n = 0;
-    for (let t = 0; t < 1.05; t += gap * (.6 + .8 * rnd()), gap = Math.max(.011, gap * .93)) { const v = .2 + .5 * t; hit(x, t, .03, v, [f * (1 + .5 * t), f * 2.4 * (1 + .3 * t), 2300], rnd); if (!(++n & 1)) yield; }
-    let p = 0, q = 0;
-    for (let i = 0, n = 1.15 * RATE; i < n; i++) { const u = i / n, e = Math.sin(Math.PI * u) ** 1.4, hz = f * (1.5 + 1.6 * u + .06 * Math.sin(40 * u) + .1 * (rnd() - .5)); p += hz / RATE; q += hz * 1.503 / RATE; x[i] += .13 * e * (Math.tanh(3 * Math.sin(TAU * p)) + .6 * Math.sin(TAU * q)) * (.7 + .5 * rnd()); if (!(i % SLICE)) yield; }
-    hit(x, 1.08, .14, 1, [96, 220, 510], rnd); yield;
-    yield* rub(x, 1.1, .7, .4, 900, 240, 9, rnd);
-  }],
-  // some metres of the hull: a thump you have in your chest, and then what was outside is inside
-  ['side', 2, 3, function* (x, rnd) {
-    let p = 0, lo = 0;
-    for (let i = 0, n = x.length; i < n; i++) { const t = i / RATE; p += (26 + 58 * Math.exp(-t * 7)) / RATE; const w = rnd() * 2 - 1; lo += .035 * (w - lo); x[i] += 1.1 * Math.min(1, t / .004) * Math.exp(-t * 3.3) * Math.sin(TAU * p) + 3.2 * lo * Math.min(1, t / .05) * Math.exp(-t * 1.5); if (!(i % SLICE)) yield; }
-    for (let k = 0; k < 26; k++) { hit(x, .02 + 1.1 * rnd() ** 1.8, .06, .3 * rnd(), [300 + 900 * rnd(), 1400 + 1500 * rnd()], rnd); if (k & 1) yield; }
-    yield* rub(x, .1, 1.6, .5, 1500, 180, 5, rnd);
-  }],
-  // something large going by, end over end
-  ['pass', 2, 1.1, function* (x, rnd) {
-    let a = 0, b = 0; const beat = 11 + 6 * rnd();
-    for (let i = 0, n = x.length; i < n; i++) { const u = i / n, e = Math.exp(-(((u - .42) / .15) ** 2)), f = 900 - 620 * u, k = 1 - Math.exp(-TAU * f / RATE), w = rnd() * 2 - 1; a += k * (w - a); b += k * (a - b); x[i] += 2.4 * e * b * (.65 + .45 * Math.sin(TAU * beat * u)); if (!(i % SLICE)) yield; }
-  }],
-  // the loop: lids, latches, trays, hinges, a trolley against its strap
-  ['rattle', 1, 3.2, function* (x, rnd) {
-    const things = Array.from({ length: 9 }, () => ({ f: [340 + 1500 * rnd(), 900 + 2400 * rnd()], hz: 7 + 15 * rnd(), v: .06 + .13 * rnd(), d: .012 + .03 * rnd() }));
-    let n = 0; for (const o of things) for (let t = rnd() * .1; t < 3.2; t += (.7 + .6 * rnd()) / o.hz) { if (rnd() < .82) hit(x, t, o.d, o.v * (.4 + .8 * rnd()), o.f, rnd, true); if (!(++n % 4)) yield; }
-  }],
-];
-// Something struck: a click of noise, and the pitches it rings at, for about d seconds
-function hit(x, at, d, v, pitches, rnd, round = false) {
-  const i0 = Math.floor(at * RATE), n = Math.floor(Math.min(6 * d, 1.2) * RATE), N = x.length, ph = pitches.map(() => 6.28 * rnd()), w = pitches.map((f) => TAU * f * (.97 + .06 * rnd()) / RATE);
-  for (let i = 0; i < n; i++) {
-    const j = i0 + i; if (j >= N && !round) return;
-    let y = Math.exp(-i / (.0016 * RATE)) * (rnd() * 2 - 1);
-    const e = Math.exp(-i / (d * RATE)); for (let k = 0; k < w.length; k++) y += e * Math.sin(w[k] * i + ph[k]) / (1.4 + k);
-    x[j % N] += v * .6 * y * Math.min(1, i / 12);
-  }
-}
-// ... or dragged over something: noise through one moving band, broken up
-function* rub(x, at, d, v, f0, f1, grain, rnd) {
-  const i0 = Math.floor(at * RATE), n = Math.min(x.length - i0, Math.floor(d * RATE)); let a = 0, b = 0, g = 1;
-  for (let i = 0; i < n; i++) {
-    const u = i / n, w = 2 * Math.sin(Math.PI * (f0 + (f1 - f0) * u) / RATE); if (rnd() < grain / 600) g = .3 + rnd();
-    a += w * b; b += w * ((rnd() * 2 - 1) - a - .8 * b); x[i0 + i] += v * g * b * Math.min(1, i / 200) * (1 - u) ** 1.5; if (!(i % SLICE)) yield;
-  }
-}
-// all of it: yields between slices, and { name, data } for each that is done
-export function* makings(rnd = Math.random) {
-  for (const [name, n, secs, fill] of KINDS) for (let k = 0; k < n; k++) {
-    const data = new Float32Array(Math.floor(secs * RATE)); yield* fill(data, rnd);
-    let m = 0; for (const v of data) m = Math.max(m, Math.abs(v));
-    const end = name === 'rattle' ? 0 : 400; for (let i = 0; i < data.length; i++) data[i] *= .9 / m * (i > data.length - end ? (data.length - i) / end : 1);
-    yield { name, data };
-  }
-}
+// (once: it is the same aircraft, and if the sound has to be made again in the middle of it (audio.js `rebuild`) this need not be. Gone with it)
+let made = null, making = null;
 
 export class WreckSound {
-  // out: where what is always there goes
+  // out: where all of it goes; keep: for what is to be stopped with the level (audio.js)
   constructor(a, out, keep) {
-    this.a = a; this.set = {}; this.making = null; this.out = out; this.busy = 0;
-    const { ctx } = a;
-    // the air, over it and then in it: everything, and with nothing left to blow through only the top of it
-    this.wind = ctx.createGain(); this.wind.gain.value = 0; this.on = new Valve(this.wind, out);
-    this.low = keep(a.loop(a.wide.brown, 'lowpass', 300, .5, 1, this.wind)); this.mid = keep(a.loop(a.wide.white, 'bandpass', 700, .6, .3, this.wind)); this.top = keep(a.loop(a.wide.white, 'highpass', 4200, .4, 0, this.wind));
-    keep(a.osc('sine', .37, 160, this.mid.filter.frequency)); keep(a.osc('sine', 1.9, .07, this.mid.gain.gain));
-    this.shake = ctx.createGain(); this.shake.gain.value = 0; this.shaking = new Valve(this.shake, out); this.keep = keep;
+    this.a = a; this.out = out; this.keep = keep; this.voices = []; this.t = 0; this.great = []; this.last = -9; this.small = this.large = 0; this.facing = null; this.dropped = this.most = 0; this.over = false;
+    this.bed = a.ctx.createGain(); this.bed.connect(out); this.on = {}; this.held = 1;
+    if (made?.done) this.load();
   }
-  // near: they are on their way there; s: `sound` of boarding.js
-  update(near, s) {
-    const { a } = this, { ctx } = a, now = ctx.currentTime;
-    if (near && !this.ready) {
-      this.making ||= makings();
-      const { value, done } = this.making.next();
-      if (done) this.ready = true;
-      else if (value) {
-        const b = ctx.createBuffer(1, value.data.length, RATE); b.copyToChannel(value.data, 0); (this.set[value.name] ||= []).push(b);
-        if (value.name === 'rattle') { const src = ctx.createBufferSource(); src.buffer = b; src.loop = true; src.connect(this.shake); src.start(); this.keep({ src }); this.loose = src; }
+  get ready() { return !!made?.done; }
+  beds() { let n = 0; for (const b of Object.values(this.on)) if (b.valve.open) n += b.n; return n; }
+  make() {
+    if (!making) { making = makings(); made = { set: {}, loops: {}, done: false }; }
+    const { value, done } = making.next();
+    if (done) { made.done = true; this.load(); return; }
+    if (!value) return;
+    const b = this.a.ctx.createBuffer(value.data.length, value.data[0].length, value.rate); value.data.forEach((d, k) => b.copyToChannel(d, k));
+    ((value.loop ? made.loops : made.set)[value.name] ||= []).push(b);
+  }
+  // the beds, once there is what they are made of
+  load() {
+    const { a, keep } = this, { ctx } = a, L = made.loops, now = ctx.currentTime;
+    const bed = (name, n) => { const g = ctx.createGain(); g.gain.value = 0; return (this.on[name] = { g, n, valve: new Valve(g, this.bed) }); };
+    const loop = (buffer, to) => { const src = ctx.createBufferSource(); src.buffer = buffer; src.loop = true; src.connect(to); src.start(now, Math.random() * buffer.duration); keep({ src }); return src; };
+    const vent = bed('vent', 2); keep(a.loop(a.wide.white, 'bandpass', 720, .4, .5, vent.g)); keep(a.loop(a.wide.brown, 'lowpass', 210, .5, .5, vent.g));
+    // two engines, each its own, under the wings
+    this.engines = [0, 1].map((k) => {
+      const e = bed('engine' + k, 2), at = new Place(ctx), far = filter(ctx, 'lowpass', 9000, .4), whine = ctx.createGain(), saw = ctx.createGain(); whine.gain.value = saw.gain.value = 0;
+      e.valve.to = [far]; far.connect(at.node); at.node.connect(this.bed); whine.connect(e.g); saw.connect(e.g);
+      return Object.assign(e, { at, far, whine, saw, fan: loop(L.whine[0], whine), buzz: loop(L.saw[k], saw) });
+    });
+    const roar = bed('roar', 2); this.low = keep(a.loop(a.wide.brown, 'lowpass', 160, .5, 1, roar.g)); this.mid = keep(a.loop(a.wide.white, 'bandpass', 420, .5, .2, roar.g));
+    const wheels = bed('wheels', 1); this.tyres = keep(a.loop(a.wide.brown, 'bandpass', 150, .7, 1, wheels.g));
+    for (const k of ['lids', 'galley', 'squeaks', 'whistle', 'gale']) { const b = bed(k, 1); b.src = loop(L[k][0], b.g); }
+    // (the gale has a door that opens: by how much of the hull is gone)
+    this.mouth = filter(ctx, 'lowpass', 300, .3); const { gale } = this.on; gale.src.disconnect(); gale.src.connect(this.mouth); this.mouth.connect(gale.g);
+    const high = bed('high', 1); this.thin = keep(a.loop(a.wide.white, 'bandpass', 3400, 1.1, 1, high.g));
+  }
+  // the end of it: none of it is wanted again on this tape
+  forget() { this.over = true; made = making = null; }
+  // dist: how far it is to the gate (m); s: `sound` of boarding.js
+  update(dist, s) {
+    const { a } = this, now = a.ctx.currentTime, on = !!s?.on;
+    if (!this.ready) { if ((dist < FROM || on) && !this.over) { this.make(); if (on && !this.ready) this.make(); } }
+    if (!on || this.over) return;
+    this.a.closed(s.t > 2.4);
+    const dt = Math.max(0, s.t - this.t), t = (this.t = s.t), B = this.on;
+    this.small = Math.min(1.5, this.small + dt * along(TELL.small, t)); this.large = Math.min(1.6, this.large + dt * along(TELL.large, t));
+    this.move(now);
+    if (!this.ready) return;
+    const { roll, air, shake, thin, gone, hole, leak, left, vent, engines, sides } = s, set = (k, v, tc) => B[k].valve.set(v * this.held, now, tc), to = (p, v, tc = .3) => glide(p, v, now, tc);
+    // before a great one everything is still, and then all of it is back at once
+    this.great = this.great.filter((g) => g.at > now - TELL.after);
+    const hush = this.great.some((g) => now > g.at - g.hush && now < g.at - .02), was = this.held; this.held = hush ? TELL.still : 1;
+    const q = (1 - gone) ** 2, tc = hush ? .09 : was < 1 ? .02 : .16;
+    set('vent', .075 * vent, .07);
+    engines.forEach((e, k) => {
+      const E = this.engines[k], p = e.power, b = this.held ? 1 / this.held : 1;
+      E.at.aim(a.side(sides[k].way, sides[k].off), now, .03);
+      // (it is not silent before a great one: an engine does not hold its breath)
+      set('engine' + k, .72 * (hush ? .45 * b : 1) * e.near * q, .15);
+      const f = .17 + .83 * p ** .8 + .004 * Math.sin(t * (1.1 + k)); to(E.fan.playbackRate, f * e.pitch * (1 + .006 * k), .12); to(E.buzz.playbackRate, f * e.pitch * (1 + .009 * k), .12);
+      to(E.whine.gain, .012 + .045 * p * (1 - .55 * p), .2); to(E.saw.gain, .19 * unit((p - .55) / .4) ** 1.5 * (.85 + .15 * Math.sin(t * 2.3 + 2 * k)), .2); to(E.far.frequency, 700 + 8300 * e.near ** 2, .2);
+    });
+    const jets = (engines[0].power * engines[0].near + engines[1].power * engines[1].near) / 2;
+    set('roar', jets > .001 ? .03 + .6 * jets ** 1.7 : 0, .25); to(this.low.filter.frequency, 90 + 330 * jets); to(this.mid.gain.gain, .05 + .5 * jets ** 1.5); to(this.mid.filter.frequency, 300 + 520 * jets);
+    set('wheels', s.ground ? .9 * roll : 0, s.ground ? .2 : .05); to(this.tyres.filter.frequency, 90 + 260 * roll, .3);
+    // what is loose, each for itself, now this and now that. (In the air, while it is still whole, there are moments when nothing shakes)
+    const stir = (k) => .35 + .65 * (.5 + .5 * Math.sin(t * (1.13 + .21 * k) + 2.1 * k) * Math.sin(t * (.47 + .13 * k) + k)), loose = shake * (s.ground ? 1 : (.2 + .8 * air) * (1 - unit(1 - 4 * hole) * unit(1.6 * Math.sin(2.1 * t) - .1))) * unit(1.6 * left) * q;
+    set('lids', .85 * unit((loose - .12) / .5) * stir(0), tc); set('galley', .5 * unit((loose - .05) / .5) * stir(1) * unit(3 * left - 1), tc); set('squeaks', .8 * unit((loose - .2) / .45) * stir(2), tc);
+    for (const k of ['lids', 'galley', 'squeaks']) to(B[k].src.playbackRate, .84 + .3 * shake + .05 * Math.sin(t * .9 + k.length));
+    // the air: a note at the first cracks; and with every hole more of it, until there is nothing to blow through and it goes by, high up
+    const shut = 1 - .93 * thin;
+    set('whistle', .2 * unit(1.8 * leak) * (1 - hole) ** 1.5 * unit(1.4 - hole) * q, tc); to(B.whistle.src.playbackRate, 1.05 - .45 * hole, .4);
+    set('gale', (.07 * air + 3.4 * hole ** 1.3) * shut * q * (.7 + .3 * Math.sin(t * 2.9) * Math.sin(t * 1.27 + 1)), tc); to(this.mouth.frequency, (260 + 480 * leak + 6500 * hole ** 1.3) * (1 - .85 * thin) + 120, .2); to(B.gale.src.playbackRate, .72 + .4 * hole, .4);
+    set('high', .2 * thin * (1 - gone), .3); to(this.thin.filter.frequency, 2500 + 1700 * thin + 500 * gone, .4);
+  }
+  // ---- what happens once
+  // where a voice is by now, and what that makes of it
+  move(now) {
+    const { a } = this, turned = a.facing !== this.facing; this.facing = a.facing;
+    this.voices = this.voices.filter((v) => !v.over);
+    for (const v of this.voices) {
+      const f = now - v.from;
+      if (v.top && f > 0) {
+        const z = v.top * f * f * f / (f * f + v.late * v.late); v.dz = v.z0 + z; v.d = Math.hypot(v.dx, v.dz);
+        glide(v.g.gain, v.v * nearby(v.d) / v.n0, now, .05); if (v.lp) glide(v.lp.frequency, dull(v.d), now, .06);
+        // (going away it is lower, by as much as it is faster)
+        if (v.d > 3) glide(v.src.playbackRate, v.rate / (1 + Math.max(0, z / f) * v.dz / v.d / 340), now, .08);
       }
+      if (v.top && f > 0 || turned) v.place.aim(v.wide * a.side(Math.atan2(-v.dx, -v.dz), Math.min(1, v.d / 4)), now, .03);
     }
-    const { air = 0, rattle = 0, thin = 0, gone = 0, on = false } = s || {}, quiet = (1 - gone) ** 2;
-    this.on.set(on ? (.1 * (rattle > 0) + 1.05 * air) * (1 - .8 * thin) * quiet : 0, now, .12);
-    if (on) { glide(this.low.gain.gain, 1.1 * (1 - thin), now, .3); glide(this.low.filter.frequency, 190 + 380 * air, now, .3); glide(this.mid.gain.gain, .12 + .4 * air * (1 - thin), now, .2); glide(this.mid.filter.frequency, 420 + 900 * air + 1700 * thin, now, .3); glide(this.top.gain.gain, .05 * air + .16 * thin, now, .3); }
-    this.shaking.set(on ? .55 * rattle * quiet : 0, now, .15);
-    if (on && this.loose) glide(this.loose.playbackRate, .75 + .4 * rattle + .2 * air, now, .3);
   }
+  // o: { r (where: `rel` of main.js), at (s from now), go: { top, late } it is left behind like that, rate, wide }
   play(name, v, o = {}) {
-    const { a } = this, list = this.set[name];
-    if (!list || !a.awake || this.busy > (v < .3 ? 10 : 17)) return;
-    const { ctx } = a, src = ctx.createBufferSource(), g = ctx.createGain(), to = a.out({ way: o.way, off: o.off, send: o.send ?? .12, dry: 1 });
-    src.buffer = list[Math.floor(Math.random() * list.length)]; src.playbackRate.value = (o.rate || 1) * (.86 + .3 * Math.random()); g.gain.value = v;
-    src.connect(g); g.connect(to); this.busy++; a.once(src, g, to, ...to.rest); const over = src.onended; src.onended = () => { this.busy--; over(); };
-    src.start(ctx.currentTime + (o.delay || 0));
+    const { a } = this, list = made?.set[name];
+    if (!list || !a.awake || v < .004) return null;
+    const { ctx } = a, now = ctx.currentTime, r = o.r || { d: 0, way: a.facing }, n0 = nearby(r.d), loud = v * n0;
+    // room for one more? if not, the least there is makes some
+    const cap = Math.max(6, (a.strain > 1 ? 14 : ALL) - this.beds()); this.voices = this.voices.filter((x) => !x.over);
+    if (this.voices.length >= cap) {
+      const worth = (x) => x.loud * (x.until - now > .4 ? 1 : .4), least = this.voices.reduce((p, x) => (worth(x) < worth(p) ? x : p));
+      this.dropped++; if (worth(least) >= loud) return null;
+      least.over = true; least.g.gain.cancelScheduledValues(now); least.g.gain.setTargetAtTime(0, now, .012); least.src.stop(now + .08); this.voices.splice(this.voices.indexOf(least), 1);
+    }
+    if (o.go !== undefined) v *= 1.7;   // (whatever comes off: this is the one time that anything may be loud)
+    const src = ctx.createBufferSource(), g = ctx.createGain(), place = new Place(ctx), lp = o.go?.top || r.d > 6 ? filter(ctx, 'lowpass', dull(r.d), .3) : null;
+    // (never the same one twice running)
+    let k = Math.floor(Math.random() * list.length); if (list.length > 1 && list.was === k) k = (k + 1) % list.length; list.was = k;
+    const at = now + (o.at || 0), rate = (o.rate || 1) * any(.88, 1.13), dx = -Math.sin(r.way) * r.d, dz = -Math.cos(r.way) * r.d, wide = o.wide ?? 1;
+    src.buffer = list[k]; src.playbackRate.value = rate; g.gain.value = v * n0; src.connect(g); if (lp) { g.connect(lp); lp.connect(place.node); } else g.connect(place.node); place.node.connect(this.out);
+    place.aim(wide * a.side(r.way, Math.min(1, r.d / 4)));
+    const voice = { src, g, place, lp, v: v * n0, n0, loud, rate, wide, dx, dz, z0: dz, d: r.d, top: o.go?.top || 0, late: o.go?.late || 1, from: at + (o.go?.after || 0), until: at + list[k].duration / rate, over: false };
+    a.once(src, g, place.node, ...(lp ? [lp] : [])); const end = src.onended; src.onended = () => { voice.over = true; end(); };
+    src.start(at); this.voices.push(voice); this.most = Math.max(this.most, this.voices.length + this.beds());
+    return voice;
   }
-  // r: how far off it is and which way (main.js `rel`)
+  // is it lost in something greater? (at: s from now)
+  drowned(at) { const t = this.a.ctx.currentTime + at; return this.great.some((g) => t > g.at - g.hush && t < g.at + TELL.after); }
+  // ev: an event of boarding.js; r: how far off it is and which way (main.js `rel`)
   event(ev, r) {
-    const near = 1 / (1 + r.d / 7), o = { way: r.way, off: Math.min(1, r.d / 5), delay: ev.delay || 0 }, by = (d) => ({ ...o, delay: o.delay + d });
-    if (ev.type === 'blind') { this.play('blind', .5 * near + .06, o); return; }
-    const k = ev.kind;
-    if (k === 'hull' || k === 'stern' || k === 'front') { this.play('tear', .5, { ...o, delay: Math.max(0, o.delay - .5), rate: .8 }); this.play('side', 1.15 * (.5 + near), { ...by(.05), off: .3, rate: k === 'stern' ? .8 : 1 }); this.play('pass', .8 * near, by(.5)); }
-    else if (k === 'cloth' || k === 'card' || k === 'cup') { if (Math.random() < .3) this.play(k === 'cup' ? 'rivet' : 'pass', .1 * near, { ...o, rate: 1.7 }); }
-    else if (k === 'panel' || k === 'ceiling' || k === 'door' || k === 'lamp' || k === 'matting') { if (k !== 'matting') this.play('plastic', .5 * near + .04, o); if (r.d < 9) this.play('pass', .3 * near, { ...by(.25), rate: 1.4 }); }
-    else { if (Math.random() < .6) this.play('rivet', .35 * near + .05, { ...o, delay: Math.max(0, o.delay - .2) }); this.play(k === 'seats' || k === 'locker' ? 'plastic' : 'tear', .42 * near + .05, { ...o, rate: k === 'seats' ? .6 : 1 }); if (ev.size > .4 && r.d < 12) this.play('pass', .55 * near, by(.3)); }
+    const { a } = this, now = a.ctx.currentTime, at = ev.delay || 0, k = ev.type === 'blind' ? 'blind' : ev.kind;
+    switch (ev.type) {
+      case 'shut': this.play('door', 1.1, { r, rate: 1 }); return;
+      case 'latch': this.play('latch', 1.9, { r, rate: 1 }); return;
+      // (three little loudspeakers in the ceiling, one after another down the aisle)
+      case 'ding': for (const [d, v, pan] of [[0, 1, 0], [.011, .5, -.3], [.024, .3, .35]]) { a.tone({ vital: true, f: 587.3, a: .004, d: 1.3, peak: .05 * v, pan, send: 0, delay: d }); a.tone({ vital: true, f: 1762, a: .002, d: .4, peak: .009 * v, pan, send: 0, delay: d }); } return;
+      case 'relay': this.play('relay', .34); return;
+      case 'joint': {   // the wheels at the nose, and then the others: closer together the faster it is
+        const v = .3 + .85 * ev.v; this.play('joint', .5 * v, { rate: 1.12 }); this.play('joint', .8 * v, { at: .5 / (1 + 5 * ev.v), rate: .92 }); return;
+      }
+      case 'gear': this.play('gear', .5, { rate: 1 }); return;
+      case 'surge': this.play('surge', 1.3, { r, rate: 1 }); return;
+      case 'strain': {
+        const T = now + ev.in, hush = TELL.hush[k]; if (this.great.some((g) => Math.abs(g.at - T) < .3)) return;
+        this.great.push({ at: T, hush: Math.min(hush, this.great.length ? .35 : 9) });
+        this.play('groan', (hush > .5 ? 1.25 : .7), { r, rate: 2.35 / ev.in, wide: .8 }); if (hush > .5) this.play('groan', .55, { r: { d: 2, way: r.way + 2 }, at: .3 * ev.in, rate: 3.5 / ev.in, wide: .8 });
+        return;
+      }
+      case 'blind': case 'off': break;
+      default: return;
+    }
+    const go = ev.top ? { top: ev.top, late: ev.late, after: .2 } : null, o = { r, at, go }, plus = (d, more) => ({ ...o, at: at + d, ...more });
+    if (TELL.hush[k] || k === 'tail') {
+      this.last = now + at;
+      if (k === 'cockpit' || k === 'entry') { this.play('blown', 1.5, { ...o, go: null, wide: .8 }); this.play('tear', .5, plus(.12, { rate: 1.2 })); this.play('pass', .9, plus(.18)); return; }
+      this.play('boom', k === 'stern' ? 2.3 : k === 'hull' ? 2.1 : 1.6, { ...o, go: null, rate: k === 'stern' ? .82 : k === 'hull' ? 1 : 1.12, wide: .55 });
+      this.play('tear', 1.3, plus(.02, { rate: .72 })); this.play('zip', .8, { r, at: Math.max(0, at - .45), rate: 1.25 }); this.play('pass', 1.2, plus(.45, { rate: .75 })); this.play('beam', .7, plus(.3, { rate: .7 }));
+      return;
+    }
+    if (this.drowned(at)) return;
+    const close = nearby(r.d), size = SMALL[k] ?? LARGE[k] ?? .5, worth = size * close, small = SMALL[k] !== undefined;
+    // is there room for it in all this? (what is near and large sooner than what is not)
+    if ((small ? this.small : this.large) < 1.25 - 1.1 * worth || Math.abs(now + at - this.last) < .035) return;
+    if (small) this.small -= 1; else this.large -= 1;
+    this.last = now + at;
+    const p = Math.random();
+    if (k === 'blind') this.play('blind', .8, { r });
+    else if (k === 'card' || k === 'cloth') this.play('paper', k === 'card' ? .22 : .2, { ...o, rate: k === 'card' ? 1 : .6 });
+    else if (k === 'matting') this.play('paper', .3, { ...o, rate: .45 });
+    else if (k === 'cup') this.play('cup', .35, o);
+    else if (k === 'door') this.play('lid', .95, o);
+    else if (k === 'lamp') { this.play('cup', .4, { ...o, rate: 1.5 }); this.play('plastic', .4, plus(.03, { rate: 1.35 })); }
+    else if (k === 'panel' || k === 'ceiling') { this.play('plastic', .95, { ...o, rate: k === 'ceiling' ? .78 : 1 }); if (r.d < 7) this.play('pass', .5, plus(.35, { rate: 1.3 })); }
+    else if (k === 'skin' || k === 'roof' || k === 'keel') {
+      if (p < .55) { this.play('zip', .75, { r, at: Math.max(0, at - .3) }); if (p < .3) this.play('tear', .75, plus(.25, { rate: k === 'keel' ? .75 : 1 })); } else this.play('tear', 1, { ...o, rate: k === 'keel' ? .75 : 1.05 });
+      if (r.d < 10) this.play('pass', .7, plus(.5, { rate: .95 }));
+    } else if (k === 'locker') { this.play('locker', 1.1, { ...o, at: Math.max(0, at - .25) }); if (r.d < 8) this.play('pass', .6, plus(.4)); }
+    else if (k === 'seats') { this.play('seat', 1.1, { ...o, at: Math.max(0, at - .4) }); if (r.d < 8) this.play('pass', .6, plus(.4, { rate: .9 })); }
+    else if (k === 'cupboard') { this.play('locker', 1, { ...o, rate: .85 }); this.play('beam', .5, plus(.2, { rate: 1.7 })); }
+    else { this.play('beam', .85, o); if (p < .4) this.play('zip', .5, { r, rate: 1.1 }); }   // (ribs, floor)
   }
 }
+// how much of something is left at so many metres, and of the top of it
+const nearby = (d) => 1 / (1 + (d / 6) ** 1.25), dull = (d) => 10500 / (1 + (d / 13) ** 1.3);

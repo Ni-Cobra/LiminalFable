@@ -695,6 +695,7 @@ The game is played on phones, where the audio thread shares a few fast cores wit
 Measured offline in Chromium on one server core, 40 s of each level, half of it a chase: the whole graph took 20 to 30% of real time before this and takes 4.5 to 8% with it (a silent creature was half of
 the calm part of that). Every octave up to 4 kHz is within about 1 dB of what it was; the one at 8 kHz is 2 to 5 dB lower.
 Two channels cost a quarter more than one (levels 0, 1, 2 and 6, measured the same way: 6.7, 9.5, 12.3 and 8.5% became 8.1, 11.6, 15.3 and 11.1%), nearly all of it the second half of the echoes, which are also the first thing `shed` leaves out.
+The end of the game (from the bridge to the hiss, 37 s) takes 2.3 to 2.9 s of one core offline where it took 3.3 to 3.8, although much more is heard in it: there is no echo once the door is shut.
 
 ### Falling (`rush.js`)
 

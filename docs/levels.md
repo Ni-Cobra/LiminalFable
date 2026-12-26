@@ -62,7 +62,16 @@ strip of the aisle ahead; the white closes in on that as well, pure by 29 s, and
   what is open beside each metre of it (`open`). Nothing is told to the exposure: the camcorder's own iris closes on the white, and what is left inside goes dark against it.
 - **No haze.** The scene does not use haze.js on purpose: it has one of its own, pure white (`uVeil`), hardly there until it closes in.
 - **The seed** decides which goes when, on what side, how it tumbles; and where you stand and look, a little, too.
-- **The sound** (`wreck-sound.js`) is made a slice a frame from 60 m before the gate on, and only played then; it follows `FLIGHT`.
+- **The sound** (`wreck-sound.js`, out of what `wreck-making.js` made a slice a frame from 110 m before the gate on; 8 MB, given back at the end). It goes by `FLIGHT` and by what `Breakup` says goes, where, how large and
+  how fast it is left behind. With the door the bridge and the airport's hall are shut out (`closed` in audio.js: no echo from there on) and there is the ventilation; it stops with the relay, and for a second there is nothing; the engines
+  wind up out of that, buzz at full speed, are throttled back at 14 s, and then one chokes (`FLIGHT.engines`) and the other stays behind.
+  - **It is built to be recorded** (`TELL`). The camcorder's auto level and the tape leave some 20 dB, so what is large is made large by what is before it: every great piece (`stern`, `hull`, `front`, `cockpit`, `entry`) is
+    announced 1.5 to 3 s ahead (`strains`, events of type `strain`: the frame groans), and for up to a second before it goes all that rattles and blows is pressed down and nothing small is heard.
+  - **Most of what goes is not heard.** Some 650 things come off; `TELL.small` and `TELL.large` say how many a second may be, the near and the large first. There are never more than `ALL` (24) sources, beds included; when
+    there is no room the least goes. No convolver, no oscillator but for the chimes.
+  - **Each is where it is**, and is then moved as the shader moves it (`WreckSound.move`: `top` and `late` of the event): over to behind them, quieter, duller, a little lower.
+  - **The wind** goes by how far the hull is open (`Breakup.hole`; before that `leak`: behind the lining), not by time: a whistle at first, then a gale that beats.
+  - Measured through the whole chain, seconds from the door (dB RMS over a second): 2 to 4: -39; 5: -39; 8: -25; 12: -21; 14: -26; 18 to 25: -15 to -19, the great ones -8 to -10 and the breath before them down to -35; 27: -36; 29: the hiss. Nobody has tuned it by ear yet.
 
 **And then the tape ends** (`ending.js`: what is when, `END`; [camcorder.md](camcorder.md), Where a tape ends). The white holds, the camcorder's clock
 standing; the recording stops, the picture tears, rolls and drops to snow, and then the deck's blue, where THANK YOU FOR PLAYING comes on with the date
