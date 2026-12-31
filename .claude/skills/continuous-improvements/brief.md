@@ -63,6 +63,9 @@ new container. The orchestrator reads it before every round, and keeps "Where it
   still glare, tree crowns are blocky from near by, party corridors have too many doors, frame halls have much empty floor.
 - Z-fighting: `node test/lib/coplanar.mjs <level> [seeds] [blocks] parts`. Architecture is clean; what flickers is parts of old box props (mall food halls and shops
   worst, party rooms), so rebuilding the props cures most of it; run it again when they are done.
-- In progress: the mall's props; the offices' props.
-- Next, each a Sonnet developer with high effort: the baths' props with `lockers`; the sports centre's (five weight machines with shared parts, the gym's
-  panels and holds); the playground's with what is left there. Then z-fighting with `parts`, worldgen of the offices, baths and mall.
+- Done: the mall's props (b7c461c; still old there: servery, galley, menu, marquee, poster, fakeplant, planter, vending, photobooth, freezer, foldtables, lamps,
+  rollcage, bed, gumball, scrubber, ropes) and the offices' (77827af, all of them).
+- In progress: drawing props in few calls whatever their number, and in the climbing gym too (Opus); the sports centre's props with the gym's panels and holds (Sonnet).
+- Next, each a Sonnet developer with high effort: the baths' props (with what the mall has left); the playground's, with what is left of its rooms.
+  Then z-fighting with `parts` on all levels, worldgen of the offices, baths and mall.
+- Props half sunk in walls or floors read as mistakes now that they look real: `fit.meant` stops it on level 0; do the same on the other levels.
