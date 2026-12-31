@@ -30,6 +30,8 @@ new container. The orchestrator reads it before every round, and keeps "Where it
 > I'll be away for a while, manage the tasks autonomously
 >
 > Yeah honestly for the props use any kind of tool you need maybe sculta isn't the best idk just do whatever you feel is the best for you to make it look good
+>
+> Thinking about it, you can go up to 70% actually. At 70%, finish the current loop and don't start another
 
 ## What follows from it
 
@@ -37,7 +39,7 @@ new container. The orchestrator reads it before every round, and keeps "Where it
 - **Better, not more.** No new props or room variants until those that exist are good. What cannot be made good is taken out.
 - Order of importance: props; worldgen; the sports centre (climbing gym, stadium roof); the playground; z-fighting everywhere; then the rest.
 - Better models are set out slightly less often, so that the cost in triangles stays about the same.
-- **Stop at 60% of the weekly limit** (this replaces the 85% of the skill).
+- **At 70% of the weekly limit**, finish the round in flight and start no other (first said 60%, then raised; this replaces the 85% of the skill).
 - The owner is away: decide, do not ask.
 
 ## Still true from before
