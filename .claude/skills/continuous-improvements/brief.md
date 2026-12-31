@@ -28,6 +28,8 @@ new container. The orchestrator reads it before every round, and keeps "Where it
 > Also, the weekly usage has resetted, and this time don't go above 60%
 >
 > I'll be away for a while, manage the tasks autonomously
+>
+> Yeah honestly for the props use any kind of tool you need maybe sculta isn't the best idk just do whatever you feel is the best for you to make it look good
 
 ## What follows from it
 
@@ -48,4 +50,7 @@ new container. The orchestrator reads it before every round, and keeps "Where it
 
 ## Where it stands
 
-(nothing done yet)
+- Finding: every prop (about 230) was assembled from three shapes (chamfered box, cylinder, ball) in flat colours. So the foundation comes first
+  (a modelling kit, materials, drawing with levels of detail, an audit tool, a standard in docs/models.md, a first dozen), then the props level by level.
+- In progress: the foundation; the climbing gym and the stadium roofs.
+- Next: props of the offices, baths and mall, sports centre, playground; a z-fighting detector; the playground's worldgen.
