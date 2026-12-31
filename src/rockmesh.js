@@ -11,7 +11,8 @@ import { S, N, SIDE, Cache, keyOf, mod, depth, through } from './rock.js';
 import { faceHolds, tangents } from './holds.js';
 import { batch, ACROSS } from './details.js';
 import { loose, compose, rotation } from './props.js';
-import { BALLS } from './models.js';
+import { model, BALLS } from './models.js';
+import { WHOLE } from './crafted.js';
 import { hash, frand, makeRng, vnoise } from './rng.js';
 
 const AMBIENT = [.029, .03, .032], REACH = 27;       // how far a lamp is worth following (m)
@@ -255,7 +256,7 @@ export class RockMesher {
       boxes.push((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, w, h, l, ...basis(a, v, d), ...c, c === STEEL ? 2 : 0, b[0] * BOUNCE + AMBIENT[0], b[1] * BOUNCE + AMBIENT[1], b[2] * BOUNCE + AMBIENT[2], b[3] * BOUNCE, 0, -.3, 0, y0 - 9);
     };
     // ---- the mesh
-    const pos = [], light = [], dir = [], info = [], idx = [], holds = [], boxes = [], rods = [], balls = [];
+    const pos = [], light = [], dir = [], info = [], idx = [], holds = [], boxes = [], rods = [], balls = [], props = [], crafts = [];
     const LONG = 3.2;
     for (const f of all) {
       const { n, v } = f, m = v.length / 3, { tu, tv } = tangents(n), code = f.finish * 4 + 3, base = pos.length / 3;
@@ -319,6 +320,10 @@ export class RockMesher {
     // ---- left lying about, wherever it is level
     const emitAt = (x, y, z, s) => (u, v, t, w, h, d, color, mat = 0, turn = 0, pitch = 0, round = false, local) => {
       const c = linear(color), q = local || rotation(turn, pitch);
+      if (round === WHOLE) {   // (one that is modelled: as `whole` in details.js; h, color: its two colours, mat: which it is, d: a number of its own)
+        let k = crafts.indexOf(mat); if (k < 0) k = crafts.push(mat) - 1;
+        props.push(x + u, y + v, z + t, ...q, w, k, ...c, ...linear(h), d, s[0], s[1], s[2], s[3], s[4], s[5], s[6], y, 0, 0, 0, q[0] ** 2 + q[2] ** 2 < 1e-6 && Math.abs(v) < .02 ? 1 : 0); return;
+      }
       if (mat === 5 || mat === 6 || mat === 8 || mat === 9) return;
       (round === 2 ? balls : round ? rods : boxes).push(x + u, y + v, z + t, w, h, d, ...q, ...c, mat, s[0], s[1], s[2], s[3], s[4], s[5], s[6], y);
     };
@@ -330,7 +335,11 @@ export class RockMesher {
       for (let q = 0; q < f.v.length; q += 3) { x += f.v[q] / m; y += f.v[q + 1] / m; z += f.v[q + 2] / m; }
       const s = shade(x, y, z, f.n).slice(), emit = emitAt(x, y, z, s);
       if (r() < .3) { const b = r.pick(BALLS.slice(0, 4)), D = b[1]; emit(0, D / 2, 0, D, D, D, b[3], b[2], r() * 6, r() * 6, 2); }
-      else loose(r.pick(['shoe', 'shoe', 'bottle', 'bottle', 'skipping', 'cone', 'kettlebell']), 'upright', r, emit);
+      else {
+        const name = r.pick(['shoe', 'shoe', 'bottle', 'bottle', 'skipping', 'cone', 'kettlebell']);
+        if (name === 'bottle' && r() < .5) { const way = rotation(r() * 6.28, Math.PI / 2); model(name, .075, .075, .24, r, (u, v, t, w, h, d, c, mat, yaw, pitch, round) => emit(u, v + .037, t, w, h, d, c, mat, 0, 0, round, way)); }   // (on its side)
+        else loose(name, 'upright', r, emit);
+      }
     }
     // ---- the air over every cell
     const counts = new Uint8Array(B * B), spans = [], glow = [], col = [], y1 = Y0 + SIDE;
@@ -352,7 +361,7 @@ export class RockMesher {
     const out = {
       type: 'rock', I, J, K, pos: Float32Array.from(pos), light: Float32Array.from(light), direction: Int8Array.from(dir), info: Float32Array.from(info),
       index: nv < 65536 ? Uint16Array.from(idx) : Uint32Array.from(idx),
-      boxes: batch(boxes, tiers), rods: batch(rods, tiers), glass: batch([], tiers), leaves: batch([], tiers), holds: batch(holds, tiers, .085, .04, partOf(I, J, K)), balls: batch(balls, tiers, .1, .01), counts: tiers,
+      boxes: batch(boxes, tiers), rods: batch(rods, tiers), glass: batch([], tiers), leaves: batch([], tiers), holds: batch(holds, tiers, .085, .04, partOf(I, J, K)), balls: batch(balls, tiers, .1, .01), counts: tiers, props: Float32Array.from(props), crafts,
       values: V.slice(), spanCount: counts, spans: Float32Array.from(spans), glow: Uint8Array.from(glow), lights,
     };
     out.transfer = Object.values(out).filter((a) => ArrayBuffer.isView(a)).map((a) => a.buffer);

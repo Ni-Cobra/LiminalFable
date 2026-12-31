@@ -10,8 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { World, B } from '../src/worldgen.js';
 import { buildChunk } from '../src/chunkgen.js';
 import { model, asked } from '../src/models.js';
-import { CRAFTED, isCrafted, WHOLE, PROP_FLOATS } from '../src/crafted.js';
-import { modelled, faults } from '../test/lib/faults.mjs';
+import { CRAFTED, craft, isCrafted, WHOLE, PROP_FLOATS } from '../src/crafted.js';
+import { modelled, faults, over, kbOf } from '../test/lib/faults.mjs';
+import { NSLOTS } from '../src/occlusion.js';
 import { rotation } from '../src/props.js';
 import { makeRng } from '../src/rng.js';
 
@@ -21,11 +22,12 @@ const what = args.filter((a) => !a.startsWith('--')), seed = +opt('seed', 1234),
 if (!what.length) { console.log('what? a level (0, 1, 2, 3, 5), names of props, or all'); process.exit(1); }
 
 // ---------------------------------------------------------------- how often each is set out, and how large: every block of a square round the start
+const kinds = {};   // (the models of a level: all that is in its library at a time)
 function survey(level, R = 4) {
-  const w = new World(level, seed), [sx, sz] = w.startBlock, n = {}, floor = w.floor ? w.floor(0) : w; let blocks = 0;
+  const w = new World(level, seed), [sx, sz] = w.startBlock, n = {}, keys = kinds[level] = new Set(), floor = w.floor ? w.floor(0) : w; let blocks = 0;
   const note = (name, dims, k = 1) => { const e = (n[name] ||= { count: 0, sizes: {} }); e.count += k; const key = dims.map((v) => Math.round(v * 100) / 100).join('|'); e.sizes[key] = (e.sizes[key] || 0) + k; };
   asked.by = (name, w, d, h) => { if (!isCrafted(name)) note(name, [w, d, h]); };
-  for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) { let c; try { c = buildChunk(floor, sx + i, sz + j); } catch { continue; } blocks++; for (let q = 0; q < c.props.length; q += PROP_FLOATS) { const [name, , ...s] = c.crafts[c.props[q + 8]].split('|'); note(name, s.length ? s.map(Number) : [.5, .5, .5]); } }
+  for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) { let c; try { c = buildChunk(floor, sx + i, sz + j); } catch { continue; } blocks++; for (let q = 0; q < c.props.length; q += PROP_FLOATS) { keys.add(c.crafts[c.props[q + 8]]); const [name, , ...s] = c.crafts[c.props[q + 8]].split('|'); note(name, s.length ? s.map(Number) : [.5, .5, .5]); } }
   asked.by = null;
   for (const e of Object.values(n)) { e.size = Object.entries(e.sizes).sort((a, b) => b[1] - a[1])[0][0].split('|').map(Number); e.often = e.count / blocks; }
   return n;
@@ -51,7 +53,7 @@ const keyOf = (name, shape, [w, d, h]) => (CRAFTED[name].sized ? `${name}|${shap
 for (const l of wantsLevels) for (const [name, e] of Object.entries(seen[l]).sort((a, b) => b[1].often - a[1].often)) jobs.push({ sheet: false, level: l, name, shape: 0, size: e.size, often: e.often });
 for (const a of names) { const [name, s] = a.split(':'), e = { ...sizeOf(name) }; if (sized) e.size = sized.split('x').map(Number); for (const shape of s !== undefined ? [+s] : isCrafted(name) ? [...Array(CRAFTED[name].shapes || 1).keys()] : [0]) jobs.push({ sheet: true, asked: s !== undefined, level: +opt('level', e.level), name, shape, size: e.size, often: e.often }); }
 
-const row = (v, w) => v.map((q, i) => String(q).padEnd(w[i])).join(' '), md = opt('md');
+const after = [], row = (v, w) => v.map((q, i) => String(q).padEnd(w[i])).join(' '), md = opt('md');
 const head = ['prop', 'level', 'a block', 'size (m)', 'triangles near / middle / far', 'parts', 'boxes', 'flicker cm2', 'open m', 'floating', 'inside out', 'under mm', 'kB', 'finishes'], width = [18, 5, 7, 16, 30, 6, 6, 11, 7, 8, 10, 8, 5, 10];
 console.log(md ? `| ${head.join(' | ')} |\n|${' --- |'.repeat(head.length)}` : row(head, width));
 for (const j of jobs) {
@@ -60,8 +62,11 @@ for (const j of jobs) {
   if (!m.tri.length) { j.box = null; continue; }
   const f = faults(m); j.box = f.box; if (c) j.seed = seedFor(j.name, j.shape);
   const v = [j.name + (c && j.sheet ? ':' + j.shape : ''), j.level, j.often.toFixed(2), [f.box[3] - f.box[0], f.box[4] - f.box[1], f.box[5] - f.box[2]].map((q) => q.toFixed(2)).join('x'), m.lods.join(' / '), m.parts, c ? '-' : Math.round(100 * m.boxes / m.parts) + '%', f.flicker.toFixed(1), c ? f.open.toFixed(1) : '-', f.floating, c ? f.inside.length : '-', (f.under * 1000).toFixed(0), m.kb ?? '-', m.finishes];
+  const much = c ? over(m, Math.max(...[0, 1, 2].map((k) => f.box[k + 3] - f.box[k])), j.often) : []; if (much.length && !md) after.push(`${v[0]}: ${much.join(', ')}`);
   console.log(md ? `| ${v.join(' | ')} |` : row(v, width)); if (j.sheet && f.flicker > 5) console.log(`  it flickers: ${f.where.join(', ')}`); if (c && f.inside.length) console.log(`  inside out, from .. to: ${f.inside.join(' | ')}`);
 }
+if (after.length) console.log(`\nover what it may cost (docs/models.md):\n  ${after.join('\n  ')}`);
+for (const l of wantsLevels) { let kb = 0; for (const k of kinds[l]) kb += kbOf(craft(k)); if (kinds[l].size) console.log(`level ${l}: ${kinds[l].size} models round the start, of ${NSLOTS - 1} there can be: ${(kb / 1024).toFixed(1)} MB, and ${(kinds[l].size / 16).toFixed(1)} MB of light`); }
 if (opt('figures')) process.exit(0);
 
 // ---------------------------------------------------------------- the pictures

@@ -9,7 +9,18 @@ export function modelled(key) {
   const at = new Map(); pos.forEach((p, i) => { const k = p.map((v) => Math.round(v * 4000)).join(); if (at.has(k)) root[find(root, i)] = find(root, at.get(k)); else at.set(k, i); });
   for (const [s, c] of [[o, n], [a, b]]) for (let i = s; i < s + c; i += 3) { const t = [I[i], I[i + 1], I[i + 2]]; tri.push(t); root[find(root, t[1])] = find(root, t[0]); root[find(root, t[2])] = find(root, t[0]); }
   for (const t of tri) of.push(find(root, t[0]));
-  return { pos, tri, of, parts: new Set(of).size, boxes: 0, lods: m.ranges.map((r) => (r[1] + r[3]) / 3), finishes: [...used].join(' '), kb: Math.round([m.pos, m.nor, m.uv, m.paint, m.kind, m.index].reduce((s, x) => s + x.byteLength, 0) / 1024) };
+  return { pos, tri, of, parts: new Set(of).size, boxes: 0, lods: m.ranges.map((r) => (r[1] + r[3]) / 3), finishes: [...used].join(' '), kb: Math.round(kbOf(m)) };
+}
+// kB on the GPU: 24 bytes a corner, 4 an index (crafted-library.js); the volume of its light, 64 kB, is besides
+export const kbOf = (m) => (m.pos.length * 6 + m.index.length * 4) / 1024;
+// The most triangles near by, from 3, 9 and 24 m, and kB, for a prop so large (its longest side, m); and what there are many of (more than MANY to a block) must be simpler from afar,
+// where all of them are in the picture. docs/models.md, What it may cost
+export const BUDGET = [[.22, 'held in a hand', [2500, 1000, 300, 120], 110], [.7, 'on a desk', [5000, 2000, 500, 220], 230], [1e9, 'furniture', [8000, 3500, 1200, 600], 400]], MANY = 5, OF_MANY = [8000, 1600, 600, 300];
+export function over({ lods, kb, finishes }, longest, often = 0) {
+  const [, name, most, room] = BUDGET.find((b) => longest <= b[0]), out = [], from = ['near by', 'from 3 m', 'from 9 m', 'from 24 m'];
+  lods.forEach((t, l) => { const many = often > MANY, m = many ? Math.min(most[l], OF_MANY[l]) : most[l]; if (t > m) out.push(`${t} triangles ${from[l]} (${m} for ${many && m < most[l] ? `what there are ${often.toFixed(0)} of to a block` : `what is ${name}`})`); });
+  if (kb > room) out.push(`${kb} kB (${room})`); const n = finishes.split(' ').length; if (n > 7) out.push(`${n} finishes (7)`);
+  return out;
 }
 const find = (r, i) => { while (r[i] !== i) i = r[i] = r[r[i]]; return i; };
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];

@@ -2,6 +2,8 @@
 // numbers each: [how much light comes to it from all round, how much from over it], 255: all of it. The shader looks it up a little way off every surface (crafted-material.js), so
 // it is dark under a seat, between drawers and where a foot stands, whatever the triangles are; and the shadow it all has on the floor is the bottom of the same volume. Pure.
 export const N = 32;
+// The volumes lie side by side in one texture: how many along x, y and, at the most, z. So many kinds of props there can be at a time (of two levels), and a slab of it is 4 MB (crafted-view.js `deepen`)
+export const SLOTS = [8, 8, 8], SLAB = SLOTS[0] * SLOTS[1], NSLOTS = SLAB * SLOTS[2];
 
 // the 26 ways from a place to those next to it, and how much of the light comes that way: more from over it
 const WAYS = [];

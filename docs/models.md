@@ -22,14 +22,16 @@ floor, on a desk, half in a wall, kicked over. Architecture (trims, skirting, ve
 | Nothing to read | Marks and labels are shapes (`k.print`) | |
 
 Triangles, near by / from 3 m / from 9 m / from 24 m. The kit makes the last three by itself; if they are over, something small is made too finely
-(`k.near`), or something bent has too small a `radius`. `test/crafted.test.mjs` refuses more than 14,000 / 4,500 / 1,800 / 850, or 520 kB.
+(`k.near`), or something bent has too small a `radius`. `test/crafted.test.mjs` refuses more than 14,000 / 4,500 / 1,800 / 850, or 620 kB; what a prop may
+cost before it is a reason to look again is less, and in [What it may cost](#what-it-may-cost).
 
 | Size | Usual | At most |
 | --- | --- | --- |
-| Held in a hand (mug, shoe) | 300 to 1,200 / 300 / 100 / 40 | 2,500 near by |
-| On a desk (telephone, screen) | 1,500 to 4,500 / 1,000 / 300 / 100 | 5,000 |
-| Furniture (chair, bench, locker) | 1,500 to 5,000 / 1,000 / 350 / 200 | 8,000 |
-| What a room is remembered for | 5,000 to 9,000 / 3,000 / 1,000 / 500 | 13,000 |
+| Held in a hand (mug, shoe): up to 22 cm | 300 to 1,200 / 300 / 100 / 40 | 2,500 / 1,000 / 300 / 120, 110 kB |
+| On a desk (telephone, screen): up to 70 cm | 1,500 to 4,500 / 1,000 / 300 / 100 | 5,000 / 2,000 / 500 / 220, 230 kB |
+| Furniture (chair, bench, locker) | 1,500 to 5,000 / 1,000 / 350 / 200 | 8,000 / 3,500 / 1,200 / 600, 400 kB |
+| ... more than five of it to a block (lockers, shelves, cinema seats) | 1,500 to 4,000 / 1,000 / 300 / 120 | 8,000 / 1,600 / 600 / 300 |
+| The one thing a room is remembered for | 5,000 to 9,000 / 3,000 / 1,000 / 500 | 13,000 / 4,000 / 1,600 / 800 |
 
 Do, and do not:
 
@@ -121,9 +123,9 @@ bin: {
 Put it in the `craft-*.js` of its level. It is there at once, wherever `model('bin', ...)` is asked for. The rest of what a recipe can say is at the top of `crafted.js`:
 
 - `sized: true`: it is made to the measure it is asked for (`w`, `d`, `h` in `make`). Add the sizes it comes in to `SIZES` in the test. Without it every one is as large as it is.
-- `split`: what is really a row of them. Never one long model. A part may be another prop (the eighth number of it: its name). Every size and every shape that is in
-  sight is a draw call of its own, and takes one of `NSLOTS` places: never make to measure what comes in any length (`picture` is three
-  sizes, whatever wall it hangs on): keep a row to two or three shapes and to the sizes it really needs (the mall's shelving is made in bays of a metre and in two heights, whatever
+- `split`: what is really a row of them. Never one long model. A part may be another prop (the eighth number of it: its name). Every size and every shape there is is
+  kept on the GPU by itself, with its light, and takes one of 511 places: never make to measure what comes in any length (`picture` is three
+  sizes, whatever wall it hangs on), and keep a row to two or three shapes and to the sizes it really needs (the mall's shelving is made in bays of a metre and in two heights, whatever
   is asked for, `craft-shelves.js`).
 - `with`: what comes with it, each a prop of its own (the screen on a desk), and if it matters which of its shapes (the sets on the display table).
 - `r` must be asked for as many numbers at every level of detail: draw them before a `k.near`, never in one. The test checks.
@@ -159,6 +161,23 @@ several props would want belongs in the kit, not in a recipe.
 - A block says which props it has and how each stands (`whole` in details.js, `PROP_FLOATS` numbers each), with the baked light there. Chunks.js asks a worker for every model nobody has made yet (`craft`): once a level, however many there are.
 - `craft` runs the recipe for four levels of detail (`LODS` in kit.js: up to 3, 9 and 24 m) and works out how much light gets to every place in and round it (occlusion.js: 32 x 32 x 32 places). The shader looks that up, so
   it is dark under a seat and between drawers without a triangle spent on it, and the bottom of the same volume is the shadow on the floor.
-- crafted-view.js draws them: one call for every model and level of detail in sight, over all the blocks; what is behind a wall (seen.js), beside the lens or smaller than three pixels is not in it. A batch goes to the GPU only when it changes; a few of a coarser level are drawn with the finer one where that is less work than a call of their own (`CALL`). In mirrors each is a level simpler, and only what is within 9 m is in them.
+- crafted-library.js keeps them: the triangles of all the models of a level one after another in one set of buffers (24 bytes a corner, 4 an index, that is some 30 a triangle), everything that stands about in one texture (48 bytes each), and in another a list of who is in the picture.
+  A model that stands nowhere any more is given up when its room is wanted, and a level is let go of whole.
+- crafted-view.js draws them: which can be seen, and how finely; what is behind a wall (seen.js), beside the lens or smaller than three pixels is not among them. **All of them are three calls, however many kinds there are** (what is solid, what is seen through, the shadows on the floor) and one in a mirror (`Many`: WEBGL_multi_draw; every model at every
+  level of detail is a *part* of that call). A corner says which model it belongs to and gl_InstanceID which of them, so nothing changes between the parts, and the shader needs neither gl_DrawID nor a base instance, which phones do not have or get wrong. For a picture only the list goes up, two bytes for each, and only what changed of it.
+  A few of a coarser level are drawn with the finer one where that is less work than a part of their own (`CALL`). In mirrors each is a level simpler, and only what is within 9 m is in them.
 - crafted-material.js lights them, all with one shader: the baked light with its direction, the camcorder's lamp, `power`, `dark` and the haze like everything else; and a room to mirror (long lamps, a wall, a floor), which is what makes chrome chrome.
-- There is room for `NSLOTS` models at a time, of two levels. A shape costs 100 to 400 kB on the GPU and 64 kB of light.
+- There is room for 511 models at a time (`SLOTS` in occlusion.js), of two levels; the volumes of their light take 4 MB for every 64 of them that there are. The test says when all there are come near that.
+- They stand and lie anywhere there is a block or a cube of the gym (`props`, `crafts` of what the worker sends). Not in the aircraft that comes apart, on the belts, or among the balls and pins, which are drawn by code of their own.
+
+## What it may cost
+
+What costs is triangles in the picture, then memory. Calls do not any more. So:
+
+- **What there are many of must be simple from afar.** Near by there are never more than a few of anything; from 3 to 24 m there are hundreds. Five hundred cinema seats are 450,000 triangles, more than the building round them, and a bookcase of 900 from 9 m, thirteen to a block, costs more than one of 8,000 near by.
+  The third and fourth numbers count: `k.beyond(2, ...)` for a plain box in place of what is on a shelf; nothing thinner than the pixel it would be.
+- **Shapes: two to four. Sizes: as few as there can be.** Each shape in each size is 100 to 400 kB and 64 kB of light, and is made anew (20 ms of a worker). Colours are free (`dress`), and so is `split`, `with` and how it stands.
+- **Finishes: two to five, seven at the most.** They are looked up and cost nothing by themselves, but what has more is not one thing. What is seen through (`glass`, clear plastic) is drawn over what is behind it: keep it small, and never two panes where one would do.
+- **A level: 60 MB of models at the most** (the mall has 18, with 5 of light), 350,000 triangles of props in a picture on a phone.
+
+`node tools/audit.mjs 2 --figures` ends with what is over these limits, and what the library of the level holds; `?stats=1` says the same of the picture in front of you ([tools.md](tools.md)).

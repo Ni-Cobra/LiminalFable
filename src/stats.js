@@ -49,7 +49,7 @@ export class Stats {
     this.kinds = {}; const r = g.renderer, draw = r.renderBufferDirect, mats = g.chunks.instances.materials, { worldMat, waterMat } = g.chunks, name = new Map([...mats.map((m, k) => [m, KINDS[k]]), [worldMat, 'walls'], [waterMat, 'water']]);
     r.renderBufferDirect = (camera, scene, geo, mat, obj, group) => {
       if (this.count && (this.pass === 'scene' || this.pass === 'mirror')) {
-        const k = (this.pass === 'mirror' ? 'm.' : '') + (name.get(mat) || 'other'), n = Math.min(geo.drawRange.count, geo.index?.count ?? geo.attributes.position.count) / 3 * (geo.isInstancedBufferGeometry ? geo.instanceCount : 1);
+        const k = (this.pass === 'mirror' ? 'm.' : '') + (name.get(mat) || 'other'), n = obj.isBatchedMesh ? obj._multiDrawCounts.subarray(0, obj._multiDrawCount).reduce((s, l, i) => s + l * obj._multiDrawInstances[i], 0) / 3 : Math.min(geo.drawRange.count, geo.index?.count ?? geo.attributes.position.count) / 3 * (geo.isInstancedBufferGeometry ? geo.instanceCount : 1);
         this.kinds[k] = (this.kinds[k] || 0) + n;
       }
       draw.call(r, camera, scene, geo, mat, obj, group);
@@ -70,6 +70,13 @@ export class Stats {
     this.next = now + 500;
     this.el.textContent = this.lines(now).join('\n');
   }
+  // the modelled props (crafted-view.js `report`): what is in the picture, what is kept, and which take most of it
+  props(p) {
+    return [
+      `props ${p.count} in ${p.calls} calls of ${p.parts} parts, ${n0(p.triangles / 1000)}k  models ${p.models} (${p.idle} idle), ${p.slots} of ${p.of}  library ${n1(p.used)} of ${n1(p.held)} MB  light ${n1(p.volumes)} MB`,
+      ...(p.most.length ? [`  most: ${p.most.slice(0, 4).map(([k, t, n]) => `${k} ${n1(t / 1000)}k/${n}`).join('  ')}`] : []),
+    ];
+  }
   lines(now) {
     const { renderer: r, post, pace, chunks: c, ahead, loose, player: p, state, audio: a, voice } = this.g, F = this.frames;
     const second = F.filter(([t]) => now - t < 1000).length, worst = F.map(([, d]) => d).sort((x, y) => y - x);
@@ -81,6 +88,7 @@ export class Stats {
       this.gpu.line,
       `draws ${this.calls}  triangles ${n0(this.triangles / 1000)}k  geo ${r.info.memory.geometries}  awake ${loose.awake.length} of ${loose.near.length} near`,
       most.map(([k, n]) => `${k} ${n0(n / 1000)}k`).join('  '),
+      ...this.props(c.crafts.report()),
       `blocks ${c.drawn} seen of ${c.map.size + c.cubes.size}  waiting ${c.inflight}+${c.want.length}  sight ${n0(c.horizon)} m  workers ${1 + c.pool.length}${ahead.stage ? `  next: ${ahead.level}${ahead.ready ? ' ready' : ''}` : ''}`,
       `level ${state.level} ${this.g.arch() || ''}  seed ${this.g.seed()}`,
       `x ${n1(p.x)} y ${n1(p.y)} z ${n1(p.z)} yaw ${p.yaw.toFixed(2)}`,

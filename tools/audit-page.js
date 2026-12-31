@@ -71,7 +71,8 @@ function place(list) {
   }
   const ball = new THREE.Sphere(new THREE.Vector3(), 20);
   sets.forEach((s, k) => { if (!s.length) return; const counts = [], m = instances(batch(s, counts), k, ball, counts[0], null); m.geometry.instanceCount = counts[0][0]; if (k < 1 || k === 1) m.geometry.setDrawRange(...m.geometry.userData.ranges[0]); if (k === 0) m.material = instances.materials[0]; m.frustumCulled = false; scene.add(m); things.push(m); });
-  block = { props: Float32Array.from(props), crafts }; const news = []; view.add(block, (key) => news.push(key)); for (const key of news) view.arrive(craft(key));
+  view.remove(block); block = { props: Float32Array.from(props), crafts }; const news = []; view.add(block, (key) => news.push(key)); for (const key of news) view.arrive(craft(key));
+  do instances.crafted.step(renderer, true); while (instances.crafted.jobs.length);
 }
 let block = { props: [] };
 const mul = ([x, y, z, w], [a, b, c, d]) => [w * a + x * d + y * c - z * b, w * b - x * c + y * d + z * a, w * c + x * b - y * a + z * d, w * d - x * a - y * b - z * c];
@@ -82,7 +83,7 @@ let time = 10;
 function shoot(eye, to, { tape = false, fov = LENS.fov, dark = false, lod = null } = {}) {   // (lod: that level of detail, however near it is)
   camera.position.set(...eye); camera.lookAt(...to); camera.fov = fov; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   const u = world.uniforms; u.uLamp.value.set(eye[0], eye[1] + .06, eye[2], dark ? 2 : 0); camera.getWorldDirection(u.uLampDir.value); u.uFlick.value = 1;
-  view.only = lod; view.look(camera, [block]); instances.crafted.step(renderer, true); view.look(camera, [block]);
+  view.only = lod; view.look(camera, [block]);
   post.cut();
   if (!tape) { post.render(scene, camera, time, preview); return; }
   for (let i = 0; i < 6; i++) { time += .2; post.render(scene, camera, time); }

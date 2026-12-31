@@ -82,7 +82,8 @@ One row per file: what it owns and the names worth knowing. Keep it in step with
 | `src/kit.js` | The modelling kit (`Kit`): boxes with radii, outlines pushed out, lathes, tubes, moulded skins, cushions, cloth that falls, curtains, castors and the like, at the four levels of detail in `LODS`. |
 | `src/finishes.js` | What crafted props are made of: `FINISHES`, `PRINTS` (what is printed on them), and the painter of their grain (`paintFinish`, in a worker). |
 | `src/occlusion.js` | How much light gets to every place in and round a crafted prop (`occlude`). |
-| `src/crafted-view.js` | Draws them: `CraftShare` (materials, grain, the volumes of occlusion; one for all) and `CraftView` (a level's models, and the batches by level of detail). |
+| `src/crafted-view.js` | Draws them: `CraftShare` (materials, grain, the volumes of occlusion; one for all) and `CraftView` (a level's: which are in the picture, how finely; `Many`, one call for all of them; `report` for stats.js). |
+| `src/crafted-library.js` | Where they are kept on the GPU: `Library`, the triangles of all models in one set of buffers, all that stands about in a texture, and who is drawn in another. |
 | `src/crafted-material.js` | Their shaders: the one that lights them all, and the shadow on the floor. |
 | `src/sparse.js` | Takes some of the rebuilt props away again, last of all (`FEWER`: how many of each). |
 | `src/models.js` | The old way, furniture and sports equipment out of boxes, cylinders and balls in metres (`model(name, w, d, h, r, box)`); what is crafted takes the place of the model of that name. |

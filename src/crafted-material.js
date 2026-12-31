@@ -4,52 +4,64 @@ import * as THREE from 'three';
 import { COMMON, DARK, LAMPLIGHT, NFEET } from './materials.js';
 import { HAZE } from './haze.js';
 import { FINISHES, NAMES } from './finishes.js';
-import { N } from './occlusion.js';
+import { N, SLOTS, SLAB, NSLOTS } from './occlusion.js';
 
-export const SLOTS = [8, 8, 3];   // the volumes of occlusion.js lie side by side in one texture: how many along x, y and z
-export const NSLOTS = SLOTS[0] * SLOTS[1] * SLOTS[2];
+export { SLOTS, SLAB, NSLOTS };
+export const ROW = 256, TABLE = NSLOTS * 4;   // so many to a row of the textures of crafted-library.js; the first so many places of `where`: where the things drawn with (slot * 4 + level of detail) begin, counted from there
 const NF = NAMES.length, all = NAMES.map((n) => FINISHES[n]), rows = (f) => all.map((q) => new THREE.Vector4(...f(q)));
 // (uCraft*: the same for all of them. The textures come later: crafted-view.js)
 export const craftUniforms = () => ({
-  uGrain: { value: null }, uOcc: { value: null }, uModels: { value: null },
+  uGrain: { value: null }, uOcc: { value: null }, uModels: { value: null }, uSlabs: { value: 1 },
+  // crafted-library.js: who is drawn, and all that stands about. uFiner: 1 in a mirror, where each is drawn a level of detail simpler than it is listed under
+  uWhere: { value: null }, uThings: { value: null }, uFiner: { value: 0 },
   uFa: { value: rows((q) => [q.layer, 1 / q.size[0], 1 / q.size[1], q.rough]) }, uFb: { value: rows((q) => [q.metal, q.bump, q.tone, q.warm]) },
   uFc: { value: rows((q) => q.worn.slice(0, 4)) }, uFd: { value: rows((q) => [q.worn[4], q.fuzz, q.dust, q.glow || -q.clear]) },
 });
 
 const INSTANCE = /* glsl */ `
-attribute vec4 iAt, iTurn, iA, iB, iLight, iFrom, iMore;
-uniform highp sampler2D uModels;
+uniform highp sampler2D uModels; uniform highp usampler2D uWhere, uThings; uniform int uFiner;
+vec4 iAt, iTurn, iLight; vec3 iA, iB, iFrom, iMore; float iOwn; int slot;
 vec3 turnBy(vec4 q, vec3 p){ vec3 t = 2. * cross(q.xyz, p); return p + q.w * t + cross(q.xyz, t); }
-vec3 slotAt(float slot){ return vec3(mod(slot, ${SLOTS[0]}.), mod(floor(slot / ${SLOTS[0]}.), ${SLOTS[1]}.), floor(slot / ${SLOTS[0] * SLOTS[1]}.)); }
+vec3 slotAt(int slot){ return vec3(slot % ${SLOTS[0]}, slot / ${SLOTS[0]} % ${SLOTS[1]}, slot / ${SLAB}); }
+uint whereAt(int k){ return texelFetch(uWhere, ivec2(k & ${ROW - 1}, k >> ${Math.log2(ROW)}), 0).r; }
+vec3 bytes(uint c){ return vec3(c & 255u, c >> 8 & 255u, c >> 16 & 255u) / 255.; }
+float tenth(uint c, int at){ return float(int(c << (22 - at)) >> 22) / 511.; }
+// what crafted-library.js wrote about the one this is: id says which model it is of, and how fine
+void find(int id){
+  uint k = whereAt(${TABLE} + int(whereAt(id - uFiner)) + gl_InstanceID); ivec2 at = ivec2(int(k & ${ROW - 1}u) * 3, int(k >> ${Math.log2(ROW)}));
+  uvec4 a = texelFetch(uThings, at, 0), b = texelFetch(uThings, at + ivec2(1, 0), 0), c = texelFetch(uThings, at + ivec2(2, 0), 0); vec2 h = unpackHalf2x16(a.w);
+  iAt = vec4(uintBitsToFloat(a.xyz), h.x); iOwn = h.y; iTurn = normalize(vec4(unpackSnorm2x16(b.x), unpackSnorm2x16(b.y))); slot = int(b.z >> 24 | b.w >> 24 << 8);
+  iA = pow(bytes(b.z), vec3(2.2)); iB = pow(bytes(b.w), vec3(2.2)); iLight = vec4(unpackHalf2x16(c.x), unpackHalf2x16(c.y)); iFrom = vec3(tenth(c.z, 0), tenth(c.z, 10), tenth(c.z, 20)); h = unpackHalf2x16(c.w); iMore = vec3(h.x, 0., h.y);
+}
 `;
 const OCC = /* glsl */ `
-uniform highp sampler3D uOcc;
-vec2 seen(vec3 q, vec3 slot){ return texture(uOcc, (slot + clamp(q, ${(.5 / N).toFixed(5)}, ${(1 - .5 / N).toFixed(5)})) / vec3(${SLOTS.map((v) => v + '.').join(',')})).rg; }
+uniform highp sampler3D uOcc; uniform float uSlabs;
+vec2 seen(vec3 q, vec3 slot){ return texture(uOcc, (slot + clamp(q, ${(.5 / N).toFixed(5)}, ${(1 - .5 / N).toFixed(5)})) / vec3(${SLOTS[0]}., ${SLOTS[1]}., uSlabs)).rg; }
 `;
 
 export function makeCraftedMaterial(uniforms, { clear = false } = {}) {
   return new THREE.ShaderMaterial({
     uniforms, transparent: clear, depthWrite: !clear, side: THREE.FrontSide,
     vertexShader: /* glsl */ `
-      attribute vec2 aUv; attribute vec4 aPaint, aKind;
+      attribute vec4 aPos; attribute uvec4 aRest;   // (crafted.js, pack)
       uniform vec4 uFa[${NF}], uFb[${NF}], uFc[${NF}], uFd[${NF}];
       varying vec3 vW, vN, vCol, vQ; varying vec4 vUv, vLight, vFrom;
       flat varying vec4 vFa, vFb, vFc, vFd, vK; flat varying vec3 vSlot;
       ${INSTANCE}
       void main(){
-        int f = int(aKind.x + .5), slot = int(iA.w + .5);
+        find(int(aPos.w + .5)); ivec4 q = ivec4(aRest); int f = q.x >> 24 & 255; vec3 kind = vec3(q.w & 255, q.w >> 8 & 255, q.w >> 16 & 255);
+        vec3 normal = vec3((q.xxx << ivec3(24, 16, 8)) >> 24) / 127., paint = bytes(aRest.z); vec2 uv = vec2((q.yy << ivec2(16, 0)) >> 16) / 2048.;
         vec4 m = texelFetch(uModels, ivec2(slot, 0), 0), s = texelFetch(uModels, ivec2(slot, 1), 0);
-        vec3 p = position.xyz * m.w, n = normal;
+        vec3 p = aPos.xyz * m.w, n = normal;
         vW = iAt.xyz + turnBy(iTurn, p * iAt.w); vN = turnBy(iTurn, n);
         // (a little way off the surface, or it would be in its own dark)
         vQ = (p - m.xyz) * s.xyz + n * ${(1.05 / N).toFixed(4)};
-        vSlot = slotAt(iA.w);
+        vSlot = slotAt(slot);
         vFa = uFa[f]; vFb = uFb[f]; vFc = uFc[f]; vFd = uFd[f];
-        vCol = pow(aPaint.rgb, vec3(2.2)) * (aKind.y < .5 ? vec3(1.) : aKind.y < 1.5 ? iA.rgb : iB.rgb);
-        vec2 uv = aUv / 2048.;
-        vUv = vec4(uv * vFa.yz + (vFa.x == 13. ? vec2(0.) : vec2(iB.w * .37, iB.w * .61)), uv * .83 + iB.w * vec2(3.1, 7.7));
-        vLight = iLight * max(.25, 1. + dot(iMore.xyz, p));
-        vFrom = vec4(iFrom.xyz, aPaint.a); vK = vec4(aKind.z / 127.5 - 1., aKind.w / 255., iB.w, p.y);
+        vCol = pow(paint, vec3(2.2)) * (kind.x < .5 ? vec3(1.) : kind.x < 1.5 ? iA : iB);
+        vUv = vec4(uv * vFa.yz + (vFa.x == 13. ? vec2(0.) : vec2(iOwn * .37, iOwn * .61)), uv * .83 + iOwn * vec2(3.1, 7.7));
+        vLight = iLight * max(.25, 1. + dot(iMore, p));
+        vFrom = vec4(iFrom, float(aRest.z >> 24) / 255.); vK = vec4(kind.y / 127.5 - 1., kind.z / 255., iOwn, p.y);
         gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.);
       }`,
     fragmentShader: /* glsl */ `
@@ -146,8 +158,8 @@ export function makeShadowMaterial(uniforms) {
       varying vec3 vW, vQ; flat varying vec3 vSlot; varying float vFade;
       ${INSTANCE}
       void main(){
-        int slot = int(iA.w + .5); vec4 m = texelFetch(uModels, ivec2(slot, 0), 0), s = texelFetch(uModels, ivec2(slot, 1), 0);
-        vQ = vec3(position.x + .5, ${(1.1 / N).toFixed(4)}, position.z + .5); vSlot = slotAt(iA.w);
+        find(0); vec4 m = texelFetch(uModels, ivec2(slot, 0), 0), s = texelFetch(uModels, ivec2(slot, 1), 0);
+        vQ = vec3(position.x + .5, ${(1.1 / N).toFixed(4)}, position.z + .5); vSlot = slotAt(slot);
         vec3 p = vec3(m.x + vQ.x / s.x, 0., m.z + vQ.z / s.z);
         vW = iAt.xyz + turnBy(iTurn, p * iAt.w) + vec3(0., .004, 0.);
         vFade = 1. - smoothstep(14., 19., distance(cameraPosition, iAt.xyz));

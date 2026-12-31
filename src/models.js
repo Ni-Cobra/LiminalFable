@@ -662,10 +662,6 @@ export function model(name, w, d, h, r, box) {
       for (const s of pair) box(s * w * .42, .05, .0, .006, .02, d * .4, t, 0, 0, .3);
       break;
     }
-    case 'bottle':
-      rod(0, h * .42, 0, w, h * .82, r.pick([0xb8c4c4, 0x2e67a4, 0xb04034, 0x2f3336]));
-      rod(0, h * .87, 0, w * .62, h * .12, ink); rod(0, h * .96, 0, w * .3, h * .08, enamel);
-      break;
     case 'javelin':
       rod(0, h * .5, 0, .026, h * .94, r.pick([0xd8d6cc, 0xb03a2e, 0x2f66a8]));
       rod(0, h * .52, 0, .036, .16, ink); rod(0, .04, 0, .014, .09); rod(0, h - .05, 0, .012, .1);

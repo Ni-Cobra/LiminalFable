@@ -84,6 +84,7 @@ chunks.haze = new AirLight(worldMat.uniforms);
 const ahead = new Ahead(renderer, chunks);   // the level that comes next
 post.reflection = new Reflection(chunks);
 if (off.has('msaa')) post.rtScene.samples = 0;
+if (off.has('multi')) { const e = renderer.extensions, get = e.get; e.get = (name) => (name === 'WEBGL_multi_draw' ? null : get(name)); }   // (every part of the props a call of its own)
 chunks.bare = off.has('props');
 const water = new Water(scene, chunks);
 const ballpit = new BallPit(scene, chunks, worldMat.uniforms), toys = new Toys(scene, chunks, worldMat.uniforms);   // (the playground's: they do nothing elsewhere)
@@ -932,7 +933,7 @@ function frame(now) {
   post.stir = playing && player.opening ? player.opening.stir : 0;
   // (inside a slide there is a wall all round, and the way on goes through it)
   if (!state.loading && !boarding.scene) chunks.look(camera, dev?.noclip ? Infinity : worldMat.uniforms.uFar.value.y, !dev?.noclip && !player.slide.on && !off.has('hide'));
-  if (!boarding.scene) chunks.instances.crafted.step(renderer, state.loading);
+  chunks.instances.crafted.step(renderer, state.loading);   // (in the aircraft too: the next level is made meanwhile)
   post.render(boarding.scene || scene, camera, tsec, dev?.clean ? dev.preview : null);
   if (playing && !boarding.on && state.fade < .02 && !(ex.fade > 0) && !player.opening) { const slot = keeping.due(dt, state.level); if (slot !== null) post.keep(slot); }
   if (!still) audio.record(dt, post.slip, post.fear, post.lost);

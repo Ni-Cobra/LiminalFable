@@ -132,9 +132,8 @@ export const GOODS = {
       for (let i = 0; i < n; i++) k.at([r.range(-.008, .008), .075 + i * dy, r.range(-.008, .008)], [r.range(-.05, .05)], () => basket(k, i === n - 1 ? 2 : 0));
     },
   },
-  // somebody's bottle, left on a table: 0 green glass, 1 brown, 2 the white one of a cyclist, 3 a soft drink (the `bottle` of the floors is the old one:
-  // the climbing gym draws those, and it has no crafted props)
-  softbottle: {
+  // somebody's bottle, left on a table or a floor: 0 green glass, 1 brown, 2 the white one of a cyclist, 3 a soft drink
+  bottle: {
     size: [.076, .25, .076], shapes: 4, dress: (r, n) => [[0x2e4a34, 0x4a2e1c, 0xd8d6cc, 0x3a2420][n || 0]],
     make(k, { shape }) {
       const body = k.of(shape === 2 ? 'plastic' : 'gloss', 0xffffff, { tint: 1, wear: .7, grime: .6 }), cap = k.of(shape < 2 ? 'zinc' : 'plastic', shape === 2 ? 0x2f4d7a : shape === 3 ? 0x9a2f28 : 0x9a9c94), label = k.of('paper', shape === 3 ? 0xa83a30 : 0xd6d0ba, { grime: .6 });

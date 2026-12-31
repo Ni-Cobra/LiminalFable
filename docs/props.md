@@ -50,12 +50,11 @@ Done: `lounger`, `lifering`.
 
 ## The mall (level 2)
 
-Done: `cafechair`, `upchair`, `trolley`; `table` (a café table on a cast foot, a canteen one, a kitchen one), `mealtable` (with a `tray` left on one now and then), `counter` (three fronts, a plinth with shoes, a checkout) with its `till`; `retail`, `bookcase`, `shelf` (bays of a metre with what is left on them built in: `craft-shelves.js`); `rack` (garments on hangers); `wardrobe`, `chest`; `display` (now single `television`s and recorders); `seats` (single `seat`s); `casestack`, `shopbasket`, `shopbaskets`, `dressform`, `softbottle` (the one on a table) (and `bench`, `phone`, `files`). Removed: `standee`, `coinhorse`.
+Done: `cafechair`, `upchair`, `trolley`; `table` (a café table on a cast foot, a canteen one, a kitchen one), `mealtable` (with a `tray` left on one now and then), `counter` (three fronts, a plinth with shoes, a checkout) with its `till`; `retail`, `bookcase`, `shelf` (bays of a metre with what is left on them built in: `craft-shelves.js`); `rack` (garments on hangers); `wardrobe`, `chest`; `display` (now single `television`s and recorders); `seats` (single `seat`s); `casestack`, `shopbasket`, `shopbaskets`, `dressform`, `bottle` (on tables, on floors, in the gym) (and `bench`, `phone`, `files`). Removed: `standee`, `coinhorse`.
 
 | Prop | a block | Verdict | What is wrong, what it should be |
 | --- | --- | --- | --- |
 | `front` | 1.57 | good | A shop front: architecture |
-| `bottle` | 0.42 | rebuild | The bottle on the floors is a cylinder with a cap (`softbottle` in craft-goods.js is done, but the climbing gym cannot draw a crafted one) |
 | `servery`, `galley` | 0.77, 0.38 | rebuild | Stainless steel: folded edges, a tray rail of tube, a sneeze guard on posts, wells with pans |
 | `menu`, `marquee`, `poster` | 0.77, 0.05, 0.09 | rebuild | A light box with a real frame, a diffuser that is brighter over its tubes, one tube out |
 | `fakeplant`, `planter` | 0.38, 0.06 | rebuild | Leaves are bent blades (`grid`), a moss of foam, a pot with a rim |

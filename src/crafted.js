@@ -72,7 +72,15 @@ export function craft(key) {
     ranges.push(r); c += corners[l];
   }
   const from = kits[1].tri.length ? kits[1] : kits[0], ao = occlude(from.pos, from.tri, [...lo, ...hi]);
-  return { key, pos, nor, uv, paint, kind, index, ranges, unit, bounds: [...lo, ...hi], box: ao.box, ao: ao.data };
+  return { key, corners, pos, nor, uv, paint, kind, index, ranges, unit, bounds: [...lo, ...hi], box: ao.box, ao: ao.data };
 }
-export const buffersOf = (m) => [m.pos, m.nor, m.uv, m.paint, m.kind, m.index, m.ao].map((a) => a.buffer);
+// The same as it lies on the GPU (crafted-library.js), 24 bytes a corner: `pos`, whose fourth number is for whoever puts it there, and `rest`, four numbers of 32 bits: the normal and the finish; the
+// texture; the paint; tint, gloss and grime. starts: the first corner of every level of detail, and the end
+export function pack(m) {
+  const n = m.pos.length / 4, rest = new Uint8Array(n * 16), nor = new Uint8Array(m.nor.buffer), uv = new Uint8Array(m.uv.buffer), { paint, kind } = m, starts = [];
+  for (let i = 0, o = 0; i < n; i++, o += 16) { const a = i * 4; rest[o] = nor[a]; rest[o + 1] = nor[a + 1]; rest[o + 2] = nor[a + 2]; rest[o + 3] = kind[a]; for (let k = 0; k < 4; k++) { rest[o + 4 + k] = uv[a + k]; rest[o + 8 + k] = paint[a + k]; } rest[o + 12] = kind[a + 1]; rest[o + 13] = kind[a + 2]; rest[o + 14] = kind[a + 3]; }
+  let at = 0; for (const c of m.corners) { starts.push(at); at += c; } starts.push(at);
+  return { key: m.key, pos: m.pos, rest: new Uint32Array(rest.buffer), index: m.index, ranges: m.ranges, starts, unit: m.unit, bounds: m.bounds, box: m.box, ao: m.ao };
+}
+export const buffersOf = (m) => [m.pos, m.rest, m.index, m.ao].map((a) => a.buffer);
 export { N as VOLUME, LODS };

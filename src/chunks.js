@@ -176,7 +176,7 @@ export class Chunks {
     this.map.clear(); this.cubes.clear(); this.rock = null; this.air = this; this.scan = true; this.want = []; this.gaps = []; this.inflight = 0; this.horizon = 0; this._lc = null; this._lbi = NaN;
   }
   drop(c) {
-    this.haze?.remove(c); c.gone = true;
+    this.haze?.remove(c); this.crafts.remove(c); c.gone = true;
     if (c.details) for (const mesh of c.details) { this.scene.remove(mesh); mesh.geometry.dispose(); }
     if (c.pieces) for (const e of c.pieces) if (e) for (const m of e) { this.scene.remove(m); m.geometry.dispose(); }
     if (c.mesh) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); }
@@ -228,8 +228,8 @@ export class Chunks {
       this.scene.add(mesh);
       c.details.push(mesh); c.batches[kind] = mesh.geometry.getAttribute('aOrigin').data;
     }
-    if (rock) return;
     if (m.props.length) { c.props = m.props; c.crafts = m.crafts; this.crafts.add(c, (key) => this.craft(key)); if (this.near) propsNear(this.near, m.props, m.crafts, this.near.parts); }
+    if (rock) return;
     if (m.windex.length) {
       const w = new THREE.BufferGeometry();
       w.setAttribute('position', attr(m.wpos, 3));

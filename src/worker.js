@@ -6,7 +6,7 @@ import { buildChunk } from './chunkgen.js';
 import { RockMesher } from './rockmesh.js';
 import { paintLayer } from './textures.js';
 import { paintFinish } from './finishes.js';
-import { craft, buffersOf } from './crafted.js';
+import { craft, pack, buffersOf } from './crafted.js';
 
 let world = null, mesher = null, run = 0;   // (run: which loading of a level this is for: chunks.js)
 
@@ -26,7 +26,7 @@ self.onmessage = (e) => {
   if (m.run !== run) return;
   if (m.type === 'start') { self.postMessage({ type: 'start', run, start: world.findStart() }); return; }
   if (m.type === 'craft') {
-    try { const p = craft(m.key); self.postMessage({ type: 'craft', run, from: m.from, ...p }, buffersOf(p)); } catch (e) { self.postMessage({ ...m, type: 'lost', what: m.type, run, error: e.stack || String(e) }); }
+    try { const p = pack(craft(m.key)); self.postMessage({ type: 'craft', run, from: m.from, ...p }, buffersOf(p)); } catch (e) { self.postMessage({ ...m, type: 'lost', what: m.type, run, error: e.stack || String(e) }); }
     return;
   }
   let c;
