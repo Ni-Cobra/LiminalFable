@@ -52,9 +52,10 @@ new container. The orchestrator reads it before every round, and keeps "Where it
 
 ## Where it stands
 
-- Finding: every prop (about 230) was assembled from three shapes (chamfered box, cylinder, ball) in flat colours. So the foundation comes first
-  (a modelling kit, materials, drawing with levels of detail, an audit tool, a standard in docs/models.md, a first dozen), then the props level by level.
 - Done: the climbing gym rebuilt as a building (halls, designed walls, routes) and the stadiums with roofs that span (0d00b7f).
   Left there: panels too streaky, holds too dark and small to read as routes, a few drops of 25 to 30 m, rods and ropes only drawn.
-- In progress: the foundation of the props; the playground's rooms, with a check for z-fighting.
-- Next: props of the offices, baths and mall, sports centre, playground; z-fighting on the other levels with that check; worldgen of the offices, baths, mall.
+- Done: the foundation of the props (1f93bba): a modelling kit, about 40 materials, levels of detail, `tools/audit.mjs`, the standard (docs/models.md),
+  a verdict on every prop (docs/props.md), and the first dozen, whose quality is the bar. Look at a developer's sheet of pictures before taking props in.
+- In progress: the playground's rooms, with a check for z-fighting; the mall's props (tables, shelves, garments first).
+- Next, each a Sonnet developer with high effort: the baths' props with `lockers`; the offices'; the sports centre's (five weight machines with shared parts, the gym's
+  panels and holds); the playground's (after its rooms). Then z-fighting on the other levels, worldgen of the offices, baths and mall.
