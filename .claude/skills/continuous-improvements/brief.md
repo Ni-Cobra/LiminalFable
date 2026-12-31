@@ -65,7 +65,8 @@ new container. The orchestrator reads it before every round, and keeps "Where it
   worst, party rooms), so rebuilding the props cures most of it; run it again when they are done.
 - Done: the mall's props (b7c461c; still old there: servery, galley, menu, marquee, poster, fakeplant, planter, vending, photobooth, freezer, foldtables, lamps,
   rollcage, bed, gumball, scrubber, ropes) and the offices' (77827af, all of them).
-- In progress: drawing props in few calls whatever their number, and in the climbing gym too (Opus); the sports centre's props with the gym's panels and holds (Sonnet).
-- Next, each a Sonnet developer with high effort: the baths' props (with what the mall has left); the playground's, with what is left of its rooms.
-  Then z-fighting with `parts` on all levels, worldgen of the offices, baths and mall.
-- Props half sunk in walls or floors read as mistakes now that they look real: `fit.meant` stops it on level 0; do the same on the other levels.
+- Done: props are drawn in 3 calls whatever their number, in the climbing gym too (e4306de); the sports centre's props with the gym's panels and holds. Still old
+  there: the bowling alley's `chairs` and `shoes`, `scoreboard`, `gymaid`'s corners. Stadium roofs and trim have about 3.4 m2 of overlapping faces.
+- In progress: the baths' props and the rest of the mall's (Sonnet); the playground's, with what is left of its rooms (Sonnet).
+- Next: z-fighting with `parts` on all levels (stadium roofs first); worldgen of the offices, baths and mall: layouts, proportions, joints, placing.
+- Props half sunk in walls or floors read as mistakes now that they look real: `fit.meant` stops it on levels 0 and 3; do the same on the others.
