@@ -19,7 +19,8 @@
 // any water (it flies over water, never through it). A slide in the way cuts a band in two, over it and under it (pipes.js).
 //
 // In the gym of a level of rock (rock.js) every face too steep to walk on has holds on it, so with `{ climb: true }`
-// a walker may go up and down all of them there, but for those that lean out over it (there are ways round).
+// a walker may go up and down all of them there, but for those that lean out over it, and up to a deck only where something under its edge leads there (`hangs`).
+// There, whoever flies reckons with the heights as well: hall lies over hall, and the way through the one below may look as short.
 import { CELL, SWIM, CLIMB, SWIM_SPEED, SINK, ballPace, STOREYS, BODY, STEP_UP, LEDGE_UP, STOOP, newStances, stances, sameSpaces, climbTop, openTo, floorOf, ceilOf } from './genlib.js';
 import { pipesAt, swept } from './pipes.js';
 
@@ -48,7 +49,8 @@ export class Nav {
     // per node (position x STOREYS + which of them) and its search state
     this.stand = new Float32Array(NODES); this.head = new Float32Array(NODES); this.spaces = new Uint16Array(NODES); this.swim = new Uint8Array(NODES); this.out = new Float32Array(NODES); this.steep = new Uint8Array(NODES);
     this.gs = new Uint32Array(NODES); this.g = new Float32Array(NODES); this.f = new Float32Array(NODES);
-    this.from = new Int32Array(NODES); this.closed = new Uint8Array(NODES);
+    this.from = new Int32Array(NODES); this.closed = new Uint8Array(NODES); this.up = this.fly ? new Float32Array(NODES) : null;   // (up: at what height it would come through there)
+    this.deep = false;   // is there gym, halls over halls?
     this.heap = new Int32Array(NODES); this.hn = 0;
     this.state = 'idle'; this.goal = -1; this.gx = 0; this.gz = 0; this.spent = 0;
     this.path = null; this.room = 2.6;
@@ -127,6 +129,17 @@ export class Nav {
     const b = this.spot[3];
     return !b || y < b[0] * 3 || y >= b[1] * 3;
   }
+  // is all that is under footprint b, between height from and its floor at `to`, open over the height of a chest? (a deck: nothing leads up to it from there)
+  hangs(b, from, to) {
+    const p = (b / STOREYS) | 0, cs = this.cells;
+    for (let k = 0; k < 4; k++) {
+      const c = cs.cell(this.ox + p % this.wide + (k & 1), this.oz + ((p / this.wide) | 0) + (k >> 1)), i = cs.ci;
+      let open = false;
+      for (let q = 0, n = 1 + (c?.decks ? c.decks.length : 0); q < n && !open; q++) { const f = floorOf(c, i, q), h = ceilOf(c, i, q); if (f > to - .3) break; open = h > from + 1.7 && h < to + .1 && h - f > .8; }
+      if (!open) return false;
+    }
+    return true;
+  }
   // may a body on node a move to node b = a + move m? (b must exist) Returns how it gets there:
   // 0 it can't, 1 walking (or dropping), 2 climbing, 3 up onto a ledge
   edge(a, b, m) {
@@ -134,7 +147,7 @@ export class Nav {
     if (this.fly) return Math.min(this.head[a], this.head[b]) - Math.max(this.stand[a], this.stand[b]) >= GAP ? 1 : 0;
     const from = this.stand[a], to = this.stand[b];
     if (this.climbs && dist === 1 && (Math.abs(to - from) > UP || this.steep[b]) && this.gym((a / STOREYS) | 0, from) && this.gym((b / STOREYS) | 0, to))
-      return Math.min(this.head[a], this.head[b]) - Math.max(from, to) >= BODY ? 2 : 0;
+      return Math.min(this.head[a], this.head[b]) - Math.max(from, to) >= BODY && (to < from || !this.hangs(b, from, to)) ? 2 : 0;
     if (dist === 2 && to > (this.swim[a] ? this.out[a] : from + UP)) {   // (a ladder may stand in the water)
       if (this.head[a] < to + (this.ledges ? STOOP : BODY)) return 0;
       const p = (a / STOREYS) | 0, top = climbTop(this.cells, this.ox + (p % this.wide), this.oz + ((p / this.wide) | 0), this.spaces[a], from, side);
@@ -177,6 +190,8 @@ export class Nav {
     this.hn = 0; this.spent = 0;
     this.gs[s] = this.stamp; this.g[s] = 0; this.from[s] = -1; this.closed[s] = 0;
     this.f[s] = this.h(s);
+    this.deep = this.fly && !!this.src.rock;
+    if (this.deep) this.up[s] = this.within(s, sy);
     this.push(s);
     this.state = 'busy';
     return this.state;
@@ -184,6 +199,8 @@ export class Nav {
   // where in its band something flying keeps, about (monster.js `hover`)
   height(id) { return this.stand[id] + Math.min(2.9, (this.head[id] - this.stand[id]) / 2); }
   h(id) { const p = (id / STOREYS) | 0; return (Math.abs((p % this.wide) - this.gx) + Math.abs(((p / this.wide) | 0) - this.gz)) * 1.25; }
+  // the height nearest to y at which something flying fits into band id
+  within(id, y) { return Math.max(this.stand[id] + GAP / 2, Math.min(this.head[id] - GAP / 2, y)); }
   push(id) {
     const hp = this.heap, f = this.f;
     let i = this.hn++;
@@ -222,8 +239,9 @@ export class Nav {
           const how = this.edge(a, b, m);
           if (!how) continue;
           // swimming is slower, and climbing a good deal slower
-          const g = this.g[a] + (how === 3 ? GETTING_UP : how === 2 ? (this.steep[b] ? CLIMBING : dist) + Math.abs(this.stand[b] - this.stand[a]) / CELL * CLIMBING : !this.fly && this.swim[b] ? dist / (this.swim[b] === 2 ? IN_BALLS : SWIM_SPEED) : dist) + (this.tiers ? Math.abs(this.height(b) - this.height(a)) / CELL : 0);
+          const g = this.g[a] + (how === 3 ? GETTING_UP : how === 2 ? (this.steep[b] ? CLIMBING : dist) + Math.abs(this.stand[b] - this.stand[a]) / CELL * CLIMBING : !this.fly && this.swim[b] ? dist / (this.swim[b] === 2 ? IN_BALLS : SWIM_SPEED) : dist) + (this.tiers ? Math.abs(this.height(b) - this.height(a)) / CELL : 0) + (this.deep ? Math.abs(this.within(b, this.up[a]) - this.up[a]) / CELL : 0);   // (in the gym up and down take as long as along, or it would go by way of the hall below)
           if (this.gs[b] === st && this.g[b] <= g) continue;
+          if (this.deep) this.up[b] = this.within(b, this.up[a]);
           this.gs[b] = st; this.closed[b] = 0; this.g[b] = g; this.from[b] = a; this.f[b] = g + this.h(b);
           this.push(b);
         }

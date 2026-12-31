@@ -19,7 +19,7 @@ import { relief } from './relief.js';
 import { litHouse, litPlan, HOME } from './arch-estate.js';
 import { noted } from './threshold.js';
 import { hash, frand, vnoise, makeRng } from './rng.js';
-import { B, CELL, STEP, LAYER, WALK_NY, SIDES, distField, walkable } from './genlib.js';
+import { B, CELL, STEP, LAYER, SIDES, distField, walkable } from './genlib.js';
 
 export const SPORTS = {};
 
@@ -111,10 +111,24 @@ export function sportsExit(world, rx, rz) {
   const h = hash(world.seed, rx, rz, 101), n = world.rg;
   return [rx * n + 4 * (h & 1), rz * n + 4 * ((h >>> 8) & 1)];
 }
-// what a face of the gym is covered with: whatever you climb on is white, and what you walk on the same all
-// over one shelf (`area`, 0..1: rock.js `areaAt`)
-export function rockFinish(n, area) {
-  return n[1] < WALK_NY ? PANEL : area < 0.5 ? MAT : area < 0.75 ? VINYL : BOARDS;
+// What a face of the gym is covered with: { finish: its layer, paint: which of PAINTS (gympieces.js) }. kind: what it is of; style: numbers that are the same
+// all over a part of it (rock.js `style`); v: one of its own, 0..1. Every part has a colour of its panels, and one or two more for a facet here and there
+const SCHEMES = [[0, 2, 1], [0, 3, 1], [6, 5, 0], [0, 4, 6], [1, 0, 3], [0, 5, 1], [0, 8, 6], [6, 2, 0], [0, 7, 3]];
+export function rockFinish(kind, style, v = 0) {
+  const [base, one, two] = SCHEMES[Math.floor(style.scheme * SCHEMES.length)], f = style.floor;
+  switch (kind) {
+    case 'floor': return { finish: f < 0.42 ? MAT : f < 0.8 ? VINYL : BOARDS };
+    case 'mat': case 'top': return { finish: MAT };
+    case 'deck': case 'landing': return { finish: f < 0.8 ? VINYL : BOARDS };
+    case 'ceiling': return { finish: DECK, paint: 9 };
+    case 'wall': return { finish: PANEL, paint: base, set: { way: 'shell' } };
+    case 'facet': return v < 0.13 ? { finish: PLY } : { finish: PANEL, paint: v < 0.7 ? base : v < 0.89 ? one : two };
+    case 'side': return v < 0.4 ? { finish: PLY } : { finish: PANEL, paint: v < 0.8 ? one : base };
+    case 'boulder': return v < 0.2 ? { finish: PLY } : { finish: PANEL, paint: v < 0.5 ? base : one };
+    case 'volume': return v < 0.5 ? { finish: PLY } : { finish: PANEL, paint: v < 0.75 ? one : 7 };
+    case 'fascia': return { finish: PANEL, paint: one };
+    default: return { finish: PLY };   // (under the decks: bare plywood)
+  }
 }
 // a block of gym, as the rooms next to it see it through their doorways: a few metres of open air. What
 // is really there is rock.js's business

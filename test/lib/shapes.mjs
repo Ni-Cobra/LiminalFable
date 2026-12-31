@@ -7,7 +7,7 @@ import { closest } from '../../src/solid.js';
 let id = 1;
 // a polygon in (x, y), counter-clockwise and convex, drawn out along z
 export function prism(poly, z0, z1) {
-  const out = [], face = (n, v) => { const l = Math.hypot(...n); n = n.map((a) => a / l); out.push({ n, v, plane: n[0] * v[0] + n[1] * v[1] + n[2] * v[2], held: n[1] < WALK_NY, finish: 0, id: id++ }); };
+  const out = [], face = (n, v) => { const l = Math.hypot(...n); n = n.map((a) => a / l); out.push({ n, v, plane: n[0] * v[0] + n[1] * v[1] + n[2] * v[2], held: n[1] < WALK_NY, finish: 0, set: {}, id: id++ }); };
   for (let i = 0; i < poly.length; i++) {
     const [ax, ay] = poly[i], [bx, by] = poly[(i + 1) % poly.length];
     face([by - ay, -(bx - ax), 0], [ax, ay, z1, ax, ay, z0, bx, by, z0, bx, by, z1]);

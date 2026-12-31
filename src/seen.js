@@ -7,7 +7,7 @@
 // beam reaches every cell it touches. Nothing is sampled, so nothing is ever missing for a moment.
 // A mirror lies flat, so what is seen in one is in the same direction in plan, and this goes for it as well.
 //
-// The gym is a volume, and rays are sent through its lattice (3 m: a cube of it with no air at any corner stops them), a grid of them over the
+// The gym is a volume, and rays are sent through its lattice (3 m: a cube of it that is solid stops them), a grid of them over the
 // picture, each time a little beside where they went before; a cube any of them came through counts as seen for the next KEEP frames. Where
 // rooms and gym meet, one goes on where the other stops: out of a doorway a few rays spread over what can be seen
 // through it, and in at one goes a beam as wide as it is.
@@ -147,23 +147,11 @@ export class Seen {
       if (!c.in || i < 0 || j < 0 || k < 0 || i >= W || j >= W || k >= W) continue;
       air[i + (j + k * W) * W] = c;
     }
-    // (it takes the points of the cubes after it as well, so it is done over until those are there)
     let few = 12;
     for (const c of chunks.cubes.values()) {
-      if (!c.in || c.open?.whole || (c.open && (this.tick + c.I + c.J + c.K) % 40) || --few < 0) continue;
-      const M = N + 1, V = new Float32Array(M * M * M).fill(1); let whole = true;
-      for (let q = 0; q < 8; q++) {
-        const o = chunks.cubes.get(`${c.I + (q & 1)},${c.J + (q >> 1 & 1)},${c.K + (q >> 2)}`);
-        if (!o?.in) { whole = false; continue; }
-        const v = rock.block(o.I, o.J, o.K), x0 = q & 1 ? N : 0, y0 = q & 2 ? N : 0, z0 = q & 4 ? N : 0;
-        for (let z = 0; z < (z0 ? 1 : N); z++) for (let y = 0; y < (y0 ? 1 : N); y++) for (let x = 0; x < (x0 ? 1 : N); x++) V[x0 + x + (y0 + y) * M + (z0 + z) * M * M] = v[x + y * N + z * N * N];
-      }
-      const o = c.open = new Uint8Array(N * N * N); o.whole = whole;
-      for (let z = 0, i = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++, i++) {
-        if (rock.taken(c.I * N + x, c.J * N + y, c.K * N + z)) { o[i] = 2; continue; }
-        const p = x + y * M + z * M * M;
-        for (let q = 0; q < 8 && !o[i]; q++) if (V[p + (q & 1) + (q >> 1 & 1) * M + (q >> 2) * M * M] > 0) o[i] = 1;
-      }
+      if (!c.in || c.open || --few < 0) continue;
+      const v = rock.block(c.I, c.J, c.K), o = c.open = new Uint8Array(N * N * N);
+      for (let i = 0; i < o.length; i++) o[i] = v[i] ? 1 : rock.taken(c.I * N + i % N, c.J * N + ((i / N) | 0) % N, c.K * N + ((i / N / N) | 0)) ? 2 : 0;
     }
   }
   jitter(k) { return (this.tick * (k ? .569840291 : .754877666)) % 1; }

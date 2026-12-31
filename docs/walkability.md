@@ -28,9 +28,9 @@ may always drop off again (by letting go of Space). So:
 
 **The climbing gym** (`rock.js`) is not made of cells, and the model above does not apply inside it. It has one
 rule instead: a face is either level enough to walk on (`n.y` ≥ `WALK_NY`, 0.7, about 45°) or it has holds on it
-(`faceHolds`). The air is one connected piece and so is the solid, so whoever can walk and climb can reach all of
-the surface between them, and leave all of it. Never make a face that is neither, and never a surface cut off
-from the rest. In a cleft too narrow to fall through, the body stands (`wedge` in player.js).
+(`faceHolds`; where nobody has set any, on a steel ceiling say, palms and shoes do). The air is one connected piece, with
+room in it for a body, and every floor, terrace and platform has sides that can be climbed down or a floor under it, so whoever can walk and climb gets to all of it, and out of all of it.
+Never make a face that is neither, and never fill an opening or a well (rock.js). In a cleft too narrow to fall through, the body stands (`wedge` in player.js).
 
 `test/climb.test.mjs` sends the real operator up made-up shapes at every angle and up walls the generator counts on
 in real rooms, then lets one loose in the gym with random keys: neither the body nor the lens may ever be inside anything.

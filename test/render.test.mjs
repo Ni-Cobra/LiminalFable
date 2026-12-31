@@ -236,7 +236,8 @@ function checkCube(world, mesher, I, J, K, repeat) {
     if (n.length() < 1e-3) continue;
     n.normalize().multiplyScalar(.04); p.add(q).add(r).divideScalar(3);
     const front = world.rock.value(p.x + n.x, p.y + n.y, p.z + n.z);   // (-3: that is already in the box round a room)
-    assert.ok(front === -3 || front > world.rock.value(p.x - n.x, p.y - n.y, p.z - n.z), id + ' face turned away');
+    const back = world.rock.value(p.x - n.x, p.y - n.y, p.z - n.z);   // (in a crease both are in something)
+    assert.ok(front === -3 || front > back || back < 0, id + ' face turned away');
   }
   const [all, mid, far, starts] = c.counts[4];
   assert.equal(all * INSTANCE_FLOATS, c.holds.length); assert.ok(all >= mid && mid >= far && starts.length === 3 * PARTS + 1);

@@ -389,7 +389,7 @@ export class Player {
       this.jump.down = up || !!keys.jumpPressed;   // (still down when they stand on something: not a jump)
       this.climber.advance(dt, this, keys);
       this.bob *= Math.exp(-dt*8);
-      if (this.climber.on) { this.camFeet = this.y; this.camRise = 0; }
+      if (this.climber.on) { this.camFeet = this.airY = this.y; this.camRise = 0; }
       this.body.update(dt, this, firstEvent, shake);
       this.glass.advance(dt, this, firstEvent);
       return;

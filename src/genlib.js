@@ -380,3 +380,13 @@ export function fillTraps(c, fm) {
   }
   for (let i = 0; i < n; i++) if (!ok[i] && F[i] < base - 0.01) { F[i] = base; c.wat[i] = NOWATER; if (fm !== undefined) c.fm[i] = fm; }
 }
+
+// the quaternion that takes x, y, z to three unit vectors at right angles
+export function basis(x, y, z) {
+  const t = x[0] + y[1] + z[2];
+  if (t > 0) { const s = Math.sqrt(t + 1) * 2; return [(y[2] - z[1]) / s, (z[0] - x[2]) / s, (x[1] - y[0]) / s, s / 4]; }
+  if (x[0] > y[1] && x[0] > z[2]) { const s = Math.sqrt(1 + x[0] - y[1] - z[2]) * 2; return [s / 4, (y[0] + x[1]) / s, (z[0] + x[2]) / s, (y[2] - z[1]) / s]; }
+  if (y[1] > z[2]) { const s = Math.sqrt(1 + y[1] - x[0] - z[2]) * 2; return [(y[0] + x[1]) / s, s / 4, (z[1] + y[2]) / s, (z[0] - x[2]) / s]; }
+  const s = Math.sqrt(1 + z[2] - x[0] - y[1]) * 2;
+  return [(z[0] + x[2]) / s, (z[1] + y[2]) / s, s / 4, (x[1] - y[0]) / s];
+}

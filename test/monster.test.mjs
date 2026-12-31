@@ -386,7 +386,7 @@ function encounter(level, seed, policy, k = 0, metro = false) {
   res.seenAt = sim.dist(); sim.route = null;    // abandon the exploration route
   { const bs = 48 * CELL, zd = sim.world.zoneAt(Math.floor(p.x / bs), Math.floor(p.z / bs)); res.where = `${zd.arch}${p.y > zd.base + 2 ? ' upstairs' : ''} (${p.x.toFixed(0)}, ${p.z.toFixed(0)})`; }
   // ---- the chase
-  let t = 0, calm = 0, px = m.x, pz = m.z, late = 0;
+  let t = 0, calm = 0, px = m.x, pz = m.z, late = 0, high = p.y;
   // a diver runs for the nearest water deep enough to go right under, lets go of Space there and
   // swims on under the surface for a few seconds; then it waits. One that comes back up does so
   // a few seconds later, once the thing is over it
@@ -422,6 +422,7 @@ function encounter(level, seed, policy, k = 0, metro = false) {
     const d = sim.dist(), v = Math.hypot(m.x - px, m.z - pz) / DT;   // how fast it really moved
     px = m.x; pz = m.z;
     if (d < res.minDist) res.minDist = d;
+    if (!p.grounded || p.climber.on) high = Math.max(high, p.y); else { if (high - p.y > 3) res.fell = (res.fell || 0) + 1; high = p.y; }
     // in reach, at your height, in plain view and your head out of the water: it must have you (a frame or two of slack)
     const c = sim.cam.position, reach = m.state === 'chase' && sim.sub() < TUNE.safe - 0.05 && d < TUNE.catchDist - 0.15 && Math.abs(m.by - (p.y + 1.3)) < TUNE.catchHigh - 0.05 && m.clear(c.x, c.y, c.z, m.x, m.by, m.z);
     late = reach ? late + 1 : 0;
@@ -504,7 +505,8 @@ for (const level of LVS) {
       console.log(`         seen ${avg(saw, (r) => r.off * 57.3)} deg off the middle of the picture (${saw.filter((r) => !r.headFirst).length}x by a leg first); came after ${avg(saw, (r) => r.stare)} s, ${avg(saw, (r) => r.offAtChase * 57.3)} deg off it (${mid}x in the middle)`);
       if (saw.length >= 4 && mid < saw.length * .6) fail(`L${level} ${policy}: only ${mid}/${saw.length} times in the middle of the picture when it came`);
     }
-    if (policy === 'freeze' || policy === 'walk') for (const r of saw) if (r.outcome !== 'caught') fail(`L${level} ${policy}: got away without running (${r.outcome})`);
+    // (but who keeps going down over edges, from hall to hall of the gym, may: it feels its way down after every fall, TUNE.drop)
+    if (policy === 'freeze' || policy === 'walk') for (const r of saw) if (r.outcome !== 'caught' && !(r.fell > 1)) fail(`L${level} ${policy}: got away without running (${r.outcome})`);
     if (policy === 'flee' && saw.length >= 4 && count('escaped') < saw.length * 0.7) fail(`L${level} flee: only ${count('escaped')}/${saw.length} runners got away`);
     if (n >= 4 && met.length < n * (policy === 'ignore' ? .4 : .8)) fail(`L${level}: it only found somewhere to be ${met.length}/${n} times`);
     if (policy === 'flee' && n >= 4 && saw.length < n * .5) fail(`L${level}: only seen ${saw.length}/${n} times in 90 s`);

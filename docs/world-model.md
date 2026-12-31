@@ -60,22 +60,29 @@ zones, portals and exits) with every height lifted by `L * FLOOR` (48 m); floor 
 owns the heights from 48L − 18 (`FLOOR_LOW`) to 48L + 30, and no room may leave them (`sportsBounds`). So anything that asks for a cell must
 say at what height: `chunks.cell(gx, gz, y)`. Heights from 5000 up count as solid, which ends the floors about 100 up and 100 down.
 
-**The rock** (`rock.js`). The climbing gym is not made of cells. It is a value at every point of a lattice 3 m apart, positive in the air,
-negative in the solid; every cube of the lattice is cut into six tetrahedra and the value is linear in each, so the surface is flat faces at any angle that
-meet exactly. The mesher, the body, the hands and the feet all use those same faces (`rock.faces(i, j, k)`). There is one `Rock` for all floors; the rooms
-are boxes taken out of it (`rock.box(bi, bj, L)`), open only at their doorways (`rock.mouths(bi, bj, L)`), each with level ground in front of it.
+**The gym** (`rock.js`, `gympieces.js`). The climbing gym is not made of cells of half a metre. It is a building, as climbing halls are, designed and then never finished, and it is made of two things:
 
-- Its values are piled up from halls, blocks, beams, tubes, shelves, landings and vents (the header of rock.js says what each is for). **Tubes** (air from
-  every 24 m cube to the next, up and down too) and **beams** (solid that is always there) are what make air and rock one
-  connected piece each, whatever else is added. Anything new must go under them, not over.
-- **Shelves** lie across the air wherever there would be a long way to fall.
-- **Vents** (`vents`): shelves and landings go in after the tubes, and in a piece of gym only two blocks across, rooms on all sides, they can stop up
-  the whole of it between one floor and the next, or cut off a doorway. So each 2×2 group on each floor is gone through once (cubes 2L − 1 to 2L + 1), and
-  the one in twelve or so where that fails gets a narrow bent way cut through it last of all. A gym one block wide would be nothing but landings: the plan never makes one.
+- **The shell**: cubes of 3 m, each air or solid. Halls 24 m across at most and 6 to 18 m high lie in layers, three to a floor (`LOW`), each hall over its own block (`hall`: a function of the block and the layer). What is
+  between one and the next is an `edge`: nothing (they are one hall), or one to three cubes of wall with an opening. `level` moves whole parts of the gym a cube up or down, and keeps the lowest layer under the doorways into the rooms and the
+  next one over them. In the ceiling of every hall there is a `well` up into the next, never in the same quarter twice running; in open parts it is now and then all of the ceiling but a gallery round it (`tall`), and part of a floor may
+  be a cube higher (`step`). Piers stand at every other corner of the blocks. How open it is, how high it stands and how it is lit change slowly from place to place.
+- **The pieces**: what has been built into a hall. Each is convex, its planes at any angle: climbing walls of a few large facets, which go by the wall they stand on and not by the hall, so that one wall runs on through several (`WAYS`: it leans, juts, is
+  pleated, has a roof at the height of a man, comes out over seven metres of the hall, or lies back); walls across corners, boulders, towers, terraces, ramps, walls that stand by themselves (`stem`), the platforms before the doorways, mats, plywood volumes.
+
+A surface is a face of the one or the other **less whatever a piece covers of it** (`less`). So no two faces ever lie in one place, and where two run together there is a clean line. A face comes cut up by the cubes of the lattice (`rock.faces(i, j, k)`), and
+the mesher, the body, the hands and the feet all use those same faces. There is one `Rock` for all floors; the rooms are boxes taken out of it (`rock.box(bi, bj, L)`), open only at their doorways (`rock.mouths(bi, bj, L)`), each with a platform in front of it.
+
+- **A way from anywhere to anywhere** comes of the shell alone: every hall has an opening into those beside it and a well into the one over it. So a piece may never fill either. And so that nobody has to hang from a ceiling to get into one, a climbing wall goes straight up through every well, from
+  the floor to the edge of the next (`stem`; in a `tall` hall from terrace to terrace), and another up to the platform before each doorway. What would stand in front of a doorway is taken away again (`inWay`), with all that belongs to it.
+- **No long way to fall**: under one half of a well hangs a terrace, over the other half another; in a `tall` hall four of them go round, each higher than the last, the third level with the gallery. In 99 places of 100 there is no more than 21 m of air between a ceiling and the floor under it (`checkRock` looks).
 - A face is level enough to walk on (`WALK_NY`) or it can be climbed (`held`). There is no third kind.
+- A new piece: `solid` (its planes, and what each is covered with) in gympieces.js, within the block of its hall, a few millimetres into what it stands against (`IN`). A plane marked as a seam is one behind which there is more of the same thing. The cutting, the light, the
+  holds and the collision need not know of it.
+- `cfg.finish` (`rockFinish` in arch-sports.js) says what a face is covered with, by what it is part of and by numbers that are the same all over a part of the gym (`style`): so each part has its own colours. A painted panel is the finish PANEL and one of `PAINTS`, which
+  the shader reads from `aInfo.w` (−10000 less its number).
 - `rockmesh.js` lights and meshes it by cubes of 24 m, which `chunks.js` streams in all three directions: cubes within 94 m, the rooms of other floors
-  within 72 m (of one they are nearly on, as far as of their own), dropped 14 m further out.
-- Every cube asks for the light, the lamps and the values two or three cubes round it, so nearly all the time goes into what neighbours share. The
+  within 72 m (of one they are nearly on, as far as of their own), dropped 14 m further out. The light comes from floodlights that hang from steel girders under the ceilings (`girders`), and rays to them go through the shell and the pieces exactly.
+- Every cube asks for the light and the lamps of the cubes round it, so most of the time goes into what neighbours share. The
   caches (`Cache` in rock.js) must hold all that everything within 94 m needs at once: smaller ones still give the right answer, many times slower.
 - `air.js` gives the open air of the gym and the rooms as cells with many spaces (up to `STOREYS`, 12), to the nearest half metre, for the creature and its
   routes. For the faces themselves ask `rock.js`.
@@ -286,12 +293,14 @@ A level may have another haze below (`below` in `LOOK`; `air` in main.js).
 
 ## Climbing holds and painted lines
 
-`holds.js` decides, tile by tile (0.5 m), what is bolted to a climbing wall: routes of one colour that wander up it, mostly of one
-kind of hold out of seven, now and then a big plywood volume. How thick they are goes by a noise (`set`): clusters, routes that thin out, bare panel, about 3 to a square metre on the walls in
-the rooms and 2.4 in the gym on average, from half a one to six. One tile of every four always has one (in the gym two, but in the barest parts; chips and crimps), so there is one within a reach of anywhere:
-going straight up, about two reaches in three end on a real hold. Thinner than that and the hands are mostly palms on bare wall, which looks wrong.
-None is ever on a floor, landing or slope you can stand on, none hangs over the edge of its face, and slabs up to 52°, which look like floor from above, have none either: palms and shoes do for them. `fitOut` draws them (`bolt`) where the walls' `hold` bits are set, as one instanced
-batch whose vertex shader picks the shape from a data texture (`holdDie`, `uShapes`), coarser further off. Balls are another batch. In the gym `faceHolds` does the same for a flat face at any angle, and each hold has its full shape
+`holds.js` decides what is bolted to a climbing wall. In the rooms it goes tile by tile (0.5 m): routes of one colour that wander up it, mostly of one
+kind of hold out of seven, now and then a plywood volume. How thick they are goes by a noise (`set`): clusters, routes that thin out, bare panel, about 3 to a square metre on average,
+from half a one to six. One tile of every four always has one.
+In the gym `faceHolds` sets routes as a setter does: a wall is divided into lines 1.3 to 2.1 m wide (by its `seed` and `ax`, so they go on from one facet to the next), and up most of them goes one route from the floor to the top, one colour, one kind of
+hold, a reach from each to the next, left and right by turns. One line in seven is empty, and so are whole parts of the gym; there all there is is a chip or a crimp to every square of 1.45 m, so that there is one within reach of anywhere. That comes to
+about 0.6 a square metre, a quarter of what it was, and it is most of what the gym used to cost to draw.
+None is ever on a floor, landing or slope you can stand on, nor on the steel of a ceiling or the edge of a deck (faces with no `set`), none hangs over the edge of its face, and slabs up to 52°, which look like floor from above, have none either: palms and shoes do for them. `fitOut` draws them (`bolt`) where the walls' `hold` bits are set, as one instanced
+batch whose vertex shader picks the shape from a data texture (`holdDie`, `uShapes`), coarser further off. Balls are another batch. Each hold has its full shape
 within 3.5 m (`CLOSE` in materials.js), then 40 triangles, then 12, then a pyramid of 4.
 Archetypes record painted lines as strokes in `marks` (`stroke`, `arc`, `scribble` in arch-sports.js); the mesher lays each just over the floor
 and leaves out any that would hang over an edge.
@@ -381,7 +390,7 @@ A phone draws all of this at 60 pictures a second. That works because of three t
   Heights are left out of it: a cell with any space in it is taken to be open. So **whatever is drawn inside solid cells must be reported**: slides and belts do (`pierce` in chunkgen.js).
   Props belong to the block under their centre, and how far they hang over its edges goes with it (`reach`). A new kind of mesh in a block needs one or the other if it leaves its cells.
 - In the gym (rock.js) about 600 rays a frame go through the lattice, each frame a little beside the ones before, and what one gets to is drawn for the next 24 frames.
-  A cube of the lattice stops a ray if there is no air at any of its corners. Out of a doorway go rays that fill what can be seen through it; in at one goes a wedge as wide as it is.
+  A cube of the shell that is solid stops a ray; the pieces do not. Out of a doorway go rays that fill what can be seen through it; in at one goes a wedge as wide as it is.
 - **What is far is simpler** (`Chunks.show`). On the tape a pixel is 1.7 mm wide for every metre something is away, and nothing is made simpler before what it loses is about that big.
   Boxes lose their chamfer (9 mm) at 7 m, and are then only the three sides that face the lens (`far` in `makeDetailMaterial`): 12 corners for 24, 6 triangles for 44 (panes, and what is painted on floors, at any distance). Rods have 28, 12 or 7 sides, holds four shapes.
   The smallest things are left out altogether beyond 40 and 66 m (`batch` in details.js sorts them by size). In a mirror everything has its simplest shape (`Chunks.coarse`).

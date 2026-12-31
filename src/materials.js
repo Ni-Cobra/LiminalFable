@@ -3,6 +3,7 @@ import { SURFACES, scales, NL } from './textures.js';
 import { AIRPORT } from './airport-roof.js';
 import { HAZE, PIT } from './haze.js';
 import { FAIL } from './failing.js';
+import { PAINTS } from './gympieces.js';
 
 // sky: colour the SKY layer glows with by itself (black = it is an ordinary lit surface);
 // horizon: what that sky fades to with distance
@@ -241,6 +242,7 @@ export function makeWorldMaterial(plain = false) {
       ${MIRROR}
       ${WAVES}
       ${AIRPORT}
+      const vec3 PAINT[${PAINTS.length}] = vec3[${PAINTS.length}](${PAINTS.map((c) => `vec3(${c.map((v) => v.toFixed(3))})`)});
       void main(){
         float code = floor(vInfo.x + 0.5);
         float layer = floor(code / 4.0 + 0.01);
@@ -289,14 +291,15 @@ export function makeWorldMaterial(plain = false) {
           if (pick <= .76) alb = mix(alb, coat * .22, (1. - smoothstep(.022, .022 + soft, abs(high - edge))) * .8);
           if (high < edge) micro.b *= .72;
         }
-        if (uLevel == 3 && face && (li == 4 || li == 19)) {
+        if (uLevel == 3 && face && vInfo.w < -10000.5) alb *= PAINT[int(-10000. - vInfo.w + .5)];   // (what a panel of the gym has been painted: gympieces.js)
+        if (uLevel == 3 && face && (li == 4 || li == 13)) {
           // What is climbed on: no two panels have been painted the same day, hands have gone over them and left them grey, with chalk
           // rubbed in on top, and shoes have dragged black down them. All of it in patches, where people were
           vec2 sheet = floor(uv * vec2(1.,.5)); float day = h21(sheet * .37 + 4.7), used = smoothstep(.4, .78, .6 * vn(uv * .55 + 17.) + .4 * vn(uv * 1.7));
           float smear = vn(uv * vec2(4.1,3.) + vn(uv * 2.3)), drag = smoothstep(.7, .9, vn(uv * vec2(31.,3.1) + 8.));
           alb *= .9 + .1 * day + vec3(.02,.0,-.03) * (day - .4);
-          alb = mix(alb, alb * vec3(.66,.63,.58), used * smoothstep(.35,.8,smear) * .75);
-          alb = mix(alb, vec3(.8,.79,.76), used * smoothstep(.62,.9,vn(uv * 3.7 + 31.)) * .5);
+          alb = mix(alb, alb * vec3(.66,.63,.58), used * smoothstep(.35,.8,smear) * .6);
+          alb = mix(alb, vec3(.8,.79,.76), used * smoothstep(.62,.9,vn(uv * 3.7 + 31.)) * (li == 13 || vInfo.w < -10000.5 ? .1 : .4));   // (on wood and on paint it has mostly been brushed off again)
           alb *= 1. - .5 * used * drag * smoothstep(.5,.72,vn(uv * 4.1 + 5.));
         }
         vec3 N = axis < .5 ? vec3(0.,sign(V.y),0.) : axis < 1.5 ? vec3(sign(V.x),0.,0.) : vec3(0.,0.,sign(V.z));

@@ -102,17 +102,20 @@ export function ladderHolds(plane, i, lo, hi) {
 }
 
 // ------------------------------------------------------------------------------------------
-// The holds of a face of the rock (rock.js): a flat polygon at any angle, { n, v, id }. They sit on
-// tiles in the plane of the face, and none of any one of them hangs over its edge (onto a floor, say). Where they are thick
-// and where there are none goes by where they are in space, and so do the routes, so both carry on from
-// one face to the next: clusters, bands of one colour that thin out, and bare panel, where all there is is a chip or
-// a crimp to every two tiles, or to every four, so that there is one within a reach of anywhere. The more a face leans back the fewer
-// there are, and what you could nearly stand on (up to 52 degrees) has none: from above it looks like floor,
-// and it goes on palms and shoes (climb.js `press`).
+// The holds of a face of the gym (rock.js): a flat polygon at any angle, { n, v, id, set, soft }. They were set by somebody: a wall is divided
+// into lines a metre and a half to two and a half wide, and up each of them goes a route of one colour, mostly of one kind of hold, a hand's reach
+// from one to the next and by turns to the left and to the right of its line, from where one can step onto it to the top; now and then
+// a chip for a foot. It carries on over the edges from one facet to the next. One line in four has never been set, or has been stripped, and so have whole parts of the gym (`part`): there
+// is nothing there but the odd chip or crimp, one to every square of a metre and a half, so that there is something within a reach of anywhere.
+// What you could nearly stand on (up to 52 degrees) has none: from above it looks like floor,
+// and it goes on palms and shoes (climb.js `press`). Nor has the steel under the ceilings, nor the edge of a deck (faces with no `set`).
+//
+// set: { seed: of the wall, ax: the direction along it, y0: the floor it stands on, way: what it is }. soft: the planes ([axis, where]) at which it was only cut
+// up, and goes on in the next cube.
 // Each: { x, y, z (on the face), n, tu, tv (unit tangents: along, and up the face), kind, colour,
 // w, h, d (size), roll (radians, in the plane), grip, id }
 // ------------------------------------------------------------------------------------------
-const TILE = .56, EDGE = .075, BARE = .28;
+const EDGE = .075, UP = .42, SPARE = 1.45;
 export function tangents(n) {
   // up the face; on a level one (a roof, a floor) any fixed way will do
   let x = -n[1] * n[0], y = 1 - n[1] * n[1], z = -n[1] * n[2], l = Math.hypot(x, y, z);
@@ -121,56 +124,65 @@ export function tangents(n) {
   return { tv, tu: [tv[1] * n[2] - tv[2] * n[1], tv[2] * n[0] - tv[0] * n[2], tv[0] * n[1] - tv[1] * n[0]] };
 }
 export function faceHolds(seed, face) {
-  const { n, v } = face, { tu, tv } = tangents(n), m = v.length / 3, P = [], E = [], steep = Math.min(1, (.62 - n[1]) / .35);
-  if (steep <= 0) return [];
+  const { n, v, set } = face, { tu, tv } = tangents(n), m = v.length / 3, P = [], E = [], out = [];
+  if (!set || n[1] > .62) return out;
+  const off = v[0] * n[0] + v[1] * n[1] + v[2] * n[2], soft = face.soft || [];
   let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
-  const X = v[0], Y = v[1], Z = v[2];
   for (let i = 0; i < m; i++) {
-    const x = v[3 * i] - X, y = v[3 * i + 1] - Y, z = v[3 * i + 2] - Z, a = x * tu[0] + y * tu[1] + z * tu[2], b = x * tv[0] + y * tv[1] + z * tv[2];
+    const x = v[3 * i], y = v[3 * i + 1], z = v[3 * i + 2], a = x * tu[0] + y * tu[1] + z * tu[2], b = x * tv[0] + y * tv[1] + z * tv[2];
     P.push([a, b]);
     u0 = Math.min(u0, a); u1 = Math.max(u1, a); v0 = Math.min(v0, b); v1 = Math.max(v1, b);
   }
-  // clear of the edges (P is counter-clockwise, seen from in front; E: from where, which way and how far each goes)
+  // clear of the edges (P is counter-clockwise, seen from in front; E: from where, which way and how far each goes, and whether it is one)
   for (let i = 0; i < m; i++) {
-    const [ax, ay] = P[i], [bx, by] = P[(i + 1) % m], ex = bx - ax, ey = by - ay, l = Math.hypot(ex, ey);
-    if (l > 1e-6) E.push(ax, ay, ex, ey, l);
+    const j = (i + 1) % m, [ax, ay] = P[i], [bx, by] = P[j], ex = bx - ax, ey = by - ay, l = Math.hypot(ex, ey);
+    if (l > 1e-6) E.push(ax, ay, ex, ey, l, soft.some(([d, at]) => Math.abs(v[3 * i + d] - at) < 1e-4 && Math.abs(v[3 * j + d] - at) < 1e-4) ? 1 : 0);
   }
   // (how far (a, b) is from the nearest edge; negative: outside)
   const inside = (a, b) => {
     let d = 9;
-    for (let i = 0; i < E.length; i += 5) d = Math.min(d, ((b - E[i + 1]) * E[i + 2] - (a - E[i]) * E[i + 3]) / E[i + 4]);
+    for (let i = 0; i < E.length; i += 6) { const e = ((b - E[i + 1]) * E[i + 2] - (a - E[i]) * E[i + 3]) / E[i + 4]; if (E[i + 5] ? e < 0 : e < d) d = E[i + 5] ? -1 : e; }
     return d;
   };
-  const out = [], s = hash(seed, face.id, 5051);
-  for (let j = 0; j * TILE < v1 - v0; j++) for (let i = 0; i * TILE < u1 - u0; i++) for (let k = 0; k < 2; k++) {
-    const h = hash(s, i, j * 2 + k), q = (c) => frand(h, c, 79);
-    let a = u0 + (i + .5 + (q(0) - .5) * .5 + (k ? .25 : -.25)) * TILE, b = v0 + (j + .5 + (q(1) - .5) * .5 + (k ? .22 : -.22)) * TILE, room = inside(a, b);
-    // (one of every four tiles tries again where the face ends in the middle of it)
-    const pick = hash(s, i >> 1, j >> 1, 3) & 3, me = (i & 1) + 2 * (j & 1), first = !k && pick === me;
-    for (let n = 0; first && room < EDGE && n < 5; n++) { a = u0 + (i + q(10 + n)) * TILE; b = v0 + (j + q(15 + n)) * TILE; room = inside(a, b); }
-    if (room < EDGE) continue;
-    const x = X + a * tu[0] + b * tv[0], y = Y + a * tu[1] + b * tv[1], z = Z + a * tu[2] + b * tv[2];
-    // some parts of the gym have been set, most a little, and in all of them it comes in clusters a metre or two across
-    const part = vnoise(seed + 5056, (x - y * .5) / 7, (z + y * .8) / 7), here = set(.6 * vnoise(seed + 5052, (x + y * .6) / 2.3, (z - y * .7) / 2.3) + .4 * part);
-    // (something in every other tile along the way up, and only in one of four where nobody has got round to it)
-    const stray = first || (!k && part > BARE && pick === 3 - me);
-    // the route: one colour to a stretch of wall about ROUTE wide that wanders on through the gym
-    const along = (x * .83 + z * .56 + (vnoise(seed + 5053, (x + z) * .3, y * .4) - .5) * 3) / (ROUTE * 1.3), band = Math.floor((x * .56 - z * .83) / 5 + (vnoise(seed + 5054, y * .2, x * .15) - .5) * 2);
-    const r = hash(seed, Math.floor(along), band, 5055), hard = ((r >>> 16) & 255) / 255;
-    // (and three routes in ten were never finished, or have been stripped)
-    const thick = here * steep * (((r >>> 24) & 255) < 80 ? .25 : 1);
-    if (q(2) > (k ? .55 : .95) * thick && !stray) continue;
-    const lone = stray && q(2) > thick, odd = q(3);
-    let kind = lone ? (q(3) < .7 ? CHIP : CRIMP) : odd < .66 ? [JUG, JUG, CRIMP, SLOPER, PINCH, POCKET][(r >>> 8) % 6] : odd < .8 ? CHIP : Math.floor(q(4) * 5);
-    if (!lone && q(5) < .06 && room > .4) kind = VOLUME;
-    const [w, hh, d, grip] = SHAPE[kind];
-    let size = kind === VOLUME ? .8 + .7 * q(6) : .85 + .5 * q(6) - .16 * hard;
-    size = Math.min(size, 2 * room / Math.hypot(w, hh));
-    const spread = kind === PINCH ? 1.1 : kind === SLOPER || kind === VOLUME || kind === CHIP ? Math.PI : .5;
+  const bolt = (a, b, h, kind, colour, hard) => {
+    const room = inside(a, b);
+    if (room < EDGE) return false;
+    const q = (c) => frand(h, c, 79), [w, hh, d, grip] = SHAPE[kind];
+    const size = Math.min(kind === VOLUME ? .9 + .8 * q(6) : .95 + .65 * q(6) - .2 * hard, 2 * room / Math.hypot(w, hh)), spread = kind === PINCH ? 1.1 : kind === SLOPER || kind === VOLUME || kind === CHIP ? Math.PI : .5;
     out.push({
-      x, y, z, n, tu, tv, kind, colour: kind === VOLUME && q(7) < .6 ? 0xb99b6b : COLOURS[r % COLOURS.length],
+      x: a * tu[0] + b * tv[0] + off * n[0], y: a * tu[1] + b * tv[1] + off * n[1], z: a * tu[2] + b * tv[2] + off * n[2], n, tu, tv, kind, colour: kind === VOLUME && q(7) < .6 ? 0xb99b6b : colour,
       w: w * size, h: hh * size * (.88 + .24 * q(8)), d: d * size, roll: (q(9) - .5) * 2 * spread, grip: grip * (1 - .25 * hard), id: h >>> 0,
     });
+    return true;
+  };
+  // how far along its wall a point (a, b) of the face is: U = cu a + cv b + c0
+  const wall = set.seed ?? hash(seed, Math.round(n[0]), Math.round(n[2]), 5057), side = set.ax || [Math.abs(n[2]), 0, Math.abs(n[0])];
+  let cu = tu[0] * side[0] + tu[1] * side[1] + tu[2] * side[2], cv = tv[0] * side[0] + tv[1] * side[1] + tv[2] * side[2], c0 = off * (n[0] * side[0] + n[1] * side[1] + n[2] * side[2]);
+  if (Math.abs(cu) < .35) { cu = 1; cv = 0; c0 = 0; }
+  const wide = 1.3 + .8 * frand(wall, 1, 5058), cx = (v[0] + v[3] + v[6]) / 3, cy = (v[1] + v[4] + v[7]) / 3, cz = (v[2] + v[5] + v[8]) / 3;
+  const part = vnoise(seed + 5056, (cx - cy * .5) / 17, (cz + cy * .8) / 17), bare = part < .27 ? 1 : set.way === 'shell' ? .5 : set.way === 'roof' ? .36 : .14, taken = [];
+  const at = (a, b) => cu * a + cv * b + c0, ends = [at(u0, v0), at(u1, v0), at(u0, v1), at(u1, v1)];
+  for (let r = Math.floor(Math.min(...ends) / wide - .5); r <= Math.floor(Math.max(...ends) / wide + .5); r++) {
+    const g = hash(wall, r, 5055), hard = ((g >>> 16) & 255) / 255;
+    if (((g >>> 24) & 255) / 255 < bare) continue;
+    const colour = COLOURS[g % COLOURS.length], like = [JUG, JUG, CRIMP, SLOPER, PINCH, POCKET][(g >>> 8) % 6], often = .97 - .3 * hard;
+    for (let k = Math.floor(v0 / UP); k * UP < v1; k++) {
+      const h = hash(g, k, 5059), q = (c) => frand(h, c, 77);
+      const b = (k + .5 + .5 * (q(0) - .5)) * UP, line = (r + .5 + .55 * (vnoise(g, b * .3, r * 1.7) - .5)) * wide + (k & 1 ? 1 : -1) * (.12 + .22 * q(1)), a = (line - cv * b - c0) / cu;
+      if (a < u0 || a > u1 || q(2) > often) continue;
+      const odd = q(3), kind = odd < .72 ? like : odd < .84 ? CHIP : odd < .865 ? VOLUME : Math.floor(q(4) * 5);
+      if (bolt(a, b, h, kind, colour, hard)) taken.push(a, b);
+      // (a foot, off to the other side)
+      if (q(5) < .22) bolt(a - (k & 1 ? 1 : -1) * (.3 + .25 * q(6)), b - .2, h ^ 0x5bd1e995, CHIP, colour, hard);
+    }
+  }
+  // what is left where nobody set anything, or it was taken away
+  for (let j = Math.floor(v0 / SPARE); j * SPARE < v1; j++) for (let i = Math.floor(u0 / SPARE); i * SPARE < u1; i++) {
+    const h = hash(wall, i, j, 5051), q = (c) => frand(h, c, 78), a = (i + .15 + .7 * q(0)) * SPARE, b = (j + .15 + .7 * q(1)) * SPARE;
+    let near = false;
+    for (let t = 0; t < taken.length && !near; t += 2) near = (taken[t] - a) ** 2 + (taken[t + 1] - b) ** 2 < .5;
+    if (near || a < u0 || a > u1 || b < v0 || b > v1) continue;
+    bolt(a, b, h, q(2) < .7 ? CHIP : CRIMP, COLOURS[h % COLOURS.length], .5);
   }
   return out;
 }
