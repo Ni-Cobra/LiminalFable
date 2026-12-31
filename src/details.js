@@ -1,11 +1,12 @@
 // Final fit-out after walls and lights have been resolved. All decisions use absolute
 // cells, including at a seam. A whole assembly belongs to the block under its centre.
-import { B, CELL, LAYER, SIDES } from './genlib.js';
+import { B, CELL, LAYER, SIDES, basis } from './genlib.js';
 import { groundOf } from './relief.js';
 import { frand, hash, makeRng } from './rng.js';
 import { model, BALLS } from './models.js';
 import { rotation, compose, loose, GIVES, GIVING, HEAD } from './props.js';
 import { columnHolds, wallSpan, rungs, ladderLow, LADDER } from './holds.js';
+import { roofParts, roofAt } from './stadium-roof.js';
 
 const PI = Math.PI, pair = [-1, 1];
 const ROOF = 6;   // (the estate's roof tiles)
@@ -44,7 +45,7 @@ export function batch(parts, counts, big = .23, fair = .022, part = null, order 
   return data;
 }
 
-export function fitOut(world, reg, bi, bj, lighting) {
+export function fitOut(world, reg, bi, bj, lighting, roof = null) {
   const { w: stride, x0, z0, F, C, wat, emi, dd } = reg;
   const spaces = [reg, ...(reg.decks || [])];
   // the space of cell i whose floor is at height y (a piece of furniture stands on it)
@@ -654,6 +655,19 @@ export function fitOut(world, reg, bi, bj, lighting) {
         }
       }
     }
+  }
+  // the structure of a stadium's roof (stadium-roof.js), in the light of what is under it
+  if (roof) {
+    const part = (into, a, b, w, h, c, mat) => {
+      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...u), d = u.map((v) => v / l), m = Math.hypot(d[0], d[2]), s = m < .05 ? [1, 0, 0] : [d[2] / m, 0, -d[0] / m], t = [d[1] * s[2] - d[2] * s[1], d[2] * s[0] - d[0] * s[2], d[0] * s[1] - d[1] * s[0]];
+      const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2, z = (a[2] + b[2]) / 2, g = roof.light(x, z), k = .72;
+      into.push(x, y, z, ...(into === rods ? [w, l, w, ...basis(t, d, s)] : [w, h, l, ...basis(s, t, d)]), ...c, mat, g[0] * k, g[1] * k, g[2] * k, g[3] * k, g[4], Math.min(g[5], .2), g[6], y - 9);
+    };
+    roofParts(roof.plan, bi, bj, (a, b, w, h, c, mat) => part(boxes, a, b, w, h, c, mat), (a, b, w, c) => part(rods, a, b, w, w, c, 2), (x, y, z, on, col) => {
+      const c = cfg.lightCols[col], up = roofAt(roof.plan, x, z), put = (dy, w, h, colour, mat, li) => boxes.push(x, y + dy, z, w, h, w, 0, 0, 0, 1, ...colour, mat, ...li, 0, -.4, 0, y - 9), g = roof.light(x, z).slice(0, 4).map((v) => v * .6);
+      put(.16, .72, .3, [.1, .105, .11], 2, g); put(0, 1.02, .07, [.3, .31, .32], 2, g); put(-.045, .9, .03, [.95, .97, 1], 4, on === 2 ? [0, 0, 0, 1] : on ? [...c, 0] : g.map((v) => v * .16));
+      if (up > y + .5) part(boxes, [x, y + .3, z], [x, up, z], .04, .04, [.36, .37, .38], 2);
+    });
   }
   const counts = [], order = [[], [], []];
   const out = { boxes: batch(boxes, counts, .23, .022, null, order[0]), rods: batch(rods, counts, .23, .022, null, order[1]), glass: batch(glass, counts), leaves: batch(leaves, counts),

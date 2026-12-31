@@ -11,6 +11,7 @@ import { meshGrown, shade } from './growth.js';
 import { meshBelts } from './beltmesh.js';
 import { crosses } from './belts.js';
 import * as ESC from './escalator.js';
+import { roofSkin, roofAt } from './stadium-roof.js';
 import { hash } from './rng.js';
 
 // A list of numbers that grows. The mesher's own are kept from one block to the next (`BUFS`), and only
@@ -61,7 +62,15 @@ export function buildChunk(world, bi, bj) {
     const l = fin[k];
     return [l[0][q], l[1][q], l[2][q], l[3][q], m[u] / weight, m[u + 1] / weight, m[u + 2] / weight, floor];
   };
-  const { boxes, rods, glass, leaves, holds, balls, counts, gives, giving, given } = fitOut(world, reg, bi, bj, lighting);
+  // A stadium's roof (stadium-roof.js) is in the light of the ground under it: of its middle, a few metres in from the walls, or whatever is
+  // lit behind a doorway would go all the way up over it. (On a house there, of the space over its own roof)
+  const plan = home.roof, near = (v, a, b) => Math.max(a + 2.6, Math.min(b - 2.6, v)), roof = plan && { plan, light: (x, z) => {
+    const i = Math.floor(near(x, plan.walls[0], plan.walls[1]) / CELL) - x0 + (Math.floor(near(z, plan.walls[2], plan.walls[3]) / CELL) - z0) * RW;
+    let k = 0;
+    while (k + 1 < NL && LF[k + 1][i] < 5000) k++;
+    return lighting(i, k);
+  } };
+  const { boxes, rods, glass, leaves, holds, balls, counts, gives, giving, given } = fitOut(world, reg, bi, bj, lighting, roof);
 
   // ---------------- light at a grid vertex, seen from height y: the average of the spaces around
   // the vertex that contain y (so a floor is not lit by the room above or below it). Which of them
@@ -268,6 +277,8 @@ export function buildChunk(world, bi, bj) {
       if (k > top) top = k;
       if (a < yMin) yMin = a;
       if (b > yMax) yMax = b;
+      // (under a roof that is drawn by itself: no ceiling, and the walls go on up behind it)
+      const under = plan && b > roofAt(plan, xa + CELL / 2, za + CELL / 2) - .02;
       const wl = k ? NOWATER : wat[ri];
       // Share a consistent sampling height across the pool rim and stair edges.
       const balls = bal && !k && bal[ri] > a + .02 ? bal[ri] : -1e4;
@@ -322,7 +333,8 @@ export function buildChunk(world, bi, bj) {
           const Fn = LF[q][rj], Cn = LC[q][rj];
           if (Fn < b && Cn > s) { if (Fn > s + 1e-3) wall(s, Fn, q); if (Cn > s) s = Cn; }
         }
-        if (s < b - 1e-3) { if (s > a + 1e-3) ta = tb = 0; wall(s, b, -1); }
+        if (under && !csolid && F[rj] < b) s = Math.max(s, C[rj] > b - 1.5 ? b : s);
+        if (s < b - 1e-3) { if (s > a + 1e-3) ta = tb = 0; wall(s, under ? b + .9 : b, -1); }
         ta = tb = 0;
       }
       // water surface
@@ -350,6 +362,7 @@ export function buildChunk(world, bi, bj) {
       }
       // Sample ceilings from their own side of a header or deck, independent
       // of changes to the floor below.
+      if (under) continue;
       if (e > 0 && !(ec & 64)) {
         const y = b + inset;
         if (y > yMax) yMax = y;
@@ -435,6 +448,21 @@ export function buildChunk(world, bi, bj) {
       face(layer * 4 + (n[1] ? 0 : n[0] ? 1 : 2), -1e4);
     });
     if (span) { yMin = Math.min(yMin, span[0]); yMax = Math.max(yMax, span[1]); }
+  }
+  if (plan) {
+    const g = [0, 0, 0, 0];
+    roofSkin(plan, bi, bj, (p, uv, layer, paint, n) => {
+      const [a, b, c] = p, ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2], down = n[1] < 0;
+      const flip = (uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2] < 0;
+      for (let k = 0; k < 4; k++) {
+        const q = flip ? 3 - k : k, [x, y, z] = p[q], v = down ? .62 : .8;
+        g.fill(0);
+        for (const [dx, dz] of [[-.25, -.25], [.25, -.25], [-.25, .25], [.25, .25]]) { const l = roof.light(x + dx, z + dz); for (let j = 0; j < 4; j++) g[j] += l[j] * v / 4; }
+        vert(x, y, z, g[0], g[1], g[2], g[3], uv[q][0], uv[q][1]);
+        if (y > yMax) yMax = y;
+      }
+      face(layer * 4 + 3, -1e4 - paint);
+    });
   }
   const crowns = [0, 0, 0, 0];   // (how far what grows here hangs over the edges of the block)
   if (home.grown.length) {

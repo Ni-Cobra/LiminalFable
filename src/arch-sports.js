@@ -19,6 +19,7 @@ import { relief } from './relief.js';
 import { litHouse, litPlan, HOME } from './arch-estate.js';
 import { noted } from './threshold.js';
 import { hash, frand, vnoise, makeRng } from './rng.js';
+import { planRoof, lampsOf } from './stadium-roof.js';
 import { B, CELL, STEP, LAYER, SIDES, distField, walkable } from './genlib.js';
 
 export const SPORTS = {};
@@ -311,9 +312,11 @@ function bleacher(c, r, rows) {
   }
   // (from the field behind it, its back is a wall like any other)
 }
-function floodlights(c, r, pitch, p, o) {
-  const x0 = r.int(3, 2 + pitch), z0 = r.int(3, 2 + pitch);
-  for (let z = z0; z < c.D - 3; z += pitch) for (let x = x0; x < c.W - 3; x += pitch) if (r() < p) c.panel(x, z, { size: r() < 0.5 ? [2, 4] : [4, 2], ...o });
+// Its roof (stadium-roof.js), and the floodlights that hang from the structure of it. p: how many of them work
+function roofOver(c, p, kinds, o) {
+  const r = makeRng(hash(c.zd.seed, 0, 0, 3321));
+  c.roof = planRoof(c, r, kinds);
+  for (const [x, z, y] of lampsOf(c.roof)) c.light(x - 1, z - 1, 2, 2, { hung: y, E: 2.1, dead: r() < p ? undefined : true, ...(o ? o(r) : {}) });
 }
 SPORTS.stadium = {
   H: (r, lv, size) => (size > 9 ? r.pick([15, 17.4, 20]) : r.pick([12.2, 14, 16.4])),
@@ -358,7 +361,7 @@ SPORTS.stadium = {
       for (let u = 6; u < (s < 2 ? W : D) - 6; u += gap) stand(c, r, 'hurdle', s < 2 ? u : v, s < 2 ? v : u, s, pit);
     }
     if (main === SAND || main === TRACK || r() < 0.25) for (let k = r.int(1, 2); k > 0; k--) steps(c, r);
-    floodlights(c, r, r.pick([9, 11, 13]), c.zd.lightP);
+    roofOver(c, c.zd.lightP);
     if (home) wake(c);
   },
 };
@@ -993,11 +996,8 @@ SPORTS.final = {
     for (let k = 0; k < 34; k++) put(0, r.range(du - 0.8, du + 2.8), hall - (hall - hv0) * r() ** 1.7);
     for (let k = 0; k < 6; k++) put(0, r.range(du - 1.5, du + 3.5), hv0 - 3.2 * r() ** 1.4);
     put(1, du + 2.5, hv0 + 3.4); put(1, du - 2.2, hall + 4); put(1, du + 4.6, hall + 2.6); put(2, du + 3.4, hall + 1.7);
-    // a few of the floodlights still work, up over the terraces
-    for (let k = 0; k < 28; k++) {
-      const a = k / 28 * 2 * Math.PI, R = 0.41 * W;
-      c.panel(Math.round(W / 2 + R * Math.cos(a)), Math.round(D / 2 + R * Math.sin(a)), { size: [2, 2], E: 0.5, dead: r() < 0.6, flick: r() < 0.3, stay: false });
-    }
+    // a few of the floodlights still work
+    roofOver(c, 1, [['vault', 40], ['truss', 30], ['tent', 15], ['frame', 15]], (r) => ({ E: 0.55, dead: r() < 0.72, flick: r() < 0.3 }));
   },
 };
 

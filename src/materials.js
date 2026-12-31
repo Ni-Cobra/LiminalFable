@@ -291,6 +291,28 @@ export function makeWorldMaterial(plain = false) {
           if (pick <= .76) alb = mix(alb, coat * .22, (1. - smoothstep(.022, .022 + soft, abs(high - edge))) * .8);
           if (high < edge) micro.b *= .72;
         }
+        if (uLevel == 3 && axis < .5 && V.y > 0. && (li < 4 && li > 0 || li == 7 || li == 23)) {
+          // The fields, at the size of a field: from across a hall it is what somebody did to them that says what they are made of. Up close it is the texture's
+          float wide = vn(vW.xz * .083 + 3.7), mid = vn(vW.xz * .31 + 11.), away = smoothstep(4., 22., length(vV));
+          if (li == 1) {   // grass: mown up and down, laid in rolls, gone yellow where the light never came
+            vec2 row = vec2(vW.x / 5.5, vW.z / 4.);
+            float up = smoothstep(.0, .035, abs(fract(row.x) - .5) * 2. - .02) * (step(1., mod(row.x, 2.)) - .5);
+            alb *= 1. + .3 * up - .1 * mid;
+            alb = mix(alb, vec3(.27,.235,.1) * (.7 + .6 * alb.g), .75 * smoothstep(.6, .86, .7 * wide + .3 * mid));
+            alb *= 1. - .22 * (1. - smoothstep(.0, .012 + fwidth(row.y), abs(fract(row.y) - .5))) * (1. - away);
+          } else if (li == 3) {   // sand: raked over in long curves, darker where it is damp
+            float rake = sin((vW.x + 7. * vn(vW.xz * .045)) * 5.2 + 3. * wide);
+            alb *= (1. + .055 * rake) * mix(1.07, .74, smoothstep(.45, .8, .75 * wide + .25 * mid));
+          } else if (li == 2) {   // boards: laid in bays, each its own colour, walked grey down the middle
+            float bay = h21(floor(vec2(vW.x / 2.4, vW.z / 7.2)) * .37 + 1.9);
+            alb *= .9 + .17 * bay;
+            alb = mix(alb, vec3(dot(alb, vec3(.4,.4,.2))) * 1.08, .34 * smoothstep(.45, .8, mid) + .12 * wide);
+          } else {   // hard court and clay: put down in strips, patched, scuffed pale, with the edges of old puddles
+            float strip = h21(vec2(floor(vW.z / 3.6), 4.) * .71), ring = abs(wide - .56);
+            alb *= .93 + .12 * strip + .1 * (mid - .5);
+            alb = mix(alb, alb * 1.32 + .02, .5 * (1. - smoothstep(.0, .022, ring)) * smoothstep(.3, .7, mid) + .3 * smoothstep(.66, .9, mid));
+          }
+        }
         if (uLevel == 3 && face && vInfo.w < -10000.5) alb *= PAINT[int(-10000. - vInfo.w + .5)];   // (what a panel of the gym has been painted: gympieces.js)
         if (uLevel == 3 && face && (li == 4 || li == 13)) {
           // What is climbed on: no two panels have been painted the same day, hands have gone over them and left them grey, with chalk

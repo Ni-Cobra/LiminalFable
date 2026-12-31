@@ -161,7 +161,7 @@ function check(world, bi, bj, repeat) {
   const floors = new Map();
   for (let i = 0; i < verts; i += 4) {
     const code = c.info[4 * i];
-    assert.ok(code >= 0 && code < NL * 4 && (code % 4 < 3 || (code >> 2) === (world.cfg.plastic ?? PLASTIC) || (world.level === 6 && [BELT, TREAD, STEEL].includes(code >> 2)) || (world.level === 5 && code >> 2 !== 15)) && painted.has(code >> 2), id + ' missing layer ' + (code >> 2));
+    assert.ok(code >= 0 && code < NL * 4 && (code % 4 < 3 || (code >> 2) === (world.cfg.plastic ?? PLASTIC) || (world.level === 6 && [BELT, TREAD, STEEL].includes(code >> 2)) || (world.level === 5 && code >> 2 !== 15) || (world.level === 3 && world.getData(world.zoneAt(bi, bj)).roof)) && painted.has(code >> 2), id + ' missing layer ' + (code >> 2));
     if (code % 4 !== 0) continue;
     const j = i * 3;
     // Floor and ceiling quads have opposite winding.

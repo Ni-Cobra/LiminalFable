@@ -48,6 +48,7 @@ import { dress } from './threshold.js';
 import { NONE, PIT, POOL, ESCALATOR, SLIDE, AIRCRAFT, LIT_HOUSE, ESTATE_HOUSE } from './exits.js';
 import { stairwell, mallRooms, gymNextDoor, machinery, gardenSchool } from './places.js';
 import { Rock } from './rock.js';
+import { roofAt } from './stadium-roof.js';
 
 const START_CLEAR = 5.6, START_FAR = 6.8;   // blocks (24 m): about 135-165 m (a level may say otherwise: `away`)
 export { CELL, B, STEP, NOWATER, PIT_DEPTH };
@@ -175,7 +176,7 @@ export const LEVELS = [
     water: false, base: sportsBase, cuts: 0.36, layers: 4, climbs: true, tall: true, salt: 4,
     arch: [['weights', 24], ['lockers', 22], ['passages', 26], ['service', 18], ['courts', 12]],
     // the climbing gym is not made of cells at all: it is what there is between, over and under the
-    // rooms, a rock without end in any direction (rock.js), and `plan` says which blocks are rooms
+    // rooms, halls without end in any direction (rock.js), and `plan` says which blocks are rooms
     rock: true, plan: sportsPlan, bounds: sportsBounds, finish: rockFinish, rg: 8,
     exitAt: sportsExit, exitSize: 4,   // the way out is a house in the middle of a stadium of 4x4 blocks
     startArch: 'stadium', exitArch: 'final', exit: LIT_HOUSE, start: 'field', post: (c, r) => dress(c, r, false),
@@ -643,12 +644,14 @@ export class World {
     if (cfg.furnish) cfg.furnish(c, makeRng(hash(zd.seed, 842)));
     const lights = this._lights(c, r);
     if (c.soft) settle(c);
+    // (under a roof that is not flat, a cell goes up to where that is: stadium-roof.js)
+    if (c.roof) for (const q of [c, ...(c.decks || [])]) for (let i = 0; i < W * D; i++) if (q.F[i] < 5000) q.C[i] = Math.max(q.F[i] + 0.5, Math.min(q.C[i], roofAt(c.roof, (c.gx0 + i % W + 0.5) * CELL, (c.gz0 + Math.floor(i / W) + 0.5) * CELL)));
     let upto;
     if (c.decks) { upto = 0; while (upto < c.decks.length && c.decks[upto].F.some((f) => f < 5000)) upto++; }
     return {
       upto, zd, W, D, gx0: c.gx0, gz0: c.gz0, F: c.F, C: c.C, fm: c.fm, wm: c.wm, cm: c.cm, wat: c.wat, emi: c.emi, emc: c.emc, dd: c.dd,
       hold: c.hold, decks: c.decks,
-      keep: c.keep, lights, props: c.props, marks: c.marks, falls: c.falls, bal: c.bal, slides: c.slides, grown: c.grown, toys: c.toys, belts: c.belts, flaps: c.flaps, shut: c.shut, soft: c.soft, G: c.G, ports, H: c.H, spawn: c.spawn || null,
+      keep: c.keep, lights, props: c.props, marks: c.marks, falls: c.falls, bal: c.bal, slides: c.slides, grown: c.grown, toys: c.toys, belts: c.belts, flaps: c.flaps, shut: c.shut, soft: c.soft, G: c.G, ports, H: c.H, spawn: c.spawn || null, roof: c.roof || null,
     };
   }
 
@@ -662,6 +665,14 @@ export class World {
       if (l.ghost) {
         const col = l.col === undefined ? zd.lightCol : l.col;
         lights.push({ x: c.gx0 + l.x + l.w / 2, z: c.gz0 + l.z + l.d / 2, y: l.y, pow: zd.E0 * (l.E || 1) * 5, col, flick: false, omni: true, high: !!l.high });
+        continue;
+      }
+      // one that hangs from the structure of a stadium's roof, at height `hung`: the fixture is a part of that (stadium-roof.js)
+      if (l.hung) {
+        const i = c.i(l.x, l.z), f = c.F[i], X = c.gx0 + l.x + l.w / 2, Z = c.gz0 + l.z + l.d / 2, on = zd.isStart || zd.isExit ? 2 : this.power(X, Z), col = l.col === undefined ? zd.lightCol : l.col;
+        const dead = l.dead ?? (r() < zd.deadP || !on), flick = !dead && (l.flick ?? (r() < zd.flickP || (on === 1 && r() < 0.5)));
+        c.roof.lamps.push([X * CELL, Z * CELL, l.hung, dead ? 0 : flick ? 2 : 1, col]);
+        if (!dead && f < 5000) lights.push({ x: X, z: Z, y: l.hung, pow: zd.E0 * (l.E || 1) * (l.hung - c.base) ** 2, col, flick, omni: false });
         continue;
       }
       // (`up`: the space it hangs in, 0 for the first)

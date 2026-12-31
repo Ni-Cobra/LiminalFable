@@ -55,6 +55,11 @@ is one closed sheet, and it is a pure function of the zone.
 
 `test/ground.test.mjs` holds all this. Meshing such a block takes no longer than it did (fewer risers), making the zone about 3 ms a block more.
 
+**A roof that is not flat** (`stadium-roof.js`; `c.roof`). Ceilings are cells, each with one height. Over a stadium the archetype plans a roof instead (`planRoof`: its kind and its measures, by hash), and `roofAt` says how high it is at any point. The last thing done
+to such a zone is to bring the ceiling of every cell down to that (worldgen.js), so whatever goes by cells, light, haze, echo, the creature, agrees with it. The mesher draws no ceiling for a cell that ends at the roof and no step between two of them, and lets the walls go on
+0.9 m behind it; the roof is a mesh of its own, squares of 3 m whose corners lie on the grid of the blocks, so blocks meet exactly (`roofSkin`), and its girders, purlins, ducts, ribs and galleries are parts of the block they are over (`roofParts`, through `fitOut`).
+A lamp under it is a light with `hung` (its height); it shines on the floor as a ceiling panel would, and the fixture is one of those parts. None of it leaves the open cells of its zone, so nothing need be reported to seen.js. Nothing of it comes lower than the doorways, or stands in front of one (`shy`), and nobody can get up to it.
+
 **Floors.** On top of that, whole plans of zones lie over one another. `world.floor(L)` is a `World` of its own (own hash, so own
 zones, portals and exits) with every height lifted by `L * FLOOR` (48 m); floor 0 is the world itself, where you start. Floor L
 owns the heights from 48L − 18 (`FLOOR_LOW`) to 48L + 30, and no room may leave them (`sportsBounds`). So anything that asks for a cell must
