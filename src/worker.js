@@ -5,6 +5,8 @@ import { World } from './worldgen.js';
 import { buildChunk } from './chunkgen.js';
 import { RockMesher } from './rockmesh.js';
 import { paintLayer } from './textures.js';
+import { paintFinish } from './finishes.js';
+import { craft, buffersOf } from './crafted.js';
 
 let world = null, mesher = null, run = 0;   // (run: which loading of a level this is for: chunks.js)
 
@@ -15,6 +17,7 @@ self.onmessage = (e) => {
     self.postMessage({ layer: m.layer, ...p }, p ? [p.color.buffer, p.relief.buffer] : []);
     return;
   }
+  if (m.type === 'finish') { const data = paintFinish(m.layer); self.postMessage({ layer: m.layer, data }, [data.buffer]); return; }   // (the grain of what props are made of: crafted-view.js)
   if (m.type === 'init') {
     world = new World(m.level, m.seed); run = m.run;
     mesher = world.rock ? new RockMesher(world) : null;
@@ -22,6 +25,10 @@ self.onmessage = (e) => {
   }
   if (m.run !== run) return;
   if (m.type === 'start') { self.postMessage({ type: 'start', run, start: world.findStart() }); return; }
+  if (m.type === 'craft') {
+    try { const p = craft(m.key); self.postMessage({ type: 'craft', run, from: m.from, ...p }, buffersOf(p)); } catch (e) { self.postMessage({ ...m, type: 'lost', what: m.type, run, error: e.stack || String(e) }); }
+    return;
+  }
   let c;
   // (one that cannot be made is a hole, and no reason for all the others to be made on the main thread: chunks.js)
   try { c = m.type === 'rock' ? mesher.build(m.I, m.J, m.K) : buildChunk(world.floor(m.L), m.bi, m.bj); } catch (e) { self.postMessage({ ...m, type: 'lost', what: m.type, run, error: e.stack || String(e) }); return; }

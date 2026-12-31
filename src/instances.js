@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { makeDetailMaterial } from './materials.js';
 import { INSTANCE_FLOATS, ACROSS, PARTS } from './details.js';
 import { partsNear } from './opening.js';
+import { CraftShare } from './crafted-view.js';
 import { sculpt, triangles, POINTS, KINDS } from './holds.js';
 
 // A shared unit die with three vertices at each corner. In the shader each face
@@ -170,6 +171,7 @@ export function instanceFactory(uniforms) {
     };
     return mesh;
   };
-  make.materials = [...materials, beyond, within, plain, pane]; make.dies = dies; make.plain = plain; make.pane = pane;
+  make.crafted = new CraftShare(uniforms);   // (what is modelled and not put together out of these: crafted-view.js)
+  make.materials = [...materials, beyond, within, plain, pane, make.crafted.solid, make.crafted.clear, make.crafted.shadow]; make.dies = dies; make.plain = plain; make.pane = pane;
   return make;
 }

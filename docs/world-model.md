@@ -246,7 +246,7 @@ make another prop give, add it there; if it is not a `piece`, wrap its `model` o
 - The worker marks them (`gives`: HEAD numbers each; `giving`: which instances of which batch; `given`: what those look like). On the main thread loose.js does the rest. Until touched, a thing is
   nothing but instances in its block's batches and, if it is furniture, solid cells.
 - Touched, its instances are written over with nothing, **its cells are floor from then on**, and it is one of at most `MOST` (12) that are awake: moved on the CPU, drawn out of three small batches. It sleeps within seconds, and is written back
-  into its block's batch where it is now. So nothing costs anything while it does not move, and it stays where it went until its block goes.
+  into its block's batch where it is now. (A crafted prop is one instance: it is only told where it is, `whole` in loose.js, and crafted-view.js draws it there.) So nothing costs anything while it does not move, and it stays where it went until its block goes.
 - A thing never goes where it does not fit (`fits`): not into walls, not onto steps, not over an edge if it is big. It is never solid to anybody: what cannot give way is walked through, a little slower
   (`Player.bump`), and a body is never lifted or pushed. So nothing here can block a way or make a trap, and the generator's test need not know of it.
 - **On furniture** (`on`): a mug, a telephone, a flask on a desk or a table (`atop` in details.js). What somebody meets is the desk: a third of the knock goes into the thing, once a second at most, and it slides or goes over, and in the end off

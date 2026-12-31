@@ -6,6 +6,7 @@ import { B, CELL, LAYER, DOOR_H, NOWATER, SOLID } from './genlib.js';
 import { bake, PAD, BM, RW, T0, TW } from './bake.js';
 import { fitOut, INSTANCE_FLOATS } from './details.js';
 import { placesOf } from './places.js';
+import { PROP_FLOATS, boundsOf } from './crafted.js';
 import { meshSlides } from './slidemesh.js';
 import { meshGrown, shade } from './growth.js';
 import { meshBelts } from './beltmesh.js';
@@ -70,7 +71,7 @@ export function buildChunk(world, bi, bj) {
     while (k + 1 < NL && LF[k + 1][i] < 5000) k++;
     return lighting(i, k);
   } };
-  const { boxes, rods, glass, leaves, holds, balls, counts, gives, giving, given } = fitOut(world, reg, bi, bj, lighting, roof);
+  const { boxes, rods, glass, leaves, holds, balls, counts, props, crafts, gives, giving, given } = fitOut(world, reg, bi, bj, lighting, roof);
 
   // ---------------- light at a grid vertex, seen from height y: the average of the spaces around
   // the vertex that contain y (so a floor is not lit by the room above or below it). Which of them
@@ -517,7 +518,7 @@ export function buildChunk(world, bi, bj) {
   const lg = new Float32Array(mine.length * 4);
   mine.forEach((l, k) => { lg[k * 4] = l.x * CELL; lg[k * 4 + 1] = l.y; lg[k * 4 + 2] = l.z * CELL; lg[k * 4 + 3] = l.flick ? 1 : 0; });
   const out = {
-    bi, bj, boxes, rods, glass, leaves, holds, balls, counts, gives, giving, given, direction: direction.done(),
+    bi, bj, boxes, rods, glass, leaves, holds, balls, counts, props, crafts, gives, giving, given, direction: direction.done(),
     pos: pos.done(), light: lig.done(), info: inf.done(),
     // Even with the extra wall strips, most blocks fit in short indices.
     index: nv < 65536 ? new Uint16Array(idx.a.subarray(0, idx.n)) : idx.done(),
@@ -525,12 +526,12 @@ export function buildChunk(world, bi, bj) {
     ...spaces[0], soft: soft ? crop(soft) : null, G: soft ? crop4(G) : null, wat: crop(wat), decks: spaces.length > 1 ? spaces.slice(1) : null, lights: lg, drift: drift.length ? drift : null,
     belts: belts.map(({ plinth, ...b }) => b), flaps: home.flaps.filter((f) => inBlock(f.x, f.z)), shut: reg.shut ? crop(reg.shut) : null,
     bal: bal ? crop(bal) : null, bpos: bpos.done(), blight: blig.done(), bindex: bidx.done(), bcell,
-    solid, reach: overhang([boxes, rods, glass, leaves, holds, balls], wx0, wz0, crowns),
-    falls: Float32Array.from(falls), places: placesOf(reg, bi, bj, boxes, INSTANCE_FLOATS), toys: Float32Array.from(toys), slides: home.slides.filter((s) => inBlock(s.pts[0], s.pts[2])),
+    solid, reach: overhang([boxes, rods, glass, leaves, holds, balls], wx0, wz0, crowns, props, crafts),
+    falls: Float32Array.from(falls), places: placesOf(reg, bi, bj, props, crafts), toys: Float32Array.from(toys), slides: home.slides.filter((s) => inBlock(s.pts[0], s.pts[2])),
     yMin: Math.max(yMin, -200), yMax,
     zone: { arch: zd.arch, H: home.H, base: zd.base, big: zd.bw * zd.bh, flood: zd.flood, mix: zd.mix || 0 },
   };
-  out.transfer = [gives.buffer, giving.buffer, given.buffer, holds.buffer, balls.buffer, leaves.buffer, glass.buffer, out.direction.buffer, boxes.buffer, rods.buffer, out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, out.wat.buffer, lg.buffer, solid.buffer];
+  out.transfer = [props.buffer, gives.buffer, giving.buffer, given.buffer, holds.buffer, balls.buffer, leaves.buffer, glass.buffer, out.direction.buffer, boxes.buffer, rods.buffer, out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, out.wat.buffer, lg.buffer, solid.buffer];
   out.transfer.push(out.bpos.buffer, out.blight.buffer, out.bindex.buffer, out.toys.buffer, out.falls.buffer, out.places.buffer);
   if (out.soft) out.transfer.push(out.soft.buffer, out.G.buffer);
   if (reg.shut) out.transfer.push(out.shut.buffer);
@@ -540,8 +541,12 @@ export function buildChunk(world, bi, bj) {
 }
 
 // how far what stands in a block at (X, Z) reaches over its west, east, north and south edge (m); null: nowhere. R: how far something else does already
-function overhang(batches, X, Z, R) {
+function overhang(batches, X, Z, R, props, crafts) {
   const S = B * CELL;
+  for (let i = 0; i < props.length; i += PROP_FLOATS) {   // (as far as the sphere round its box)
+    const b = boundsOf(crafts[props[i + 8]]), r = props[i + 7] * Math.hypot(Math.max(-b[0], b[3]), props[i + 3] || props[i + 5] ? Math.max(-b[1], b[4]) : 0, Math.max(-b[2], b[5])), x = props[i] - X, z = props[i + 2] - Z;
+    R[0] = Math.max(R[0], r - x); R[1] = Math.max(R[1], x + r - S); R[2] = Math.max(R[2], r - z); R[3] = Math.max(R[3], z + r - S);
+  }
   for (const a of batches) for (let i = 0; i < a.length; i += INSTANCE_FLOATS) {
     const x = a[i] - X, z = a[i + 2] - Z, w = a[i + 3] / 2, h = a[i + 4] / 2, d = a[i + 5] / 2, r = Math.hypot(w, h, d);
     if (x > r && z > r && x < S - r && z < S - r) continue;

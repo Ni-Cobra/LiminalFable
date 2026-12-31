@@ -6,6 +6,7 @@ import { Scene } from 'three';
 import { World, B, CELL } from '../src/worldgen.js';
 import { buildChunk } from '../src/chunkgen.js';
 import { INSTANCE_FLOATS as N } from '../src/details.js';
+import { PROP_FLOATS } from '../src/crafted.js';
 import { instanceFactory } from '../src/instances.js';
 import { Loose, MOST } from '../src/loose.js';
 import { makeWorldMaterial } from '../src/materials.js';
@@ -65,7 +66,8 @@ for (const level of levels) {
     for (let k = 0; k < 20 / DT && loose.awake.length; k++) loose.update(DT, { ...p, body: p.body, slide: p.slide, ride: p.ride, climber: p.climber, x: 1e6, vx: 0, vz: 0 }, null);
     assert.equal(loose.awake.length, 0, what + ': never comes to rest');
     // it is back in its batch, whole, where it is now
-    for (let k = t.at; k < t.at + t.n; k++) { const s = t.c.giving[k * 2], D = t.c.batches[s === 2 ? 5 : s].array, i = t.c.giving[k * 2 + 1] * N; assert.ok(D[i + 3] > 0 && Math.hypot(D[i] - t.x, D[i + 2] - t.z) < 4 && D[i + 1] > t.y - .3, what + ': a piece of it is missing'); }
+    for (let k = t.at; k < t.at + t.n; k++) { const s = t.c.giving[k * 2]; if (s === 3) { const D = t.c.props, i = t.c.giving[k * 2 + 1] * PROP_FLOATS; assert.ok(D[i + 7] > 0 && Math.hypot(D[i] - t.x, D[i + 2] - t.z) < 2 && D[i + 1] > t.y - .3 && Math.abs(Math.hypot(D[i + 3], D[i + 4], D[i + 5], D[i + 6]) - 1) < 1e-3, what + ': it is not where it went'); continue; }
+      const D = t.c.batches[s === 2 ? 5 : s].array, i = t.c.giving[k * 2 + 1] * N; assert.ok(D[i + 3] > 0 && Math.hypot(D[i] - t.x, D[i + 2] - t.z) < 4 && D[i + 1] > t.y - .3, what + ': a piece of it is missing'); }
   }
 }
 for (const k of ['chair', 'basket', 'rack', 'cone', 'case']) if (levels.length > 3) assert.ok(moved[k] > .1, `${k} never moved`);

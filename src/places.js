@@ -3,6 +3,7 @@
 // asks a few times a second which rooms are near enough to hear (`listen`). What they sound like is roomtone.js; the
 // things that only happen now and then are happenings.js.
 import { B, CELL, storeyAt, floorOf, ceilOf } from './genlib.js';
+import { PROP_FLOATS } from './crafted.js';
 import { groundOf } from './relief.js';
 import { unit } from './kinematics.js';
 
@@ -10,18 +11,14 @@ export const PLACE_FLOATS = 5;   // kind, x, y, z, yaw (m; y: where the sound co
 export const KIND = { phone: 0, shower: 1, treadmill: 2, screen: 3, counter: 4, dock: 5, fountain: 6, rocker: 7, door: 8, board: 9, clock: 10, birds: 11, fridge: 12, rails: 13 };
 // the pieces of furniture that are one (setpieces.js), and how high up the sound comes out of them
 const PIECES = { shower: ['shower', 2.1], treadmill: ['treadmill', .3], screen: ['screen', 1], servery: ['counter', .6], vending: ['fridge', .3], rails: ['rails', .3], freezer: ['fridge', .3], dockedge: ['dock', 1], fountain: ['fountain', 1], rocker: ['rocker', .3], flapboard: ['board', 3], blindclock: ['clock', 0], birdsong: ['birds', 2.6] };
-// A telephone is found by its foot (`phone` in models.js): whatever stood it there, on a desk, on a shelf or half in a wall
-const FOOT = [.227, .048, .209];
-const near = (a, b) => Math.abs(a - b) < 1e-4;
-
-// boxes: the instanced parts of the block, `stride` numbers each
-export function placesOf(reg, bi, bj, boxes, stride) {
+// props, crafts: the crafted props of the block (crafted.js). A telephone is one of those, whatever stood it there: on a desk, on a shelf or half in a wall
+export function placesOf(reg, bi, bj, props, crafts) {
   const out = [], x0 = bi * B, z0 = bj * B, { dd } = reg;
   for (const p of reg.props) {
     const q = PIECES[p.name], x = p.x + p.w / 2, z = p.z + p.d / 2;
     if (q && x >= x0 && x < x0 + B && z >= z0 && z < z0 + B) out.push(KIND[q[0]], x * CELL, p.y + q[1], z * CELL, p.yaw);
   }
-  for (let i = 0; i < boxes.length; i += stride) if (near(boxes[i + 3], FOOT[0]) && near(boxes[i + 4], FOOT[1]) && near(boxes[i + 5], FOOT[2])) out.push(KIND.phone, boxes[i], boxes[i + 1], boxes[i + 2], 0);
+  for (let i = 0; i < props.length; i += PROP_FLOATS) if (crafts[props[i + 8]].startsWith('phone|')) out.push(KIND.phone, props[i], props[i + 1] + .03, props[i + 2], 0);
   // the doors that do not open
   for (let z = 0; z < B; z++) for (let x = 0; x < B; x++) {
     const i = x + x0 - reg.x0 + (z + z0 - reg.z0) * reg.w;

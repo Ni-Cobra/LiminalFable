@@ -8,6 +8,7 @@
 // block is there. Nothing here can stop, lift or throw anybody: a body goes through what will not give way, a little slower for it.
 import * as THREE from 'three';
 import { INSTANCE_FLOATS as N } from './details.js';
+import { PROP_FLOATS as P } from './crafted.js';
 import { CELL, storeyAt } from './genlib.js';
 import { moving } from './instances.js';
 import { roomAt } from './places.js';
@@ -126,10 +127,11 @@ export class Loose {
   wake(t) {
     const { awake } = this;
     if (awake.length >= MOST) return false;
-    const { c } = t, used = [0, 0, 0];
+    const { c } = t, used = [0, 0, 0, 0];
     for (const o of [...awake, t]) for (let k = o.at; k < o.at + o.n; k++) used[o.c.giving[k * 2]]++;
     if (used.some((n, k) => n > PARTS[k])) return false;
-    for (let k = t.at; k < t.at + t.n; k++) { const s = c.giving[k * 2]; write(c.batches[s === 2 ? 5 : s], c.giving[k * 2 + 1], BLANK, 0); }
+    // (a crafted one stays where it is, and is only told where that is now: crafted-view.js)
+    for (let k = t.at; k < t.at + t.n; k++) { const s = c.giving[k * 2]; if (s === 3) { t.was ||= new Map(); const i = c.giving[k * 2 + 1] * P; if (!t.was.has(k)) t.was.set(k, c.props.slice(i, i + P)); } else write(c.batches[s === 2 ? 5 : s], c.giving[k * 2 + 1], BLANK, 0); }
     if (t.g.way === SWAY) { if (!t.set) { t.set = true; t.way = t.yaw + (t.g.sound === 'spring' ? Math.PI / 2 : 0); } } else if (t.cells && !t.g.on) this.free(t);
     if (t.g.way === BALL && !t.roll) { t.roll = [0, 0, 0, 1]; }
     t.awake = true; t.age = 0; awake.push(t);
@@ -149,7 +151,7 @@ export class Loose {
     const { c } = t; t.awake = false; t.vx = t.vy = t.vz = t.spin = t.av = 0;
     if (t.g.way === SWAY) t.a = 0;
     this.pose(t);
-    for (let k = t.at; k < t.at + t.n; k++) { const s = c.giving[k * 2]; this.part(t, k, BUF, 0); write(c.batches[s === 2 ? 5 : s], c.giving[k * 2 + 1], BUF, 0); }
+    for (let k = t.at; k < t.at + t.n; k++) { const s = c.giving[k * 2]; if (s === 3) { this.whole(t, k); continue; } this.part(t, k, BUF, 0); write(c.batches[s === 2 ? 5 : s], c.giving[k * 2 + 1], BUF, 0); }
   }
   // How it stands now: q, the turn it has made since the bake, and where the point of the floor it stood on is
   pose(t) {
@@ -177,11 +179,22 @@ export class Loose {
     for (let n = 14; n < 18; n++) D[o + n] *= t.shade;
     D[o + 21] += t.y - t.y0;
   }
+  // the same for a crafted one
+  whole(t, k) {
+    const { c } = t, S = t.was.get(k), i = c.giving[k * 2 + 1], o = i * P, D = c.props, { q } = this, a = q[0], b = q[1], g = q[2], e = q[3];
+    const x = S[0] - t.x0, y = S[1] - t.y0 - (t.roll ? t.g.high / 2 : 0), z = S[2] - t.z0, u = 2 * (b * z - g * y), v = 2 * (g * x - a * z), w = 2 * (a * y - b * x);
+    D[o] = q[4] + x + e * u + b * w - g * v; D[o + 1] = q[5] + y + e * v + g * u - a * w; D[o + 2] = q[6] + z + e * w + a * v - b * u;
+    const f = S[3], h = S[4], m = S[5], j = S[6];
+    D[o + 3] = e * f + a * j + b * m - g * h; D[o + 4] = e * h - a * m + b * j + g * f; D[o + 5] = e * m + a * h - b * f + g * j; D[o + 6] = e * j - a * f - b * h - g * m;
+    for (let n = 16; n < 20; n++) D[o + n] = S[n] * t.shade;
+    D[o + 27] = S[27] && Math.abs(t.a) < .02 && !t.air ? 1 : 0;
+    if (c.stir) { c.stir[i] = 1; c.stirred = true; }
+  }
   draw() {
     const { sets, awake } = this;
     if (!awake.length && !this.shown) return;
     for (const s of sets) s.n = 0;
-    for (const t of awake) { this.pose(t); for (let k = t.at; k < t.at + t.n; k++) { const s = sets[t.c.giving[k * 2]]; this.part(t, k, s.data, s.n++ * N); } }
+    for (const t of awake) { this.pose(t); for (let k = t.at; k < t.at + t.n; k++) { const s = sets[t.c.giving[k * 2]]; if (s) this.part(t, k, s.data, s.n++ * N); else this.whole(t, k); } }
     for (const s of sets) s.show();
     this.shown = awake.length > 0;
   }

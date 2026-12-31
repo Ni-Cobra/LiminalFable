@@ -19,30 +19,6 @@ const bar = (rod, x0, y0, z0, x1, y1, z1, D, c = chrome) => {
 
 export const LIVED = {
   // ---------------------------------------------------------------- the offices
-  watercooler(w, d, h, r, box, rod) {
-    const body = r.pick([0xd9d6cb, 0xc9ccc9, 0xb9b6aa]);
-    box(0, .49, -.02, .33, .94, .34, body);
-    box(0, .03, -.02, .3, .06, .3, ink);
-    box(0, .975, -.02, .35, .04, .36, body);
-    // the recess, its grey tray and two taps
-    box(0, .72, .148, .25, .24, .014, 0x2b2d2e);
-    box(0, .6, .182, .24, .022, .075, steel, METAL);
-    for (let k = -3; k <= 3; k++) box(k * .03, .613, .182, .007, .004, .065, ink);
-    for (const s of pair) { rod(s * .06, .79, .17, .03, .06, chrome, PI / 2); box(s * .06, .815, .19, .045, .03, .04, s < 0 ? 0x9c2e28 : 0x2a5d8c); rod(s * .06, .755, .19, .016, .04, chrome); }
-    for (let k = 0; k < 6; k++) box(0, .17 + k * .025, .152, .22, .009, .006, ink);
-    // the bottle, neck down, of blue plastic, paler above what is left in it
-    const full = r.range(.15, .85), level = 1.11 + .37 * full, empty = 0xa9c6d2, water = 0x5d8ba6;
-    rod(0, 1.02, -.02, .11, .06, empty);
-    box(0, 1.075, -.02, .2, .06, .2, water, 0, 0, 0, true);
-    box(0, (1.1 + level) / 2, -.02, .29, level - 1.1, .29, water, 0, 0, 0, true);
-    box(0, (level + 1.47) / 2, -.02, .29, 1.47 - level, .29, empty, 0, 0, 0, true);
-    for (const y of [1.18, 1.29, 1.4]) box(0, y, -.02, .302, .016, .302, y < level ? 0x6c99b2 : 0xbcd4de, 0, 0, 0, true);
-    box(0, 1.485, -.02, .25, .03, .25, empty, 0, 0, 0, true);
-    // a sleeve of paper cups on the side, and one that was dropped
-    rod(.205, .8, -.02, .085, .3, paper);
-    box(.19, .93, -.02, .05, .03, .09, ink);
-    if (r() < .6) rod(r.range(-.2, .2), .035, r.range(.22, .3), .068, .09, paper, PI / 2, r.range(-3, 3));
-  },
   whiteboard(w, d, h, r, box, rod) {
     const W = w - .2, y0 = h - 1.2, cy = y0 + .56, pen = [0x243c6a, 0x8c2f28, 0x2c5e40, 0x1c1d1f];
     for (const s of pair) {

@@ -8,6 +8,7 @@ import { CELL, storeyAt, floorOf, ceilOf } from './genlib.js';
 import { isRock } from './solid.js';
 import { frand } from './rng.js';
 import { clamp, ease, offset } from './kinematics.js';
+import { PROP_FLOATS, boundsOf } from './crafted.js';
 
 const CLEAR = .17;      // metres kept free round the case wherever it lies or is lifted through
 const FREE = .42;       // how much of its weight may still be on the floor when the feet go
@@ -144,6 +145,15 @@ export class Opening {
 }
 
 // The parts of props drawn within r metres of (x, y, z), out of a block's instances (floats a part)
+// ... and of the crafted props (crafted.js), each the box round all of it
+export function propsNear({ x, y, z, r }, props, crafts, out) {
+  for (let i = 0; i < props.length; i += PROP_FLOATS) {
+    const b = boundsOf(crafts[props[i + 8]]), s = props[i + 7], q = [props[i + 3], props[i + 4], props[i + 5], props[i + 6]], w = s * (b[3] - b[0]), h = s * (b[4] - b[1]), d = s * (b[5] - b[2]);
+    if (Math.hypot(props[i] - x, props[i + 2] - z) > r + Math.hypot(w, h, d) || Math.abs(props[i + 1] - y) > 3) continue;
+    const m = [s * (b[0] + b[3]) / 2, s * (b[1] + b[4]) / 2, s * (b[2] + b[5]) / 2], u = 2 * (q[1] * m[2] - q[2] * m[1]), v = 2 * (q[2] * m[0] - q[0] * m[2]), t = 2 * (q[0] * m[1] - q[1] * m[0]);
+    out.push({ x: props[i] + m[0] + q[3] * u + q[1] * t - q[2] * v, y: props[i + 1] + m[1] + q[3] * v + q[2] * u - q[0] * t, z: props[i + 2] + m[2] + q[3] * t + q[0] * v - q[1] * u, w, h, d, q });
+  }
+}
 export function partsNear({ x, y, z, r }, data, floats, out) {
   for (let i = 0; i < data.length; i += floats) {
     const w = data[i + 3], h = data[i + 4], d = data[i + 5];

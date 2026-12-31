@@ -9,6 +9,7 @@ import { buildChunk } from '../src/chunkgen.js';
 import { INSTANCE_FLOATS, PARTS } from '../src/details.js';
 import { loose, rotation, compose } from '../src/props.js';
 import { makeRng } from '../src/rng.js';
+import { WHOLE, boundsOf } from '../src/crafted.js';
 import { ROOMS } from '../src/mall-rooms.js';
 import { BELT, TREAD, STEEL } from '../src/beltmesh.js';
 import { PLASTIC } from '../src/arch-play.js';
@@ -86,6 +87,11 @@ for (const [surface, names] of Object.entries(samples)) for (const name of names
     let lo = Infinity, hi = -Infinity;
     loose(name, surface, makeRng(seed), (x, y, z, w, h, d, color, mat, yaw, pitch, round, q) => {
       const wall = surface === 'wall', centre = wall ? z : y;
+      if (round === WHOLE) {   // (one that is modelled: the box round it)
+        const s = boundsOf(mat), Q = new Quaternion(...q); if (lo === Infinity) turns.add(q.join('/'));
+        for (let k = 0; k < 8; k++) { const p = new Vector3(s[k & 1 ? 3 : 0], s[k & 2 ? 4 : 1], s[k & 4 ? 5 : 2]).applyQuaternion(Q), v = centre + (wall ? p.z : p.y); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+        return;
+      }
       const axis = wall ? new Vector3(0, 0, 1) : new Vector3(0, 1, 0);
       axis.applyQuaternion(new Quaternion(...q).invert());
       const a = w * axis.x, b = h * axis.y, c = d * axis.z;

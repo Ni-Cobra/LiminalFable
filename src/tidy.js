@@ -3,6 +3,7 @@
 // same body as everywhere (genlib.js `stances`), and one piece round each is taken away again. Pure.
 import { stances, newStances, sameSpaces, STOREYS, BODY, STEP_UP, JUMP_UP, LEDGE_UP } from './genlib.js';
 import { GIVES } from './props.js';
+import { takeOut } from './sparse.js';
 
 // what may be taken away: furniture, and nothing the place is built of
 const LOOSE = new Set([...Object.keys(GIVES), 'gateseats', 'podium', 'checkdesk', 'bench', 'vending', 'trolleys', 'planter', 'dolly', 'shelf', 'control', 'table', 'desk', 'files', 'lockers', 'chairs', 'counter', 'basin', 'cubicle', 'ticketmachine', 'ticketbooth', 'cabinet', 'pump', 'airwrap', 'airmats', 'airscale', 'airpost', 'airbench', 'airfount', 'rack', 'cartons', 'chair']);
@@ -45,7 +46,7 @@ function once(c) {
     for (const p of c.props) if (p.floor != null && LOOSE.has(p.name) && p.x < x + 3 && p.x + p.w > x - 1 && p.z < z + 3 && p.z + p.d > z - 1 && Math.abs(p.y - y[b]) < 1.2 && (!pick || gone.has(p) || p.w * p.d < pick.w * pick.d)) { pick = p; if (gone.has(p)) break; }
     if (!pick || gone.has(pick)) continue;
     gone.add(pick);
-    for (let v = pick.z - c.gz0; v < pick.z - c.gz0 + pick.d; v++) for (let u = pick.x - c.gx0; u < pick.x - c.gx0 + pick.w; u++) for (const s of [c, ...(c.decks || [])]) { const j = u + v * W; if (Math.abs(s.F[j] - pick.y - pick.h) < .01) { s.F[j] = pick.y; s.fm[j] = pick.floor; } }
+    takeOut(c, pick);
   }
   c.props = c.props.filter((p) => !gone.has(p));
   return gone.size;

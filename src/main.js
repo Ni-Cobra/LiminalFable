@@ -932,6 +932,7 @@ function frame(now) {
   post.stir = playing && player.opening ? player.opening.stir : 0;
   // (inside a slide there is a wall all round, and the way on goes through it)
   if (!state.loading && !boarding.scene) chunks.look(camera, dev?.noclip ? Infinity : worldMat.uniforms.uFar.value.y, !dev?.noclip && !player.slide.on && !off.has('hide'));
+  if (!boarding.scene) chunks.instances.crafted.step(renderer, state.loading);
   post.render(boarding.scene || scene, camera, tsec, dev?.clean ? dev.preview : null);
   if (playing && !boarding.on && state.fade < .02 && !(ex.fade > 0) && !player.opening) { const slot = keeping.due(dt, state.level); if (slot !== null) post.keep(slot); }
   if (!still) audio.record(dt, post.slip, post.fear, post.lost);

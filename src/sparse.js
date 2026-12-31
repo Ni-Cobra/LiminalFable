@@ -1,0 +1,18 @@
+// The last thing done to what stands in a zone: the props that have been modelled anew (crafted.js) are fewer than were put there. Better, and rarer. Pure.
+import { hash } from './rng.js';
+
+// how many of each are taken away again (0..1). A prop that is rebuilt gets a line here (docs/models.md)
+export const FEWER = { desk: .34, files: .34, chair: .34, watercooler: .34, bench: .34, treadmill: .34, lounger: .3, lifering: .34, trolley: .34 };
+
+export function thinOut(c, seed) {
+  c.props = c.props.filter((p) => {
+    const k = Object.hasOwn(FEWER, p.name) ? FEWER[p.name] : 0;
+    if (!k || hash(seed, p.x, p.z, Math.round(p.y * 10)) / 4294967296 >= k) return true;
+    if (p.floor != null) takeOut(c, p);
+    return false;
+  });
+}
+// the cells a piece of furniture stood on are floor again
+export function takeOut(c, p) {
+  for (let v = p.z - c.gz0; v < p.z - c.gz0 + p.d; v++) for (let u = p.x - c.gx0; u < p.x - c.gx0 + p.w; u++) for (const s of [c, ...(c.decks || [])]) { const j = u + v * c.W; if (Math.abs(s.F[j] - p.y - p.h) < .01) { s.F[j] = p.y; s.fm[j] = p.floor; } }
+}

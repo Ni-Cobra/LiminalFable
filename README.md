@@ -191,11 +191,10 @@ back up when you hold still.
 detail counts, furniture footprints, floor continuity across seams and reflection cameras
 as the player moves through doorways and over water. It runs in Node.
 
-For a separate model inspection, `tools/studio.mjs` sends the same dimensions, finishes and
-part transforms to [Sculta](https://github.com/wrong-nebula/sculta). Supply the model name,
-width, depth and height in metres. For example, to render the office terminal from four angles,
-run the following command. Only this optional preview uses npm to fetch Sculta.
+To look at props by themselves, `tools/audit.mjs` stands them in a small room and draws them with the game's own
+materials and camcorder: one sheet for each, or every prop of a level on one sheet, with figures about each. It needs Playwright's Chromium.
 
 ```sh
-node tools/studio.mjs desk 2 1 0.8 | npx --yes --package=sculta-3d@0.4.7 sculta eval --strict --scene --render desk.png
+node tools/audit.mjs chair desk      # two props, all shapes of them
+node tools/audit.mjs 0               # every prop of the offices
 ```

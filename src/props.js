@@ -1,6 +1,7 @@
 // Loose objects share the furniture recipes. Compose the rotations of the object
 // and its parts in the worker, including for rods, handles and sloped keypads.
 import { model } from './models.js';
+import { WHOLE, boundsOf } from './crafted.js';
 
 const sizes = {
   radio: [.44, .18, .273], flask: [.122, .122, .322], phone: [.23, .26, .18],
@@ -94,6 +95,7 @@ export function loose(name, surface, r, emit, x = 0, y = 0, z = 0, o = {}) {
   const parts = [], lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   model(name, ...sizes[name], r, (u, v, t, w, h, d, color, mat, yaw = 0, pitch = 0, round) => {
     const p = rotate(pose, u, v, t), q = compose(pose, rotation(yaw, pitch));
+    if (round === WHOLE) { const s = boundsOf(mat); for (let k = 0; k < 8; k++) { const c = rotate(q, w * s[k & 1 ? 3 : 0], w * s[k & 2 ? 4 : 1], w * s[k & 4 ? 5 : 2]); for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p[i] + c[i]); hi[i] = Math.max(hi[i], p[i] + c[i]); } } parts.push({ p, w, h, d, color, mat, round, q }); return; }
     const a = rotate(q, w/2, 0, 0), b = rotate(q, 0, h/2, 0), c = rotate(q, 0, 0, d/2);
     for (let i = 0; i < 3; i++) {
       const extent = round === 2 ? w / 2 : Math.abs(b[i]) + (round ? Math.hypot(a[i], c[i]) : Math.abs(a[i]) + Math.abs(c[i]));

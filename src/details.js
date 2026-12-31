@@ -5,6 +5,7 @@ import { groundOf } from './relief.js';
 import { frand, hash, makeRng } from './rng.js';
 import { model, BALLS } from './models.js';
 import { rotation, compose, loose, GIVES, GIVING, HEAD } from './props.js';
+import { WHOLE, PROP_FLOATS, boundsOf } from './crafted.js';
 import { columnHolds, wallSpan, rungs, ladderLow, LADDER } from './holds.js';
 import { roofParts, roofAt } from './stadium-roof.js';
 
@@ -55,6 +56,7 @@ export function fitOut(world, reg, bi, bj, lighting, roof = null) {
   // the same amount, leaving the collision ceiling and the light source alone.
   const inset = fit.sunk || 0;
   const boxes = [], rods = [], glass = [], leaves = [], holds = [], balls = [];
+  const props = [], crafts = [];   // the crafted ones (crafted.js): PROP_FLOATS each, and the keys of those there are
   let px, py, pz, yaw, co, si, light;
   const origin = (x, y, z, angle, i, k) => {
     px = x; py = y; pz = z; yaw = angle; co = Math.cos(yaw); si = Math.sin(yaw);
@@ -81,7 +83,20 @@ export function fitOut(world, reg, bi, bj, lighting, roof = null) {
     const da = dim(u - up), dz = dim(u + up), lum = (l) => l[0] + l[1] + l[2] + l[3], p = lum(A) * da, r = lum(Z) * dz;
     return [A.map((l, n) => (n < 4 ? (l * da + Z[n] * dz) / 2 : (l + Z[n]) / 2)), p + r > 1e-5 ? Math.max(-.95, Math.min(.95, (r - p) / (p + r))) * .45 : 0];
   };
+  // how much more light there is a metre further along x and z of a big thing at (x, z), against what there is in its middle
+  const slant = (X, Y, Z, key) => {
+    const b = boundsOf(key), out = [0, 0, 0], lum = (l) => l && l[0] + l[1] + l[2] + l[3], m = lum(light); if (!(m > 1e-4)) return out;
+    for (const [k, r, s, c] of [[0, Math.max(-b[0], b[3]), -si, co], [2, Math.max(-b[2], b[5]), co, si]]) if (r > .45) { const a = lum(near(X + c * r, Y + .4, Z + s * r)), z = lum(near(X - c * r, Y + .4, Z - s * r)); if (a != null && z != null) out[k] = Math.max(-.7, Math.min(.7, (a - z) / (2 * m))) / r; }
+    return out;
+  };
+  // (h, color: its two colours; d: a number of its own; mat: which it is. props.js and the wrappers here turn and move it as they do a box)
+  const whole = (x, y, z, scale, b, own, a, key, q) => {
+    const at = [px + co * x + si * z, py + y, pz + co * z - si * x], tint = (c) => [linear[c >> 16], linear[c >> 8 & 255], linear[c & 255]]; let k = crafts.indexOf(key); if (k < 0) k = crafts.push(key) - 1;
+    const flat = q[0] ** 2 + q[2] ** 2 < 1e-6 && Math.abs(at[1] - py) < .02;
+    props.push(...at, ...q, scale, k, ...tint(a), ...tint(b), own, ...light, ...slant(...at, key), flat ? 1 : 0);
+  };
   const emit = (x, y, z, w, h, d, color, mat = 0, turn = 0, pitch = 0, round = false, local) => {
+    if (round === WHOLE) { whole(x, y, z, w, h, d, color, mat, local ? compose(rotation(yaw), local) : rotation(yaw + turn, pitch)); return; }
     // (paint on the floor and netting are drawn with the glass: you see what is behind them)
     const target = mat === 5 || mat === 8 || mat === 9 || mat === 27 ? glass : mat === 6 ? leaves : round === 2 ? balls : round ? rods : boxes;
     const q = local ? compose(rotation(yaw), local) : rotation(yaw + turn, pitch);
@@ -93,7 +108,7 @@ export function fitOut(world, reg, bi, bj, lighting, roof = null) {
       l[0], l[1], l[2], l[3], l[4], l[5], l[6], l[7]);
   };
   // Something that gives when it is walked into (props.js GIVES): whatever `make` puts there. (x, z, width, depth: the cells it is solid in, if any)
-  const loosened = [], KINDS = [boxes, rods, balls], far = () => KINDS.map((a) => a.length / INSTANCE_FLOATS);
+  const loosened = [], far = () => [...[boxes, rods, balls].map((a) => a.length / INSTANCE_FLOATS), props.length / PROP_FLOATS];
   const gives = (name, make, at = [px, py, pz, yaw], solid = null, size = null) => {
     const g = GIVES[name], from = far();
     make();
@@ -145,8 +160,8 @@ export function fitOut(world, reg, bi, bj, lighting, roof = null) {
         }
         gives(p.name, () => model(p.name, width * CELL, depth * CELL, p.h, rng, part), [px, py, pz, yaw], [p.x, p.z, p.w, p.d, width * CELL, depth * CELL, p.h, p.floor]);
         const about = (n, name, w, d, h, far) => { for (; n > 0; n--) { const a = rng.range(-PI, PI); standing(name, w, d, h, far * Math.sin(a) * rng.range(.75, 1.2) * width * CELL / 2, far * Math.cos(a) * rng.range(.75, 1.2) * depth * CELL / 2, rng.range(-PI, PI), rng); } };
-        if (p.name === 'desk' && rng() < .8) standing('chair', 1, 1, .91, -.28 + rng.range(-.12, .12), rng.range(.84, rng() < .3 ? 1.2 : .92), PI + rng.range(-.5, .5), rng);   // (not cells: it rolls away from whoever walks into it)
-        if (p.name === 'desk' && rng() < .55) standing('basket', .25, .25, .3, rng.pick(pair) * (width * CELL / 2 + .22), rng.range(-.2, .35), 0, rng);
+        if (p.name === 'desk' && rng() < .55) standing('chair', 1, 1, .91, -.28 + rng.range(-.12, .12), rng.range(.84, rng() < .3 ? 1.2 : .92), PI + rng.range(-.5, .5), rng);   // (not cells: it rolls away from whoever walks into it)
+        if (p.name === 'desk' && rng() < .37) standing('basket', .25, .25, .3, rng.pick(pair) * (width * CELL / 2 + .22), rng.range(-.2, .35), 0, rng);
         if ((p.name === 'copier' && rng() < .6) || (p.name === 'desk' && rng() < .22)) about(rng.int(1, 5), 'sheet', .21, .297, .002, 1.9);
         if (p.name === 'gateseats' && rng() < .14) { const big = rng() < .3; standing('case', big ? .52 : .46, big ? .31 : .27, big ? .78 : .7, rng.range(-.4, .4) * width * CELL, .72, rng.range(-.6, .6), rng); }
         // small things on it, that feel it when it is walked into
@@ -157,16 +172,16 @@ export function fitOut(world, reg, bi, bj, lighting, roof = null) {
         };
         if (p.name === 'desk') {
           const q = rng();
-          if (q < .2) atop('deskphone', -.78, -.12, (e) => model('phone', .23, .26, .18, rng, e)); else if (q < .4) atop('deskflask', -.8, -.14, (e) => model('flask', .122, .122, .322, rng, e));
+          if (q < .14) atop('deskphone', -.76, -.06, (e) => model('phone', .23, .26, .18, rng, e)); else if (q < .34) atop('deskflask', -.8, -.14, (e) => model('flask', .122, .122, .322, rng, e));
           else if (q < .58) loose('fan', 'upright', rng, part, -.78, p.h, -.12);
           if (rng() < .5) atop('mug', rng.range(.22, .36), rng.range(-.34, -.2)); if (rng() < .3) atop('pencils', .86, -.32);
         }
         if (p.name === 'table') {
           // Round a table for two its chairs, or, in a good half of the cafes, up on it with their legs in the air
           const small = width === 2 && depth === 2 && p.h < .78, up = small && hash(seed, p.x >> 5, p.z >> 5, 905) % 7 < 4;
-          if (up) { const a = rng.int(0, 1) * PI / 2; for (const s of pair) if (rng() < .92) { const t = a + (s > 0 ? PI : 0) + rng.range(-.08, .08), l = .31; model('upchair', .4, .4, .5, rng, (x, y, z, w, h, d, c, m, yw = 0, pt = 0) => part(-l * Math.sin(t) + Math.cos(t) * x + Math.sin(t) * z, p.h + y, -l * Math.cos(t) + Math.cos(t) * z - Math.sin(t) * x, w, h, d, c, m, yw + t, pt)); } }
+          if (up) { const a = rng.int(0, 1) * PI / 2; for (const s of pair) if (rng() < .92) { const t = a + (s > 0 ? PI : 0) + rng.range(-.08, .08), l = .31; model('upchair', .4, .4, .5, rng, (x, y, z, w, h, d, c, m, yw = 0, pt = 0, o) => part(-l * Math.sin(t) + Math.cos(t) * x + Math.sin(t) * z, p.h + y, -l * Math.cos(t) + Math.cos(t) * z - Math.sin(t) * x, w, h, d, c, m, yw + t, pt, o)); } }
           else {
-            if (small) for (let k = 0, a = rng.int(0, 3); k < 4; k++, a++) if (rng() < [.9, .3, .8, .3][k]) { const t = a * PI / 2, l = rng.range(.6, .82); standing('cafechair', .4, .4, .8, l * Math.sin(t) + rng.range(-.08, .08), l * Math.cos(t) + rng.range(-.08, .08), t + PI + rng.range(-.35, .35), rng); }
+            if (small) for (let k = 0, a = rng.int(0, 3); k < 4; k++, a++) if (rng() < [.75, .15, .65, .15][k]) { const t = a * PI / 2, l = rng.range(.6, .82); standing('cafechair', .4, .4, .8, l * Math.sin(t) + rng.range(-.08, .08), l * Math.cos(t) + rng.range(-.08, .08), t + PI + rng.range(-.35, .35), rng); }
             if (rng() < .55) { const u = rng.range(-.25, .25) * width * CELL, v = rng.range(-.25, .25) * depth * CELL; if (rng() < .75) atop('mug', u, v); else atop('deskbottle', u, v, (e) => model('bottle', .075, .075, .24, rng, e)); }
           }
         }
@@ -671,15 +686,15 @@ export function fitOut(world, reg, bi, bj, lighting, roof = null) {
   }
   const counts = [], order = [[], [], []];
   const out = { boxes: batch(boxes, counts, .23, .022, null, order[0]), rods: batch(rods, counts, .23, .022, null, order[1]), glass: batch(glass, counts), leaves: batch(leaves, counts),
-    holds: batch(holds, counts, .05, .012), balls: batch(balls, counts, .1, .01, null, order[2]), counts };
-  // What gives: for each HEAD numbers, the last of them how many parts it has; and for each part which batch it is in (0 boxes, 1 rods, 2 balls) and where in it
+    holds: batch(holds, counts, .05, .012), balls: batch(balls, counts, .1, .01, null, order[2]), counts, props: Float32Array.from(props), crafts };
+  // What gives: for each HEAD numbers, the last of them how many parts it has; and for each part which batch it is in (0 boxes, 1 rods, 2 balls, 3 `props`) and where in it
   const heads = [], parts = [], from = [out.boxes, out.rods, out.balls];
   for (const g of loosened) {
     const b = g.pop(), a = g.pop(), before = parts.length;
-    for (let q = 0; q < 3; q++) for (let j = a[q]; j < b[q]; j++) parts.push(q, order[q][j]);
+    for (let q = 0; q < 4; q++) for (let j = a[q]; j < b[q]; j++) parts.push(q, q === 3 ? j : order[q][j]);
     heads.push(...g, (parts.length - before) / 2);
   }
   const given = new Float32Array(parts.length / 2 * INSTANCE_FLOATS);   // (and what each looks like: the batches are gone once they are drawn)
-  for (let k = 0; k < parts.length; k += 2) given.set(from[parts[k]].subarray(parts[k + 1] * INSTANCE_FLOATS, (parts[k + 1] + 1) * INSTANCE_FLOATS), k / 2 * INSTANCE_FLOATS);
+  for (let k = 0; k < parts.length; k += 2) if (parts[k] < 3) given.set(from[parts[k]].subarray(parts[k + 1] * INSTANCE_FLOATS, (parts[k + 1] + 1) * INSTANCE_FLOATS), k / 2 * INSTANCE_FLOATS);
   return Object.assign(out, { gives: Float32Array.from(heads), giving: Uint32Array.from(parts), given });
 }

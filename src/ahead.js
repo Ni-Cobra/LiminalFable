@@ -39,7 +39,7 @@ export class Ahead {
     this.stage = this.paints = null; this.hurry = false; this.kept = false; this.shown.clear();
   }
   // everything they need to set foot in it is there
-  get ready() { return !!this.start && this.paints?.done && this.stage.readyAround(this.start.x, this.start.z, 1); }
+  get ready() { return !!this.start && this.paints?.done && this.chunks.instances.crafted.done && this.stage.readyAround(this.start.x, this.start.z, 1); }
   // once a frame. calm: the level being played has all its blocks
   step(calm) {
     const s = this.stage;

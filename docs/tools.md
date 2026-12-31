@@ -1,7 +1,7 @@
 # Running, testing and looking
 
 How to run the game, the test suites and their options, the debug tools, URL parameters, headless
-visual checks and Sculta. Part of the agent docs; start at [AGENTS.md](../AGENTS.md).
+visual checks and the audit of the props. Part of the agent docs; start at [AGENTS.md](../AGENTS.md).
 
 ## Commands
 
@@ -26,6 +26,7 @@ node test/getup.test.mjs [n]                             # up onto things, the h
 node test/ground.test.mjs                               # ground that bends: closed, drawn as walked, no jolts
 node test/airport.test.mjs [seeds] [minutes]            # the airport: the body on its belts, the slide it comes by, its way out, the announcer
 node --import ./test/lib/three-loader.mjs test/loose.test.mjs [seed] [n] [levels]   # walking into things: n of every kind that gives
+node test/crafted.test.mjs [names]                      # the modelled props: every shape of each, its triangles, size and memory (docs/models.md)
 node test/seen.test.mjs [views]                         # nothing that can be seen is left out of what is drawn; the pace on made-up devices
 node test/assist.test.mjs                               # finding doors, the camcorder's lamp, the happenings, the lamps in a chase, the fast-forward mark
 node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels] [players]   # simulated encounters (players: only these, e.g. flee; 60 3 flee is a sample to trust, 5 minutes)
@@ -111,8 +112,15 @@ Audio cannot be verified headlessly beyond "no errors"; say so rather than claim
 `GameAudio` an `OfflineAudioContext` (put it in the place of `window.AudioContext`), call `update` and `record` from `ctx.suspend(t)` every 50 ms, and look at
 the level at the mic (`audio.heard`), the peak and the octave bands of the result against the same level with nothing in it.
 
-To look at a single model (a piece of furniture in `src/models.js`) or to sketch a new one, use
-Sculta rather than the browser: `.agents/skills/sculta/preview desk 2 1 0.8 out.png` renders it from
-four sides in milliseconds on the CPU. Read `.agents/skills/sculta/SKILL.md` first. Sculta is a design
-aid only: the game still ships no mesh files.
+## The props
 
+```
+node tools/audit.mjs chair desk:1            # a sheet for every shape of a prop (or that one): from three sides, off the tape at 1.5 m and at 6 m beside somebody 1.75 m tall, by the light of the lamp alone
+node tools/audit.mjs 0                       # every prop of a level, most common first: the figures, and one picture of each on one or two sheets (about a minute)
+node tools/audit.mjs all --figures --md      # every level, only the figures, as a table (seconds; no browser)
+node test/crafted.test.mjs [names]           # every shape of every crafted prop: triangles, size, memory
+```
+
+`--out=DIR` (`audit` in the working directory otherwise: keep it out of the repository), `--level=N` (whose floor, walls and light), `--seed=N`. The room it stands them in is `tools/audit-page.js`: the game's own materials, props, haze and camcorder, round one lamp; it is not
+the game, and takes a few seconds to start. The figures: *a block*, how many there are to a block of the level; *triangles* near by and further off; *boxes*, how much of an old model is nothing but boxes; *flicker*, the area where faces of two parts
+lie in one plane (z-fighting); *open*, edges with nothing on their other side; *floating*, parts that touch no other and not the floor; *inside out*, closed parts whose faces look inwards (it says where, as it does for what flickers); *under*, how far it reaches below the floor. What a prop must have is in [models.md](models.md), what each of them is like in [props.md](props.md).

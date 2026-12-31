@@ -35,7 +35,7 @@ class Gpu {
     return `gpu ${n1(e.reduce((s, [, v]) => s + v, 0))} ms: ${e.map(([k, v]) => `${k} ${n1(v)}`).join(' ')}`;
   }
 }
-const KINDS = ['box', 'rod', 'glass', 'leaf', 'hold', 'ball', 'hold', 'near hold', 'plain box'];
+const KINDS = ['box', 'rod', 'glass', 'leaf', 'hold', 'ball', 'hold', 'near hold', 'plain box', 'pane', 'prop', 'clear prop', 'shadow'];
 
 export class Stats {
   // g: { renderer, post, pace, chunks, ahead, loose, player, state, audio, voice, seed(), arch() }

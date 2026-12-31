@@ -20,6 +20,8 @@ import { ACROSS, PARTS } from './details.js';
 import { Air } from './air.js';
 import { workers } from './cores.js';
 import { Seen } from './seen.js';
+import { CraftView } from './crafted-view.js';
+import { propsNear } from './opening.js';
 
 // once a buffer is on the GPU, the main-thread copy is never read again (collision and the
 // creature use the cell arrays, not the meshes): let it go, so each block is held once, not twice
@@ -45,6 +47,7 @@ export class Chunks {
     this.instances = kin ? kin.instances : instanceFactory(worldMat.uniforms);
     this.ballMat = kin ? kin.ballMat : ballMaterials(worldMat.uniforms);
     this.fallMat = kin ? kin.fallMat : fallMaterial(waterMat.uniforms);
+    this.crafts = new CraftView(scene, this.instances.crafted); this.shown = [];   // the crafted props of this level (crafted-view.js), and the blocks that are drawn
     this.radius = RADIUS; this.deep = DEEP; this.others = OTHERS; this.crew = 0;   // (how far things are asked for, and of how many workers: 0, as many as the level is worth)
     this.haze = null;       // the light of the air round the player (haze.js: only of the level they are on)
     this.bare = false; this.warm = []; this.seen = new Seen(); this.drawn = 0;   // (what is not behind a wall, and how many blocks and cubes that is)
@@ -73,8 +76,8 @@ export class Chunks {
     this.local = {}; this.worker = null;
     for (const w of this.pool) w?.terminate();
     this.pool = [];
-    const [{ buildChunk }, { RockMesher }] = await Promise.all([import('./chunkgen.js'), import('./rockmesh.js')]);
-    this.local = { buildChunk, RockMesher, world: null };
+    const [{ buildChunk }, { RockMesher }, { craft }] = await Promise.all([import('./chunkgen.js'), import('./rockmesh.js'), import('./crafted.js')]);
+    this.local = { buildChunk, RockMesher, craft, world: null };
     // replay what the worker never answered
     if (this.level >= 0) {
       for (const [k, c] of this.map) if (!c.F) this.map.delete(k);
@@ -82,6 +85,7 @@ export class Chunks {
       this.inflight = 0; this.busy = [0]; this.scan = true;
       this.send({ type: 'init', level: this.level, seed: this.seed });
       if (!this.start) this.send({ type: 'start' });
+      for (const m of this.crafts.list) if (!m.ready) this.craft(m.key);
     }
   }
   send(m) {
@@ -93,6 +97,7 @@ export class Chunks {
       if (m.run !== this.run) return;
       if (m.type === 'init') { L.world = new World(m.level, m.seed); L.mesher = L.world.rock && new L.RockMesher(L.world); }
       else if (m.type === 'start') this.onMsg({ type: 'start', run: m.run, start: L.world.findStart() });
+      else if (m.type === 'craft') { try { this.onMsg({ type: 'craft', run: m.run, from: 0, ...L.craft(m.key) }); } catch (e) { this.onMsg({ ...m, type: 'lost', what: m.type, error: e.stack }); } }
       else if (L.world) {
         let c;
         try { c = m.type === 'rock' ? L.mesher.build(m.I, m.J, m.K) : L.buildChunk(L.world.floor(m.L), m.bi, m.bj); } catch (e) { this.onMsg({ ...m, type: 'lost', what: m.type, error: e.stack }); return; }
@@ -101,6 +106,8 @@ export class Chunks {
       }
     });
   }
+  // have a crafted prop made (crafted.js), by whoever has least to do
+  craft(key) { const from = this.idlest; this.busy[from]++; this.send({ type: 'craft', key, from }); }
   // Returns where the level starts, and asks for the first things round it
   setLevel(level, seed) {
     this.begin(level, seed);
@@ -146,6 +153,7 @@ export class Chunks {
   adopt(s) {
     this.clear(); this.retire();
     for (const k of ['level', 'seed', 'run', 'world', 'start', 'rock', 'map', 'cubes', 'inflight', 'worker', 'pool', 'busy', 'local', 'want', 'gaps', 'floor', 'x', 'y', 'z']) this[k] = s[k];   // (floor: they may have left the last level by another than this one begins on)
+    this.crafts = s.crafts; this.crafts.scene = this.scene; s.crafts = new CraftView(s.scene, this.instances.crafted);
     for (const m of [...s.scene.children]) { m.visible = true; this.scene.add(m); }
     s.worker = null; s.pool = []; s.map = new Map(); s.cubes = new Map(); s.run = -1;
     if (this.local) {   // (no workers: what it had asked of itself is asked again)
@@ -164,6 +172,7 @@ export class Chunks {
   clear() {
     for (const c of this.map.values()) this.drop(c);
     for (const c of this.cubes.values()) this.drop(c);
+    this.crafts.clear();
     this.map.clear(); this.cubes.clear(); this.rock = null; this.air = this; this.scan = true; this.want = []; this.gaps = []; this.inflight = 0; this.horizon = 0; this._lc = null; this._lbi = NaN;
   }
   drop(c) {
@@ -178,6 +187,11 @@ export class Chunks {
   onMsg(m) {
     if (m.run !== this.run) return;
     if (m.type === 'start') { this.start = m.start; return; }
+    if (m.type === 'craft' || m.what === 'craft') {
+      this.busy[m.from || 0]--; if (this.rock) this.ask();
+      if (m.type === 'craft') this.crafts.arrive(m); else { console.error(`the prop ${m.key} cannot be made: ${m.error}`); this.crafts.lose(m.key); }
+      return;
+    }
     const rock = m.type === 'rock', c = rock ? this.cubes.get(m.I + ',' + m.J + ',' + m.K) : this.map.get(m.bi + ',' + m.bj + ',' + (m.L || 0));
     this.inflight = Math.max(0, this.inflight - 1);
     this.busy[m.from || 0]--;
@@ -215,6 +229,7 @@ export class Chunks {
       c.details.push(mesh); c.batches[kind] = mesh.geometry.getAttribute('aOrigin').data;
     }
     if (rock) return;
+    if (m.props.length) { c.props = m.props; c.crafts = m.crafts; this.crafts.add(c, (key) => this.craft(key)); if (this.near) propsNear(this.near, m.props, m.crafts, this.near.parts); }
     if (m.windex.length) {
       const w = new THREE.BufferGeometry();
       w.setAttribute('position', attr(m.wpos, 3));
@@ -302,17 +317,18 @@ export class Chunks {
     for (const m of this.warm) { m.geometry.setDrawRange(...m.userData.warm); m.frustumCulled = true; m.visible = false; m.userData.warm = null; }
     this.warm.length = 0;
     const { x, y, z } = camera.position, all = !(hidden && this.seen.look(this, camera, Math.min(limit, this.sight + 2)));
-    this.drawn = 0; this.eye = camera.position;
+    this.drawn = 0; this.eye = camera.position; this.shown.length = 0;
     const show = (c, X, Y, Z, y0, y1) => {
       if (!c.details) return;
       const near = Chunks.off(x, y, z, X, Z, y0, y1), on = near <= limit + 2 && (all || this.seen.is(c));
-      if (on) this.drawn++;
+      if (on) { this.drawn++; if (c.props) this.shown.push(c); }
       this.show(c, near, Math.hypot((X + .5) * SIDE - x, this.rock ? Y - y : 0, (Z + .5) * SIDE - z), on);
     };
     if (this.rock) {
       for (const c of this.map.values()) show(c, c.bi, (c.y0 + c.y1) / 2, c.bj, c.y0, c.y1);
       for (const c of this.cubes.values()) show(c, c.I, (c.J + .5) * SIDE, c.K, c.J * SIDE, c.J * SIDE + SIDE);
     } else for (const c of this.map.values()) show(c, c.bi, 0, c.bj, -1e9, 1e9);
+    this.crafts.bare = this.bare; this.crafts.look(camera, this.shown, limit);
     this.ready();
   }
   // What nobody has seen yet is not on the GPU either, and a whole block would have to go there in the one frame in which somebody comes round the corner. So a
@@ -363,6 +379,7 @@ export class Chunks {
   // For what is mirrored in a floor or in water, which is small, soft and half hidden by what it lies on: the simplest shape of everything, and
   // nothing that would be a few pixels. on: false puts it all back
   coarse(on) {
+    this.crafts.coarse(on);
     for (const map of [this.map, this.cubes]) for (const c of map.values()) if (c.mesh?.visible) for (const mesh of c.details) {
       if (!mesh.visible || mesh.userData.warm) continue;
       const g = mesh.geometry, u = mesh.userData, r = g.userData.ranges, { counts, tier } = g.userData;
@@ -473,7 +490,7 @@ export class Chunks {
   readyAround(x, z, rad) {
     if (this.rock) return this.horizon > rad * SIDE;
     const pbi = Math.floor(x / (B * CELL)), pbj = Math.floor(z / (B * CELL));
-    for (let dj = -rad; dj <= rad; dj++) for (let di = -rad; di <= rad; di++) if (!this.get(pbi + di, pbj + dj)) return false;
+    for (let dj = -rad; dj <= rad; dj++) for (let di = -rad; di <= rad; di++) { const c = this.get(pbi + di, pbj + dj); if (!c || !this.crafts.ready(c)) return false; }
     return true;
   }
 }
