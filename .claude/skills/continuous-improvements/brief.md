@@ -1,0 +1,51 @@
+# The current brief
+
+What the owner of the game has asked the loop for, so that it survives a summarised conversation or a
+new container. The orchestrator reads it before every round, and keeps "Where it stands" true.
+
+## Loop 2 (from 31 December 2026, branch `loop-2`), in the owner's words
+
+> Overall, it's cool but there's so much polishing needed
+> As we add more content, more and more often I stumble onto things that look like "slop" / low effort
+> The airport level is kinda unsalvageable, again the overall direction is fine, it's better than before, it's more about the execution and details, at no point I feel like "I'm really in an airport". But this might be a session on its own so put this aside.
+> We will instead focus on the other levels.
+>
+> Most of all : the props
+> Many of them are very unpolished or look like drafts
+> Keep the methodology of the continuous-improvements skill.
+> What the agents will do : audit the models, see if they match the quality standards of something that genuinely look realistic (might be both vision but also some stats about triangles, textures or other stuff etc), and improve them
+> To compensate the higher-resolution models make them slightly more rare in worldgen, they will be more rare but better.
+>
+> Props isn't the only work, focus on everything, most particularly worldgen
+> Levels that need the most improvements are sports (climbing gym still feels a bit off, maybe make stadium roof less boxy, other stuff etc), playground could see some improvements too
+>
+> I also caught issues like Z-fighting
+>
+> Write all of what I said somewhere if you need to check later
+>
+> Make a branch loop-2 from most recent work
+>
+> Also, the weekly usage has resetted, and this time don't go above 60%
+>
+> I'll be away for a while, manage the tasks autonomously
+
+## What follows from it
+
+- **Leave the airport (level 6) alone**: it will have a session of its own.
+- **Better, not more.** No new props or room variants until those that exist are good. What cannot be made good is taken out.
+- Order of importance: props; worldgen; the sports centre (climbing gym, stadium roof); the playground; z-fighting everywhere; then the rest.
+- Better models are set out slightly less often, so that the cost in triangles stays about the same.
+- **Stop at 60% of the weekly limit** (this replaces the 85% of the skill).
+- The owner is away: decide, do not ask.
+
+## Still true from before
+
+- Two developers at a time, Sonnet for most work, Opus for engineering and big things, effort by need; simple items in bulk; little time on tests.
+- No room is an activity or a minigame; the operator is never shown; nothing can be read; no new levels.
+- The owner plays on a Nothing Phone 3a (Chrome, touch) and on a PC.
+- Known leftovers: a jump beside a sloped belt or on bending ground can jolt the player; the baths are the hardest level to get away in (84%);
+  some climbing gym views draw 1.3 M triangles.
+
+## Where it stands
+
+(nothing done yet)
