@@ -171,19 +171,4 @@ export const LIVED = {
       for (const s of pair) { bar(rod, x + s * W * .34, .12, z + .035, x + s * W * .34, h - .2, z - .03, .024, ink); bar(rod, x + s * W * .34, h * .3, z + .03, x + s * W * .06, h * .66, z + .01, .014, ink); }
     }
   },
-  scrubber(w, d, h, r, box, rod) {   // the cleaner's machine, where the shift ended
-    const c = r.pick([0x9c2e28, 0x35607c, 0x4d6a44, 0xb98a1c]);
-    box(0, .1, .36, .66, .14, .5, ink); box(0, .025, .36, .6, .05, .44, 0x6a5a3c, FABRIC);
-    for (const s of pair) { rod(s * .28, .13, -.28, .26, .07, rubber, PI / 2, PI / 2); rod(s * .32, .13, -.28, .1, .02, steel, PI / 2, PI / 2); }
-    box(0, .42, -.12, .52, .46, .56, c); box(0, .68, -.16, .44, .08, .46, c); box(0, .735, -.1, .2, .03, .2, ink, 0, 0, 0, true);
-    box(0, .34, .2, .4, .26, .1, c);
-    bar(rod, -.18, .62, -.36, -.24, h - .06, -.56, .032, chrome); bar(rod, .18, .62, -.36, .24, h - .06, -.56, .032, chrome);
-    bar(rod, -.3, h - .06, -.56, .3, h - .06, -.56, .04, ink);
-    box(0, h - .12, -.52, .24, .07, .07, ink); box(.07, h - .08, -.5, .04, .02, .04, 0x9c2e28);
-    bar(rod, .2, .6, .1, .3, .06, .34, .05, 0x2a2b2e);
-    box(0, .11, -.55, .62, .025, .06, steel, METAL); box(0, .06, -.56, .64, .07, .02, rubber);
-    for (const s of pair) bar(rod, s * .14, .24, -.38, s * .24, .1, -.54, .02, steel);
-    // its lead, round and round on the floor
-    let x = .25, z = -.4; for (let k = 0; k < 16; k++) { const a = k * .7 + r.range(-.2, .2), l = .11 + k * .004, X = x + Math.sin(a) * l, Z = z + Math.cos(a) * l; if (Math.abs(X) < w / 2 - .03 && Math.abs(Z) < d / 2 - .03) { bar(rod, x, .009, z, X, .009, Z, .014, 0xc9601e); x = X; z = Z; } }
-  },
 };

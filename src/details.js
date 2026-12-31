@@ -363,9 +363,10 @@ export function fitOut(world, reg, bi, bj, lighting, roof = null) {
       }
     }
   };
-  // Things left on the floor, or half in it, or in a wall or a ceiling. More of them where people played.
+  // Things left on the floor, or half in it, or in a wall or a ceiling. More of them where people played. (`fit.meant`: nothing half in
+  // anything as if by mistake: they lie or stand on the floor, and a javelin is stuck only where one could stick, `fit.turf`)
   const LITTER = ['football', 'basketball', 'tennis', 'volleyball', 'bat', 'racket', 'cone', 'shoe', 'bottle', 'paddle', 'skipping', 'dumbbell'];
-  const IRON = ['dumbbell', 'dumbbell', 'kettlebell', 'plate', 'plate', 'medicine', 'bottle', 'shoe', 'skipping'];
+  const IRON = ['dumbbell', 'dumbbell', 'kettlebell', 'plate', 'plate', 'medicine', 'bottle', 'shoe', 'skipping', 'barbell'];   // (a bar needs a metre clear each way: else it is a disc)
   const LODGED = ['football', 'basketball', 'medicine', 'bowling', 'racket', 'bat', 'dumbbell', 'plate', 'kettlebell', 'shoe', 'volleyball'];
   const HEAVY = ['bench', 'treadmill', 'bike', 'hurdle', 'box', 'press', 'barbell', 'javelin', 'javelin', 'cone'];
   const zone = world.zoneAt(bi, bj), { arch, base } = zone;
@@ -373,25 +374,25 @@ export function fitOut(world, reg, bi, bj, lighting, roof = null) {
     const S = spaces[k], f = S.F[i], c = S.C[i], q = frand(seed, x, z, 1201 + k);
     // (on level ground, and with nothing overhead changing within a cell of it)
     const flat = (n, a, y) => { for (let v = -n; v <= n; v++) for (let u = -n; u <= n; u++) { const j = i + u + v * stride; if (a[j] !== y || occupied.has(j)) return false; } return true; };
-    const many = arch === 'lockers' ? .0062 : arch === 'stadium' ? .0007 : arch === 'final' ? .0005 : arch === 'weights' ? .0075 : .0044;
+    const many = (arch === 'lockers' ? .0062 : arch === 'stadium' ? .0007 : arch === 'final' ? .0005 : arch === 'weights' ? .0075 : .0044) * fit.litter;   // (fit.litter: how much of that there is)
     if (q < many && flat(1, S.F, f)) {
       const r = makeRng(hash(seed, x, z, 1211 + k)), t = r(), pool = arch === 'weights' ? IRON : LITTER;
       origin(X, f, Z, r.range(-PI, PI), i, k);
       if (t < .16 && flat(2, S.F, f)) {   // somebody dropped a whole net of them
         const kind = r.pick(BALLS.slice(0, 4)), D = kind[1];
         for (let n = r.int(3, 9); n > 0; n--) { const a = r.range(0, 2 * PI), R = Math.sqrt(r()) * .85, u = R * Math.cos(a), v = R * Math.sin(a); gives(kind[0], () => emit(u, D / 2 - .002, v, D, D, D, kind[3], kind[2], r.range(-PI, PI), r.range(-PI, PI), 2), [px + co * u + si * v, py, pz + co * v - si * u, yaw]); }
-      } else if (t < .72) { const name = r.pick(pool); gives(name, () => loose(name, 'upright', r, emit)); }
+      } else if (t < .72 || fit.meant) { let name = r.pick(pool); if (name === 'barbell' && !flat(2, S.F, f)) name = 'plate'; gives(name, () => loose(name, 'upright', r, emit)); }
       else loose(r.pick(LODGED), 'floor', r, emit, 0, 0, 0, { show: .2 });
       return;
     }
     const bare = arch === 'stadium' || arch === 'final';
-    if (q > (bare ? .9999 : .9994) && f < c - 2.4 && flat(1, S.F, f)) {   // a javelin that came down here
+    if (q > (bare ? .9999 : .9994) && f < c - 2.4 && flat(1, S.F, f) && (!fit.meant || fit.turf?.includes(S.fm[i]))) {   // a javelin that came down here
       const r = makeRng(hash(seed, x, z, 1221 + k)), lean = r.range(.1, .5), a = r.range(-PI, PI);
       origin(X, f, Z, a, i, k);
       model('javelin', .03, .03, 2.3, r, (u, y, v, w, h, d, col, mat, yw, pt, round) => emit(0, Math.cos(lean) * (y - .22), Math.sin(lean) * (y - .22), w, h, d, col, mat, 0, lean, round));
       return;
     }
-    if (!bare && q > .9975 && q < .9994 && !S.emi[i] && c - f > 3.3 && flat(1, S.C, c)) {
+    if (!fit.meant && !bare && q > .9975 && q < .9994 && !S.emi[i] && c - f > 3.3 && flat(1, S.C, c)) {
       const r = makeRng(hash(seed, x, z, 1231 + k));
       origin(X, c, Z, 0, i, k);
       loose(r.pick(r() < .5 ? HEAVY : LODGED), 'ceiling', r, emit, 0, 0, 0, { sink: .42 });
@@ -401,14 +402,14 @@ export function fitOut(world, reg, bi, bj, lighting, roof = null) {
     const q = frand(seed, x, z, 1241 + s + 4 * k);
     if (q > .0068 || !clear) return;
     const r = makeRng(hash(seed, x, z, 1251 + s + 4 * k));
-    // (a hoop on a wall nobody could shoot at, at any height and not always the right way up)
+    // (a hoop on a wall nobody could shoot at, at any height and, where nothing is meant, not always the right way up)
     if (q < .0011 && h > 2.6) {
-      const y = r.range(1.95, Math.max(2, h - 1.3)), a = r() < .5 ? 0 : r.range(-PI, PI), co = Math.cos(a), si = Math.sin(a);
+      const y = r.range(1.95, Math.max(2, h - 1.3)), turned = r() < .5 ? 0 : r.range(-PI, PI), a = fit.meant ? 0 : turned, co = Math.cos(a), si = Math.sin(a);
       model('hoop', 1.2, .5, 1.1, r, (u, v, t, w, hh, d, col, mat, yw = 0, pt = 0, round) => {
         const b = v - .5;
         emit(co * u - si * b, y + .5 + si * u + co * b, t + .26, w, hh, d, col, mat, 0, 0, round, compose([0, 0, Math.sin(a / 2), Math.cos(a / 2)], rotation(yw, pt)));
       });
-    } else loose(r.pick(LODGED), 'wall', r, emit, 0, 0, 0, { out: .2, top: Math.min(h - .2, r() < .6 ? 2.2 : 6) });
+    } else if (!fit.meant) loose(r.pick(LODGED), 'wall', r, emit, 0, 0, 0, { out: .2, top: Math.min(h - .2, r() < .6 ? 2.2 : 6) });
   };
 
   // What the loop at the end has in hand: space k of cell i at (x, z) (S: the storey, f to c: from floor to ceiling, h: how high, X, Z: its middle in metres,

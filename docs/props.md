@@ -3,17 +3,16 @@
 What `node tools/audit.mjs all` shows of every prop of the levels that are worked on (not the airport), with a verdict: **good**, **rebuild** to the standard in [models.md](models.md), or **remove**.
 In each level the worst and the most seen come first; across the levels, begin with the list below. *a block*: how many there are to 24 x 24 m, seed 1234. When one is done, take its line out and add it to what is done; if one becomes good by itself, say so.
 
-Props that several levels share are done once, by whoever has the level they are listed under first: `sofa`, `cartons`, `archive`, `mug`, `flask`, `radio`, `suitcase`, `fan`, `paintpots`, `tilestack`, `bucket`, `ladder` (offices), `lockers`, `shower`, `wetsign`, `mopbucket`, `kickboards` (baths), `vending`, `scrubber` (mall).
+Props that several levels share are done once, by whoever has the level they are listed under first: `sofa`, `cartons`, `archive`, `mug`, `flask`, `radio`, `suitcase`, `fan`, `paintpots`, `tilestack`, `bucket`, `ladder` (offices), `lockers`, `shower`, `wetsign`, `mopbucket`, `kickboards` (baths), `vending` (mall).
 
 ## First of all
 
 What stands beside the new ones and gives the old quality away most, in the order in which it does. One to a line is one piece of work; whoever takes a level does its share of these before anything else.
 
 1. **Tables**: `pupil` with `smallchair` (playground, 3.9 and 4.3). The mall's tables and counters are done.
-2. **Lockers**: `lockers` (baths and sports centre, 2 a block), single columns; `lowlockers` in the playground from the same recipe.
+2. **Lockers**: `lowlockers` in the playground, from the recipe of `lockers` (craft-changing.js).
 3. **Curtains and cloth**: the curtain of `photobooth` and of `playtheatre` (`k.curtain`), `towel`, `bed`.
-4. **Next to the treadmills**: `press`, `legpress`, `squat`, `cable`, `pulldown`, `bike`: frame, cushion and stack of weights made once for all of them.
-5. **Next to the loungers**: `bathchair`, `slipper`, `float`, `shower`, `hooks`.
+4. **Next to the loungers**: `bathchair`, `slipper`, `float`, `hooks`.
 
 ## The offices (level 0)
 
@@ -26,15 +25,13 @@ Done: `chair`, `desk`, `monitor`, `keyboard`, `papers`, `files`, `basket`, `phon
 
 ## The baths (level 1)
 
-Done: `lounger`, `lifering`.
+Done: `lounger`, `lifering`; `lockers`, `shower` (craft-changing.js).
 
 | Prop | a block | Verdict | What is wrong, what it should be |
 | --- | --- | --- | --- |
-| `lockers` | 2.12 | rebuild | First of all of them: 2 a block here and in the sports centre, and it flickers. Folded doors with a lip and a gap, louvres, a hasp, a number plate, hinges, a sloping top, a bent door ajar. `split` it into single columns |
 | `slipper` | 1.46 | rebuild | Looks like nothing at all. A moulded sole with a heel cup (`loft`), a strap that is a bent sheet |
 | `float` | 1.43 | rebuild | A stepped board. An outline with radii (`extrude`, r 8 mm) in foam, a hand slot, a bite out of one. `kickboards`: the same, stacked, split into single ones |
 | `towel` | 1.04 | rebuild | Planks. `cloth`, crumpled, in `terry`, and one folded on a bench |
-| `shower` | 1.63 | rebuild | Thin rods. Chromed riser on brackets, a rose with holes, a mixer valve with a lever, a soap dish, a tide mark. Everybody passes it |
 | `bathchair` | 0.59 | rebuild | The one white plastic chair there is everywhere, and it is not that. One shell with arms, slots in the back (`extrude` in `bend`), ribbed legs, gate marks, stacked scuffs |
 | `hooks` | 0.93 | rebuild | A board with pegs: cast double hooks, screws, a lifted varnish, a forgotten towel |
 | `drinkfountain` | 0.38 | rebuild | Pressed steel basin (`loft` with a wall), a bubbler, a push button, a drain; flickers |
@@ -66,41 +63,19 @@ Done: `cafechair`, `upchair`, `trolley`; `table` (a café table on a cast foot, 
 | `rollcage` | 0.14 | rebuild | Welded mesh (`mesh`), a base of wood, castors |
 | `bed` | 0.19 | rebuild | A mattress is a `cushion`, the spread a `cloth` |
 | `gumball` | 0.14 | rebuild | A glass globe (`lathe`), cast body, balls in it |
-| `scrubber` | 0.11 | rebuild | With `gymscrub`: one recipe. Moulded tanks, a squeegee, a handle |
 | `ropes` | 0.04 | rebuild | Posts are a `lathe`, the rope a `cable` with sag, hooks |
 | `balustrade`, `escalator`, `newel`, `rib`, `services`, `dockedge`, `screen`, `trailer`, `fountain` | 0.58, 0.06, 0.02, 0.70, 0.20 | good | Architecture, or too far off to matter; `newel`, `fountain` and `trailer` flicker |
 
 ## The sports centre (level 3)
 
-Done: `treadmill`, `bench`.
+Done: `treadmill`, `bench`; the weight room `press`, `legpress`, `squat`, `cable`, `pulldown`, `bike` (made of the same parts, `craft-gymkit.js`), `dumbbells` (a rack with each `dumbbell` in it by itself), `plate`, `barbell`, `gymstack`, `gymrack`; the changing rooms `lockers` (a column at a time, the baths' too), `shower` (the baths' too), `gymbin`, `gymext`, `gymhose`, `gymstretcher`, `gymcouch`; the halls `vault`, `gymhorse`, `box`, `beam`, `mats`, `goal`, `hoop`, `bat`, `racket`, `paddle`, `javelin`, `hurdle`, `cart`, `gymscrub` (and the mall's `scrubber`), `shoe`, `cone`, `kettlebell`, `skipping`, `bottle`; the balls (pentagons, pebble, stitches, finger holes, scuffs, flat where they lie: materials.js).
 
 | Prop | a block | Verdict | What is wrong, what it should be |
 | --- | --- | --- | --- |
-| `lockers` | 1.84 | rebuild | See the baths: the same model |
-| `gymext` | 1.42 | rebuild | A red stick. A cylinder with a shoulder, a valve with a grip and a pin, a hose with a horn, a bracket, a tag |
-| `legpress`, `press`, `squat`, `cable`, `pulldown` | 1.15, 0.36, 0.16, 0.11, 0.16 | rebuild | Frames of 60 x 60 tube with welded plates and bolts, cushions with seams, guide rods, a real stack of plates, a cable over pulleys. Make the parts once (a stack, a cushion, a frame joint) and use them in all five; the plates on bars with them |
-| `dumbbell`, `dumbbells`, `plate`, `barbell`, `kettlebell` | 0.43, 0.16, 0.40, 0.01, 0.28 | rebuild | `plate` comes out as a drum when it is as deep as it is asked for. Cast hexagons or rubber, a knurled grip, raised rims; the rack `split` so that each lies in it by itself |
-| `shoe` | 0.41 | rebuild | A white loaf. `loft` with an opening, laces, a sole with a rand; one shape on its side |
-| `shower` | 1.05 | rebuild | See the baths |
-| `gymhose` | 0.73 | rebuild | Coiled hose on a pressed drum, a nozzle on a clip |
 | `gymaid` | 0.91 | good | A box, as it is in life. Rounder corners would do |
-| `gymstretcher` | 0.42 | rebuild | Canvas in two poles: `cloth`, straps |
-| `bike` | 0.62 | rebuild | A belt drive casing, a saddle, bent bars, pedals with straps |
-| `gymbin` | 0.54 | rebuild | With `laundrycart`; towels as `cloth` |
-| `cone` | 0.12 | rebuild | Rings on rings: one `lathe`, a square foot, a scuffed band. Two minutes |
-| `bat`, `racket`, `paddle` | 0.42, 0.40, 0.12 | rebuild | `lathe`; a racket is a bent `tube` with strings (`mesh`) and a wrapped grip; a paddle is an outline |
-| `hoop` | 0.26 | rebuild | A ring on a sprung plate, a board with a frame, a net of cord |
-| `vault`, `gymhorse`, `box` | 0.23, 0.10, 0.26 | rebuild | Finger-jointed boxes with a suede top (`cushion`); a horse is a stuffed leather `loft` on a steel frame |
-| `mats` | 0.16 | rebuild | `cushion`s with a carrying loop, corners worn, not quite in line. `split` |
-| `gymstack`, `beam` | 0.16, 0.11 | rebuild | Swedish benches with their hooks |
-| `hurdle` | 0.12 | rebuild | Passes; feet and weights are missing |
-| `gymrack`, `cart` | 0.14, 0.09 | rebuild | Balls are good. Bent tube, castors |
-| `gymcouch` | 0.09 | rebuild | A folding couch: `cushion`, a face hole, a paper roll |
-| `gymscrub` | 0.01 | rebuild | With `scrubber` |
-| `skipping`, `javelin` | 0.16, 0.32 | rebuild | Small; a rope lies in curves (`cable`) |
-| `football`, `basketball`, `volleyball`, `tennis`, `bowling`, `medicine` | 0.28, 0.38, 0.42, 0.17, 0.31 | good | Drawn by the pixel, and right |
 | `gymfuses`, `gymvalves`, `gymrun`, `gymduct`, `pipes` | 0.65, 0.19, 0.70, 0.20 | good | Services on walls, architecture. `gymfuses` could do with a lip round its doors |
-| `gymboard`, `courtwall`, `gymstencil`, `goal` | 0.05, 0.05, 1.04, 0.01 | good | Flat, as they are |
+| `gymboard`, `courtwall`, `gymstencil` | 0.05, 0.05, 1.04 | good | Flat, as they are |
+| `chairs`, `shoes`, `scoreboard` | 0.01 | rebuild | The bowling alley's seats and shoe rack, and the scoreboard out on a field: seldom seen |
 
 ## The playground (level 5)
 

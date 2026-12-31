@@ -9,6 +9,7 @@
 //     split(r, { w, d, h }, shape) { return [[x, z, yaw, shape, w, d, h, name], ...] },   what is really a row of them: where each one stands (and which it is, how large, and, if it is
 //                                  another prop, which). Never make one long one
 //     with(r, { w, d, h }, shape) { return [[name, x, y, z, yaw, shape], ...] },   what comes with it, each a crafted prop of its own (what stands on a desk)
+//     balls(r, { w, d, h }, shape) { return [[x, y, z, across, colour, finish], ...] },   balls that lie in or on it: drawn by the pixel as balls are (materials.js), not modelled
 //     make(k, { shape, w, d, h, r }) { ... },   what it is made of, with the kit (kit.js). r: always the same for the same shape
 //   }
 import { Kit, LODS } from './kit.js';
@@ -27,8 +28,11 @@ import { SHELVES } from './craft-shelves.js';
 import { CLOTHES } from './craft-clothes.js';
 import { HOME } from './craft-home.js';
 import { GOODS } from './craft-goods.js';
+import { WEIGHTS } from './craft-weights.js';
+import { HALL } from './craft-hall.js';
+import { CHANGING } from './craft-changing.js';
 
-export const CRAFTED = { ...OFFICE, ...DESKTOP, ...LIVED, ...ROOMS, ...WORKS, ...POOL, ...SHOPS, ...SPORT, ...TABLES, ...SHELVES, ...CLOTHES, ...HOME, ...GOODS };
+export const CRAFTED = { ...OFFICE, ...DESKTOP, ...LIVED, ...ROOMS, ...WORKS, ...POOL, ...SHOPS, ...SPORT, ...TABLES, ...SHELVES, ...CLOTHES, ...HOME, ...GOODS, ...WEIGHTS, ...HALL, ...CHANGING };
 // `round` of a part that is a whole prop: emit(x, y, z, scale, second colour, seed, first colour, key, yaw, pitch, WHOLE, local)
 export const WHOLE = 3;
 export const PROP_FLOATS = 28;   // of one in a block: where [0..2], how it is turned [3..6], scale [7], which [8], colours [9..11] [12..14], seed [15], light [16..19], where that is from [20..22], floor [23], how the light changes along x, y, z [24..26], is it on the floor [27]
@@ -42,6 +46,7 @@ export function put(name, w, d, h, r, emit, shape = null) {
   const n = shape ?? any(c), colours = dressed(c, n);
   if (c.split) for (const [x, z, yaw, k = n, W = w, D = d, H = h, other] of c.split(r, { w, d, h }, n)) one(other || name, k, other ? dressed(CRAFTED[other], k) : colours, x, 0, z, yaw, W, D, H);
   else one(name, n, colours, 0, 0, 0, 0, w, d, h);
+  for (const [x, y, z, D, colour, mat] of c.balls?.(r, { w, d, h }, n) || []) emit(x, y, z, D, D, D, colour, mat, r.range(-Math.PI, Math.PI), r.range(-Math.PI, Math.PI), 2);
   for (const [other, x, y, z, yaw = 0, which] of c.with?.(r, { w, d, h }, n) || []) { const k = which ?? any(CRAFTED[other]); one(other, k, dressed(CRAFTED[other], k), x, y, z, yaw, w, d, h); }
 }
 const known = new Map();

@@ -311,14 +311,16 @@ function sports(L) {
     const q = S / 10, row = Math.floor(y / q), off = row & 1 ? q / 2 : 0, u = (x + off) % q - q / 2, v = y - (row + .5) * q, d = Math.hypot(u, v);
     if (d < (paint ? 1.5 : 2.1)) return paint ? [.2, .2, .2] : [.025, .023, .02];
     const grit = rnd(x, y, seed), sweep = tn(x, y, 9, 21, seed + 3);
+    // (painted: a skin of sand in the paint, a few millimetres to a grain; bare: birch ply, its grain faint)
+    const sand = paint ? (rnd(x >> 1, y >> 1, seed + 11) - .5) * .055 + (tn(x, y, 170, 170, seed + 12) - .5) * .065 : 0;
     let c = paint
-      ? mul(base, .94 + .05 * grit + .07 * fbm(x, y, 6, seed + 1))
-      : mul(base, (.8 + .25 * tn(x + 9 * tn(x, y, 5, 3, seed), y, 6, 88, seed + 1) + .07 * grit) * (.93 + .12 * rnd(Math.floor(x / px), 0, seed + 4)));
+      ? mul(base, .95 + .03 * grit + .035 * fbm(x, y, 6, seed + 1) + sand)
+      : mul(base, (.88 + .11 * tn(x + 9 * tn(x, y, 5, 3, seed), y, 5, 46, seed + 1) + .09 * grit) * (.96 + .07 * rnd(Math.floor(x / px), 0, seed + 4)));
     if (d < (paint ? 2.5 : 3.6)) c = mul(c, paint ? .86 : 1.22 - .3 * (v > 0));   // the lip of the hole
     const chalk = Math.max(0, tn(x, y, 11, 13, seed + 6) - .62) * 1.5 * (.5 + .5 * tn(x, y, 61, 57, seed + 7));
     c = mix(c, paint ? [.99, .985, .97] : [.8, .79, .76], Math.min(.5, chalk));
-    const scuff = tn(x + y * .4, y, 46, 9, seed + 8) > .86 && tn(x, y, 7, 5, seed + 9) > .5;
-    if (scuff) c = mul(c, paint ? .82 + .15 * sweep : .62 + .3 * sweep);
+    const scuff = tn(x + y * .4, y, 61, 37, seed + 8) > .84 && tn(x, y, 7, 5, seed + 9) > .62;
+    if (scuff) c = mul(c, paint ? .86 + .12 * sweep : .75 + .2 * sweep);
     return edge < (paint ? 4 : 2.6) ? mul(c, paint ? (edge < 2.8 ? 1.05 : .9) : .78) : c;
   };
   const granules = (base, flecks, amount, seed) => (x, y) => {

@@ -186,7 +186,7 @@ export const LEVELS = [
     startArch: 'stadium', exitArch: 'final', exit: LIT_HOUSE, start: 'field', post: (c, r) => dress(c, r, false),
     light: { ambient: [0.019, 0.02, 0.022], bounce: 0.44, gain: 0.36 },
     lamps(zd) { if (zd.isStart) { zd.lightP = 0.85; zd.deadP = 0.03; zd.flickP = 0; } },   // (they wake where it can all be seen)
-    fit: { frames: 0x6b7378, openings: 0x6b7378, litter: true },
+    fit: { frames: 0x6b7378, openings: 0x6b7378, litter: .66, meant: true, turf: [1, 3, 7] },
     hears: gymNextDoor, happens: ['row', 'tube', 'still', 'shower', 'treadmill', 'bowl'],
     palettes: [
       [{ floor: 0, floor2: 18, basin: 12, wall: 6, wall2: 5, ceil: 17, climb: 4 }, 40],

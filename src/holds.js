@@ -19,8 +19,10 @@ const SHAPE = [
   [.155, .1, .085, 1], [.15, .052, .042, .62], [.235, .185, .085, .45], [.088, .185, .082, .7],
   [.17, .135, .068, .8], [.5, .44, .17, .5], [.062, .046, .034, .3],
 ];
-// sRGB: the resin colours of a gym that has been buying them for thirty years
-export const COLOURS = [0xc8362c, 0x2458a8, 0xe0b41f, 0x2f8a4a, 0xd9662a, 0x7a3f92, 0xd9d5c8, 0x1f2225, 0xd9628c, 0x35a7b0, 0x8fb93a, 0x6e4a33];
+// sRGB: the resin colours of a gym that has been buying them for thirty years. Strong: a route has to be told by its colour from the floor
+export const COLOURS = [0xe8321c, 0x1560d8, 0xf5c400, 0x14a048, 0xf26b0a, 0x8a2cb8, 0xf0ede2, 0x22252b, 0xee4a92, 0x0fb8c4, 0x8ed318, 0x8a5230];
+// how much larger than its shape says a hold is bolted on
+const LARGE = 1.48;
 
 const ROUTE = 1.15;   // metres of wall to a route
 // the route a point of the wall (metres along, height) belongs to: { colour, kind }
@@ -54,7 +56,7 @@ export function tileHolds(seed, side, plane, i, j) {
     let kind = odd < .62 ? r.kind : odd < .78 ? CHIP : Math.floor(q(11 + k) * 5);
     if (k === 2) kind = CHIP;
     if (!k && !stray && n < 3 && q(14) < .045) kind = VOLUME;
-    const [w, h, d, grip] = SHAPE[kind], size = kind === VOLUME ? .72 + .5 * q(17) : .8 + .5 * q(17 + k) - .16 * r.hard;
+    const [w, h, d, grip] = SHAPE[kind], size = kind === VOLUME ? .72 + .5 * q(17) : (.8 + .5 * q(17 + k) - .16 * r.hard) * (kind === CHIP ? 1.12 : 1.36);
     // most are set to be pulled down on; pinches and slopers are turned any way that looks good
     const spread = kind === PINCH ? 1.1 : kind === SLOPER || kind === VOLUME || kind === CHIP ? Math.PI : .45;
     out.push({
@@ -148,7 +150,7 @@ export function faceHolds(seed, face) {
     const room = inside(a, b);
     if (room < EDGE) return false;
     const q = (c) => frand(h, c, 79), [w, hh, d, grip] = SHAPE[kind];
-    const size = Math.min(kind === VOLUME ? .9 + .8 * q(6) : .95 + .65 * q(6) - .2 * hard, 2 * room / Math.hypot(w, hh)), spread = kind === PINCH ? 1.1 : kind === SLOPER || kind === VOLUME || kind === CHIP ? Math.PI : .5;
+    const size = Math.min(kind === VOLUME ? .9 + .8 * q(6) : (.95 + .65 * q(6) - .2 * hard) * (kind === CHIP ? 1.15 : LARGE), 2 * room / Math.hypot(w, hh)), spread = kind === PINCH ? 1.1 : kind === SLOPER || kind === VOLUME || kind === CHIP ? Math.PI : .5;
     out.push({
       x: a * tu[0] + b * tv[0] + off * n[0], y: a * tu[1] + b * tv[1] + off * n[1], z: a * tu[2] + b * tv[2] + off * n[2], n, tu, tv, kind, colour: kind === VOLUME && q(7) < .6 ? 0xb99b6b : colour,
       w: w * size, h: hh * size * (.88 + .24 * q(8)), d: d * size, roll: (q(9) - .5) * 2 * spread, grip: grip * (1 - .25 * hard), id: h >>> 0,

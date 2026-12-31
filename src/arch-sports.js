@@ -123,10 +123,10 @@ export function rockFinish(kind, style, v = 0) {
     case 'deck': case 'landing': return { finish: f < 0.8 ? VINYL : BOARDS };
     case 'ceiling': return { finish: DECK, paint: 9 };
     case 'wall': return { finish: PANEL, paint: base, set: { way: 'shell' } };
-    case 'facet': return v < 0.13 ? { finish: PLY } : { finish: PANEL, paint: v < 0.7 ? base : v < 0.89 ? one : two };
-    case 'side': return v < 0.4 ? { finish: PLY } : { finish: PANEL, paint: v < 0.8 ? one : base };
-    case 'boulder': return v < 0.2 ? { finish: PLY } : { finish: PANEL, paint: v < 0.5 ? base : one };
-    case 'volume': return v < 0.5 ? { finish: PLY } : { finish: PANEL, paint: v < 0.75 ? one : 7 };
+    case 'facet': return v < 0.06 ? { finish: PLY } : { finish: PANEL, paint: v < 0.7 ? base : v < 0.89 ? one : two };
+    case 'side': return v < 0.14 ? { finish: PLY } : { finish: PANEL, paint: v < 0.8 ? one : base };
+    case 'boulder': return v < 0.08 ? { finish: PLY } : { finish: PANEL, paint: v < 0.5 ? base : one };
+    case 'volume': return v < 0.22 ? { finish: PLY } : { finish: PANEL, paint: v < 0.75 ? one : 7 };
     case 'fascia': return { finish: PANEL, paint: one };
     default: return { finish: PLY };   // (under the decks: bare plywood)
   }
@@ -172,6 +172,8 @@ const WALLS = {
 // Hang `count` of them, each `n` cells long, wherever there is that much wall by floor at height f, within [x0, z0, x1, z1)
 function hang(c, r, name, n, count, f = c.base, box = [1, 1, c.W, c.D]) {
   const hung = c.hung || (c.hung = new Set()), spaces = [c, ...c.decks], [x0, z0, x1, z1] = box;
+  // (what stands on the floor is solid as high as it is, and is no wall: nothing is hung on the back of a machine)
+  const furniture = (u, v) => c.props.some((p) => p.floor != null && u >= p.x - c.gx0 && v >= p.z - c.gz0 && u < p.x - c.gx0 + p.w && v < p.z - c.gz0 + p.d);
   for (let t = 0; count > 0 && t < 120 + 60 * count; t++) {
     const s = r.int(0, 3), ax = s < 2 ? 0 : 1, az = 1 - ax, x = r.int(x0, x1 - 1), z = r.int(z0, z1 - 1), [dx, dz] = SIDES[s];
     let ok = true, low = 0, hi = 0, top = 1e9;
@@ -179,7 +181,7 @@ function hang(c, r, name, n, count, f = c.base, box = [1, 1, c.W, c.D]) {
       const u = x + ax * k, v = z + az * k;
       if (u < 1 || v < 1 || u >= x1 || v >= z1 || u + dx < 0 || v + dz < 0 || u + dx >= c.W || v + dz >= c.D) { ok = false; break; }
       const i = c.i(u, v), j = c.i(u + dx, v + dz), q = spaces.find((q) => Math.abs(q.F[i] - f) < 0.01);
-      if (!q || c.keep[i] || hung.has(`${u},${v},${f}`) || (q.hold && q.hold[i])) { ok = false; break; }
+      if (!q || c.keep[i] || hung.has(`${u},${v},${f}`) || (q.hold && q.hold[i]) || furniture(u + dx, v + dz)) { ok = false; break; }
       top = Math.min(top, q.C[i] - f);
       const [y, h] = WALLS[name] || (name === 'gymduct' ? [q.C[i] - f - 0.42, 0.4] : [0.4, q.C[i] - f - 0.4]);
       low = y; hi = y + h;
@@ -232,10 +234,15 @@ function stand(c, r, name, x, z, s, y, wall = false, scale = 0) {
   for (let v = z; v < z + d; v++) for (let u = x; u < x + w; u++) raise(c, u, v, y, h);
   return true;
 }
-// strew pieces about the floor at height y of a rectangle
+// strew pieces about the floor at height y of a rectangle. What is put away when it is not used is put against a wall, if one can be found
+const STORED = new Set(['mats', 'gymstack', 'dumbbells', 'gymrack', 'gymbin']);
 function strew(c, r, names, count, y, x0 = 3, z0 = 3, x1 = c.W - 3, z1 = c.D - 3) {
-  for (let k = 0, tries = 0; k < count && tries < count * 14; tries++)
-    if (stand(c, r, r.pick(names), r.int(x0, x1), r.int(z0, z1), r.int(0, 3), y)) k++;
+  for (let k = 0, tries = 0; k < count && tries < count * 14; tries++) {
+    const name = r.pick(names);
+    let put = false;
+    for (let t = 0; STORED.has(name) && !put && t < 40; t++) put = stand(c, r, name, r.int(x0 - 2, x1 + 1), r.int(z0 - 2, z1 + 1), r.int(0, 3), y, true);
+    if (put || stand(c, r, name, r.int(x0, x1), r.int(z0, z1), r.int(0, 3), y)) k++;
+  }
 }
 
 // ------------------------------------------------------------------------------------------

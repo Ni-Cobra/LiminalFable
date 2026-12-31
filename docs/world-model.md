@@ -200,12 +200,11 @@ furniture. Some objects in the mall, sports centre and estate sink into the floo
 a solid wall. These are visual details with no collision cells. The rotated bounds limit the
 exposed part to 15 cm above the floor or out from the wall, and 59 cm below a ceiling
 over 2.94 m high. An upright flask by the skirting stays close to the wall.
-Not in the offices (`fit.meant`): props that look real and are half in a wall read as a mistake,
+Not in the offices nor the sports centre (`fit.meant`): props that look real and are half in a wall read as a mistake,
 so nothing there is in a wall or a ceiling, and the one thing in a floor is plainly meant, a chair
 down to its seat in the carpet, seldom.
-The sports centre has more of them (`lost` and `stuck` in details.js): balls, plates, shoes, bats and cones lying about or
-half swallowed, javelins standing in a field, things hanging out of ceilings, hoops on walls. It allows a little more of them to show
-(`o` of `loose`), still under a step.
+The sports centre has things lying about (`lost` and `stuck` in details.js, `fit.litter`: how many): balls, plates, shoes, bats and cones on the floor,
+javelins standing in grass, sand or clay (`fit.turf`), hoops on walls.
 
 A `piece` marked `open` (a goal) is solid only in the cells it raises: you can walk about in the rest of it.
 
@@ -321,7 +320,7 @@ A level may have another haze below (`below` in `LOOK`; `air` in main.js).
 kind of hold out of seven, now and then a plywood volume. How thick they are goes by a noise (`set`): clusters, routes that thin out, bare panel, about 3 to a square metre on average,
 from half a one to six. One tile of every four always has one.
 In the gym `faceHolds` sets routes as a setter does: a wall is divided into lines 1.3 to 2.1 m wide (by its `seed` and `ax`, so they go on from one facet to the next), and up most of them goes one route from the floor to the top, one colour, one kind of
-hold, a reach from each to the next, left and right by turns. One line in seven is empty, and so are whole parts of the gym; there all there is is a chip or a crimp to every square of 1.45 m, so that there is one within reach of anywhere. That comes to
+hold, a reach from each to the next, left and right by turns. A hold is bolted on half as large again as its shape says (`LARGE`), in a strong colour, with chalk on its face and a shade of its own (materials.js): a route is told by its colour from the floor. One line in seven is empty, and so are whole parts of the gym; there all there is is a chip or a crimp to every square of 1.45 m, so that there is one within reach of anywhere. That comes to
 about 0.6 a square metre, a quarter of what it was, and it is most of what the gym used to cost to draw.
 None is ever on a floor, landing or slope you can stand on, nor on the steel of a ceiling or the edge of a deck (faces with no `set`), none hangs over the edge of its face, and slabs up to 52°, which look like floor from above, have none either: palms and shoes do for them. `fitOut` draws them (`bolt`) where the walls' `hold` bits are set, as one instanced
 batch whose vertex shader picks the shape from a data texture (`holdDie`, `uShapes`), coarser further off. Balls are another batch. Each hold has its full shape

@@ -345,11 +345,17 @@ export function makeWorldMaterial(plain = false) {
           // What is climbed on: no two panels have been painted the same day, hands have gone over them and left them grey, with chalk
           // rubbed in on top, and shoes have dragged black down them. All of it in patches, where people were
           vec2 sheet = floor(uv * vec2(1.,.5)); float day = h21(sheet * .37 + 4.7), used = smoothstep(.4, .78, .6 * vn(uv * .55 + 17.) + .4 * vn(uv * 1.7));
-          float smear = vn(uv * vec2(4.1,3.) + vn(uv * 2.3)), drag = smoothstep(.7, .9, vn(uv * vec2(31.,3.1) + 8.));
-          alb *= .9 + .1 * day + vec3(.02,.0,-.03) * (day - .4);
-          alb = mix(alb, alb * vec3(.66,.63,.58), used * smoothstep(.35,.8,smear) * .6);
-          alb = mix(alb, vec3(.8,.79,.76), used * smoothstep(.62,.9,vn(uv * 3.7 + 31.)) * (li == 13 || vInfo.w < -10000.5 ? .1 : .4));   // (on wood and on paint it has mostly been brushed off again)
-          alb *= 1. - .5 * used * drag * smoothstep(.5,.72,vn(uv * 4.1 + 5.));
+          float fine = 1. - smoothstep(.2, .8, max(fwidth(uv.x), fwidth(uv.y)) * 40.), grain = vn(uv * 46.), smear = vn(uv * 5.2 + vn(uv * 2.3));
+          alb *= .95 + .06 * day + vec3(.012,.0,-.018) * (day - .4);
+          // (paint with sand in it, rolled on)
+          alb *= 1. + fine * (.08 * (grain - .5) + .05 * (vn(uv * 103.) - .5));
+          alb = mix(alb, alb * vec3(.82,.8,.76), used * smoothstep(.55,.85,smear) * .45);
+          // chalk: where hands go, a patch the size of a hand, thinning into the grain
+          float chalk = smoothstep(.6,.86, vn(uv * 6.3 + 31.) * .72 + grain * .28);
+          alb = mix(alb, vec3(.83,.82,.79), used * chalk * (li == 13 || vInfo.w < -10000.5 ? .22 : .5));
+          // black rubber where feet go: short marks, a few to a patch
+          float rubber = smoothstep(.77,.86, vn(uv * vec2(17.,9.) + vn(uv * 5.) * 2. + 8.)) * smoothstep(.55,.75, vn(uv * 3.1 + 5.)) * (.6 + .4 * grain);
+          alb *= 1. - .62 * used * rubber;
         }
         vec3 N = axis < .5 ? vec3(0.,sign(V.y),0.) : axis < 1.5 ? vec3(sign(V.x),0.,0.) : vec3(0.,0.,sign(V.z));
         vec2 slope = micro.rg * 2. - 1.;
@@ -641,7 +647,9 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
         vP = position * (s - 2.0 * bevel) + normal * bevel;
         vLocal = vP * (2. / s);
         vW = aOrigin + rotatePart(vP);
-        vN = rotatePart(floor(aFinish.a + .5) == 3. ? normal + .26 * vLocal : normalize(normal / s));`}
+        vN = rotatePart(floor(aFinish.a + .5) == 3. ? normal + .26 * vLocal : normalize(normal / s));${ball ? `
+        // (a ball gives a little where it lies: its underside is flat, not round)
+        if (aFinish.a > 19.5 && aFinish.a < 25.5) vW.y = max(vW.y, aOrigin.y - aSize.y * .472);` : ''}`}
         vFinish = aFinish; vLight = aLight; vIncident = aIncident;
         vSize = vec4(aSize, fract(dot(aOrigin, vec3(3.17, 5.39, 7.43))) * 9.);
         gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
@@ -717,8 +725,13 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
         // have been, a steel bolt in the middle.
         float grit = vn(vLocal.xy * 41. + vW.xz * 3.) * .5 + h21(floor(vP.xy * 1400.) + floor(vP.z * 900.)) * .5;
         float used = vn(vW.xz * .9 + vW.y * .7) * .6 + vn(vec2(vW.x + vW.z, vW.y) * 2.3) * .5;
-        color *= .74 + .36 * grit + .12 * vn(vW.xy * 1.7 + vW.z);
-        color = mix(color, vec3(.6,.6,.57), clamp(smoothstep(.15,.9,N.y) * (used * 1.25 - .28) * (.55 + .6*noise), 0., .72));
+        // (no two holds of a route the same: poured at another time, one faded more than the next)
+        float own = h21(vec2(vSize.w, vSize.x * 71.));
+        color *= (.86 + .34 * grit + .1 * vn(vW.xy * 1.7 + vW.z)) * (1.04 + .34 * own);
+        color = mix(color, vec3(dot(color, vec3(.3,.55,.15))), .22 * smoothstep(.55, 1., own));
+        color = mix(color, vec3(.62,.61,.57), clamp(smoothstep(.15,.9,N.y) * (used * 1.25 - .28) * (.55 + .6*noise), 0., .66));
+        // chalk rubbed into the face of it where hands close over, in grains
+        color = mix(color, vec3(.66,.65,.61), smoothstep(.5,.92,vLocal.z) * smoothstep(.42,.72,vn(vP.xy * 38. + vSize.w * 9.) * .7 + grit * .3) * .5);
         float sole = smoothstep(.55,.8,vn(vP.xy * 60. + vW.yx * 7.)) * smoothstep(.62,.4,used);
         color *= 1. - .5 * sole;
         float r = length(vP.xy - vec2(0., mat == 10. ? .012 : 0.)), size = mat == 16. || mat == 11. ? .0055 : .0085;
@@ -728,32 +741,60 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
         }
         if (mat == 15.) color = mix(color * (.8 + .3 * vn(vec2(vP.x*9.,vP.y*120.))), color, step(.5, noise));
         if (mat > 2.5) mat = 0.;` : ''}
+        float spec_pebble = 0.;
         ${ball ? `
-        // Panels, seams and dirt, in the ball's own frame.
+        // Panels, seams, the grain of what each is made of, and what each has been through, in the ball's own frame.
         vec3 b = normalize(vP);
-        float seam = 1.;
-        if (mat == 20.) {   // twelve black panels in thirty-two
-          float best = -1., next = -1.; const float g = 1.618034;
-          for (int k = 0; k < 12; k++) {
-            float s1 = (k & 1) == 0 ? 1. : -1., s2 = (k & 2) == 0 ? g : -g;
-            vec3 v = normalize(k < 4 ? vec3(0., s1, s2) : k < 8 ? vec3(s1, s2, 0.) : vec3(s2, 0., s1));
-            float d = dot(b, v); if (d > best) { next = best; best = d; } else next = max(next, d);
-          }
-          color = best > .938 ? vec3(.022) : color;
-          seam = smoothstep(.0, .006, abs(best - .938)) * (best < .938 ? smoothstep(.004, .012, best - next) : 1.);
-        } else if (mat == 21.) {   // eight, and pebbled
-          float c = abs(b.x*b.x*1.55 - b.y*b.y*.0 - .42 + b.z*b.z*.0);
-          seam = smoothstep(.012,.035,min(min(abs(b.y),abs(b.z)), c));
-          color *= .82 + .3 * vn(b.xy * 70. + b.z * 60.);
+        float seam = 1., which = mat;
+        // (a face of the cube round it, for what is spread evenly over a ball)
+        vec3 ab = abs(b); float major = max(ab.x, max(ab.y, ab.z));
+        vec2 face = (major == ab.x ? b.yz : major == ab.y ? b.zx : b.xy) / major;
+        float scuff = smoothstep(.58, .82, vn(b.xy * 4.3 + b.z * 3.1 + vSize.w)) * (.45 + .55 * vn(b.yz * 31. + b.x * 17.));
+        if (mat == 20.) {   // twelve black pentagons and twenty white hexagons, sewn: the white gone grey
+          const float g = 1.618034;
+          vec3 a = abs(b);
+          float pent = max(max(dot(a, vec3(0.,1.,g)), dot(a, vec3(1.,g,0.))), dot(a, vec3(g,0.,1.))) * (.9742 / sqrt(1. + g*g));
+          float best = pent, next = -1.;
+          // (the hexagons: and, where one lies across a plane of symmetry from another, that one too, so that there is a seam between them)
+          vec3 hex[7] = vec3[7](vec3(1.), vec3(1./g,0.,g), vec3(g,1./g,0.), vec3(0.,g,1./g), vec3(-1./g,0.,g), vec3(g,-1./g,0.), vec3(0.,g,-1./g));
+          for (int k = 0; k < 7; k++) { float d = dot(a, hex[k]) / 1.7320508; if (d > best) { next = best; best = d; } else next = max(next, d); }
+          color = best == pent ? vec3(.024) : color * (.93 + .09 * vn(face * 26.));
+          seam = smoothstep(.0012, .0075, best - next);
+          color = mix(color, vec3(.2, .17, .12), scuff * .34);
+        } else if (mat == 21.) {   // eight, pebbled all over, the black channels sunk between them
+          float c = abs(b.x*b.x*1.55 - .42);
+          float d = min(min(abs(b.y), abs(b.z)), c);
+          seam = smoothstep(.014, .03, d);
+          vec2 q = face * 30.; float fine = 1. - smoothstep(.25, .75, max(fwidth(q.x), fwidth(q.y)));
+          vec2 cell = fract(q + vec2(.5 * step(1., mod(q.y, 2.)), 0.)) - .5;
+          float pebble = smoothstep(.46, .16, length(cell));
+          color *= .9 + .2 * vn(face * 7. + b.z) + (pebble - .45) * .28 * fine;
+          spec_pebble = pebble * fine;
+          color = mix(color, vec3(.2, .11, .06), scuff * .45);
         } else if (mat == 22.) {   // felt, and one line that wanders all the way round
           float a = atan(b.z, b.x), line = abs(b.y - .44 * sin(2. * a));
-          color = mix(vec3(.62,.62,.55), color * (.7 + .5 * noise), smoothstep(.05,.09,line));
-        } else if (mat == 23.) {
+          color *= .8 + .4 * vn(face * 46.) + .14 * (noise - .5);
+          color = mix(vec3(.62,.62,.55), color, smoothstep(.05,.09,line));
+          color = mix(color, color * vec3(.75, .72, .6), scuff * .6);
+        } else if (mat == 23.) {   // eighteen strips of leather in six threes
           vec3 a = abs(b); float m = max(a.x, max(a.y, a.z)); vec2 q = m == a.x ? b.yz : m == a.y ? b.zx : b.xy;
-          seam = smoothstep(.0,.02,abs(abs(q.x / m) - .34)) * smoothstep(.0,.03,min(abs(a.x-a.y), min(abs(a.y-a.z),abs(a.x-a.z))) + (m > .7 ? .02 : 0.));
-        } else if (mat == 24.) { seam = smoothstep(.01,.03,abs(b.y)) * smoothstep(.01,.03,abs(b.x)); color *= .75 + .4 * noise; }
+          seam = smoothstep(.0,.025,abs(abs(q.x / m) - .34)) * smoothstep(.0,.03,min(abs(a.x-a.y), min(abs(a.y-a.z),abs(a.x-a.z))) + (m > .7 ? .02 : 0.));
+          color *= .9 + .16 * vn(face * 34.);
+          color = mix(color, vec3(.3, .25, .18), scuff * .4);
+        } else if (mat == 24.) {   // a heavy ball of hide in four, sewn with thick thread
+          seam = smoothstep(.01,.028,abs(b.y)) * smoothstep(.01,.028,abs(b.x));
+          float along = abs(b.y) < abs(b.x) ? atan(b.x, b.z) : atan(b.y, b.z), near = min(abs(b.y), abs(b.x));
+          color = mix(color, vec3(.5, .42, .28), smoothstep(.026, .032, near) * smoothstep(.062, .056, near) * step(.45, fract(along * 17.)) * .75);
+          color *= .72 + .3 * vn(face * 18.) + .2 * vn(face * 61.);
+          color = mix(color, vec3(.2, .13, .08), scuff * .5);
+        } else if (mat == 25.) {   // a house ball: clouded, three holes, scored
+          color *= .72 + .5 * vn(b.xy * 5. + b.z * 7.) + .12 * vn(b.zy * 19.);
+          float holes = max(max(smoothstep(.9955, .9967, dot(b, normalize(vec3(.02, .93, .37)))), smoothstep(.9962, .9973, dot(b, normalize(vec3(.19, .98, .02))))), smoothstep(.9962, .9973, dot(b, normalize(vec3(-.19, .98, .03)))));
+          color = mix(color, vec3(.008), holes);
+          color = mix(color, color * 1.7 + .02, scuff * .3);
+        }
         else color *= .8 + .5 * vn(b.xy * 9. + b.z * 5.);
-        color *= (.28 + .72 * seam) * (.66 + .4 * vn(b.xz * 6. + b.y * 4.));
+        color *= (.28 + .72 * seam) * (.78 + .26 * vn(b.xz * 6. + b.y * 4.));
         if (mat == 25.) mat = 2.;` : ''}
         float rim = pow(1. - clamp(dot(N,V),0.,1.), 4.);
         vec3 R = reflect(-V,N);
@@ -761,7 +802,7 @@ export function makeDetailMaterial(uniforms, { curved, glass = false, leaf, hold
         float strength = min(1., length(vIncident.xyz));
         vec3 L = vIncident.xyz / max(.01, length(vIncident.xyz));
         float spec = pow(max(dot(L,R),0.), mat == 2. ? 19. : 8.) * strength;
-        spec = (mat == 2. ? .157 : .028) * (.1 + strip*.72 + rim + spec*1.35);
+        spec = (mat == 2. ? .157 : .028) * (.1 + strip*.72 + rim + spec*1.35) * (1. + 1.6 * spec_pebble);
         float shading = .59 + .25*N.y + .5*strength*max(0.,dot(N,L));
         float contact = mix(.46,1.,smoothstep(-.04,.55,vW.y - vIncident.w));
         vec3 beam = lamp(vW, N);

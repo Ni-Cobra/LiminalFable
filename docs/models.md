@@ -43,6 +43,8 @@ Do, and do not:
 - **Do not** tidy. Things stand a degree off true; a card is missing; one castor points the other way.
 - **Do not** draw a long row as one model: `split` it (see `files`).
 
+Parts that several props of one kind share are written once and called (`craft-gymkit.js`: the weight room's frames, pads, stacks and discs). `turned` there is a lathe with as many edges as you say and every corner sharp, for what would otherwise come out too fine.
+
 ## How to work
 
 1. `node tools/audit.mjs NAME` and look at what there is. Say in one sentence what gives it away.
@@ -128,6 +130,7 @@ Put it in the `craft-*.js` of its level. It is there at once, wherever `model('b
   sizes, whatever wall it hangs on), and keep a row to two or three shapes and to the sizes it really needs (the mall's shelving is made in bays of a metre and in two heights, whatever
   is asked for, `craft-shelves.js`).
 - `with`: what comes with it, each a prop of its own (the screen on a desk), and if it matters which of its shapes (the sets on the display table).
+- `balls`: balls that lie in or on it (`[x, y, z, across, colour, finish]`): they are not modelled but drawn by the pixel, as every ball is (materials.js), and can be knocked about with the rest of it.
 - `r` must be asked for as many numbers at every level of detail: draw them before a `k.near`, never in one. The test checks.
 
 ## The kit
