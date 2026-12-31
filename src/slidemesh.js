@@ -79,7 +79,7 @@ export function meshSlides(slides, bi, bj, light, quad, layer = PLASTIC) {
       // arch-play.js `DOORWAY`), all the way round even where it is only a trough
       if (k === 0) for (let e = 0; e < 16; e++) {
         const a = e / 16 * Math.PI * 2, b = (e + 1) / 16 * Math.PI * 2, out = (an) => [F.sx * Math.sin(an), -Math.cos(an), F.sz * Math.sin(an)];
-        for (const [t, d] of [[-0.05, 0.08], [0.46, 0.08]]) ring(0, a, b, a * r, b * r, F, tint(0, 0.62, 0.95, 0.01), out(a), out(b), 0.27, t, d);
+        for (const [t, d] of s.rims ? s.rims.map((t) => [t, 0.05]) : [[-0.05, 0.08], [0.46, 0.08]]) ring(0, a, b, a * r, b * r, F, tint(0, 0.62, 0.95, 0.01), out(a), out(b), 0.27, t, d);
       }
       if (!tube) for (const e of [-1, 1]) {   // the rolled edge of a chute
         const a = 1.92 * e, S = 6;

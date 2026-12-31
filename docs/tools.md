@@ -33,6 +33,7 @@ node --import ./test/lib/three-loader.mjs test/monster.test.mjs [n] [levels] [pl
 VERBOSE=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 4 0  # ... one line per encounter
 BAKED=1 node --import ./test/lib/three-loader.mjs test/monster.test.mjs 32 0,1 meet   # how long until somebody exploring meets the creature, how far off, how near the middle of the picture (BAKED: with the real light, which it chooses its places by)
 node --import ./test/lib/three-loader.mjs test/bench.mjs [levels] [seeds]      # how long the world takes to come (not a test)
+node test/lib/coplanar.mjs <level> [seeds] [blocks] [parts]   # faces that lie in one place and flicker, by archetype, with the worst of each (blocks: how far round the start; parts: the boxes of props and trim too)
 node test/play.mjs [levels] [seeds] [options]           # plays the game, src/main.js and all, without a screen: how far it gets and what goes wrong (not in `npm test`)
 ```
 

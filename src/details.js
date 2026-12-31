@@ -602,6 +602,7 @@ export function fitOut(world, reg, bi, bj, lighting, roof = null) {
     i = x - x0 + (z - z0) * stride; X = (x + .5) * CELL; Z = (z + .5) * CELL;
     if (F[i] > 5000) continue;
     for (k = 0; k < spaces.length && spaces[k].F[i] < 5000; k++) {
+      if (reg.mute && reg.mute[i] > -5000) break;   // (built piece by piece: softplay.js)
       S = spaces[k]; f = S.F[i]; c = S.C[i]; h = c - f; fl = S.fm[i]; cm = S.cm[i];
       inside = cm !== LAYER.SKY && h > 1.88 && h < 12 && !(fit.outdoors && fl === ROOF);
       const wet = wat[i] > f + .02;
@@ -614,6 +615,7 @@ export function fitOut(world, reg, bi, bj, lighting, roof = null) {
 
       for (s = 0; s < 4; s++) {
         j = i + offsets[s]; nx = s === 0 ? 1 : s === 1 ? -1 : 0; nz = s === 2 ? 1 : s === 3 ? -1 : 0; along = nz - nx * stride;
+        if (reg.mute && reg.mute[j] > -5000) continue;   // (nor is anything fixed to what is)
         if (cfg.water && wet && F[j] >= wat[i] && F[j] - wat[i] < .24) { overflow(); continue; }
         if (s % 2 === 0) glaze();
         // (no space next door overlaps this one)
@@ -664,7 +666,7 @@ export function fitOut(world, reg, bi, bj, lighting, roof = null) {
           // Header and jambs, fitted from outside the opening.
           wallOrigin();
           const trim = fit.openings;
-          rail(C[j] - f + .036, .01, .077, .05, trim, joinery);
+          rail(C[j] - f + .028, .01, .077, .05, trim, joinery);   // (its underside a centimetre below that of the wall, not in it)
           for (const t of pair) if (F[j + along * t] > f + 2.1)
             emit(.25 * t, (C[j] - f) / 2 + .009, .009, .074, C[j] - f + .018, .056, trim, joinery);
         }

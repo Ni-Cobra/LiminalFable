@@ -237,6 +237,23 @@ trunk, a few lumps of 80, less what is inside another lump, and sprays of leaves
 `plant(c, r, x, z, o)` puts a tree in a cell: it wants level ground round it (`near`, cells), raises the cell (a `trunk`, a piece of furniture that is not drawn) so that it is solid and throws a shadow, and takes away the lamps that would be in its leaves. So lamps go in first.
 Plant nothing closer to a wall of the zone than its leaves are wide.
 
+## Built by the piece
+
+A cell is half a metre, and a post, a rail or a kerb is not. On level 5 what a body meets and what is seen are therefore two things (softplay.js, arch-frame.js):
+
+- **`c.built`** is a list of pieces in metres of the world: tubes, boxes with soft edges (`pad`), panels with a round hole, half-round kerbs, discs, foam in a corner. `meshBuilt` makes triangles of them in the mesh of the block their middle is in, lit by the cells round them (only by a space they are in or
+  stand on), and how far they hang over its edge goes with `reach`. Each vertex says which way it faces (`aIncident`, as on the slides, so that they are round), and `aInfo.w` (under -10000.5) has the colour of the skin, five bits to each of the three, by which the shader multiplies a white picture.
+- **`c.seem(x, z, spaces)`**: the cell is solid to a body, but light, sight and the mesher take it for these spaces: a post you see past, a net. `buildChunk` lights and draws it like that and hands on the cells as they are met. What can be seen through although it is solid goes along as `veil`, and the
+  creature's line of sight asks it (`through`, genlib.js): behind a net it is in full view, and knows it.
+- **`c.hush(x, z, y, bed)`**: none of the faces of the cell are drawn but the hall's ceiling, as all of it is built (`bed`: its ground is drawn all the same). y is how high the ground is there, for the walls of a pit dug beside it. Whoever hushes a cell has to build all that can be seen of it, undersides included: what is left out is a hole into nothing.
+- What is seen stays inside its cells, or no more than a hand outside of them, so that nobody walks on air or through foam.
+- **Everything built is in the index twice**, in full and plain (four sides to a tube, no soft edges): first the full, then the rest of the block, then the plain, so that `near` or `far` (chunks.js) draws either of them with the rest in one call. Further than 13 m from a block, and in mirrors, it is the plain one.
+- No two faces may lie in one place: where two pieces meet, one stops short, or leaves out that face (`hide`). `test/lib/coplanar.mjs` finds those that do.
+- `coping` goes round whatever is dug, along the edges of the cells, so pits are square to the grid. A round thing (an island) covers the corners of its cells.
+
+The five padded walls of the level are one white picture dyed by the shader (`dye` in materials.js). The four places that leaves in the texture array have the skins of what is built (`VINYL`, `QUILT`, `STEEL`) and the blockwork its bare walls are made of (17, for plaster on a wall).
+The painted hills (11) come round every four metres; the shader lets them rise and fall over the length of the wall, and leaves most of the clouds out.
+
 ## What gives when it is walked into
 
 `GIVES` in props.js names the props that move when somebody walks into them, and how: ROLL (castors: chair, rack, roll cage, cart, case), TIP (over, and then it rolls or lies: basket, cone, bottle,

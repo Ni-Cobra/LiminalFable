@@ -73,6 +73,16 @@ export function openTo(c, i, lo, hi) {
   return false;
 }
 
+// Is every height from lo to hi in cell i open to the eye, though a body is stopped there: netting, or the room round a post? (`veil`: a cell,
+// from, to, for each such stretch of a block)
+export function through(c, i, lo, hi) {
+  if (!c.veil || !c.veil.length) return false;
+  if (!c.veiled) { c.veiled = new Map(); for (let k = 0; k < c.veil.length; k += 3) { const at = c.veil[k]; if (!c.veiled.has(at)) c.veiled.set(at, []); c.veiled.get(at).push(c.veil[k + 1], c.veil[k + 2]); } }
+  const q = c.veiled.get(i);
+  if (q) for (let k = 0; k < q.length; k += 2) if (lo >= q[k] && hi <= q[k + 1]) return true;
+  return false;
+}
+
 // Climbing walls. `hold` (one per space, like F) has a bit for every side of a cell on which the
 // wall is covered in holds (or, on the baths, has a ladder: two cells side by side, the first an even one): 1 W, 2 E, 4 N, 8 S (the order of SIDES). Where the wall of cell j ends,
 // for someone at its foot at height h in the cell beside it: the lowest floor of j above them,
@@ -192,6 +202,10 @@ export class Ctx {
     this.bal = this.cfg.balls ? new Float32Array(n).fill(NOWATER) : null;   // how high the balls in a cell come
     this.slides = [];  // what there is to slide down: { pts, r, tube, colour, ... } (arch-play.js, slide.js)
     this.grown = [];   // trees, hedges, sand, and what is painted by the vertex (growth.js)
+    this.built = [];   // what is built of tubes, pads and girders, piece by piece (softplay.js)
+    this.thin = null;  // cells that are solid to a body and hardly there to the eye and to the light (a post, a net): cell -> its spaces as they are seen (`seem`)
+    this.bed = null;   // ... of those, the ones whose ground is drawn all the same
+    this.mute = null;  // cells nothing is drawn of but the ceiling of the hall, the rest being `built`: the height of the ground there, for the walls of what is dug beside them
     this.belts = [];   // what runs (belts.js): moving walkways, baggage belts, carousels
     this.flaps = [];   // the strips of rubber where one goes through a wall: { x, y, z, tx, tz, half, h }
     this.shut = this.cfg.belts ? new Uint8Array(n) : null;   // ... and the cells behind them: nobody sees through
@@ -256,6 +270,10 @@ export class Ctx {
       if (m) { d.fm[i] = m.f; d.wm[i] = m.w; d.cm[i] = m.c; }
     });
   }
+  // the cell is seen and lit as if its spaces were these ([floor, ceiling, { f, w, c }], as for `column`), whatever a body finds there
+  seem(x, z, list) { (this.thin ||= new Map()).set(x + z * this.W, list); }
+  // ... and none of its faces are drawn. y: how high the ground is there
+  hush(x, z, y, bed = false) { if (bed || this.bed) (this.bed ||= new Uint8Array(this.W * this.D))[x + z * this.W] = +bed; (this.mute ||= new Float32Array(this.W * this.D).fill(NOWATER))[x + z * this.W] = y; }
   // holds on side `dir` (0 W, 1 E, 2 N, 3 S) of the walls of space k of cell (x, z)
   setHold(x, z, k, dir) { (k ? this.decks[k - 1] : this).hold[x + z * this.W] |= 1 << dir; }
   // put a deck over the cell: the lower space keeps its floor and ends under the slab,

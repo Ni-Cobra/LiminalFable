@@ -90,6 +90,7 @@ It has no reflection: neither floor nor water shows it (layer 1, `reflection.js`
   them it sees nothing of you and you nothing of it. Lie still there for 0.7 s (`hush`) and it has lost you: it feels its way (2.2 m/s) to where it
   last heard you, circles over the place for 7–12 s (`sniff`) and is gone. Move, or work your way up, and it knows again, and has you if it is there.
 - **Slides are solid** to it (`pipes.js`): it goes over, under or round the tubes and chutes, puts its feet down on them, and is hidden by them.
+- **Nets are not solid to the eye** (the playground's frames): it cannot get through one, but you see it behind one and it sees you (`through`, genlib.js).
 - **Belts** (the airport): one that carries you towards it slows it by as much (`ride.vx`), so running the wrong way along a walkway costs you nothing; one that carries you away is yours alone.
   It cannot see through the rubber strips a belt goes in by, nor follow through the hole, nor take hold of you in there: it makes for where you went in, and learns where you are when you stand up. It does not turn up while you lie on one, and if you come within
   20 m of it unseen it has gone, as anywhere: so what is on the other side of the strips is never it.

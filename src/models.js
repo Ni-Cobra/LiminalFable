@@ -904,12 +904,8 @@ export function model(name, w, d, h, r, box) {
       break;
     }
     // ---- the playground
-    case 'net':   // from a padded edge up to the floor above it, laced to two rails
-      box(0, .56, 0, w, 1.12, .006, 0x2b2d33, NET);
-      for (const y of [.05, 1.1]) rod(0, y, 0, .034, w, 0x3a3d44, PI / 2, PI / 2);
-      break;
-    case 'pole':   // what holds a slide up
-      rod(0, h / 2, 0, .07, h, 0x8d9296); rod(0, h - .03, 0, .17, .05, 0x6b7074);
+    case 'net':   // laced from post to post, and from a deck to the beam over it (the tubes: arch-frame.js)
+      box(0, h / 2, 0, w - .12, h, .006, 0x2b2d33, NET);
       break;
     case 'pegs': {   // a bench for people a metre high, a board of pegs over it at their height, and what was forgotten
       const paint = r.pick([0xb8502e, 0x2f6494, 0xc29a35, 0x4c7f4a]), n = Math.round(w / .22);

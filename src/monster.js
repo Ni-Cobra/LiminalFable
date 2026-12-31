@@ -34,7 +34,7 @@
 import * as THREE from 'three';
 import { groundOf } from './relief.js';
 import { LEVELS } from './worldgen.js';
-import { CELL, wade, openTo, ballPace, storeyAt } from './genlib.js';
+import { CELL, wade, openTo, through, ballPace, storeyAt } from './genlib.js';
 import { Nav, RV, GAP } from './nav.js';
 import { FAR } from './materials.js';
 import { raycast } from './solid.js';
@@ -421,7 +421,7 @@ export class Monster {
         if (this.chunks.rock) { const b = this.room3(gx, gz, (lo + hi) / 2); rock = !b || hi <= b[0] || lo >= b[1]; if (!rock) { lo = Math.max(lo, b[0]); hi = Math.min(hi, b[1]); } }
         if (!rock) {
           const c = this.air.cell(gx, gz);
-          if (!c || !openTo(c, this.air.ci, lo, hi) || c.shut?.[this.air.ci]) return false;   // (nor through the rubber a belt goes in by)
+          if (!c || !(openTo(c, this.air.ci, lo, hi) || through(c, this.air.ci, lo, hi)) || c.shut?.[this.air.ci]) return false;   // (nor through the rubber a belt goes in by)
         }
       }
       if (last || t1 >= 1) return true;

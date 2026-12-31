@@ -15,6 +15,7 @@
 import { B, CELL } from './genlib.js';
 import { makeRng, hash, frand, vnoise } from './rng.js';
 import { piece } from './setpieces.js';
+import { groundOf } from './relief.js';
 
 export const LEAF = 10, GRASS = 23;            // layers (textures.js `playground`)
 const BARK = 20, PALE = 5, DARK = 9, PICTURE = 11;
@@ -66,7 +67,7 @@ export function meshGrown(grown, bi, bj, light, put, reg) {
   let lo = 1e9, hi = -1e9;
   const out = (V, T, layer) => { for (const v of V) { if (v[1] < lo) lo = v[1]; if (v[1] > hi) hi = v[1]; } put(V, T, layer); };
   for (const g of grown) {
-    if (g.k === 'tree') { if (Math.abs(g.x - (bi + .5) * SIDE) < SIDE / 2 + 4 && Math.abs(g.z - (bj + .5) * SIDE) < SIDE / 2 + 4) tree(g, mine, light, out); }
+    if (g.k === 'tree') { if (Math.abs(g.x - (bi + .5) * SIDE) < SIDE / 2 + 4 && Math.abs(g.z - (bj + .5) * SIDE) < SIDE / 2 + 4) tree(g, mine, light, out, (x, z) => { const h = groundOf(reg, Math.floor(x / CELL) - reg.x0 + (Math.floor(z / CELL) - reg.z0) * reg.w, x, z); return Math.abs(h - g.y) < .5 ? h : g.y; }); }
     else if (g.k === 'hedges') hedges(bi, bj, light, out, reg);
     else if (g.k === 'sand') sand(g, bi, bj, light, out);
     else if (mine(g.x + g.ux * g.w / 2 + g.nx * .1, g.z + g.uz * g.w / 2 + g.nz * .1)) sheet(g, light, out);
@@ -122,7 +123,7 @@ function patch(x, y, z, R, up, layer, l, tint, r, out) {
 }
 
 const BARKS = [[.5, .46, .42], [.62, .6, .55], [.42, .34, .27], [.72, .7, .64]];
-function tree(g, mine, light, out) {
+function tree(g, mine, light, out, ground) {
   const r = makeRng(g.seed), { x, y, z, R, form, top } = g, base = TINTS[g.tint], bark = BARKS[r.int(0, 3)];
   // the light round it: it stands in its own shadow, so ask a little way off
   const L = [0, 0, 0, 0];
@@ -135,12 +136,12 @@ function tree(g, mine, light, out) {
   const lit = (p, w) => mul(L, (.62 + .2 * Math.cos(w + g.seed)) * (form === 'broad' ? 1 - .45 * Math.max(0, Math.min(1, (p[1] - y - g.h + 1.5 * R) / R)) : 1));
   tube(P, g.r > .25 ? 10 : 7, lit, bark, out, mine);
   if (mine(x, z)) {
-    if (!g.wet) patch(x, y + .012, z, g.r * 1.5 + .22, 1, BARK, mul(L, .42), [.6, .46, .34], r, out);   // the hole in the grass, and what it stands in
+    if (!g.wet) patch(x, y + .017, z, g.r * 1.5 + .22, 1, BARK, mul(L, .42), [.6, .46, .34], r, (V, T, layer) => out(V.map(([a, , b, ...more]) => [a, ground(a, b) + .034, b, ...more]), T, layer));   // the hole in the grass, and what it stands in
     if (form === 'trunk' || form === 'bare') { const q = at(1); patch(q[0], top - .014, q[2], g.r * (form === 'trunk' ? 1.05 : .75) + .12, -1, DARK, mul(L, .5), [1, 1, 1], r, out); }
   }
   const branch = (from, to, r0, r1, own = mine) => { const m = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2 - .12 * Math.hypot(to[0] - from[0], to[2] - from[2]), (from[2] + to[2]) / 2]; tube([[...from, r0], [...m, (r0 + r1) / 2], [...to, r1]], 5, lit, bark, out, own); };
   if (form === 'trunk') {   // what it has of branches, just under the ceiling and through it
-    for (let k = r.int(1, 3); k > 0; k--) { const a = r.range(0, TAU), t = r.range(.68, .84), q = at(t); branch(q, [q[0] + Math.sin(a) * .9, top + .05, q[2] + Math.cos(a) * .9], g.r * .45, g.r * .3); if (mine(x, z)) patch(q[0] + Math.sin(a) * .9, top - .013, q[2] + Math.cos(a) * .9, g.r * .4 + .1, -1, DARK, mul(L, .5), [1, 1, 1], r, out); }
+    for (let k = r.int(1, 3); k > 0; k--) { const a = r.range(0, TAU), t = r.range(.68, .84), q = at(t); branch(q, [q[0] + Math.sin(a) * .9, top + .05, q[2] + Math.cos(a) * .9], g.r * .45, g.r * .3); if (mine(x, z)) patch(q[0] + Math.sin(a) * .9, top - .016 - .004 * k, q[2] + Math.cos(a) * .9, g.r * .4 + .1, -1, DARK, mul(L, .5), [1, 1, 1], r, out); }
     // (the rest of it is up there: some of its leaves hang down through the hole)
     if (mine(x, z) && r() < .6) {
       const V = [], T = [], q = at(1);
@@ -231,7 +232,7 @@ function sand(g, bi, bj, light, out) {
   const n = 2, V = [], T = [], x0 = Math.max(g.x0, bi * B), z0 = Math.max(g.z0, bj * B), x1 = Math.min(g.x1, bi * B + B), z1 = Math.min(g.z1, bj * B + B), W = (x1 - x0) * n + 1, D = (z1 - z0) * n + 1;
   if (W < 2 || D < 2) return;
   for (let b = 0; b < D; b++) for (let a = 0; a < W; a++) {
-    const x = x0 + a / n, z = z0 + b / n, e = Math.min(x - g.x0, g.x1 - x, z - g.z0, g.z1 - z), h = (.02 + .2 * Math.max(0, vnoise(g.seed, x / 2.6, z / 2.6) - .35)) * Math.min(1, e / 1.5) + .008, l = light(Math.min(x1 - .5, Math.max(x0 + .5, x)) * CELL, g.y + .3, Math.min(z1 - .5, Math.max(z0 + .5, z)) * CELL);
+    const x = x0 + a / n, z = z0 + b / n, e = Math.min(x - g.x0, g.x1 - x, z - g.z0, g.z1 - z), h = (.02 + .2 * Math.max(0, vnoise(g.seed, x / 2.6, z / 2.6) - .35)) * Math.min(1, e / 1.5) + .014, l = light(Math.min(x1 - .5, Math.max(x0 + .5, x)) * CELL, g.y + .3, Math.min(z1 - .5, Math.max(z0 + .5, z)) * CELL);
     const slope = vnoise(g.seed, (x + .5) / 2.6, z / 2.6) - vnoise(g.seed, (x - .5) / 2.6, z / 2.6);
     V.push([x * CELL, g.y + h, z * CELL, x * CELL, z * CELL, ...mul(l, (.62 + .38 * Math.min(1, e / 2)) * (1 + 1.3 * slope), [1.02, .8, .52])]);
     if (a && b) { const q = a + b * W; T.push(q, q - W - 1, q - 1, q, q - W, q - W - 1); }

@@ -9,6 +9,7 @@ import { placesOf } from './places.js';
 import { PROP_FLOATS, boundsOf } from './crafted.js';
 import { meshSlides } from './slidemesh.js';
 import { meshGrown, shade } from './growth.js';
+import { meshBuilt } from './softplay.js';
 import { meshBelts } from './beltmesh.js';
 import { crosses } from './belts.js';
 import * as ESC from './escalator.js';
@@ -43,9 +44,12 @@ export function buildChunk(world, bi, bj) {
   const drift = cfg.drift ? cfg.drift(world, bi, bj) : [];
   const deep = (x, z) => { for (const run of drift) { const q = ESC.under(run, x, z); if (q) return { F: ESC.floorAt(run, q.k) + (q.j === 0 || q.j === 3 ? 1 : 0), C: ESC.floorAt(run, q.k) + ESC.HIGH, run, ...q }; } return null; };
   for (const run of drift) reg.props.push(...ESC.rails(run, bi, bj));
+  // what a body meets, as it is; and from here on what is seen, where that is another thing (`thin`, genlib.js)
+  const met = reg.thin.length ? [reg, ...reg.decks].map((d) => ({ F: d.F.slice(), C: d.C.slice(), fm: d.fm.slice() })) : null, { mute } = reg;
+  for (const [i, list] of reg.thin) [reg, ...reg.decks].forEach((d, k) => { const s = list[k]; d.F[i] = s ? s[0] : SOLID; d.C[i] = s ? s[1] : SOLID; if (s) { d.fm[i] = s[2].f; d.wm[i] = s[2].w; d.cm[i] = s[2].c; } });
   // how many spaces has the most crowded cell around here?
   let NL = 1;
-  if (reg.decks) while (NL <= reg.decks.length && reg.decks[NL - 1].F.some((f) => f < 5000)) NL++;
+  if (reg.decks) while (NL <= reg.decks.length && (reg.decks[NL - 1].F.some((f) => f < 5000) || (met && met[NL].F.some((f) => f < 5000)))) NL++;
   const all = [reg, ...(reg.decks || []).slice(0, NL - 1)];
   const LF = all.map((d) => d.F), LC = all.map((d) => d.C), LFM = all.map((d) => d.fm), LWM = all.map((d) => d.wm), LCM = all.map((d) => d.cm), LEM = all.map((d) => d.emi), LEC = all.map((d) => d.emc);
 
@@ -267,6 +271,8 @@ export function buildChunk(world, bi, bj) {
 
   const beam = fit.beams ? fit.beams[zd.arch] ?? .45 : 0;
   let top = 0;   // the highest space of the block
+  // is it the same ceiling, with nothing in it, over the four cells from i on? (the space that ends at it need not be the same number in all of them)
+  const four = (k, i, y) => [0, 1, RW, RW + 1].every((o) => { let q = NL - 1; while (q > 0 && LF[q][i + o] > 5000) q--; return LF[q][i + o] < 5000 && LC[q][i + o] === y && LCM[q][i + o] === fit.shed && !(LEM[q][i + o] > 0); });
   for (let z = 0; z < B; z++) for (let x = 0; x < B; x++) {
     const ri = x + PAD + (z + PAD) * RW;
     if (F[ri] > 5000) continue;
@@ -286,7 +292,7 @@ export function buildChunk(world, bi, bj) {
       const yr = Math.min(b - .01, Math.max(wl, a, balls) + .75);
       corner(0, x, z, yr); corner(1, x + 1, z, yr); corner(2, x, z + 1, yr); corner(3, x + 1, z + 1, yr);
       const e = LEM[k][ri], ec = LEC[k][ri];
-      const ceiling = LCM[k][ri];
+      const ceiling = LCM[k][ri], hushed = mute && mute[ri] > -5000;   // (nothing of it but the ceiling of the hall)
       // Also under a panel, so the damp patch on the carpet is not cut short.
       const stains = fit.stained && (ceiling === 4 || ceiling === 5);
       let er = 0, eg = 0, eb = 0, ea = 0;
@@ -296,7 +302,7 @@ export function buildChunk(world, bi, bj) {
         else { er = c3[0] * e; eg = c3[1] * e; eb = c3[2] * e; }
       }
       // floor
-      if (e > 0 && (ec & 64)) {
+      if (hushed && (k || !reg.bed || !reg.bed[ri])) { /* (built) */ } else if (e > 0 && (ec & 64)) {
         vert(xa, a, za, er, eg, eb, ea, 100, 100); vert(xa, a, zb, er, eg, eb, ea, 100, 100);
         vert(xb, a, zb, er, eg, eb, ea, 100, 100); vert(xb, a, za, er, eg, eb, ea, 100, 100);
         face(LAYER.LIGHT * 4, wl);
@@ -311,10 +317,11 @@ export function buildChunk(world, bi, bj) {
       // walls: whatever part of [a, b] the neighbour's open space does not cover
       cx = x; cz = z; ck = k; cri = ri; ca = a; cb = b; cwl = wl; cwm = LWM[k][ri];
       cglow = cfg.water && e > 0.1 && !(ec & 64) ? 2.2 : 1;   // (the sides of a light well)
-      for (let d = 0; d < 4; d++) {
+      if (!hushed) for (let d = 0; d < 4; d++) {
         const rj = ri + NB[d][0] + NB[d][1] * RW;
         cd = d; crj = rj; csolid = F[rj] > 5000;
         let s = a;
+        if (mute && mute[rj] > -5000) { csolid = true; if (!(reg.bed && reg.bed[rj] && F[rj] >= a - .01)) { wall(a, Math.min(b, mute[rj]), -1); } continue; }   // (dug beside what is built: down to there)
         // (the mouth of an escalator that goes on under there: no wall across it)
         const T = drift.length && deep(bi * B + x + NB[d][0], bj * B + z + NB[d][1]);
         if (T && T.F - (T.j === 0 || T.j === 3 ? 1 : 0) < b && T.C > s) { const floor = T.F - (T.j === 0 || T.j === 3 ? 1 : 0); if (floor > s + 1e-3) wall(s, floor, -1); s = Math.min(b, T.C); }
@@ -363,7 +370,7 @@ export function buildChunk(world, bi, bj) {
       }
       // Sample ceilings from their own side of a header or deck, independent
       // of changes to the floor below.
-      if (under) continue;
+      if (under || (hushed && b < home.zd.base + home.H - .02)) continue;
       if (e > 0 && !(ec & 64)) {
         const y = b + inset;
         if (y > yMax) yMax = y;
@@ -377,7 +384,12 @@ export function buildChunk(world, bi, bj) {
           if (LEM[k][rj] > 0 && !(LEC[k][rj] & 64) && LC[k][rj] === b) continue;
           strip(x, z, d, b, y, ceiling, 100, 100, 100, 100, .5, .5, wl);
         }
-      } else {
+      } else if (fit.shed === ceiling && !(z & 1) && !(x & 1) && four(k, ri, b)) {   // (a black roof a long way up: four cells of it at a time)
+        const y = b - .03;
+        corner(0, x, z, y); corner(1, x + 2, z, y); corner(2, x, z + 2, y); corner(3, x + 2, z + 2, y);
+        vo(xa, b, za, 0, .66); vo(xb + CELL, b, za, 1, .66); vo(xb + CELL, b, zb + CELL, 3, .66); vo(xa, b, zb + CELL, 2, .66);
+        face(ceiling * 4, wl);
+      } else if (!(fit.shed === ceiling && four(k, ri - (x & 1) - (z & 1) * RW, b))) {
         const ceilingY = b - .03;
         corner(0, x, z, ceilingY); corner(1, x + 1, z, ceilingY);
         corner(2, x, z + 1, ceilingY); corner(3, x + 1, z + 1, ceilingY);
@@ -465,11 +477,11 @@ export function buildChunk(world, bi, bj) {
       face(layer * 4 + 3, -1e4 - paint);
     });
   }
-  const crowns = [0, 0, 0, 0];   // (how far what grows here hangs over the edges of the block)
+  const crowns = [0, 0, 0, 0], over1 = (v) => { const S = B * CELL; crowns[0] = Math.max(crowns[0], wx0 - v[0]); crowns[1] = Math.max(crowns[1], v[0] - wx0 - S); crowns[2] = Math.max(crowns[2], wz0 - v[2]); crowns[3] = Math.max(crowns[3], v[2] - wz0 - S); };   // (how far what grows here hangs over the edges of the block)
   if (home.grown.length) {
     const [lo, hi] = meshGrown(home.grown, bi, bj, lamp, (V, T, layer) => {
       const b0 = nv;
-      for (const v of V) { const S = B * CELL; crowns[0] = Math.max(crowns[0], wx0 - v[0]); crowns[1] = Math.max(crowns[1], v[0] - wx0 - S); crowns[2] = Math.max(crowns[2], wz0 - v[2]); crowns[3] = Math.max(crowns[3], v[2] - wz0 - S); vert(v[0], v[1], v[2], v[5], v[6], v[7], v[8], v[3], v[4]); direction.a[direction.n - 3] = 26; direction.a[direction.n - 2] = 100; direction.a[direction.n - 1] = 14; }   // (its light comes from over it)
+      for (const v of V) { over1(v); vert(v[0], v[1], v[2], v[5], v[6], v[7], v[8], v[3], v[4]); direction.a[direction.n - 3] = 26; direction.a[direction.n - 2] = 100; direction.a[direction.n - 1] = 14; }   // (its light comes from over it)
       for (let k = b0; k < nv; k++) { inf.a[k * 4] = layer * 4 + 3; inf.a[k * 4 + 3] = -1e4; }
       idx.need(T.length);
       for (const t of T) idx.a[idx.n++] = b0 + t;
@@ -477,11 +489,32 @@ export function buildChunk(world, bi, bj) {
     }, reg);
     yMin = Math.min(yMin, lo); yMax = Math.max(yMax, hi);
   }
+  // What is built is there twice, in full and plain. In the index the full of it comes first, then all else, then the plain, so that either is drawn with the rest in one go
+  // (`near`, `far`: from where, how many. chunks.js)
+  const cuts = [];
+  if (home.built.length) {   // (which way it faces goes in place of where the light is from, and aInfo.w says so, and what colour it is: materials.js)
+    // (a cell gives its light only to what is in it, or on its floor, or up against its ceiling: not to what stands on something else)
+    const here = (x, y, z) => { const i = Math.floor(x / CELL) - x0 + (Math.floor(z / CELL) - z0) * RW; for (let k = 0; k < NL && LF[k][i] < 5000; k++) if (y > LF[k][i] - .4 && y < LC[k][i] + .4) return lamp(x, Math.max(y, LF[k][i]), z); return [0, 0, 0, 0]; };
+    const put = (V, T, layer, w) => {
+      const b0 = nv;
+      for (const v of V) { over1(v); vert(v[0], v[1], v[2], v[5], v[6], v[7], v[8], v[3], v[4]); for (let j = 0; j < 3; j++) direction.a[direction.n - 3 + j] = Math.round(127 * v[9 + j]); }
+      for (let k = b0; k < nv; k++) { inf.a[k * 4] = layer * 4 + 3; inf.a[k * 4 + 3] = w; }
+      idx.need(T.length);
+      for (const t of T) idx.a[idx.n++] = b0 + t;
+      fv = nv;
+    };
+    cuts.push(idx.n);
+    const [lo, hi] = meshBuilt(home.built, bi, bj, here, put);
+    cuts.push(idx.n);
+    meshBuilt(home.built, bi, bj, here, put, true);
+    yMin = Math.min(yMin, lo); yMax = Math.max(yMax, hi);
+  }
   const toys = [];
   for (let k = 0; k < home.toys.length; k += 5) if (inBlock(home.toys[k], home.toys[k + 2])) toys.push(...home.toys.slice(k, k + 5));
 
   // ---------------- collision / gameplay data for the main thread
-  const n = B * B;
+  const n = B * B, [i0 = idx.n, i1 = idx.n] = cuts, order = idx.a.slice(0, idx.n);
+  if (i1 > i0) { order.set(idx.a.subarray(i0, i1), 0); order.set(idx.a.subarray(0, i0), i1 - i0); }
   const crop = (a) => {
     const o = new a.constructor(n);
     for (let z = 0; z < B; z++) { const q = PAD + (z + PAD) * RW; o.set(a.subarray(q, q + B), z * B); }
@@ -499,8 +532,17 @@ export function buildChunk(world, bi, bj) {
     return out;
   };
   // every space of the block's cells, from the bottom up (`hold`: the walls you can climb)
+  const veil = [];
+  if (met) {
+    // (the cells are handed on as a body meets them, furniture and all; and what can be seen through though it is solid)
+    const inside = (i) => { const x = i % RW - PAD, z = Math.floor(i / RW) - PAD; return x >= 0 && z >= 0 && x < B && z < B ? x + z * B : -1; };
+    for (const [i, list] of reg.thin) {
+      met.forEach((d, k) => { if (all[k]) { collision[k].F[i] = d.F[i]; collision[k].fm[i] = d.fm[i]; if (d.F[i] < 5000 && k > top) top = k; } });
+      if (inside(i) >= 0) for (const s of list) veil.push(inside(i), s[0], s[1]);
+    }
+  }
   const spaces = all.slice(0, top + 1).map((d, k) => ({
-    F: crop(collision[k].F), C: crop(d.C), fm: crop(collision[k].fm), lit: glow(k), hold: d.hold ? crop(d.hold) : null,
+    F: crop(collision[k].F), C: crop(met ? met[k].C : d.C), fm: crop(collision[k].fm), lit: glow(k), hold: d.hold ? crop(d.hold) : null,
   }));
   // ... and under them, where an escalator passes (a space more at the bottom of those cells)
   const sunk = [];
@@ -521,18 +563,18 @@ export function buildChunk(world, bi, bj) {
     bi, bj, boxes, rods, glass, leaves, holds, balls, counts, props, crafts, gives, giving, given, direction: direction.done(),
     pos: pos.done(), light: lig.done(), info: inf.done(),
     // Even with the extra wall strips, most blocks fit in short indices.
-    index: nv < 65536 ? new Uint16Array(idx.a.subarray(0, idx.n)) : idx.done(),
+    index: nv < 65536 ? new Uint16Array(order) : order, near: [0, i1], far: [i1 - i0, idx.n - i1 + i0],
     wpos: wpos.done(), wlight: wlig.done(), windex: widx.done(),
     ...spaces[0], soft: soft ? crop(soft) : null, G: soft ? crop4(G) : null, wat: crop(wat), decks: spaces.length > 1 ? spaces.slice(1) : null, lights: lg, drift: drift.length ? drift : null,
     belts: belts.map(({ plinth, ...b }) => b), flaps: home.flaps.filter((f) => inBlock(f.x, f.z)), shut: reg.shut ? crop(reg.shut) : null,
     bal: bal ? crop(bal) : null, bpos: bpos.done(), blight: blig.done(), bindex: bidx.done(), bcell,
     solid, reach: overhang([boxes, rods, glass, leaves, holds, balls], wx0, wz0, crowns, props, crafts),
-    falls: Float32Array.from(falls), places: placesOf(reg, bi, bj, props, crafts), toys: Float32Array.from(toys), slides: home.slides.filter((s) => inBlock(s.pts[0], s.pts[2])),
+    veil: Float32Array.from(veil), falls: Float32Array.from(falls), places: placesOf(reg, bi, bj, props, crafts), toys: Float32Array.from(toys), slides: home.slides.filter((s) => inBlock(s.pts[0], s.pts[2])),
     yMin: Math.max(yMin, -200), yMax,
     zone: { arch: zd.arch, H: home.H, base: zd.base, big: zd.bw * zd.bh, flood: zd.flood, mix: zd.mix || 0 },
   };
   out.transfer = [props.buffer, gives.buffer, giving.buffer, given.buffer, holds.buffer, balls.buffer, leaves.buffer, glass.buffer, out.direction.buffer, boxes.buffer, rods.buffer, out.pos.buffer, out.light.buffer, out.info.buffer, out.index.buffer, out.wpos.buffer, out.wlight.buffer, out.windex.buffer, out.wat.buffer, lg.buffer, solid.buffer];
-  out.transfer.push(out.bpos.buffer, out.blight.buffer, out.bindex.buffer, out.toys.buffer, out.falls.buffer, out.places.buffer);
+  out.transfer.push(out.bpos.buffer, out.blight.buffer, out.bindex.buffer, out.toys.buffer, out.falls.buffer, out.veil.buffer, out.places.buffer);
   if (out.soft) out.transfer.push(out.soft.buffer, out.G.buffer);
   if (reg.shut) out.transfer.push(out.shut.buffer);
   if (bal) out.transfer.push(out.bal.buffer, bcell.buffer);

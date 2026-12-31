@@ -1,6 +1,5 @@
 // Level 5 — the playground: a soft-play centre with no end to it, the lights on and nobody there.
-//   frame   the thing itself: padded cells of 2 m, up to four floors of them, round a pit of balls; stairs of
-//           foam up, and down the stairs again, or a hole, a ledge or a slide
+//   (frame: the thing itself, in arch-frame.js)
 //   sea     a hall whose whole floor is balls, ankle deep here and over your head there, and islands in it
 //   shafts  holes ten to twenty metres deep with balls at the bottom and a stair round the wall
 //   party   rooms with tables laid for nobody, off corridors with coat pegs at the height of your knee
@@ -15,11 +14,12 @@
 // just end over them; and there are slides (`slides`: a line through the air, slide.js takes a body along it). None
 // of those lead back up, so none of them counts as a way through: everything can be walked as well.
 import { piece } from './setpieces.js';
-import { hash, frand, vnoise, makeRng } from './rng.js';
+import { hash, vnoise, makeRng } from './rng.js';
 import { B, CELL, STEP, LAYER, distField } from './genlib.js';
 import { noted } from './threshold.js';
 import { plant, GRASS } from './growth.js';
 import { COIL } from './arrival.js';
+import { tube, pad, bar, roll, TINT, VINYL, STEEL } from './softplay.js';
 
 export const PLAY = {};
 
@@ -30,10 +30,7 @@ export const PADS = [RED, YELLOW, BLUE, GREEN, ORANGE];
 // the plastic of the slides (linear light, as it tints what comes through it)
 const PLASTICS = [[0.56, 0.03, 0.018], [0.6, 0.29, 0.012], [0.02, 0.1, 0.5], [0.022, 0.3, 0.06], [0.6, 0.13, 0.012], [0.24, 0.05, 0.38]];
 
-const R = 2.6;            // from one floor of a frame to the next
-const P = 5;              // cells from one partition to the next (one of them is the partition)
-const RAIL = 0.95;        // a padded edge: higher than a jump
-const SLAB = 0.4;
+export const RAIL = 0.95;        // a padded edge: higher than a jump
 // the way out: half the hole (cells), and the metres under the floor between which the picture goes
 export const CHUTE = { half: 6, fade: [5, 23] };
 
@@ -72,7 +69,7 @@ export function slide(c, r, x, y, z, dx, dz, end, ok, o = {}) {
     }
     // (it throws you a good two metres on from its end: that has to be over the balls as well)
     if (!good || pts.length < 18 || !(o.spiral ? [] : [0.9, 1.7, 2.5]).every((q) => ok(px + Math.sin(a) * q, pz + Math.cos(a) * q))) continue;
-    c.slides.push({ pts: Float32Array.from(pts), r: rad, tube, colour: o.colour || r.pick(PLASTICS), glow: o.glow || 0 });
+    c.slides.push({ pts: Float32Array.from(pts), r: rad, tube, colour: o.colour || r.pick(PLASTICS), glow: o.glow || 0, ...(o.rims && { rims: o.rims }) });
     return true;
   }
   return false;
@@ -90,13 +87,17 @@ function clear(c, x, y, z, a, r) {
   for (let k = 0; k < 12; k++) { const t = (k / 12) * 2 * Math.PI; if (!open((r + 0.03) * Math.sin(t), r - (r + 0.02) * Math.cos(t))) return false; }
   return open(r + 0.32, r) && open(-r - 0.32, r);
 }
-// what holds a slide up, every few metres, wherever it hangs clear of the ground
+// what holds a slide up, every few metres, wherever it hangs clear of the ground: a post with a plate at its foot, and a band round the plastic
 export function poles(c, s) {
   for (let k = 8; k < s.pts.length / 3 - 4; k += 9) {
-    const x = s.pts[k * 3] / CELL, z = s.pts[k * 3 + 2] / CELL, lx = Math.floor(x) - c.gx0, lz = Math.floor(z) - c.gz0;
+    const x = s.pts[k * 3], z = s.pts[k * 3 + 2], lx = Math.floor(x / CELL) - c.gx0, lz = Math.floor(z / CELL) - c.gz0;
     if (!c.inb(lx, lz)) continue;
-    const f = c.F[c.i(lx, lz)], h = s.pts[k * 3 + 1] - f - 0.04;
-    if (h > 0.8 && h < 20) c.props.push({ name: 'pole', x: x - 0.5, z: z - 0.5, w: 1, d: 1, yaw: 0, y: f, h });
+    const f = c.F[c.i(lx, lz)], y = s.pts[k * 3 + 1];
+    if (y - f < 0.8 || y - f > 20) continue;
+    // (not through a slide that passes under this one, nor through a lower turn of it)
+    if (c.slides.some((q) => { for (let e = 0; e < q.pts.length; e += 3) if (q.pts[e + 1] < y - 0.5 && Math.hypot(q.pts[e] - x, q.pts[e + 2] - z) < q.r + 0.15) return true; return false; })) continue;
+    tube(c, [x, f, z], [x, y - 0.05, z], 0.045, TINT.grey, { skin: STEEL });
+    tube(c, [x, y - 0.14, z], [x, y - 0.015, z], 0.1, TINT.grey, { skin: STEEL, ends: 1 });
   }
 }
 // a loose ball, or a balloon (kinds: toys.js). Local cells, height in metres
@@ -131,314 +132,152 @@ export const colours = (r) => r.shuffle(PADS.slice());
 export function lamps(c, r, step, o = {}) { c.lightGrid(r, step, step, Math.min(1, c.zd.lightP + 0.12), { size: [2, 2], well: 0, ...o }); }
 
 // ------------------------------------------------------------------------------------------
-// The frame. Modules of P cells; `K[L][m]` says what module m is on floor L, `ev` / `eh` what stands on the line
-// between two of them. The ways between rooms are a random spanning tree, more than that, and every one of them
-// can be gone both ways; then come the ones that only go down.
+// What the halls have in common
 // ------------------------------------------------------------------------------------------
-const NONE = 0, ROOM = 1, FOOT = 2, UNDER = 3, WELL = 4, HOLE = 5, FULL = 6;
-const FREE = 0, OPEN = 1, LOW = 2, WALL = 3, EDGE = 4, PORT = 5, STAIR = 6;
-PLAY.frame = {
-  H: (r, lv, big) => (big >= 4 ? r.pick([10.6, 11.4, 12.2]) : big === 2 ? r.pick([8.2, 8.2, 9.2, 10.6]) : r.pick([5.4, 8, 8])),
-  gen(c, r) {
-    const { W, D, base, H } = c, big = c.zd.bw * c.zd.bh, floors = Math.min(4, Math.floor((H - 2.6) / R + 1e-6) + 1);
-    const nx = Math.floor((W - 11) / P), nz = Math.floor((D - 11) / P), ox = 5 + ((W - 10 - nx * P) >> 1), oz = 5 + ((D - 10 - nz * P) >> 1), n = nx * nz;
-    const at = (i, j) => (i < 0 || j < 0 || i >= nx || j >= nz ? -1 : i + j * nx);
-    const box = (i, j) => [ox + i * P, oz + j * P, ox + i * P + P + 1, oz + j * P + P + 1];
-    const kept = (i, j) => c.anyKeep(...box(i, j));
-    // ---- the pits, and how many floors stand round them
-    const pit = new Uint8Array(n), pits = [];
-    for (let t = 0, want = big >= 4 ? r.int(1, 3) : big === 2 ? r.int(1, 2) : 1; t < 30 && pits.length < want; t++) {
-      const w = Math.min(nx - 1, big >= 4 ? r.int(4, 6) : r.int(3, 4)), d = Math.min(nz - 1, big >= 4 ? r.int(4, 6) : r.int(3, 5));
-      const i0 = r.int(0, nx - w), j0 = r.int(0, nz - d);
-      if (pits.some((q) => i0 < q.i1 + 2 && i0 + w > q.i0 - 2 && j0 < q.j1 + 2 && j0 + d > q.j0 - 2)) continue;
-      const q = { i0, j0, i1: i0 + w, j1: j0 + d, deep: r() < 0.6 ? q2(r.range(1.6, 3)) : q2(r.range(0.6, 1)), level: base - 0.15 };
-      let ok = true;
-      for (let j = j0; j < q.j1; j++) for (let i = i0; i < q.i1; i++) if (kept(i, j)) ok = false;
-      if (!ok) continue;
-      for (let j = j0; j < q.j1; j++) for (let i = i0; i < q.i1; i++) pit[at(i, j)] = pits.length + 1;
-      pits.push(q);
+// The shell of one: a shed. Lattice girders every six metres across its short side with purlins on them, a steel post under both ends of each, wrapped in foam
+// as high as anybody could run into, and the lamps in rows between the girders. (A room too low for that has its lamps in the ceiling)
+export function hall(c, r, o = {}) {
+  const { W, D, base, H } = c, turn = D > W, long = turn ? D : W, wide = turn ? W : D, step = o.step || 10, p = Math.min(1, c.zd.lightP + 0.12), BAY = 12;
+  if (H < 4.5) { lamps(c, r, step, o); return; }
+  const first = r.int(3, step - 1);
+  for (let t = BAY / 2; t < long; t += BAY) for (let s = first; s < wide - 3; s += step) if (r() < p) { const at = t + (r() < .5 ? 0 : 1); c.panel(turn ? s : at, turn ? at : s, { size: [2, 2], well: 0, ...(o.E && { E: o.E }) }); }
+  const steel = r.pick([TINT.grey, TINT.grey, [.5, .5, .47], [.16, .24, .3]]), wrap = TINT[r.pick(['blue', 'red', 'yellow', 'green'])], top = base + H, X = (t, s) => (turn ? [(c.gx0 + s) * CELL, (c.gz0 + t) * CELL] : [(c.gx0 + t) * CELL, (c.gz0 + s) * CELL]);
+  const beam = (t0, s0, t1, s1, y0, y1, w) => { const [a, b] = X(t0, s0), [d, e] = X(t1, s1); const i = a === d ? w : 0, j = b === e ? w : 0; bar(c, [Math.min(a, d) - i, y0, Math.min(b, e) - j], [Math.max(a, d) + i, y1, Math.max(b, e) + j], steel, { fine: 3, hide: i ? 48 : 3 }); };
+  for (let t = BAY; t < long; t += BAY) {
+    for (let s = 0; s < wide; s += B) {
+      const a = Math.max(1, s), b = Math.min(wide, s + B);
+      beam(t, a, t, b, top - 0.13, top - 0.05, 0.05); beam(t, a, t, b, top - 0.62, top - 0.55, 0.045);
+      for (let q = s; q < s + B; q += 4) for (const [u, v] of [[q, q + 2], [q + 4, q + 2]]) if (Math.min(u, v) >= 1) { const [x0, z0] = X(t, u), [x1, z1] = X(t, v); tube(c, [x0, top - 0.12, z0], [x1, top - 0.58, z1], 0.022, steel, { n: 5, skin: STEEL }); }
     }
-    // (now and then a tree stands in one of them, out of the balls and up past every floor there is)
-    let tree = null;
-    if (H > 7.5 && r() < 0.3) for (const q of pits) if (!tree && q.i1 - q.i0 > 3 && q.j1 - q.j0 > 3) tree = [ox + ((q.i0 + q.i1) >> 1) * P + 1 - r.int(0, 3), oz + ((q.j0 + q.j1) >> 1) * P + 1 - r.int(0, 3)];
-    const K = Array.from({ length: floors }, () => new Uint8Array(n)), reach = big >= 4 ? r.pick([3, 4, 6]) : 4, sd = r.int(0, 1e6);
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-      const m = at(i, j);
-      if (pit[m] || kept(i, j)) continue;
-      let d = pits.length ? 99 : 1;
-      for (const q of pits) d = Math.min(d, Math.max(q.i0 - i, i - q.i1 + 1, q.j0 - j, j - q.j1 + 1));
-      const v = vnoise(sd, i / 2.3, j / 2.3);
-      if (d > reach || v < 0.16 + 0.05 * d) continue;
-      const h = Math.max(1, Math.min(floors, Math.round(floors + 0.7 - (d - 1) * 0.55 - v * 1.1)));
-      for (let L = 0; L < h; L++) K[L][m] = ROOM;
+    for (const s of [1, wide - 1]) {
+      const [x, z] = turn ? [s, t] : [t, s], i = c.i(x, z);
+      if (c.keep[i] || !onFloor(c, i) || (c.bal && c.bal[i] > -5000) || [-2, -1, 1, 2].some((k) => { const [a, b] = turn ? [s, t + k] : [t + k, s]; return !c.inb(a, b) || c.keep[c.i(a, b)] || !onFloor(c, c.i(a, b)); })) continue;
+      const seen = [[c.F[i], c.C[i], { f: c.fm[i], w: c.wm[i], c: c.cm[i] }]], [a, b] = X(t, s === 1 ? 1 : wide), e = s === 1 ? 1 : -1, box = (d, w, y0, y1, make, ...more) => { const p0 = turn ? [a + (e < 0 ? -d : 0), y0, b - w + .25] : [a - w + .25, y0, b + (e < 0 ? -d : 0)], p1 = turn ? [a + (e < 0 ? 0 : d), y1, b + w + .25] : [a + w + .25, y1, b + (e < 0 ? 0 : d)]; make(c, p0, p1, ...more.slice(0, 1), { ...more[1], hide: 4 | (turn ? (e > 0 ? 1 : 2) : e > 0 ? 16 : 32) }); };   // (nobody sees the back of it)
+      c.setSolid(x, z); c.seem(x, z, seen);
+      box(0.2, 0.08, base, top - 0.55, bar, steel); box(0.29, 0.17, base, base + 1.9, pad, wrap, { quilt: 0.95, ch: 0.05, foot: 1 });
     }
-    // (a bit of the hall shut in on all sides is a room too)
-    const hall = new Uint8Array(n), H0 = [];
-    for (let m = 0; m < n; m++) { const i = m % nx, j = (m / nx) | 0; if (!K[0][m] && !pit[m] && (!i || !j || i === nx - 1 || j === nz - 1)) { hall[m] = 1; H0.push(m); } }
-    while (H0.length) { const m = H0.pop(), i = m % nx, j = (m / nx) | 0; for (const q of [at(i - 1, j), at(i + 1, j), at(i, j - 1), at(i, j + 1)]) if (q >= 0 && !hall[q] && !K[0][q] && !pit[q]) { hall[q] = 1; H0.push(q); } }
-    for (let m = 0; m < n; m++) if (!hall[m] && !K[0][m] && !pit[m]) K[0][m] = ROOM;
-    // ---- stairs: from the module they begin in, over the line, into the next, which has nothing under it
-    const stairs = [], go = (m, d) => { const i = m % nx, j = (m / nx) | 0; return at(i + [1, -1, 0, 0][d], j + [0, 0, 1, -1][d]); };
-    for (let L = 0; L < floors - 1; L++) {
-      let up = 0;
-      for (let m = 0; m < n; m++) if (K[L + 1][m]) up++;
-      const all = [];
-      for (let m = 0; m < n; m++) for (let d = 0; d < 4; d++) all.push([m, d]);
-      r.shuffle(all);
-      let want = Math.max(1, Math.round(up / 11));
-      for (const [m, d] of all) {
-        if (!want) break;
-        const q = go(m, d), back = go(m, d ^ 1);
-        if (q < 0 || K[L][m] !== ROOM || K[L][q] !== ROOM || K[L + 1][m] !== ROOM || K[L + 1][q] !== ROOM) continue;
-        if (back < 0 || K[L][back] !== ROOM) continue;   // (somewhere to come to it from)
-        if (stairs.some((s) => s.L === L - 1 && (s.q === m || s.q === q))) continue;   // (another one comes up here)
-        K[L][m] = FOOT; K[L][q] = UNDER; K[L + 1][m] = WELL;
-        stairs.push({ L, m, q, d }); want--;
-      }
-    }
-    for (let L = 1; L < floors; L++) for (let m = 0; m < n; m++) if (K[L][m] === ROOM && K[L - 1][m] === ROOM && !stairs.some((s) => s.L === L - 1 && s.q === m) && r() < 0.06) K[L][m] = HOLE;
-    // ---- what can be got to at all; what cannot is left solid
-    const node = (L, m) => m >= 0 && (K[L][m] === ROOM || K[L][m] === FOOT), id = (L, m) => m + L * n;
-    const climbs = new Map();
-    for (const s of stairs) { climbs.set(id(s.L, s.m), id(s.L + 1, s.q)); climbs.set(id(s.L + 1, s.q), id(s.L, s.m)); }
-    // (two modules with steps in them side by side: their floors need not meet anywhere)
-    const steps = new Set(climbs.keys()), meets = (L, m, q) => !(steps.has(id(L, m)) && steps.has(id(L, q)));
-    const outside = (m, d) => { const q = go(m, d); return q < 0 || (!K[0][q] && !pit[q]); };
-    const seen = new Uint8Array(n * floors), Q = [];
-    for (let m = 0; m < n; m++) if (node(0, m) && [0, 1, 2, 3].some((d) => outside(m, d))) { seen[m] = 1; Q.push(m); }
-    while (Q.length) {
-      const a = Q.pop(), L = (a / n) | 0, m = a % n, up = climbs.get(a);
-      if (up !== undefined && !seen[up]) { seen[up] = 1; Q.push(up); }
-      for (let d = 0; d < 4; d++) { const q = go(m, d); if (node(L, q) && !seen[id(L, q)] && meets(L, m, q) && !stairs.some((s) => s.L === L && ((s.m === m && s.d === d) || (s.m === q && s.d === (d ^ 1))))) { seen[id(L, q)] = 1; Q.push(id(L, q)); } }
-    }
-    for (let L = 0; L < floors; L++) for (let m = 0; m < n; m++) if (node(L, m) && !seen[id(L, m)]) K[L][m] = FULL;
-    // ---- the lines between them
-    const line = (m, d) => { const i = m % nx, j = (m / nx) | 0; return d < 2 ? { v: 1, k: i + (d === 0 ? 1 : 0) + j * (nx + 1) } : { v: 0, k: i + (j + (d === 2 ? 1 : 0)) * nx }; };
-    const ev = Array.from({ length: floors }, () => new Uint8Array((nx + 1) * nz)), eh = Array.from({ length: floors }, () => new Uint8Array(nx * (nz + 1)));
-    const setE = (L, m, d, t) => { const e = line(m, d); (e.v ? ev : eh)[L][e.k] = t; };
-    const getE = (L, m, d) => { const e = line(m, d); return (e.v ? ev : eh)[L][e.k]; };
-    const uf = new Int32Array(n * floors + 1).map((_, k) => k), find = (a) => { while (uf[a] !== a) a = uf[a] = uf[uf[a]]; return a; };
-    const join = (a, b) => { const x = find(a), y = find(b); if (x === y) return false; uf[x] = y; return true; };
-    const HALL = n * floors, list = [];
-    for (const s of stairs) if (K[s.L][s.m] === FOOT) join(id(s.L, s.m), id(s.L + 1, s.q));
-    for (let L = 0; L < floors; L++) for (let m = 0; m < n; m++) for (let d = 0; d < 4; d++) if (K[L][m]) {
-      const q = go(m, d), other = q < 0 ? NONE : K[L][q];
-      if (other && d & 1) continue;   // (each line once)
-      list.push([L, m, d, q, other]);
-    }
-    r.shuffle(list);
-    const top = (m) => { let L = 0; while (L < floors && K[L][m]) L++; return L; };
-    for (const [L, m, d, q, other] of list) {
-      const a = node(L, m), last = L === Math.max(top(m), q < 0 ? 0 : top(q)) - 1;   // (nothing over it)
-      let t = WALL;
-      if (other) {
-        const b = node(L, q);
-        if (a && b && !meets(L, m, q)) t = r() < 0.6 ? EDGE : WALL;
-        else if (a && b) t = join(id(L, m), id(L, q)) || r() < 0.42 ? (!last && r() < 0.45 ? LOW : OPEN) : r() < 0.4 ? EDGE : WALL;
-        else if ((K[L][m] === HOLE && b) || (other === HOLE && a)) t = OPEN;
-        else if ((K[L][m] === WELL || K[L][m] === HOLE) && (other === WELL || other === HOLE)) t = EDGE;
-        else if (K[L][m] === WELL || other === WELL) t = r() < 0.8 ? EDGE : WALL;
-      } else if (a && !L) {
-        const wet = q >= 0 && pit[q];
-        if (wet) t = r() < 0.5 ? OPEN : r() < 0.6 ? EDGE : WALL;
-        else t = join(m, HALL) || r() < 0.3 ? (!last && r() < 0.5 ? LOW : OPEN) : r() < 0.35 ? EDGE : WALL;
-      } else if (a) t = q >= 0 && pit[q] && r() < 0.14 ? OPEN : r() < 0.66 ? EDGE : WALL;   // (OPEN: the floor just ends, over the balls)
-      else if (L && K[L][m] !== FULL) t = EDGE;
-      setE(L, m, d, t);
-    }
-    for (const s of stairs) if (K[s.L][s.m] === FOOT) {
-      // (from half way up a stair a padded edge beside it is only a step: there it is a wall)
-      for (let d = 0; d < 4; d++) if (getE(s.L, s.m, d) === EDGE) setE(s.L, s.m, d, WALL);
-      setE(s.L, s.m, s.d, STAIR); setE(s.L + 1, s.m, s.d, FREE);
-    }
-    // ---- slides, out over the balls
-    const rim = TUBE + 0.31, chutes = [];
-    for (const [L, m, d, q] of list) {
-      if (!L || q < 0 || !pit[q] || K[L][m] !== ROOM) continue;
-      if (r() > 0.62 || getE(L, m, d) === OPEN || stairs.some((s) => s.L === L - 1 && s.q === m)) continue;
-      if (chutes.length >= 2 + big * 2 || chutes.some((s) => s.m === m && s.d === d)) continue;   // (one hole over another would stop it up)
-      const b = pits[pit[q] - 1], i = m % nx, j = (m / nx) | 0, dx = [1, -1, 0, 0][d], dz = [0, 0, 1, -1][d];
-      const mx = (c.gx0 + ox + i * P + (d === 0 ? P + 1 : d === 1 ? 0 : 3)) * CELL, mz = (c.gz0 + oz + j * P + (d === 2 ? P + 1 : d === 3 ? 0 : 3)) * CELL;
-      const x0 = (c.gx0 + ox + b.i0 * P + 1) * CELL + rim, x1 = (c.gx0 + ox + b.i1 * P) * CELL - rim, z0 = (c.gz0 + oz + b.j0 * P + 1) * CELL + rim, z1 = (c.gz0 + oz + b.j1 * P) * CELL - rim;
-      const tube = r() < 0.62;
-      // (the first metre is still in the doorway of it)
-      const ok = (x, z) => ((x - mx) * dx + (z - mz) * dz < rim + 0.1 && Math.abs((x - mx) * dz + (z - mz) * dx) < 0.05) || (x > x0 && x < x1 && z > z0 && z < z1 && (!tree || Math.hypot(x / CELL - c.gx0 - tree[0], z / CELL - c.gz0 - tree[1]) > 2.8));
-      chutes.push({ L, m, d, go: () => slide(c, r, mx - dx * 0.5, base + L * R + 0.1, mz - dz * 0.5, dx, dz, b.level + 0.42, ok, { tube, lead: 1.5, steep: tube ? undefined : r.range(0.4, 0.5), clear: true }) });
-      setE(L, m, d, PORT);
-      // (and nothing open right under it, or there would be more spaces in the line than a cell can have)
-      for (let k = 0; k < L; k++) if (getE(k, m, d) !== WALL && getE(k, m, d) !== PORT && floors > 3) setE(k, m, d, k ? WALL : EDGE);
-    }
-    // ---- a way out of every pit
-    for (let k = 0; k < pits.length; k++) {
-      const b = pits[k], side = [];
-      let out = 0;
-      for (let j = b.j0; j < b.j1; j++) for (let i = b.i0; i < b.i1; i++) for (let d = 0; d < 4; d++) {
-        const q = go(at(i, j), d);
-        if (q >= 0 && pit[q]) continue;
-        if (q < 0 || !K[0][q]) out++;
-        else if (node(0, q)) { if (getE(0, q, d ^ 1) === OPEN) out++; else side.push([q, d ^ 1]); }
-      }
-      r.shuffle(side);
-      for (let e = 0; out < 2 && e < side.length; e++) { setE(0, side[e][0], side[e][1], OPEN); out++; }
-    }
-    // ---- cells
-    // (and some are all of one colour, every pad and post)
-    const one = r() < 0.16 ? r.pick(PADS) : 0, hue = one ? PADS.map(() => one) : colours(r), post = hue[0], paint = (L, m) => hue[1 + (hash(c.zd.seed, m % nx >> 1, (m / nx) >> 1, L) % 3)];
-    const under = new Map(stairs.map((s) => [id(s.L + 1, s.q), s])), foot = new Map(stairs.map((s) => [id(s.L, s.m), s]));
-    const RUN = 6, riser = R / RUN;
-    // the height of a stair over its foot, u cells along it (0..3 in the first module, 4 on the line, 5.. in the next)
-    const tread = (u) => Math.max(0, Math.min(RUN, u - 1)) * riser;
-    const along = (s, lx, lz) => { const v = s.d < 2 ? lx - 1 : lz - 1; return s.d & 1 ? 3 - v : v; };
-    // what floor L is like in the cell: null for solid, or { f: floor (null: none), hi }, and what it is painted with
-    const inner = (L, m, lx, lz) => {
-      const k = m < 0 ? NONE : K[L][m];
-      if (k === NONE || k === WELL || k === HOLE) return { f: null, w: m < 0 || !k ? post : paint(L, m) };
-      if (k === UNDER || k === FULL) return null;
-      let f = L * R;
-      const s = k === FOOT ? foot.get(id(L, m)) : under.get(id(L, m));
-      if (s && K[s.L][s.m] === FOOT) f = s.L * R + tread(k === FOOT ? along(s, lx, lz) : 5 + along(s, lx, lz));
-      return { f, w: paint(L, m) };
-    };
-    const edge = (L, a, b, t, u) => {
-      if (t === FREE) return (a >= 0 && K[L][a]) || (b >= 0 && K[L][b]) ? { f: null, w: post, well: 1 } : { f: null, w: post };
-      if (t === WALL) return null;
-      const f = L * R;
-      if (t === EDGE) return { f: f + RAIL, w: post };
-      if (t === LOW) return { f, hi: f + 1.95, w: post };
-      if (t === PORT) return u > 0 && u < 3 ? { f, hi: f + DOORWAY, w: post } : null;
-      if (t === STAIR) return { f: f + tread(4), w: post };
-      return { f, w: post };
-    };
-    const pick = [YELLOW, BLUE][r.int(0, 1)], ground = c.pal.floor;
-    const build = (x, z) => {
-      const i = Math.floor((x - ox) / P), j = Math.floor((z - oz) / P), lx = (x - ox) % P, lz = (z - oz) % P, q = c.i(x, z);
-      const A = lx ? at(i, j) : at(i - 1, j), C2 = lx ? at(i, j - 1) : at(i, j), here = at(i, j);
-      let S;
-      if (lx && lz) {
-        if (pit[here]) { const b = pits[pit[here] - 1]; c.F[q] = base - b.deep; c.fm[q] = FLOOR; c.wm[q] = pick; c.bal[q] = b.level; return; }
-        S = (L) => inner(L, here, lx, lz);
-      } else if (lx || lz) {
-        const a = lz ? A : C2, b = here;   // the modules either side of the line (a: west or north of it)
-        if (a >= 0 && b >= 0 && pit[a] && pit[a] === pit[b]) { const p = pits[pit[a] - 1]; c.F[q] = base - p.deep; c.fm[q] = FLOOR; c.wm[q] = pick; c.bal[q] = p.level; return; }
-        const E = lz ? ev : eh, k = lz ? i + j * (nx + 1) : i + j * nx;
-        if ((lz && j >= nz) || (lx && i >= nx)) return;
-        S = (L) => edge(L, a, b, E[L][k], (lz || lx) - 1);
-      } else {
-        const four = [at(i - 1, j - 1), here, at(i - 1, j), at(i, j - 1)];
-        if (four.every((m) => m >= 0 && pit[m] && pit[m] === pit[four[0]])) { const p = pits[pit[here] - 1]; c.F[q] = base - p.deep; c.fm[q] = FLOOR; c.wm[q] = pick; c.bal[q] = p.level; return; }
-        S = (L) => (four.some((m) => m >= 0 && K[L][m]) ? null : { f: null, w: post });
-      }
-      const spec = [];
-      let any = false;
-      for (let L = 0; L < floors; L++) { const s = S(L); spec.push(s); if (!s || s.f !== null || s.well) any = true; }
-      if (!any) return;   // (the hall's own floor)
-      const out = [];
-      for (let L = 0; L < floors; L++) {
-        const s = spec[L];
-        if (!s) continue;
-        const next = spec[L + 1], lid = L < floors - 1 && (!next || next.f !== null);
-        const lo = s.f === null ? L * R : s.f;
-        let hi = L === floors - 1 ? H : lid ? (L + 1) * R - SLAB : (L + 1) * R;
-        if (s.hi !== undefined) hi = Math.min(hi, s.hi);
-        if (hi - lo < 0.25) continue;
-        const l = out[out.length - 1], f = L === 0 && s.f === 0 ? ground : s.f === null ? post : lo > L * R + 0.01 && lo < L * R + RAIL + 0.01 && !(lx && lz) ? post : one || paintFloor(c, L, here);
-        if (l && l[1] >= lo - 1e-6) l[1] = hi;
-        else out.push([lo, hi, { f, w: s.w, c: PLY }]);
-      }
-      while (out.length > 4) out.shift();
-      c.column(x, z, out.map(([lo, hi, m]) => [base + lo, base + hi, hi > H - 0.01 ? { ...m, c: c.pal.ceil } : m]));
-    };
-    for (let z = oz; z <= oz + nz * P; z++) for (let x = ox; x <= ox + nx * P; x++) build(x, z);
-    // the outside of it, as the hall sees it, a colour to a module
-    for (let z = oz - 1; z <= oz + nz * P + 1; z++) for (let x = ox - 1; x <= ox + nx * P + 1; x++) {
-      if (!c.inb(x, z)) continue;
-      const q = c.i(x, z);
-      if (!onFloor(c, q) || c.decks[0].F[q] < 5000 || c.C[q] < base + H - 0.01) continue;
-      const m = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => c.sol(x + a, z + b) || (c.inb(x + a, z + b) && (c.decks[0].F[c.i(x + a, z + b)] < 5000 || c.F[c.i(x + a, z + b)] > base + 0.5)));
-      if (m) c.wm[q] = hue[1 + (hash(c.zd.seed, Math.floor((x - ox) / P), Math.floor((z - oz) / P), 5) % 3)];
-    }
-    // ---- netting over the padded edges, a lamp here and there, and things that hang about
-    for (let L = 0; L < floors; L++) for (const [T, v] of [[ev[L], 1], [eh[L], 0]]) for (let k = 0; k < T.length; k++) if (T[k] === EDGE) {
-      const i = k % (v ? nx + 1 : nx), j = (k / (v ? nx + 1 : nx)) | 0, x = ox + i * P + (v ? 0 : 1), z = oz + j * P + (v ? 1 : 0);
-      if (!c.keep[c.i(x, z)]) c.props.push({ name: 'net', x: c.gx0 + x, z: c.gz0 + z, w: v ? 1 : 4, d: v ? 4 : 1, yaw: v ? Math.PI / 2 : 0, y: base + L * R + RAIL, h: 0 });
-    }
-    const spaceOf = (x, z, y) => { const q = c.i(x, z); let k = 0; for (let e = 0; e < c.decks.length; e++) if (c.decks[e].F[q] < y + 0.1) k = e + 1; return k; };
-    for (let L = 0; L < floors; L++) for (let m = 0; m < n; m++) if (K[L][m] === ROOM && !under.has(id(L, m))) {
-      const x = ox + (m % nx) * P + 2, z = oz + ((m / nx) | 0) * P + 2, f = frand(c.zd.seed, m, L, 71);
-      if (L < floors - 1 && K[L + 1][m] && f < 0.3) c.light(x, z, 2, 2, { up: spaceOf(x, z, base + L * R), E: 0.8, col: f < 0.17 ? undefined : 2 + (hash(c.zd.seed, m, L, 72) % 4) });
-    }
-    if (tree) plant(c, r, ...tree, { form: 'broad', near: 1, R: r.range(2.2, 2.9), h: Math.min(H - 1.2, r.range(4.6, 6.4)), thick: true });
-    // ---- the slides, out of their holes, when everything they might run into is there. One that finds no way down leaves no hole: the line is a wall there after all
-    for (const s of chutes) if (!s.go()) {
-      setE(s.L, s.m, s.d, WALL);
-      const i = s.m % nx, j = (s.m / nx) | 0;
-      for (let t = 1; t < P; t++) build(ox + (s.d === 0 ? i * P + P : s.d === 1 ? i * P : i * P + t), oz + (s.d === 2 ? j * P + P : s.d === 3 ? j * P : j * P + t));
-    }
-    for (const s of c.slides) poles(c, s);
-    lamps(c, r, r.pick([9, 10, 11]), { E: 1.05 });
-    strays(c, r);
-    if (r() < 0.5) balloons(c, r, W / 2, D / 2, 5 * big, W / 3, 0.1);
-  },
-};
-const paintFloor = (c, L, m) => PADS[hash(c.zd.seed, L, m >> 1, 77) % 5];
+  }
+  for (let s = 6; s < wide; s += 6) for (let t = 0; t < long; t += BAY) beam(Math.max(1, t), s, t + BAY, s, top - 0.05, top - 0.002, 0.04);
+}
+// The edge of whatever is dug into a floor at y (`dug`: which cells): a kerb of foam, a hand high, in lengths of two metres with a joint between them
+export function coping(c, y, tint, o = {}) {
+  const { W, D } = c, dug = o.dug || ((i) => c.bal && c.bal[i] > -5000 && c.F[i] < 5000 && Math.abs(c.bal[i] - y) < 0.3), w = o.w || 0.2, h = o.h || 0.07, over = 0.03;
+  const is = (x, z) => c.inb(x, z) && dug(c.i(x, z)), rim = (x, z) => { if (!c.inb(x, z) || x < 1 || z < 1 || is(x, z)) return false; const i = c.i(x, z), f = c.thin?.get(i)?.[0]?.[0] ?? c.F[i]; return Math.abs(f - y) < 0.01; };
+  const put = (x0, z0, x1, z1) => pad(c, [(c.gx0 + x0) * CELL, y - 0.14, (c.gz0 + z0) * CELL], [(c.gx0 + x1) * CELL, y + h, (c.gz0 + z1) * CELL], tint, { ch: 0.035, hide: 4, ...o.pad });
+  const e = w / CELL, v = over / CELL, into = (x, z) => (!c.inb(x, z) || c.F[c.i(x, z)] > 5000 ? 0.04 : 0);   // (a hair into the wall it ends at)
+  // along x (s: the side of the line the pit is on), those round the outer corners; then along z, between them
+  for (const s of [1, -1]) for (let z = 1; z <= D; z++) for (let x = 1; x < W;) {
+    const edge = (a) => is(a, s > 0 ? z : z - 1) && rim(a, s > 0 ? z - 1 : z);
+    if (!edge(x)) { x++; continue; }
+    const a0 = x; while (x < W && edge(x) && (x === a0 || (c.gx0 + x) % 4)) x++;
+    const row = s > 0 ? z - 1 : z, wrap = (a) => !is(a, s > 0 ? z : z - 1) && rim(a, row), z0 = s > 0 ? z - e : z - v, z1 = s > 0 ? z + v : z + e;
+    put(a0 - (wrap(a0 - 1) ? e : is(a0 - 1, row) ? v : into(a0 - 1, row)), z0, x + (wrap(x) ? e : is(x, row) ? v : into(x, row)), z1);
+  }
+  for (const s of [1, -1]) for (let x = 1; x <= W; x++) for (let z = 1; z < D;) {
+    const edge = (a) => is(s > 0 ? x : x - 1, a) && rim(s > 0 ? x - 1 : x, a);
+    if (!edge(z)) { z++; continue; }
+    const a0 = z; while (z < D && edge(z) && (z === a0 || (c.gz0 + z) % 4)) z++;
+    // (at an inner corner, where it is the kerb that sticks out, it stops short of the other one; at an outer one it begins under the overhang)
+    const col = s > 0 ? x - 1 : x, short = (a) => is(col, a), x0 = s > 0 ? x - e : x - v, x1 = s > 0 ? x + v : x + e, wet = (a) => !is(s > 0 ? x : x - 1, a);
+    put(x0, a0 + (short(a0 - 1) ? e : rim(col, a0 - 1) && wet(a0 - 1) ? v : -into(col, a0 - 1)), x1, z - (short(z) ? e : rim(col, z) && wet(z) ? v : -into(col, z)));
+  }
+}
+// What carries the roof where it is too low for a girder: a column n cells square to a body, round to the eye, on a block of foam, wrapped to over your head
+export function column(c, x, z, n, tint, foot) {
+  const { base, H } = c, X = (c.gx0 + x + n / 2) * CELL, Z = (c.gz0 + z + n / 2) * CELL, R = n * CELL * 0.4, f = c.F[c.i(x, z)], y = Math.max(f, base - 1.5), low = Math.max(base, f) + 0.22, h = Math.min(base + 2.3, base + H - 0.3);
+  for (let v = z; v < z + n; v++) for (let u = x; u < x + n; u++) { const i = c.i(u, v), seen = [[c.F[i], base + H, { f: c.fm[i], w: c.wm[i], c: c.pal.ceil }]]; c.setSolid(u, v); c.seem(u, v, seen); c.hush(u, v, -4000); }
+  const a = n * CELL / 2 + 0.04;
+  pad(c, [X - a, y, Z - a], [X + a, low, Z + a], foot, { ch: 0.06, hide: 4 });
+  tube(c, [X, low - 0.05, Z], [X, h, Z], R, tint, { n: 20 });
+  tube(c, [X, h - 0.05, Z], [X, h + 0.05, Z], R + 0.025, foot, { n: 20, ends: 1 });
+  tube(c, [X, h, Z], [X, base + H, Z], R * 0.72, [.5, .49, .45], { n: 18, skin: STEEL });
+}
+// foam in every corner between a wall and the floor or the roof over it: rooms cut out of foam have none. tint(i): the colour of it in cell i
+export function coves(c, tint) {
+  const { W, D } = c, solid = (x, z) => !c.inb(x, z) || c.F[c.i(x, z)] > 5000;
+  for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const up of [1, -1]) for (let s = 1; s < (nx ? W : D); s++) for (let t = 1; t < (nx ? D : W);) {
+    // (s: which line of cells, t: along it; the wall is on the side (nx, nz) looks away from)
+    const cell = (q) => (nx ? [s, q] : [q, s]), y = (q) => { const [x, z] = cell(q); if (!c.inb(x, z) || x < 1 || z < 1) return null; const i = c.i(x, z); return c.F[i] > 5000 || !solid(x - nx, z - nz) || (up > 0 && c.bal[i] > -5000) ? null : up > 0 ? c.F[i] : c.C[i]; }, h = y(t);
+    if (h === null) { t++; continue; }
+    const t0 = t, hue = c.wm[c.i(...cell(t))]; while (t < (nx ? D : W) && y(t) === h && c.wm[c.i(...cell(t))] === hue && t - t0 < 12) t++;
+    const [ax, az] = cell(t0), [bx, bz] = cell(t), at = (x, z) => [(c.gx0 + x + (nx < 0 ? 1 : 0)) * CELL, h, (c.gz0 + z + (nz < 0 ? 1 : 0)) * CELL];
+    c.built.push({ k: 'cove', a: at(ax, az), b: at(bx, bz), way: [nx, nz], up, r: up > 0 ? 0.13 : 0.3, tint: tint(c.i(ax, az)), skin: VINYL });
+  }
+}
+// A fence as high as your ribs, from one point to another (m): posts, a panel of foam between them, a roll along the top
+export function fence(c, a, b, y, tints, o = {}) {
+  const dx = b[0] - a[0], dz = b[1] - a[1], long = Math.hypot(dx, dz), ux = dx / long, uz = dz / long, n = Math.max(1, Math.round(long / 2.4)), at = (s) => [a[0] + ux * s, a[1] + uz * s], h = o.h || RAIL, w = 0.05;
+  for (let k = 0; k <= n; k++) if (!(k === 0 && o.from) && !(k === n && o.to)) { const [x, z] = at(long * k / n); tube(c, [x, y, z], [x, y + h + 0.05, z], 0.075, tints[0], { ends: 1 }); }
+  for (let k = 0; k < n; k++) {
+    const [x0, z0] = at(long * k / n + 0.07), [x1, z1] = at(long * (k + 1) / n - 0.07);
+    pad(c, [Math.min(x0, x1) - w * Math.abs(uz), y + 0.03, Math.min(z0, z1) - w * Math.abs(ux)], [Math.max(x0, x1) + w * Math.abs(uz), y + h - 0.1, Math.max(z0, z1) + w * Math.abs(ux)], tints[1], { quilt: 1.1, foot: 1 });
+    tube(c, [x0, y + h - 0.08, z0], [x1, y + h - 0.08, z1], 0.08, tints[2]);
+  }
+}
+const LOOKS = { [RED]: 'red', [YELLOW]: 'yellow', [BLUE]: 'blue', [GREEN]: 'green', [ORANGE]: 'orange' };
+export const tintOf = (layer) => TINT[LOOKS[layer]] || TINT.cream;
+// an island: a round of foam (or of plastic grass), or a square one, standing in the balls; its cells inside what is seen of it
+export function island(c, x, z, a, round, y, layer, up = 0) {
+  const tint = layer === GRASS ? [1, 1, 1] : tintOf(layer), skin = layer === GRASS ? GRASS : VINYL, X = (c.gx0 + x) * CELL, Z = (c.gz0 + z) * CELL;
+  let far = 0;
+  for (let v = -a; v < a; v++) for (let u = -a; u < a; u++) {
+    if (round && Math.hypot(u + .5, v + .5) > a - .2) continue;
+    const i = c.i(x + u, z + v), top = up && (round ? Math.hypot(u + .5, v + .5) < a - 1.7 : Math.max(Math.abs(u + .5), Math.abs(v + .5)) < a - 1.7);
+    far = Math.max(far, Math.hypot(Math.max(Math.abs(u), Math.abs(u + 1)), Math.max(Math.abs(v), Math.abs(v + 1))));
+    c.F[i] = y + (top ? up : 0); c.bal[i] = -1e4; c.fm[i] = layer; c.hush(x + u, z + v, y - .22);
+  }
+  if (!round) { const s = a * CELL + .02; pad(c, [X - s, y - .5, Z - s], [X + s, y, Z + s], tint, { ch: .07, skin, hide: 4 }); if (up) pad(c, [X - s + 1, y - .05, Z - s + 1], [X + s - 1, y + up, Z + s - 1], TINT.cream, { ch: .07, hide: 4 }); return; }
+  const disc = (R, h, t, sk) => { c.built.push({ k: 'disc', at: [X, Z], y: h, r: R - .14, tint: t, skin: sk }); const N = 28; roll(c, Array.from({ length: N }, (_, e) => [X + (R - .14) * Math.cos(e / N * 2 * Math.PI), h - .24, Z - (R - .14) * Math.sin(e / N * 2 * Math.PI)]), .24, sk === GRASS ? TINT.green : t, { closed: true, n: 7 }); };
+  disc(far * CELL, y, tint, skin);
+  if (up) disc((a - 1.7) * CELL + .3, y + up, TINT.cream, VINYL);
+}
 
 // ------------------------------------------------------------------------------------------
-// The sea: balls from wall to wall.
+// The sea: balls from wall to wall, square to the room as a pool is, with a walk round it and a jetty in to every doorway.
 // ------------------------------------------------------------------------------------------
 PLAY.sea = {
   H: (r, lv, big) => (big >= 4 ? r.pick([5.4, 6.4, 8]) : r.pick([4, 5, 6])),
   gen(c, r) {
     const { W, D, base } = c, level = base - 0.2, big = c.zd.bw * c.zd.bh;
-    c.ring(r.int(3, 5));
-    const dist = distField(W, D, c.keep, true), sd = r.int(0, 1e6), wide = r.range(9, 17), wild = r.range(1, 4), hue = colours(r);
+    c.ring(r.int(4, 6));
+    const sd = r.int(0, 1e6), wide = r.range(9, 17), hue = colours(r);
     // how deep it is where cannot be seen: shelves of it, and holes a good deal deeper
     const deep = r() < 0.75, orchard = r() < 0.22;
     for (let z = 1; z < D; z++) for (let x = 1; x < W; x++) {
-      const i = c.i(x, z), shore = dist[i] - wild * vnoise(sd + 3, x / 5, z / 5);
-      if (shore < 1) continue;
+      const i = c.i(x, z);
+      if (c.keep[i]) continue;
       const v = vnoise(sd, x / wide, z / wide) * 0.7 + vnoise(sd + 1, x / 5, z / 5) * 0.3;
       let d = 0.4 + 0.9 * v;
       if (v > 0.56 && deep) d += 1 + (v - 0.56) * 9;
       c.F[i] = level - Math.max(0.2, q2(d)); c.bal[i] = level; c.fm[i] = FLOOR; c.wm[i] = hue[0];
     }
-    // islands, and what stands on them
-    const groves = [];
-    const free = (x, z, a) => x - a > 4 && z - a > 4 && x + a < W - 4 && z + a < D - 4 && !c.anyKeep(x - a, z - a, x + a + 1, z + a + 1);
-    for (let k = 0, n = r.int(2, 4) * big; k < n; k++) {
-      const a = r.int(2, 6), x = r.int(8, W - 9), z = r.int(8, D - 9), round = r() < 0.6, h = r.pick([0, 0, 0.4, 0.4]);
-      if (!free(x, z, a)) continue;
-      for (let v = -a; v <= a; v++) for (let u = -a; u <= a; u++) {
-        const e = round ? Math.hypot(u, v) : Math.max(Math.abs(u), Math.abs(v));
-        if (e > a) continue;
-        const i = c.i(x + u, z + v);
-        c.F[i] = base + (e <= a - 2 ? h : 0); c.bal[i] = -1e4; c.fm[i] = hue[1 + k % 3];
-      }
-      if (a >= 3 && !h && r() < 0.5) { for (let v = -a; v <= a; v++) for (let u = -a; u <= a; u++) { const i = c.i(x + u, z + v); if (c.bal[i] < -5000) c.fm[i] = GRASS; } groves.push([x, z]); }
-      else if (a >= 4 && r() < 0.6) c.fillSolid(x - 1, z - 1, x + 1, z + 1);
-      else if (r() < 0.6) balloons(c, r, x, z, r.int(2, 5), 3, 0.2);
-    }
-    // (no coves a body could be wedged in: whatever is balls is so for three cells each way)
+    // (no coves a body could be wedged in: whatever is balls is so for four cells each way)
     const wet = new Uint8Array(W * D), kept = new Uint8Array(W * D);
     for (let i = 0; i < wet.length; i++) wet[i] = c.bal[i] > -5000 ? 1 : 0;
-    for (let z = 1; z < D - 1; z++) for (let x = 1; x < W - 1; x++) {
+    for (let z = 1; z < D - 3; z++) for (let x = 1; x < W - 3; x++) {
       let all = 1;
-      for (let v = -1; v < 2 && all; v++) for (let u = -1; u < 2; u++) if (!wet[c.i(x + u, z + v)]) { all = 0; break; }
-      if (all) for (let v = -1; v < 2; v++) for (let u = -1; u < 2; u++) kept[c.i(x + u, z + v)] = 1;
+      for (let v = 0; v < 4 && all; v++) for (let u = 0; u < 4; u++) if (!wet[c.i(x + u, z + v)]) { all = 0; break; }
+      if (all) for (let v = 0; v < 4; v++) for (let u = 0; u < 4; u++) kept[c.i(x + u, z + v)] = 1;
     }
     for (let i = 0; i < wet.length; i++) if (wet[i] && !kept[i]) { c.F[i] = base; c.bal[i] = -1e4; c.fm[i] = c.pal.floor; }
-    // columns, padded, in a grid that takes no notice of any of it
-    // (all of one in the balls, or on an island: not on the edge of it)
-    const alone = (x0, z0, x1, z1) => { const f = c.bal[c.i(x0, z0)] > -5000; for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) if ((c.bal[c.i(x, z)] > -5000) !== f || c.sol(x, z)) return false; return true; };
-    const step = r.pick([10, 12, 15]), s = 2, o = r.int(4, 9);
-    if (orchard) lamps(c, r, 10);   // (before the trees, which push them aside)
-    if (orchard || r() < 0.75) for (let z = o; z < D - 5; z += step) for (let x = o; x < W - 5; x += step) if (!c.anyKeep(x - 1, z - 1, x + s + 1, z + s + 1) && alone(x - 2, z - 2, x + s + 2, z + s + 2)) {
-      // (or an orchard, in rows, up to its knees in them)
-      if (orchard) { if ((x + z) % 5) plant(c, r, x, z, { form: 'broad', near: 0, R: r.range(1.4, 1.9) }); continue; }
-      for (let v = -1; v <= s; v++) for (let u = -1; u <= s; u++) { const i = c.i(x + u, z + v); c.wm[i] = hue[(x + z) % 4]; }
-      c.fillSolid(x, z, x + s, z + s);
+    const open = (x0, z0, x1, z1) => { for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) if (!c.inb(x, z) || !(c.bal[c.i(x, z)] > -5000)) return false; return true; };
+    coping(c, base, tintOf(hue[1]));
+    // columns, in a grid that takes no notice of any of it, each standing in the balls
+    const step = r.pick([12, 15, 16]), o = r.int(8, 11), wrap = tintOf(hue[2]), columned = r() < 0.75;
+    if (orchard) lamps(c, r, 10); else hall(c, r, { step: r.pick([8, 10, 12]) });   // (before the trees, which push them aside)
+    if (orchard || columned) for (let z = o; z < D - 5; z += step) for (let x = o; x < W - 5; x += step) if (open(x - 3, z - 3, x + 5, z + 5)) {
+      if (orchard) { if ((x + z) % 5) plant(c, r, x, z, { form: 'broad', near: 0, R: r.range(1.4, 1.9) }); continue; }   // (or an orchard, in rows, up to its knees in them)
+      column(c, x, z, 2, wrap, tintOf(hue[3]));
     }
-    if (!orchard) lamps(c, r, r.pick([8, 10, 12]));
-    for (const [x, z] of groves) plant(c, r, x, z, { form: 'broad', near: 1 });
+    // islands, and what stands on them
+    for (let k = 0, n = r.int(2, 4) * big; k < n; k++) for (let t = 0; t < 12; t++) {
+      const a = r.int(3, 6), x = r.int(8, W - 9), z = r.int(8, D - 9), round = r() < 0.6;
+      if (!open(x - a - 3, z - a - 3, x + a + 3, z + a + 3)) continue;
+      const grove = r() < 0.4, up = !grove && a > 3 && r() < 0.4 ? 0.4 : 0;
+      island(c, x, z, a, round, base, grove ? GRASS : hue[1 + k % 3], up);
+      if (grove) plant(c, r, x, z, { form: 'broad', near: 1 }); else if (r() < 0.6) balloons(c, r, x, z, r.int(2, 5), 3, 0.2);
+      break;
+    }
     strays(c, r, 1.4);
     if (r() < 0.6) balloons(c, r, W / 2, D / 2, r.int(8, 22) * big, W / 2.2, 0.05);
   },
@@ -449,7 +288,7 @@ PLAY.sea = {
 // middle, and usually a slide that winds down through it.
 // ------------------------------------------------------------------------------------------
 PLAY.shafts = {
-  H: (r) => r.pick([4, 4.6, 5.4]),
+  H: (r) => r.pick([4.6, 5, 5.4]),
   gen(c, r) {
     const { base, H } = c, hue = colours(r), done = [];
     for (let bj = 0; bj < c.zd.bh; bj++) for (let bi = 0; bi < c.zd.bw; bi++) {
@@ -459,17 +298,18 @@ PLAY.shafts = {
       // round it, from one corner back to it: down a riser of .4 a cell, with a landing at each corner
       const rise = r.pick([0.4, 0.4, 0.5]), bottom = -(rise * (4 * 2 * a - 5)), turn = r.int(0, 3), flip = r() < 0.5;
       const put = (u, v) => { if (flip) [u, v] = [v, u]; for (let k = 0; k < turn; k++) [u, v] = [-v - 1, u]; return [cx + u, cz + v]; };
-      const hueDeep = hue[done.length % 4], ring = new Map();
+      const hueDeep = hue[done.length % 4], ring = new Map(), flight = [];
       let y = 0, n = 0;
       for (let side = 0; side < 4; side++) {
         for (let k = 0; k < 2 * a + w; k++) {
           if (k < 2 * a && !(side === 0 && k < 1) && n < 4 * 2 * a - 5) { y -= rise; n++; }
+          flight.push({ y, cells: [] });
           for (let t = 0; t < w; t++) {
             // side 0 runs along +u over the top of the hole (v = -a-1-t), and so on round
             const s = -a + k, q = -a - 1 - t, [u, v] = side === 0 ? [s, q] : side === 1 ? [-q - 1, s] : side === 2 ? [-s - 1, -q - 1] : [q, -s - 1];
             const [x, z] = put(u, v), i = c.i(x, z);
             c.F[i] = base + y; c.fm[i] = side === 3 && k >= 2 * a ? hueDeep : hue[(done.length + side) % 4]; c.wm[i] = hueDeep; c.cm[i] = c.pal.ceil;
-            ring.set(i, y);
+            ring.set(i, y); flight.at(-1).cells.push([x, z]);
           }
         }
       }
@@ -518,14 +358,31 @@ PLAY.shafts = {
           slide(c, r, ex - dx * 0.5, base + 0.1, ez - dz * 0.5, dx, dz, level + 0.45, ok, { spiral: (dz * sx - dx * sz > 0 ? 1 : -1) * turnR, lead: a * CELL + 0.5, steep: r.range(0.44, 0.52), tries: 6, clear: true });
         }
       }
+      // ---- what is seen of all that: every step in its own skin, and the edge at the top a fence with posts, wherever there is one
+      const M = (x, z) => [(c.gx0 + x + 0.5) * CELL, (c.gz0 + z + 0.5) * CELL], tint = (k) => tintOf(hue[(done.length + k) % 4]);
+      let was = null, count = 0;
+      for (const g of flight) {
+        if (!ring.has(c.i(...g.cells[0]))) continue;
+        const y = base + g.y, A = M(...g.cells[0]), Z = M(...g.cells[w - 1]), e = 0.25 + 0.006;
+        if (g.y !== was) { count++; was = g.y; }
+        // (over the edge of the hole by a finger's breadth, and as far as the wall on the other side)
+        pad(c, [Math.min(A[0], Z[0]) - e, y - 0.55, Math.min(A[1], Z[1]) - e], [Math.max(A[0], Z[0]) + e, y + 0.02, Math.max(A[1], Z[1]) + e], tint(count & 1), { ch: 0.04, hide: 4 });
+      }
+      const rail = [tintOf(hue[1]), tintOf(hue[2]), tintOf(hue[3])], sides = [0, 1, 2, 3].map((q) => Array.from({ length: 2 * o + 2 }, (_, k) => { const t = -o - 1 + k; return put(...(q === 0 ? [t, -o - 1] : q === 1 ? [o, t] : q === 2 ? [-1 - t, o] : [-o - 1, -1 - t])); }));
+      for (const row of sides) for (let k = 0; k < row.length;) {
+        const high = (q) => q < row.length && Math.abs(c.F[c.i(...row[q])] - base - RAIL) < 1e-3;
+        if (!high(k)) { k++; continue; }
+        const k0 = k; while (high(k)) k++;
+        for (let q = k0; q < k; q++) c.seem(...row[q], [[base, base + H, { f: c.pal.floor, w: hue[1], c: c.pal.ceil }]]);
+        if (k - k0 > 1) fence(c, M(...row[k0]), M(...row[k - 1]), base, rail, { to: k === row.length });
+      }
       // it is lit from the bottom
       const col = r.pick([1, 3, 3, 4, 5]);
       for (const [u, v] of [[-a + 2, -a + 2], [a - 3, a - 3]]) { const [x, z] = put(u, v); c.light(x, z, 1, 1, { ghost: true, y: level + 1.5, E: 1.15, col }); }
       if (r() < 0.7) { const [x, z] = put(0, 0); c.light(x, z, 1, 1, { ghost: true, y: base + bottom * 0.5, E: 0.75, col }); }
       done.push([cx, cz]);
     }
-    const p = r.pick([8, 10]);
-    if (!done.length) lamps(c, r, p); else c.lightGrid(r, p, p, c.zd.lightP * 0.8, { size: [2, 2], well: 0 });
+    hall(c, r, { step: r.pick([8, 10]) });
     // benches to put your shoes under
     strays(c, r, 0.3);
     benches(c, r, 4 * c.zd.bw * c.zd.bh);
@@ -633,7 +490,7 @@ PLAY.party = {
       } else if (kind === 'balloons') balloons(c, r, cx, cz, Math.round(w * d / 5), Math.min(w, d) / 2 - 0.8, 0.35);
       else if (kind === 'balls') {   // the whole of the floor, a step down
         const deep = q2(r.range(0.6, 1.2));
-        for (let z = m.z0 + 1; z < m.z1 - 1; z++) for (let x = m.x0 + 1; x < m.x1 - 1; x++) { const i = c.i(x, z); if (!onFloor(c, i) || near[i] || c.keep[i]) continue; c.F[i] = base - deep; c.bal[i] = base - 0.12; c.fm[i] = FLOOR; }
+        for (let z = m.z0 + 1; z < m.z1 - 1; z++) for (let x = m.x0 + 1; x < m.x1 - 1; x++) { const i = c.i(x, z); if (!onFloor(c, i) || near[i] || c.keep[i]) continue; c.F[i] = base - deep; c.bal[i] = base - 0.12; c.fm[i] = FLOOR; c.wm[i] = wm; }
       } else if (kind === 'play') {
         for (let k = 0; k < 7; k++) stand(c, r.pick(['shapes', 'tower', 'rocker', 'toadstool', 'rocker', 'playboat', 'playsand', 'playdress']), r.int(m.x0 + 2, m.x1 - 5), r.int(m.z0 + 2, m.z1 - 5), r.int(0, 3));
       } else if (kind === 'puppets') {   // a theatre at one end, its curtain shut, and every chair turned to it
@@ -655,6 +512,7 @@ PLAY.party = {
         stand(c, 'playchange', cx - 1, cz - 1, r.int(0, 3)); stand(c, 'playsink', cx - 2, m.z0 + 2, 3);
       }
     }
+    coping(c, base, TINT[r.pick(['red', 'blue', 'yellow'])]);
     lineWalls(c, r, ['pegs', 'pegs', 'cubbies', 'trough', 'cartons', 'shapes', 'playshoes', 'playstack', 'playsink', 'playchange', 'playdress'], 13 * c.zd.bw * c.zd.bh);
     strays(c, r);
   },
@@ -769,6 +627,16 @@ PLAY.burrow = {
     const dip = (x, z) => c.inb(x, z) && c.F[c.i(x, z)] < base - 0.1, thin = [];
     for (let z = 1; z < D; z++) for (let x = 1; x < W; x++) if (dip(x, z) && ![[0, 0], [-1, 0], [0, -1], [-1, -1]].some(([a, b]) => dip(x + a, z + b) && dip(x + a + 1, z + b) && dip(x + a, z + b + 1) && dip(x + a + 1, z + b + 1))) thin.push(c.i(x, z));
     for (const i of thin) { c.F[i] = base; c.bal[i] = -1e4; c.fm[i] = c.wm[i]; }
+    // foam in every corner of it, along the floor and under the roof: nothing in here has an edge. And in the longer dark, a lamp behind a grille
+    coves(c, (i) => tintOf(c.wm[i]));
+    for (const [i, j, dx, dz] of links) if (r() < 0.6 * c.zd.lightP + 0.15) {
+      const x = X(i) + dx * (S >> 1), z = Z(j) + dz * (S >> 1), q = c.i(x, z);
+      if (!c.inb(x, z) || c.F[q] > 5000 || c.C[q] - base > 2.3) continue;
+      const mx = (c.gx0 + x) * CELL, mz = (c.gz0 + z) * CELL, y = c.C[q], col = r() < 0.7 ? 1 : r.int(2, 5);
+      c.light(x, z, 1, 1, { ghost: true, y: y - 0.12, E: 0.5, col });
+      pad(c, [mx - 0.12, y - 0.06, mz - 0.12], [mx + 0.12, y - 0.003, mz + 0.12], [1, 1, 1], { ch: 0.03, glow: c.cfg.lightCols[col].map((v) => v * 2) });
+      for (const e of [-1, 1]) bar(c, [mx - 0.15, y - 0.08, mz + e * 0.07 - 0.008], [mx + 0.15, y - 0.055, mz + e * 0.07 + 0.008], TINT.grey);
+    }
     // (in some of the chambers, something somebody pushed in there: it was not small enough to take out again)
     const d = makeRng(hash(c.zd.seed, 0, 0, 3412));
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) if (size[i + j * nx] > 4 && d() < (lies === 2 ? 0.85 : 0.22)) {
@@ -783,7 +651,7 @@ PLAY.burrow = {
 // Paddling pools: round, painted, a hand deep, one after another
 // ------------------------------------------------------------------------------------------
 PLAY.splash = {
-  H: (r) => r.pick([3.2, 4, 5]),
+  H: (r) => r.pick([3.2, 4.6, 5.4]),
   gen(c, r) {
     const { W, D, base } = c, S = r.pick([13, 15, 17]), hue = colours(r), lies = hash(c.zd.seed, 0, 0, 3421) % 4;   // (1: troughs, long and straight; 2: drained, and the boats left in them)
     c.fm.fill(WET);
@@ -816,8 +684,9 @@ PLAY.splash = {
       c.props.push({ name: 'inflated', x: c.gx0 + cx - n, z: c.gz0 + cz - n, w: 2 * n, d: 2 * n, yaw: ring * Math.PI / 2, y: base, h: a * CELL });
       if (r() < 0.35) toy(c, SUNK, cx, base - deep, cz, r.int(0, 5));
     }
-    for (let k = 0; k < 24; k++) stand(c, r.pick(['toadstool', 'rocker', 'shapes', 'playsand', 'playboat']), r.int(4, W - 6), r.int(4, D - 6), r.int(0, 3));
-    lamps(c, r, r.pick([8, 10]));
+    if (lies === 1) coping(c, base, [.74, .77, .74], { dug: (i) => c.fm[i] === AQUA && c.F[i] < base - 0.1, w: 0.24, h: 0.035, pad: { ch: 0.016 } });   // (bullnosed, a tile high)
+    for (let k = 0; k < 10; k++) stand(c, r.pick(['toadstool', 'rocker', 'shapes', 'playsand', 'playboat']), r.int(4, W - 6), r.int(4, D - 6), r.int(0, 3));
+    hall(c, r, { step: r.pick([8, 10]) });
     lineWalls(c, r, ['pegs', 'cubbies', 'pegs', 'playshoes', 'playshoes', 'playchange'], 7 * c.zd.bw * c.zd.bh);
     strays(c, r, 1.5);
   },
@@ -829,16 +698,22 @@ PLAY.splash = {
 PLAY.blocks = {
   H: (r, lv, big) => (big > 1 ? r.pick([7, 8, 9]) : r.pick([5.4, 6.4])),
   gen(c, r) {
-    const { W, D, base, H } = c, used = new Uint8Array(W * D), hue = colours(r), big = c.zd.bw * c.zd.bh;
+    const { W, D, base, H } = c, used = new Uint8Array(W * D), hue = colours(r).slice(0, 4), big = c.zd.bw * c.zd.bh;
     const free = (x0, z0, x1, z1, g) => { if (x0 - g < 3 || z0 - g < 3 || x1 + g > W - 2 || z1 + g > D - 2 || c.anyKeep(x0 - g, z0 - g, x1 + g, z1 + g)) return false; for (let z = z0 - g; z < z1 + g; z++) for (let x = x0 - g; x < x1 + g; x++) if (used[x + z * W]) return false; return true; };
     const mark = (x0, z0, x1, z1) => { for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) used[x + z * W] = 1; };
-    const block = (x0, z0, x1, z1, y0, y1, hu) => {   // solid from y0 to y1 over its cells
+    const block = (x0, z0, x1, z1, y0, y1, hu, seen = y1) => {   // solid from y0 to y1 over its cells (seen: and what is on top of it is another)
       for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
         const i = c.i(x, z);
+        c.hush(x, z, base, y0 > 0);
         if (y0 <= 0) { c.single(x, z, base + y1, base + H); c.fm[i] = c.wm[i] = hu; c.cm[i] = c.pal.ceil; }
         else c.column(x, z, [[base, base + y0, { f: c.pal.floor, w: hu, c: hu }], [base + y1, base + H, { f: hu, w: hu, c: c.pal.ceil }]]);
       }
-      for (let z = z0 - 1; z <= z1; z++) for (let x = x0 - 1; x <= x1; x++) if (c.inb(x, z) && onFloor(c, c.i(x, z)) && c.decks[0].F[c.i(x, z)] > 5000) c.wm[c.i(x, z)] = hu;
+      foam(x0, z0, x1, z1, Math.max(0, y0), seen, hu);
+    };
+    // (cut from one piece, its edges rounded, a seam to every two metres where it is longer than the cloth is wide)
+    const foam = (x0, z0, x1, z1, y0, y1, hu) => {
+      const n = Math.max(1, Math.round((x1 - x0) / 5)), m = Math.max(1, Math.round((z1 - z0) / 5)), X = (k) => (c.gx0 + x0 + (x1 - x0) * k / n) * CELL, Z = (k) => (c.gz0 + z0 + (z1 - z0) * k / m) * CELL;
+      for (let b = 0; b < m; b++) for (let a = 0; a < n; a++) pad(c, [X(a), base + (y0 || -0.07), Z(b)], [X(a + 1), base + y1, Z(b + 1)], tintOf(hu), { ch: 0.06, foot: y0 ? 0 : 1, hide: y0 ? 0 : 4 });
     };
     const way = r(), lies = hash(c.zd.seed, 0, 0, 3431) % 4;   // (1: walls, to chest and higher, going nowhere; 2: gates, one behind another)
     if (lies === 1) {
@@ -854,7 +729,7 @@ PLAY.blocks = {
         if (u + a > W - 4 || v + b > D - 4) break;
         if (!free(u, v, u + a, v + b, 1)) continue;
         mark(u, v, u + a, v + b);
-        for (const o of [0, 11]) block(flat ? u : u + o, flat ? v + o : v, flat ? u + 3 : u + o + 3, flat ? v + o + 3 : v + 3, 0, 3, hu);
+        for (const o of [0, 11]) block(flat ? u : u + o, flat ? v + o : v, flat ? u + 3 : u + o + 3, flat ? v + o + 3 : v + 3, 0, 3, hu, 2.2);
         block(u, v, u + a, v + b, 2.2, 3, hue[(k & 1) + 1]);
       }
     } else if (way < 0.2) {          // put away: every one the same size, the same way round and as far from the next; and one that is not
@@ -862,10 +737,6 @@ PLAY.blocks = {
       for (let z = 4; z + s < D - 3; z += step) for (let x = 4; x + s < W - 3; x += step) if (free(x, z, x + s, z + s, 1)) all.push([x, z]);
       const odd = r.int(0, Math.max(0, all.length - 1));
       all.forEach(([x, z], k) => { mark(x, z, x + s, z + s); if (k !== odd) block(x, z, x + s, z + s, 0, q2(s * CELL), hue[0]); else if (r() < 0.6) block(x, z, x + s, z + s, 0, 0.6, hue[1]); });
-    } else if (way < 0.38) {   // a hill of them, a course at a time, as high as the ceiling lets anybody stand
-      const src = c.keep.slice(); for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) if (x < 3 || z < 3 || x >= W - 3 || z >= D - 3) src[c.i(x, z)] = 1;
-      const far = distField(W, D, src, true), top = Math.floor((H - 2.4) / 0.4);
-      for (let z = 1; z < D; z++) for (let x = 1; x < W; x++) { const i = c.i(x, z), k = Math.min(top, Math.floor((far[i] - 1) / 2)); if (k > 0) { c.F[i] = base + 0.4 * k; c.fm[i] = hue[k % 4]; used[i] = 1; } }
     }
     for (let k = 0, n = 26 * big; k < n; k++) {
       const s = r.pick([4, 5, 6, 8]), x = r.int(4, W - 12), z = r.int(4, D - 12), t = r(), hu = r.pick(hue), h = q2(s * CELL);
@@ -873,13 +744,13 @@ PLAY.blocks = {
         if (!free(x, z, x + s, z + s, 2)) continue;
         mark(x, z, x + s, z + s);
         block(x, z, x + s, z + s, 0, h, hu);
-        if (r() < 0.5 && 2 * h < H - 0.5) for (let v = 1; v < s; v++) for (let u = 1; u < s; u++) { const i = c.i(x + u, z + v); c.F[i] = base + h * 2 - 0.4; c.fm[i] = hu; }
+        if (r() < 0.5 && 2 * h < H - 1.2) { const h2 = h * 2 - 0.4; for (let v = 1; v < s; v++) for (let u = 1; u < s; u++) { const i = c.i(x + u, z + v); c.F[i] = base + h2; c.fm[i] = hu; } foam(x + 1, z + 1, x + s, z + s, h, h2, r.pick(hue)); }
       } else if (t < 0.72) {   // two uprights and a slab across them
         const len = s + r.int(5, 9), up = q2(r.range(2.2, Math.min(3.4, H - 2.6))), v = r() < 0.5, a = v ? len : 4, b = v ? 4 : len;
         if (!free(x, z, x + a, z + b, 2)) continue;
         mark(x, z, x + a, z + b);
         block(x, z, x + a, z + b, up, up + 0.8, r.pick(hue));
-        for (const o of [0, len - 3]) block(v ? x + o : x, v ? z : z + o, v ? x + o + 3 : x + a, v ? z + b : z + o + 3, 0, up + 0.8, hu);
+        for (const o of [0, len - 3]) block(v ? x + o : x, v ? z : z + o, v ? x + o + 3 : x + a, v ? z + b : z + o + 3, 0, up + 0.8, hu, up);
       } else {   // a flight of slabs, going up to nothing
         const n2 = r.int(5, 9), v = r() < 0.5, a = v ? n2 * 2 : 5, b = v ? 5 : n2 * 2;
         if (!free(x, z, x + a, z + b, 2)) continue;
@@ -888,7 +759,7 @@ PLAY.blocks = {
       }
     }
     for (let k = 0; k < 10 * big; k++) stand(c, r.pick(['shapes', 'tower', 'toadstool', 'playrolls', 'playstack']), r.int(4, W - 6), r.int(4, D - 6), r.int(0, 3));
-    lamps(c, r, r.pick([9, 11, 13]));
+    hall(c, r, { step: r.pick([9, 11, 13]) });
     strays(c, r, 3);
     if (r() < 0.4) balloons(c, r, W / 2, D / 2, 6 * big, W / 2.4, 0.2);
   },
@@ -907,20 +778,34 @@ PLAY.chute = {
     const at = (u, v) => { for (let k = 0; k < dir; k++) [u, v] = [-v - 1, u]; return [px + u, pz + v]; };
     for (let v = -a; v < a; v++) for (let u = -a; u < a; u++) { const [x, z] = at(u, v), i = c.i(x, z); c.F[i] = base - 90; c.fm[i] = c.wm[i] = LAYER.DARK; }
     for (let v = -a - 2; v < a + 2; v++) for (let u = -a - 2; u < a + 2; u++) if (u < -a || v < -a || u >= a || v >= a) { const [x, z] = at(u, v); c.fm[c.i(x, z)] = FELT; }
-    const top = 12, h = top * 0.4;
+    const top = 12, h = top * 0.4, posts = [TINT.yellow, TINT.red, TINT.yellow];
     for (let v = -a - 5; v < 8; v++) for (let u = -a - 5; u < -a; u++) {
       const [x, z] = at(u, v), i = c.i(x, z), k = Math.min(top, v + a + 6);
-      c.F[i] = base + k * 0.4; c.fm[i] = v >= 1 ? RED : [RED, YELLOW][k & 1];
+      c.F[i] = base + k * 0.4; c.fm[i] = v >= 1 ? RED : [RED, YELLOW][k & 1]; c.hush(x, z, base);
       if (v >= 1 && u === -a - 1) {   // the panel, and the hole in it
         const hole = v === 3 || v === 4;
         c.column(x, z, hole ? [[base + h, base + h + DOORWAY, { f: RED, w: RED, c: RED }], [base + h + 2, base + H, { f: YELLOW, w: BLUE, c: c.pal.ceil }]] : [[base + h + 2, base + H, { f: YELLOW, w: BLUE, c: c.pal.ceil }]]);
-      } else if (v === 7 || (v >= 1 && u === -a - 5)) c.F[i] = base + h + RAIL;
+      } else if (v === 7 || (v >= 1 && u === -a - 5)) { c.F[i] = base + h + RAIL; c.seem(x, z, [[base + h, base + H, { f: RED, w: BLUE, c: c.pal.ceil }]]); }
     }
-    for (let v = -a - 6; v < 9; v++) for (const u of [-a - 6, -a]) { const [x, z] = at(u, v); if (onFloor(c, c.i(x, z))) c.wm[c.i(x, z)] = YELLOW; }
+    // what is seen of it: a tower like any in the frames, and a flight of blocks of foam up to it
+    const M = (u, v) => { const [x0, z0] = at(0, 0), [x1, z1] = at(1, 0), [x2, z2] = at(0, 1); return [(c.gx0 + x0 + 0.5 + (x1 - x0) * (u - 0.5) + (x2 - x0) * (v - 0.5)) * CELL, (c.gz0 + z0 + 0.5 + (z1 - z0) * (u - 0.5) + (z2 - z0) * (v - 0.5)) * CELL]; };
+    const slab = (u0, v0, u1, v1, y0, y1, tint, o) => { const p = M(u0, v0), q = M(u1, v1); pad(c, [Math.min(p[0], q[0]), y0, Math.min(p[1], q[1])], [Math.max(p[0], q[0]), y1, Math.max(p[1], q[1])], tint, o); };
+    const U = [-a - 4.5, -a - 0.5], V = [1.1, 4, 7.5], y1 = base + h, w = 0.1;
+    for (let k = 1; k <= top; k++) slab(-a - 5, k - a - 6 + 0.01, -a, k - a - 5 - 0.01, base, base + k * 0.4, k & 1 ? TINT.yellow : TINT.red, { ch: 0.05, hide: 4 });
+    slab(-a - 5, 1, -a, 8, y1 - 0.16, y1, TINT.red, { quilt: 1.25, ch: 0.04 });
+    for (const v of V) for (const u of U) { const [x, z] = M(u, v), y2 = u === U[0] ? y1 + RAIL + 0.05 : y1 + 2.05; tube(c, [x, base, z], [x, y1 - 0.17, z], 0.08, TINT.yellow, { ends: 1 }); tube(c, [x, y1 + 0.005, z], [x, y2, z], 0.08, TINT.yellow, { ends: 1 }); }
+    for (const u of U) for (let e = 0; e < 2; e++) {
+      const [x0, z0] = M(u, V[e]), [x1, z1] = M(u, V[e + 1]);
+      for (const y of [1.6, 3.2, 4.55]) tube(c, [x0, base + y, z0], [x1, base + y, z1], 0.06, TINT.blue);
+      for (const [p, q] of [[0.03, 1.5], [1.7, 3.1], [3.3, 4.45]]) slab(u - w, V[e] + 0.2, u + w, V[e + 1] - 0.2, base + p, base + q, (e ^ (p > 1 && p < 3)) & 1 ? TINT.blue : TINT.green, { quilt: 1.4 });
+    }
+    { const [x0, z0] = M(U[0], V[2]), [x1, z1] = M(U[1], V[2]); for (const y of [1.6, 3.2, 4.55]) tube(c, [x0, base + y, z0], [x1, base + y, z1], 0.06, TINT.blue); for (const [p, q] of [[0.03, 1.5], [1.7, 3.1], [3.3, 4.45]]) slab(U[0] + 0.2, V[2] - w, U[1] - 0.2, V[2] + w, base + p, base + q, TINT.green, { quilt: 1 }); fence(c, [x0, z0], [x1, z1], y1, posts, { from: 1, to: 1 }); }
+    fence(c, M(U[0], V[0]), M(U[0], V[2]), y1, posts, { from: 1, to: 1 });
+    { const p = M(U[1] - 0.08, V[0] + 0.15), q = M(U[1] + 0.08, V[2] - 0.15), m = M(U[1], 4), ax = Math.abs(p[0] - q[0]) < Math.abs(p[1] - q[1]) ? 0 : 2; c.built.push({ k: 'port', p: [Math.min(p[0], q[0]), y1 + 0.01, Math.min(p[1], q[1])], q: [Math.max(p[0], q[0]), y1 + 1.95, Math.max(p[1], q[1])], ax, at: [ax ? m[0] : m[1], y1 + 0.1 + COIL.r], r: COIL.r + 0.05, tint: TINT.blue, skin: VINYL }); tube(c, [...[M(U[1], V[0])].map(([x, z]) => [x, y1 + 2.02, z])[0]], [...[M(U[1], V[2])].map(([x, z]) => [x, y1 + 2.02, z])[0]], 0.075, TINT.red, { ends: 1 }); }
     // straight in, then round and round. (Cells to metres: the middle of the hole, and 2 m out from it)
     const [x0, z0] = at(-a, 4), [x1, z1] = at(-a + 1, 4), dx = x1 - x0, dz = z1 - z0, across = at(-a, 5), sx = across[0] - x0, sz = across[1] - z0;
     const mx = (c.gx0 + px) * CELL, mz = (c.gz0 + pz) * CELL, ex = mx - dx * a * CELL + sx * 2, ez = mz - dz * a * CELL + sz * 2;
-    slide(c, r, ex - dx * 0.5, base + h + 0.1, ez - dz * 0.5, dx, dz, base - 42, () => true, { spiral: (dx * sz - dz * sx > 0 ? 1 : -1) * COIL.radius, lead: a * CELL + 0.8, steep: COIL.steep, tries: 1, r: COIL.r, colour: COIL.colour, glow: COIL.glow });
+    slide(c, r, ex - dx * 0.5, base + h + 0.1, ez - dz * 0.5, dx, dz, base - 42, () => true, { spiral: (dx * sz - dz * sx > 0 ? 1 : -1) * COIL.radius, lead: a * CELL + 0.8, steep: COIL.steep, tries: 1, r: COIL.r, colour: COIL.colour, glow: COIL.glow, rims: [0.13, 0.31] });
     // (it has no end: arrival.js. Far enough down there is no other light on it than its own)
     const way = c.slides.at(-1); Object.assign(way, { coil: [20, way.pts.length / 3 - 10], endless: true, own: [base - 2, base - 7] });
     for (const y of [0.6, 2.2, 4]) c.light(px - 1, pz - 1, 2, 2, { ghost: true, y: base + y, E: 1, col: 6 });

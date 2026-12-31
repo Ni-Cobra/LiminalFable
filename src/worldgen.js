@@ -33,6 +33,7 @@ import { BATHS } from './arch-baths.js';
 import { bathers, shopThings } from './traces.js';
 import { SPORTS, sportsBase, sportsExit, sportsPlan, sportsBounds, rockFinish } from './arch-sports.js';
 import { PLAY } from './arch-play.js';
+import { FRAME } from './arch-frame.js';
 import { GARDEN } from './arch-garden.js';
 import { SCHOOL } from './arch-school.js';
 import { TERMINAL } from './arch-terminal.js';
@@ -93,6 +94,7 @@ export const nextLevel = (level) => beside(level, 1), prevLevel = (level) => bes
 //   stained            there are old leaks and replaced tiles in the ceilings; damp: the floors that show the leaks too
 //   silhouettes        desks, chairs and planters throw a shadow like their own, not that of the box they stand for
 //   litter             somebody was playing here, and left things on, in and over everything
+//   shed               the ceiling that is a black roof with nothing on it: drawn a metre at a time
 //   outdoors           a street, with houses in it
 export const LEVELS = [
   { // 0 — carpet, wallpaper, fluorescent tubes: a lattice of rooms behind doors, on large flat sections
@@ -223,12 +225,12 @@ export const LEVELS = [
     arch: [['frame', 36], ['sea', 14], ['shafts', 12], ['party', 14], ['burrow', 12], ['splash', 7], ['blocks', 8], ['garden', 17], ['school', 19]],
     startArch: 'cloaks', exitArch: 'chute', exit: SLIDE, start: 'house', post: dress,
     light: { ambient: [0.018, 0.017, 0.018], bounce: 0.47, gain: 0.35 },
-    fit: { frames: 0xcac1ab, openings: 0xd7cdb5, padded: [3, 4, 6, 7, 17] },
+    fit: { frames: 0xcac1ab, openings: 0xd7cdb5, padded: [3, 4, 6, 7, 17], shed: 16 },
     hears: gardenSchool, happens: ['row', 'tube', 'still', 'balloon', 'ball', 'rocker', 'lesson'],
     palettes: [
       [{ floor: 0, floor2: 1, basin: 9, wall: 13, wall2: 5, ceil: 16 }, 40],
       [{ floor: 2, floor2: 0, basin: 9, wall: 5, wall2: 13, ceil: 16 }, 34],
-      [{ floor: 1, floor2: 2, basin: 9, wall: 11, wall2: 5, ceil: 16 }, 26],
+      [{ floor: 0, floor2: 2, basin: 9, wall: 11, wall2: 5, ceil: 16 }, 26],
     ],
     // white, warm, red, yellow, blue, green, and the light in the last slide
     lightCols: [[0.96, 1.0, 1.02], [1.0, 0.86, 0.66], [1.15, 0.42, 0.34], [1.05, 0.8, 0.34], [0.4, 0.62, 1.2], [0.5, 1.02, 0.56], [1.15, 0.62, 0.24]],
@@ -277,7 +279,7 @@ const OUTAGE = { size: 56, edge: 0.05 };   // cells between the noise's nodes; h
 
 // every archetype there is, by name (all levels share the names: two of the same would quietly be one)
 const ARCH = {};
-for (const own of [CARPET, BATHS, MALL, SPORTS, ESTATE, PLAY, GARDEN, SCHOOL, TERMINAL, METRO, AIRCRAFT_ZONE]) for (const name in own) {
+for (const own of [CARPET, BATHS, MALL, SPORTS, ESTATE, PLAY, FRAME, GARDEN, SCHOOL, TERMINAL, METRO, AIRCRAFT_ZONE]) for (const name in own) {
   if (ARCH[name]) throw new Error(`two archetypes are called ${name}`);
   ARCH[name] = own[name];
 }
@@ -654,7 +656,7 @@ export class World {
     return {
       upto, zd, W, D, gx0: c.gx0, gz0: c.gz0, F: c.F, C: c.C, fm: c.fm, wm: c.wm, cm: c.cm, wat: c.wat, emi: c.emi, emc: c.emc, dd: c.dd,
       hold: c.hold, decks: c.decks,
-      keep: c.keep, lights, props: c.props, marks: c.marks, falls: c.falls, bal: c.bal, slides: c.slides, grown: c.grown, toys: c.toys, belts: c.belts, flaps: c.flaps, shut: c.shut, soft: c.soft, G: c.G, ports, H: c.H, spawn: c.spawn || null, roof: c.roof || null,
+      keep: c.keep, lights, props: c.props, marks: c.marks, falls: c.falls, bal: c.bal, slides: c.slides, grown: c.grown, built: c.built, thin: c.thin, mute: c.mute, bed: c.bed, toys: c.toys, belts: c.belts, flaps: c.flaps, shut: c.shut, soft: c.soft, G: c.G, ports, H: c.H, spawn: c.spawn || null, roof: c.roof || null,
     };
   }
 
@@ -706,6 +708,7 @@ export class World {
       for (let z = l.z; z < l.z + l.d; z++) for (let x = l.x; x < l.x + l.w; x++) {
         const i = c.i(x, z);
         if (well) CC[i] += well;
+        if (l.bare) continue;   // (what shines is built: softplay.js)
         EM[i] = dead ? 0.045 : (l.emi || 3.2) * (l.floor ? 0.6 : 1);
         EC[i] = col | (l.floor ? 64 : 0) | (flick ? 128 : 0);
       }
@@ -729,7 +732,7 @@ export class World {
       emc: new Uint8Array(n), hold: climbs ? new Uint8Array(n) : null,
     });
     const out = {
-      x0, z0, w, h, props: [], marks: [], belts: [], ...space(), shut: this.cfg.belts ? new Uint8Array(n) : null, soft: null, G: null, wat: new Float32Array(n), dd: new Uint8Array(n), bal: this.cfg.balls ? new Float32Array(n) : null,
+      x0, z0, w, h, props: [], marks: [], belts: [], ...space(), shut: this.cfg.belts ? new Uint8Array(n) : null, soft: null, G: null, thin: [], mute: null, bed: null, wat: new Float32Array(n), dd: new Uint8Array(n), bal: this.cfg.balls ? new Float32Array(n) : null,
       decks: this.cfg.layers > 1 ? Array.from({ length: this.cfg.layers - 1 }, space) : null,
     };
     // (most zones have nothing upstairs: `upto`, how many decks there is anything in)
@@ -742,11 +745,14 @@ export class World {
       // Exactly once per intersected zone, even across a block seam.
       if (bi === Math.max(b0, d.zd.bx) && bj === Math.max(c0, d.zd.bz)) { out.props.push(...d.props); if (d.marks.length) out.marks.push(...d.marks); if (d.belts.length) out.belts.push(...d.belts); }
       const len = xb - xa;
+      if (d.thin) for (const [i, list] of d.thin) { const x = d.gx0 + i % d.W, z = d.gz0 + Math.floor(i / d.W); if (x >= xa && x < xb && z >= za && z < zb) out.thin.push([x - x0 + (z - z0) * w, list]); }
       for (let z = za; z < zb; z++) {
         const s = xa - d.gx0 + (z - d.gz0) * d.W, t = xa - x0 + (z - z0) * w;
         for (const k of LAYERED) if (out[k]) out[k].set(d[k].subarray(s, s + len), t);
         out.wat.set(d.wat.subarray(s, s + len), t); if (out.bal) out.bal.set(d.bal.subarray(s, s + len), t); if (out.shut) out.shut.set(d.shut.subarray(s, s + len), t); out.dd.set(d.dd.subarray(s, s + len), t);
         if (d.soft) { if (!out.soft) { out.soft = new Uint8Array(n); out.G = new Float32Array(n * 4); } out.soft.set(d.soft.subarray(s, s + len), t); out.G.set(d.G.subarray(s * 4, (s + len) * 4), t * 4); }
+        if (d.mute) { if (!out.mute) out.mute = new Float32Array(n).fill(NOWATER); out.mute.set(d.mute.subarray(s, s + len), t); }
+        if (d.bed) { if (!out.bed) out.bed = new Uint8Array(n); out.bed.set(d.bed.subarray(s, s + len), t); }
         if (out.decks) for (let q = 0; q < d.upto; q++) for (const k of LAYERED) if (out.decks[q][k]) out.decks[q][k].set(d.decks[q][k].subarray(s, s + len), t);
       }
     }

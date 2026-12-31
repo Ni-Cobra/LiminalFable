@@ -11,7 +11,7 @@ import { hash, vnoise } from './rng.js';
 import { CELL, STEP, LAYER, distField, walkable } from './genlib.js';
 import { noted } from './threshold.js';
 import { plant, LEAF, GRASS } from './growth.js';
-import { DOORWAY, slide, poles, strays, balloons, lamps, stand, toy, colours, q2, KIT, MURAL, LINO, TILES, PLY, AQUA, FLOOR, WET } from './arch-play.js';
+import { coping, tintOf, island, DOORWAY, slide, poles, strays, balloons, lamps, stand, toy, colours, q2, KIT, MURAL, LINO, TILES, PLY, AQUA, FLOOR, WET } from './arch-play.js';
 
 export const GARDEN = {};
 const RISE = 1;                              // from one terrace to the next (m): five steps
@@ -19,11 +19,14 @@ const SAND = LAYER.PLASTER;
 const solidAt = (c, x, z) => !c.inb(x, z) || x < 1 || z < 1 || c.F[c.i(x, z)] > 5000;
 const level = (c, x0, z0, x1, z1, y) => { for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) { if (x < 1 || z < 1 || !c.inb(x, z)) return false; const i = c.i(x, z); if (Math.abs(c.F[i] - y) > .01 || c.keep[i] || (c.bal && c.bal[i] > y) || c.wat[i] > y) return false; } return true; };
 
-// The sun: lamps let into the ceiling side by side, as nearly round as they go, warm, and never out
+// The sun: a dish of white glass let into the ceiling, with a ring round it, warm, and never out
 function sun(c, r, x, z, a = 5) {
+  const at = [(c.gx0 + x) * CELL, (c.gz0 + z) * CELL], y = c.base + c.H, R = (a - .4) * CELL, N = 32;
+  c.built.push({ k: 'disc', at, y: y - .05, r: R, down: true, tint: [1, 1, 1], skin: 4, glow: [2.5, 2.2, 1.75] });
+  c.built.push({ k: 'roll', pts: Array.from({ length: N }, (_, e) => [at[0] + R * Math.cos(e / N * 2 * Math.PI), y - .09, at[1] - R * Math.sin(e / N * 2 * Math.PI)]), r: .09, flat: 1, closed: true, n: 6, tint: [.7, .66, .56], skin: 7, dim: 1.4 });
   for (let v = -a; v < a; v += 2) {
     const w = 2 * Math.round(Math.sqrt(Math.max(0, a * a - (v + 1) ** 2)) / 2);
-    for (let u = -w; u < w; u += 4) { const wide = Math.min(4, w - u); c.light(x + u, z + v, wide, 2, { well: 0, stay: true, dead: false, flick: false, col: 1, E: .35, emi: 2.6, sun: true }); }
+    for (let u = -w; u < w; u += 4) { const wide = Math.min(4, w - u); c.light(x + u, z + v, wide, 2, { well: 0, stay: true, dead: false, flick: false, col: 1, E: .29, bare: true, sun: true }); }
   }
 }
 // something that stands with its feet in some of its cells and can be walked under: drawn from a prop, solid where its posts are
@@ -170,9 +173,9 @@ const GROUNDS = {
   sunken(c, r, o) {
     const { W, D, base, H } = c, { far, deep, hue, big } = o, wide = r.pick([5, 6]), n = this.terraces(c, r, o, -1, big > 1 ? r.pick([2, 3, 3]) : r.pick([1, 2, 2]), wide), low = c.F.reduce((a, b) => Math.min(a, b), base);
     // the pond in the middle: balls, mostly
-    const from = 4 + (n - 1) * wide + 4, balls = r() < .72, deepest = r.range(.9, 2.4), sd = r.int(0, 1e6), in1 = new Uint8Array(W * D);
+    const from = 4 + (n - 1) * wide + 4, balls = r() < .72, deepest = r.range(.9, 2.4), in1 = new Uint8Array(W * D);
     let any = 0;
-    for (let z = 2; z < D - 2; z++) for (let x = 2; x < W - 2; x++) { const i = c.i(x, z); if (far[i] >= from + 2.4 * vnoise(sd, x / 7, z / 7) && Math.abs(c.F[i] - low) < .01) in1[i] = 1; }
+    for (let z = 2; z < D - 2; z++) for (let x = 2; x < W - 2; x++) { const i = c.i(x, z); if (far[i] >= from && Math.abs(c.F[i] - low) < .01) in1[i] = 1; }
     for (let z = 2; z < D - 2; z++) for (let x = 2; x < W - 2; x++) {   // (three cells across wherever it is anything)
       const i = c.i(x, z);
       let all = 1; for (let v = -1; v < 2; v++) for (let u = -1; u < 2; u++) all &= +(in1[i + u + v * W] > 0);
@@ -183,13 +186,15 @@ const GROUNDS = {
       if (balls) { c.F[i] = low - q2(Math.min(deepest, .5 + .3 * Math.max(0, far[i] - from))); c.bal[i] = low - .1; c.fm[i] = FLOOR; c.wm[i] = hue[0]; }
       else { c.F[i] = low - .4; c.wat[i] = low - .1; c.fm[i] = AQUA; c.wm[i] = AQUA; }
     }
+    coping(c, low, balls ? tintOf(hue[1]) : [.62, .6, .55], { dug: (i) => in1[i] === 2, h: .06 });
     // an island, if there is room for one, and a tree on it
     if (any > 420) for (let t = 0; t < 40; t++) {
       const x = r.int(8, W - 9), z = r.int(8, D - 9), a = 3;
       let ok = true;
       for (let v = -a - 3; v <= a + 3 && ok; v++) for (let u = -a - 3; u <= a + 3; u++) if (!c.inb(x + u, z + v) || in1[c.i(x + u, z + v)] !== 2) { ok = false; break; }
       if (!ok) continue;
-      for (let v = -a; v <= a; v++) for (let u = -a; u <= a; u++) if (Math.hypot(u, v) <= a + .3) { const i = c.i(x + u, z + v); c.F[i] = low; c.bal[i] = -1e4; c.wat[i] = -1e4; c.fm[i] = GRASS; in1[i] = 0; }
+      for (let v = -a; v < a; v++) for (let u = -a; u < a; u++) if (Math.hypot(u + .5, v + .5) <= a - .2) { const i = c.i(x + u, z + v); c.wat[i] = -1e4; in1[i] = 0; }
+      island(c, x, z, a, true, low, GRASS);
       plant(c, r, x, z, { form: 'broad', near: 1, R: r.range(1.8, 2.5) });
       break;
     }

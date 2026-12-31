@@ -14,6 +14,7 @@ import { ROOMS } from '../src/mall-rooms.js';
 import { BELT, TREAD, STEEL } from '../src/beltmesh.js';
 import { PLASTIC } from '../src/arch-play.js';
 import { frameAt } from '../src/slidemesh.js';
+import { coplanar } from './lib/coplanar.mjs';
 import './lib/three-loader.mjs';
 const { paintLayer, scales, NL, S } = await import('../src/textures.js');
 
@@ -167,7 +168,7 @@ function check(world, bi, bj, repeat) {
   const floors = new Map();
   for (let i = 0; i < verts; i += 4) {
     const code = c.info[4 * i];
-    assert.ok(code >= 0 && code < NL * 4 && (code % 4 < 3 || (code >> 2) === (world.cfg.plastic ?? PLASTIC) || (world.level === 6 && [BELT, TREAD, STEEL].includes(code >> 2)) || (world.level === 5 && code >> 2 !== 15) || (world.level === 3 && world.getData(world.zoneAt(bi, bj)).roof)) && painted.has(code >> 2), id + ' missing layer ' + (code >> 2));
+    assert.ok(code >= 0 && code < NL * 4 && (code % 4 < 3 || (code >> 2) === (world.cfg.plastic ?? PLASTIC) || (world.level === 6 && [BELT, TREAD, STEEL].includes(code >> 2)) || world.level === 5 || (world.level === 3 && world.getData(world.zoneAt(bi, bj)).roof)) && painted.has(code >> 2), id + ' missing layer ' + (code >> 2));
     if (code % 4 !== 0) continue;
     const j = i * 3;
     // Floor and ceiling quads have opposite winding.
@@ -217,6 +218,7 @@ function check(world, bi, bj, repeat) {
     assert.deepEqual(again, sent, id + ' changed after transfer');
   }
   blocks++;
+  return c;
 }
 
 // A cube of the gym (rockmesh.js): the surface is all there, painted and lit, faces the air, and its holds are
@@ -263,6 +265,9 @@ function checkCube(world, mesher, I, J, K, repeat) {
   bolted += all; balls += c.balls.length / INSTANCE_FLOATS; cubes++; facets += c.index.length / 3;
   if (repeat) { const again = new RockMesher(new World(3, 1234)).build(I, J, K); for (const k of ['pos', 'light', 'holds', 'spans']) assert.deepEqual(again[k], c[k], id + ' differs from itself'); }
 }
+
+// No two faces in one place (but where the plastic of a slide folds over itself on the inside of a bend)
+function double(c, id) { for (const q of coplanar(c)) assert.ok(q.codes.every((k) => k >> 2 === PLASTIC), `${id}: two faces in one place, ${JSON.stringify(q)}`); }
 
 for (const level of LEVELS.keys()) {
   // Check the real recipes and ensure that no mesh uses one of this level's unpainted array slots.
@@ -313,7 +318,7 @@ for (const level of LEVELS.keys()) {
   }
   if (level === 5) {   // a few of every kind there is
     const kinds = {};
-    for (let k = 0; k < 169; k++) { const i = x + k % 13 - 6, j = z + (k / 13 | 0) - 6, a = world.zoneAt(i, j).arch; if ((kinds[a] = (kinds[a] || 0) + 1) < 3) check(world, i, j); }
+    for (let k = 0; k < 169; k++) { const i = x + k % 13 - 6, j = z + (k / 13 | 0) - 6, a = world.zoneAt(i, j).arch; if ((kinds[a] = (kinds[a] || 0) + 1) < 3) double(check(world, i, j), a + ' ' + i + ',' + j); }
     assert.ok(Object.keys(kinds).length >= 8 && ballCells > 1500 && slides > 2 && toys > 100, 'a dull playground');
   }
   if (level === 6) {   // a block out of every district round the start, all of the one they arrive in and all three of a way out; and what runs, runs

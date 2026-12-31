@@ -7,7 +7,7 @@
 import { piece } from './setpieces.js';
 import { CELL, STEP, LAYER } from './genlib.js';
 import { noted } from './threshold.js';
-import { DOORWAY, slide, strays, balloons, toy, colours, q2, KIT, MURAL, LINO, TILES, PLY, FLOOR, PAINT, PARTY, MATS, ROADS, WET, FELT, RED, BLUE, GREEN, YELLOW, ORANGE } from './arch-play.js';
+import { coping, tintOf, DOORWAY, slide, strays, balloons, toy, colours, q2, KIT, MURAL, LINO, TILES, PLY, FLOOR, PAINT, PARTY, MATS, ROADS, WET, FELT, RED, BLUE, GREEN, YELLOW, ORANGE } from './arch-play.js';
 
 export const SCHOOL = {};
 const DOWN = 2.6, UNDER = 2.2;     // how far down the floor below is, and how high it is under the rooms (m)
@@ -99,6 +99,7 @@ SCHOOL.school = {
     if (V > 48) { const A = rooms.filter((m) => m.v1 === 48), done = []; for (const m of r.shuffle(A)) for (const n of rooms) if (n.v0 === 49 && done.length < 1 + U / 48) { const lo = Math.max(m.u0, n.u0) + 1, hi = Math.min(m.u1, n.u1) - 3; if (hi > lo && !done.includes(m)) { doorAt(r.int(lo, hi), 48, true); done.push(m); } } }
     // ---- the pits
     for (const m of wells) well(c, r, m, { at, I, U, V, open, solid, doorAt, near, side, hue, rooms, kept, taken });
+    if (wells.length) coping(c, base - DOWN, tintOf(hue[2]));
     // ---- what the corridors are
     for (const [s0, s1] of halls) {
       for (let u = 4; u < U - 2; u += 8) if (r() < c.zd.lightP + .15) { const [x, z] = at(u, (s0 + s1) >> 1); c.panel(x, z, { size: [2, 2] }); }

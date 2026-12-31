@@ -262,13 +262,40 @@ export function makeWorldMaterial(plain = false) {
           vec2 slope = waves(entry,vInfo.w).xy;
           sampleUV += (.017*drift + .009*sin(entry.yx*16. - uTime) + .27*slope) * min(1.,wdep);
         }
-        vec2 tuv = sampleUV * uScale[li];
+        // (the playground's padded walls are one picture in five colours, and its bare walls painted blockwork: what a level has places for, textures.js)
+        int tl = li; vec3 dye = vec3(1.);
+        if (uLevel == 5 && !face) {
+          if (li == 3 || li == 4 || li == 6 || li == 7 || li == 17) { tl = 3; dye = li == 3 ? vec3(.42,.03,.02) : li == 4 ? vec3(.62,.3,.022) : li == 6 ? vec3(.022,.085,.34) : li == 7 ? vec3(.03,.2,.055) : vec3(.55,.11,.014); }
+          else if (li == 5 && axis > .5) tl = 17;
+        }
+        vec2 tuv = sampleUV * uScale[tl];
         if (li == 8) tuv = vec2(vInfo.z, vInfo.y / 2.1);
         if (uLevel == 6 && (li == 17 || li == 19)) tuv.y += 9.75 * uScale[li].y;   // (the trains: painted from the floor of a carriage up, and that is where the platforms are)
         // (the playground's painted walls: what is on them begins at their foot, and the last of it goes on up)
         if (uLevel == 5 && axis > .5 && !face && (li == 11 || li == 13)) tuv.y = clamp(vInfo.y == 100. ? .97 : (vInfo.y < 90. ? vInfo.y : vInfo.y - 100.) * uScale[li].y, .004, .97);
-        vec3 alb = texture(uTex, vec3(tuv, layer)).rgb;
-        vec4 micro = texture(uSurface, vec3(tuv, layer));
+        bool blank = false;
+        if (uLevel == 5 && li == 11 && axis > .5 && !face) {
+          // The painted wall at the size of a wall. The hills rise and fall over the length of it, and most of the clouds that would come round every four metres nobody ever got to
+          float along = uv.x * .25, one = h21(vec2(floor(along), axis * 7.3));
+          if (tuv.y < .95) tuv.y = max(.004, tuv.y - .085 * smoothstep(.03,.12,tuv.y) * (vn(vec2(uv.x * .11, axis)) - .25) * (1. - smoothstep(.36,.42,tuv.y)));
+          blank = tuv.y > .345 && one < .62;
+          if (tuv.y > .4 && one > .62) tuv.y += .16 * (one - .81);
+        }
+        if (uLevel == 5 && face && vInfo.w < -10000.5) {   // (what is built brings the colour of its skin: softplay.js)
+          float q = floor(-10002. - vInfo.w + .5); vec3 p = vec3(mod(floor(q / 1024.), 32.), mod(floor(q / 32.), 32.), mod(q, 32.)) / 31.; dye = p * p;
+        }
+        vec3 alb = texture(uTex, vec3(tuv, float(tl))).rgb * dye;
+        vec4 micro = texture(uSurface, vec3(tuv, float(tl)));
+        if (blank) { alb = vec3(.105,.268,.428) * (.93 + .14 * vn(uv * vec2(1.1,15.)) + .05 * vn(uv * 1.3)); micro = vec4(.5,.5,.78,0.); }
+        if (uLevel == 5 && li == 5 && tl == 17) {
+          // Gloss to the height of a grown-up's shoulder, one colour to a stretch of building, a line, and cream to the roof
+          vec2 there = axis < 1.5 ? vec2(sign(vV.x), 0.) : vec2(0., sign(vV.z));
+          float pick = h21(floor((vW.xz + .2 * there) / 48.) * 1.71 + 3.3), high = vInfo.y < 90. ? vInfo.y : vInfo.y - 100. + 200. * step(vInfo.y, 100.), edge = pick < .5 ? 1.5 : 1.1, soft = .004 + fwidth(high);
+          vec3 coat = pick < .27 ? vec3(.42,.66,.72) : pick < .5 ? vec3(.92,.68,.3) : pick < .74 ? vec3(.5,.72,.5) : vec3(.8,.45,.36);
+          alb *= mix(coat, vec3(1.02,1.,.93), smoothstep(edge - soft, edge + soft, high));
+          alb = mix(alb, coat * .16, .85 * (1. - smoothstep(.03, .03 + soft, abs(high - edge))));
+          if (high < edge) micro.b *= .74;
+        }
         vec3 V = normalize(vV);
         if (uLevel == 1 && !face && (li < 4 || li == 6 || li == 7)) {
           // No two tiles came out of the kiln the same. By their place in the world, or a wall repeats itself every metre
@@ -332,7 +359,7 @@ export function makeWorldMaterial(plain = false) {
           float l = length(q);
           N = l > 1e-14 ? q / l : V;
           // (the plastic of a slide knows which way it faces, and is round. Its light comes from over it)
-          if (uLevel == 5 && li == 14 || uLevel == 6 && li == 12) { N = normalize(vIncident + vec3(0.,1e-5,0.)); incident = vec3(.12,.62,.2); }
+          if (uLevel == 5 && (li == 14 || vInfo.w < -10000.5) || uLevel == 6 && li == 12) { N = normalize(vIncident + vec3(0.,1e-5,0.)); incident = vec3(.12,.62,.2); }
           if (dot(N, V) < 0.) N = -N;
           U = vec3(0.,1.,0.) - N.y * N;
           if (length(U) < .12) U = vec3(1.,0.,0.) - N.x * N;
@@ -368,6 +395,15 @@ export function makeWorldMaterial(plain = false) {
               float line = abs(wdep + .035 + .032 * (runoff - .5));
               aged += (1. - smoothstep(.012,.14,line)) * (.19 + .18 * g + .29 * micro.a);
             }
+          }
+          bool foam = uLevel == 5 && (tl == 3 || vInfo.w < -10000.5 && (li == 4 || li == 6));
+          if (foam) {
+            // Vinyl is wiped down, and water runs off it. What dirt there is on it is where people are: shoes along the foot of it, hands about as high as a rail,
+            // a grey path where it is walked on. All of it in patches
+            float up = face ? vInfo.z * (li == 6 ? 1.15 : 1.) : vInfo.y < 90. ? vInfo.y : 9., patches = smoothstep(.4,.72,.6 * vn(uv * 1.3 + 5.) + .4 * vn(uv * 4.7));
+            float feet = 1. - smoothstep(.04,.26,up), hands = 1. - smoothstep(.1,.42,abs(up - 1.05));
+            aged = N.y > .7 ? .24 * smoothstep(.45,.75,vn(vW.xz * .8 + 3.) * .6 + vn(vW.xz * 2.7) * .4) : abs(N.y) > .7 ? 0. : patches * (.34 * feet + .13 * hands);
+            g = mix(g, .58, .8); mask = 0.;
           }
           if (uLevel == 6 && vW.y > -1.) aged *= .3;   // (the halls of the airport are wiped down every night)
           alb *= (.78 + .38 * g) * (1. - aged * vec3(.82,.93,1.));

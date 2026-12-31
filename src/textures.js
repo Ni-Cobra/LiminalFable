@@ -489,8 +489,8 @@ function playground(L) {
     const welt = e < 7 ? .74 + .42 * Math.sin((e - 1.5) / 5.5 * Math.PI) : e < 9 ? .8 : 1, puff = Math.min(1, .78 + e / 150);
     const pull = ex < ey ? tn(x, y, 5, 62, seed) : tn(x, y, 62, 5, seed), fold = Math.max(0, pull - .52) * Math.exp(-e / (16 + 26 * tn(x, y, 6, 6, seed + 1)));
     const slack = tn(x + .5 * y, y - .3 * x + S, 6, 9, seed + 2), worn = Math.max(0, tn(x, y, 5, 4, seed + 7) - .52);
-    const c = mul(base, welt * puff * (1 - .72 * fold) * (.93 + .1 * one) * (.93 + .1 * slack) * (.95 + .05 * fbm(x, y, 6, seed + 3) + .045 * rnd(x, y, seed + 4)));
-    return mix(c, [.55, .53, .5], .22 * worn + (e > 9 && rnd(x >> 1, y >> 1, seed + 5) > .996 ? .1 : 0));
+    const c = mul(base, welt * puff * (1 - .45 * fold) * (.93 + .1 * one) * (.93 + .1 * slack) * (.95 + .05 * fbm(x, y, 6, seed + 3) + .045 * rnd(x, y, seed + 4)));
+    return mix(c, [.75, .74, .71], .12 * worn + (e > 9 && rnd(x >> 1, y >> 1, seed + 5) > .996 ? .1 : 0));
   };
   const jig = [[.15, .27, .39], [.47, .19, .14], [.53, .425, .19], [.21, .36, .22]];
   L[0] = (() => {   // jigsaw mats, a metre each: four colours that were bright once
@@ -521,11 +521,32 @@ function playground(L) {
     };
   })();
   L[2] = (() => { const g = speckle([.6, .59, .53], .13, 531, .996); return (x, y) => (rnd(x >> 2, y >> 2, 532) > .985 ? mul([.35, .45, .5], .9) : g(x, y)); })();
-  L[3] = pad([.52, .085, .06], 541); L[4] = pad([.68, .45, .07], 545); L[6] = pad([.07, .19, .46], 551); L[7] = pad([.1, .36, .15], 555); L[17] = pad([.64, .23, .05], 561);
+  // (all five colours of padded wall are this one picture, white, and dyed by the shader (`dye`, materials.js). The places of the other four are for what is built
+  // piece by piece, softplay.js, which brings its own colour: a skin without a seam, one sewn in cushions, painted steel; and for the walls of the halls)
+  L[3] = pad([.95, .94, .92], 541);
+  L[4] = (x, y) => {   // vinyl: a grain like leather, pulled a little here and there (2 m to the picture; the dirt on it is the shader's, where hands and feet get to)
+    const grain = tn(x, y, 170, 170, 545), pull = Math.max(0, tn(x + .35 * y, y, 9, 34, 546) - .6), worn = Math.max(0, tn(x, y, 5, 5, 547) - .5);
+    return mul([.95, .945, .93], (.93 + .06 * grain + .02 * rnd(x, y, 548)) * (1 - .1 * pull) * (1 - .06 * worn));
+  };
+  L[6] = (x, y) => {   // the same sewn up in cushions, two by two to the picture, with a welt between them and the skin gathered at it
+    const q = S / 2, fx = x % q, fy = y % q, ex = Math.min(fx, q - 1 - fx), ey = Math.min(fy, q - 1 - fy), e = Math.min(ex, ey);
+    if (e < 1) return [.3, .3, .29];
+    const welt = e < 5 ? .74 + .3 * Math.sin((e - 1) / 4 * Math.PI) : 1, puff = Math.min(1, .8 + .2 * Math.sqrt(Math.min(1, e / 46)));
+    const pull = ex < ey ? tn(x, y, 5, 58, 551) : tn(x, y, 58, 5, 551), fold = Math.max(0, pull - .54) * Math.exp(-e / (10 + 22 * tn(x, y, 6, 6, 552)));
+    return mul([.95, .945, .93], welt * puff * (1 - .5 * fold) * (.93 + .05 * tn(x, y, 170, 170, 553) + .02 * rnd(x, y, 554)) * (1 - .06 * Math.max(0, tn(x, y, 5, 4, 555) - .52)));
+  };
+  L[7] = (x, y) => {   // steel, painted, a long time ago, and knocked about since
+    const chip = tn(x, y, 60, 60, 556) > .93 && rnd(x >> 2, y >> 2, 557) > .4;
+    return chip ? [.4, .36, .32] : mul([.92, .92, .91], .92 + .07 * fbm(x, y, 5, 558) + .02 * rnd(x, y, 559));
+  };
+  L[17] = (x, y) => {   // blockwork under many coats of paint: courses of 20 cm, blocks of 40, the joints nearly filled (2 m to the picture)
+    const h = S / 10, w = S / 5, row = Math.floor(y / h), xx = (x + (row & 1) * w / 2) % S, col = Math.floor(xx / w), e = Math.min(xx - col * w, (col + 1) * w - xx, y - row * h, (row + 1) * h - y);
+    return mul([.74, .725, .67], (e < 1.6 ? .8 : e < 3 ? .93 : 1) * (.965 + .05 * rnd(col, row, 561)) * (.95 + .06 * tn(x, y, 90, 90, 562) + .04 * fbm(x, y, 5, 563)));
+  };
   L[5] = plaster([.74, .72, .66], 565, .1);
   L[8] = door([.62, .6, .54], [.2, .4, .47], 571);
   L[9] = plaster([.03, .03, .034], 575, .5);
-  L[11] = (x, y) => {   // somebody painted this: hills, a sky, clouds with a hard edge. v: the wall from its foot, 4 m
+  L[11] = (x, y) => {   // somebody painted this: hills, a sky, clouds with a hard edge. v: the wall from its foot, 4 m (the clouds, and one sun, keep clear of its sides: the shader leaves most of them out)
     const u = x / S, v = y / S, brush = .93 + .1 * tn(x, y, 5, 60, 581) + .05 * rnd(x, y, 582), w = Math.PI * 2;
     const near = .16 + .05 * Math.sin(u * w + 1) + .025 * Math.sin(2 * u * w), far = .27 + .055 * Math.sin(u * w + 4) + .02 * Math.sin(3 * u * w + 2);
     if (v < near) {   // (daisies: a dab of the brush each)
@@ -535,7 +556,7 @@ function playground(L) {
       }
     if (v < far) return mul([.32, .5, .2], brush);
     for (let k = 0; k < 4; k++) {
-      const cx = rnd(k, 1, 584), cy = .45 + .42 * rnd(k, 2, 584);
+      const cx = .2 + .6 * rnd(k, 1, 584), cy = .45 + .42 * rnd(k, 2, 584);
       for (let j = -1; j < 3; j++) { let d = u - cx - j * .045; d -= Math.round(d); if (Math.hypot(d, (v - cy) * 1.2 - (j === 0 || j === 1 ? .014 : 0)) < .036 + .012 * (j % 2 ? 0 : 1)) return mul([.8, .8, .78], brush); }
     }
     { let d = u - .8; d -= Math.round(d); const a = Math.hypot(d, v - .72); if (a < .06) return mul([.78, .58, .13], brush); }
@@ -730,7 +751,7 @@ export const SURFACES = [
     underfoot: { 0: 'asphalt', 14: 'asphalt', 16: 'asphalt', 7: 'grass', 12: 'grass', 13: 'carpet', 19: 'wood', 22: 'lino', 23: 'concrete' } },
   { paint: playground,
     scale: [0.5, 0.25, 0.8, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 0.5, 0.5, 0.25, 1, 0.25, 1, 1, 1, 0.5, 1, 0.33, 0.5, 0.5, 1, 0.5],
-    rough: [.86,.97,.46,.47,.47,.83,.47,.47,.5,.9,.62,.78,.93,.58,.3,.9,.85,.47,.27,.36,.62,.8,.97,.96],
+    rough: [.86,.97,.46,.47,.52,.83,.5,.44,.5,.9,.62,.78,.93,.58,.3,.9,.85,.62,.27,.36,.62,.8,.97,.96],
     polished: mask([2, 18]),   // lino, washroom tile
     underfoot: { 0: 'mat', 1: 'carpet', 2: 'lino', 3: 'mat', 4: 'mat', 6: 'mat', 7: 'mat', 17: 'mat', 20: 'wood', 22: 'carpet', 5: 'sand', 9: 'rubber', 10: 'grass', 23: 'grass' } },
   { paint: terminal, tubes: true,

@@ -162,4 +162,4 @@ Done: nothing yet.
 | `playtheatre` | 0.04 | rebuild | Curtains of `cloth`, cut outlines |
 | `wallbars`, `mess`, `playshoes`, `lowlockers`, `playchange`, `playrolls`, `playdress`, `playsand`, `playeasel`, `parkbench` | 0.16, 0.14, 0.19, 0.09, 0.12 | rebuild | Pass at 6 m, not at 1.5: radii, bolts and grain. `parkbench` is `bench` shape 2 with a back |
 | `swingseat`, `swingframe`, `seesaw` | 0.04, 0.02, 0.02 | rebuild | Chain (a `coil` far off, links near by), a rubber seat; the seesaw is a staircase |
-| `net`, `pole`, `inflated` | 22.14, 1.75, 0.07 | good | Seen in hundreds; made for that |
+| `net`, `inflated` | 22.14, 0.07 | good | Seen in hundreds; made for that |

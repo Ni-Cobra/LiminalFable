@@ -219,7 +219,7 @@ export class Chunks {
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), Math.hypot(half, half, hy));
     }
     c.mesh = new THREE.Mesh(g, this.worldMat);
-    c.mesh.matrixAutoUpdate = false;
+    c.mesh.matrixAutoUpdate = false; c.near = m.near; c.far = m.far;   // (which stretch of it is drawn, from close by and from further off: chunkgen.js)
     c.mesh.layers.enable(1); // static scenery visible to the reflection camera
     this.scene.add(c.mesh);
     c.details = []; c.batches = [];
@@ -248,6 +248,7 @@ export class Chunks {
       this.scene.add(c.sheets);
     }
     c.solid = m.solid; c.reach = m.reach;   // cells that hide what is behind them, and how far its things reach over its edges (seen.js)
+    c.veil = m.veil; c.veiled = null;   // where a body is stopped and the eye is not (`through`, genlib.js)
     c.falls = m.falls;   // water going over an edge (falls.js)
     c.places = m.places;   // what in it could make a sound (places.js)
     if (m.bindex.length) {
@@ -355,6 +356,7 @@ export class Chunks {
   // something is away: nothing here goes to a simpler shape before what it loses is about one of those.
   show(c, near, far, on) {
     c.mesh.visible = on;
+    if (c.near) c.mesh.geometry.setDrawRange(...(near > 13 ? c.far : c.near));
     if (c.water) c.water.visible = on;
     if (c.pit) c.pit.visible = on;
     if (c.sheets) c.sheets.visible = on;
@@ -380,6 +382,7 @@ export class Chunks {
   // nothing that would be a few pixels. on: false puts it all back
   coarse(on) {
     this.crafts.coarse(on);
+    for (const c of this.map.values()) if (c.near && c.mesh?.visible) { const g = c.mesh.geometry; if (on) { c.was = g.drawRange.start; g.setDrawRange(...c.far); } else if (c.was !== undefined) g.setDrawRange(...(c.was === c.far[0] ? c.far : c.near)); }
     for (const map of [this.map, this.cubes]) for (const c of map.values()) if (c.mesh?.visible) for (const mesh of c.details) {
       if (!mesh.visible || mesh.userData.warm) continue;
       const g = mesh.geometry, u = mesh.userData, r = g.userData.ranges, { counts, tier } = g.userData;
