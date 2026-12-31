@@ -59,6 +59,10 @@ new container. The orchestrator reads it before every round, and keeps "Where it
   Left there: panels too streaky, holds too dark and small to read as routes, a few drops of 25 to 30 m, rods and ropes only drawn.
 - Done: the foundation of the props (1f93bba): a modelling kit, about 40 materials, levels of detail, `tools/audit.mjs`, the standard (docs/models.md),
   a verdict on every prop (docs/props.md), and the first dozen, whose quality is the bar. Look at a developer's sheet of pictures before taking props in.
-- In progress: the playground's rooms, with a check for z-fighting; the mall's props (tables, shelves, garments first).
-- Next, each a Sonnet developer with high effort: the baths' props with `lockers`; the offices'; the sports centre's (five weight machines with shared parts, the gym's
-  panels and holds); the playground's (after its rooms). Then z-fighting on the other levels, worldgen of the offices, baths and mall.
+- Done: the playground's rooms (soft-play frames built by the piece, sheds with girders, kerbs, clean vinyl). Left there: white balls under the garden's sun
+  still glare, tree crowns are blocky from near by, party corridors have too many doors, frame halls have much empty floor.
+- Z-fighting: `node test/lib/coplanar.mjs <level> [seeds] [blocks] parts`. Architecture is clean; what flickers is parts of old box props (mall food halls and shops
+  worst, party rooms), so rebuilding the props cures most of it; run it again when they are done.
+- In progress: the mall's props; the offices' props.
+- Next, each a Sonnet developer with high effort: the baths' props with `lockers`; the sports centre's (five weight machines with shared parts, the gym's
+  panels and holds); the playground's with what is left there. Then z-fighting with `parts`, worldgen of the offices, baths and mall.
