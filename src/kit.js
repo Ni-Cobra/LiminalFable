@@ -18,6 +18,7 @@ const add = (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s]
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const len = (a) => Math.hypot(a[0], a[1], a[2]), unit = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const shaded = (f, m) => ({ ...f, rgb: f.rgb.map((v, i) => Math.round(clamp(v * (Array.isArray(m) ? m[i] : m), 0, 255))) });
 
 // yaw about y, then pitch about x, then roll about z, as everywhere in the game (props.js `rotation`): the three columns of it
 function turned([yaw = 0, pitch = 0, roll = 0]) {
@@ -184,8 +185,9 @@ export class Kit {
 
   // ---------------------------------------------------------------- a surface of rows and columns
   // P(i, j): the point at column i (0..nu) of row j (0..nv). Seen from outside, columns go to the right and rows up. wrap: column nu is column 0 again.
-  // edge(i, j): how worn it gets. along: which way the grain goes, 'u' along the columns or 'v'
-  grid(f, nu, nv, P, { wrap = false, edge = null, along = 'u' } = {}) {
+  // edge(i, j): how worn it gets. along: which way the grain goes, 'u' along the columns or 'v'. tint(i, j): what its colour is times there
+  // (a number, or [r, g, b]): a stain, a smear, a picture painted in soft patches
+  grid(f, nu, nv, P, { wrap = false, edge = null, along = 'u', tint = null } = {}) {
     const W = nu + 1, pts = [], n = Array.from({ length: W * (nv + 1) }, () => [0, 0, 0]);
     for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) pts.push(wrap && i === nu ? pts[j * W] : P(i, j));
     const sum = (a, b, c) => { const q = cross(sub(pts[b], pts[a]), sub(pts[c], pts[a])); for (const i of [a, b, c]) for (let k = 0; k < 3; k++) n[i][k] += q[k]; };
@@ -198,9 +200,22 @@ export class Kit {
     for (let j = 0; j <= nv; j++) { let l = 0; const row = [0]; for (let i = 1; i <= nu; i++) row.push(l += len(sub(pts[i + j * W], pts[i - 1 + j * W]))); if (l > most) { most = l; U.set(row); } }
     for (let j = 1; j <= nv; j++) { let d = 0; for (const i of [0, nu >> 2, nu >> 1, (nu * 3) >> 2]) d += len(sub(pts[i + j * W], pts[i + (j - 1) * W])) / 4; V[j] = V[j - 1] + d; }
     const [ou, ov] = this.offset(), first = this.pos.length / 3;
-    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const q = i + j * W, u = U[i] + ou, v = V[j] + ov; this.vertex(f, pts[q], len(n[q]) > 1e-15 ? unit(n[q]) : [0, 1, 0], along === 'u' ? u : v, along === 'u' ? v : u, edge ? edge(i, j) : 0); }
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const q = i + j * W, u = U[i] + ou, v = V[j] + ov; this.vertex(tint ? shaded(f, tint(i, j)) : f, pts[q], len(n[q]) > 1e-15 ? unit(n[q]) : [0, 1, 0], along === 'u' ? u : v, along === 'u' ? v : u, edge ? edge(i, j) : 0); }
     const same = (a, b) => len(sub(pts[a], pts[b])) < 1e-7;
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = i + j * W, b = a + 1, c = a + W, d = c + 1; if (!same(a, b)) this.face(f, first + a, first + b, first + d); if (!same(c, d)) this.face(f, first + a, first + d, first + c); }
+    this.parts++;
+  }
+
+  // A surface that is printed on (one of the PRINTS), so that what is printed curls and creases with it. P(u, v): u, v 0..1 from its lower left as it is read.
+  // Seen from the front only: give it a back of its own. f: what of('print', ...) gave, its colour that of the paper
+  page(f, nu, nv, P, which) {
+    const k = which % 16, u0 = (k % 4) / 4, v0 = Math.floor(k / 4) / 4, first = this.pos.length / 3, W = nu + 1, pts = [];
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) pts.push(P(i / nu, j / nv));
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+      const q = i + j * W, a = pts[j * W + Math.min(nu, i + 1)], b = pts[j * W + Math.max(0, i - 1)], c = pts[Math.min(nv, j + 1) * W + i], d = pts[Math.max(0, j - 1) * W + i];
+      this.vertex(f, pts[q], unit(cross(sub(a, b), sub(c, d))), u0 + (.005 + .99 * i / nu) / 4, v0 + (.005 + .99 * (1 - j / nv)) / 4);
+    }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = first + i + j * W, b = a + 1, c = a + W, d = c + 1; this.face(f, a, b, d); this.face(f, a, d, c); }
     this.parts++;
   }
 
@@ -578,7 +593,7 @@ export class Kit {
       } else {
         this.wheel({ tyre, hub, bolt: stem }, [0, y, -off], d, d * .26);
         for (const s of [-1, 1]) this.at([s * d * .19, 0, 0], [PI / 2], () => this.extrude(fork, poly(this, [[-off - d * .1, y - d * .1, d * .09], [off * .0 + d * .16, d * 1.08], [-d * .22, d * 1.08], [-off + d * .1, y - d * .1, d * .09]].map(([a, b, c]) => [-a, b, c])), .003, { r: .0008 }));
-        this.box(fork, [0, d * 1.09, 0], [d * .42, .004, d * .44], { r: .001, corner: .004 }); this.lathe(stem, [[0, 0], [d * .2, 0, .002], [d * .2, d * .1, .003], [d * .13, d * .14], [d * .13, Math.max(d * .15, high - d * 1.1)], [0, Math.max(d * .15, high - d * 1.1)]], { at: [0, d * 1.1, 0] });
+        this.box(fork, [0, d * 1.09, 0], [d * .42, .004, d * .44], { r: .001, corner: .004 }); this.lathe(stem, [[0, 0], [d * .2, 0, .002], [d * .2, d * .1, .003], [d * .13, d * .14], [d * .13, Math.max(d * .15, high - d * 1.1 - .0009)], [0, Math.max(d * .15, high - d * 1.1 - .0009)]], { at: [0, d * 1.1, 0] });
       }
       this.tube(stem, [[0, y, 0], [0, high, 0]], d * .2);
     });
@@ -603,7 +618,7 @@ export class Kit {
 
 // What is misspelt or left out is said at once, and not found out by looking: every shape checks its finish and the names of its options
 const OPTIONS = {
-  of: 'tint wear gloss grime', grid: 'wrap edge along', extrude: 'r holes grain open side', box: 'r corner up turn grain open side', sheet: 'r edge grain', lathe: 'at turn arc from along', drum: 'r turn top', sweep: 'up closed ends size along', tube: 'bend section closed up ends round size',
+  of: 'tint wear gloss grime', grid: 'wrap edge along tint', extrude: 'r holes grain open side', box: 'r corner up turn grain open side', sheet: 'r edge grain', lathe: 'at turn arc from along', drum: 'r turn top', sweep: 'up closed ends size along', tube: 'bend section closed up ends round size',
   cable: 'sag', loft: 'smooth r open wall', cushion: 'corner edge crown under dents piping pipe seams creased turn', cloth: 'solids pins crumpled turn stiff thick floor time', curtain: 'folds deep drawn turn', vent: 'turn upright', mesh: 'rim bulge', wheel: 'rim turn hidden', castor: 'twin yaw', handle: 'turn section bend', print: 'turn paper thick',
 };
 for (const [name, list] of Object.entries(OPTIONS)) {

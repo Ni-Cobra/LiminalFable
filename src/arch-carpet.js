@@ -523,8 +523,9 @@ function furniture(c, r) {
     const at = (u, v) => [x0 + dz * u + dx * v, z0 - dx * u + dz * v];
     const wall = backs(...at(0, -1));
     if (!wall && (tries < W * D / 2 || r() < .88)) continue;
-    const [name, w, d, h] = r.pick([['desk', 4, 2, .8], ['files', 2, 1, 1.36], ['chair', 2, 2, .91],
-      ['cartons', 2, 1, .84], ['copier', 2, 2, 1.16], ['files', 4, 1, 1.98], ['sofa', 4, 2, .45]]);
+    // (nobody puts a copier or a sofa out in the middle of a floor: they are asked for only where there is a wall, and twice as often there)
+    const things = [['desk', 4, 2, .8], ['files', 2, 1, 1.36], ['chair', 2, 2, .91], ['cartons', 2, 1, .84], ['files', 4, 1, 1.98]];
+    const [name, w, d, h] = r.pick(wall ? [...things, ['copier', 2, 2, 1.16], ['sofa', 4, 2, .45], ['copier', 2, 2, 1.16], ['sofa', 4, 2, .45]] : things);
     let ok = true;
     for (let u = -2; u < w + 2 && ok; u++) for (let v = wall ? -1 : -2; v < d + 2; v++) {
       const [x, z] = at(u, v), i = c.i(x, z);

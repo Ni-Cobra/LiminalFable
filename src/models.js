@@ -77,118 +77,10 @@ export function model(name, w, d, h, r, box) {
       for (const s of pair) { rod(s * .09, .42, 0, .13, .84, 0x3c4048); rod(s * .23, 1.13, 0, .08, .62, 0x5a5f66); }
       box(0, 1.14, 0, .36, .6, .2, 0x5a5f66); rod(0, 1.47, 0, .1, .12, 0x9a7c66); box(0, 1.635, 0, .2, .23, .2, 0x9a7c66, 0, 0, 0, 2);
       break;
-    case 'radio': {
-      const plastic = r.pick([ink, 0x585552, 0x42494e]);
-      box(0, .103, 0, .44, .195, .133, plastic);
-      for (const s of pair) {
-        rod(s * .131, .095, .067, .15, .023, chrome, PI / 2);
-        rod(s * .131, .095, .076, .132, .017, rubber, PI / 2);
-        rod(s * .131, .095, .084, .048, .008, ink, PI / 2);
-        box(s * .151, .228, 0, .018, .08, .021, ink);
-        box(s * .148, .006, 0, .112, .012, .104, rubber);
-      }
-      box(0, .262, 0, .32, .022, .021, ink);
-      box(0, .074, .071, .113, .08, .02, chrome, METAL);
-      box(0, .074, .082, .079, .033, .012, rubber);
-      for (const s of pair) rod(s * .021, .074, .088, .014, .005, enamel, PI / 2);
-      box(0, .15, .068, .114, .041, .018, rubber);
-      box(.014, .15, .078, .004, .031, .005, 0xa64032);
-      for (let j = -2; j <= 2; j++) box(.022 * j, .203, .018, .019, .016, .05, j === -2 ? 0x963c2b : chrome);
-      break;
-    }
-    case 'suitcase': {
-      const hide = r.pick([0x894a30, 0x695748, 0x43504a, 0x573b33]);
-      box(0, .213, 0, w - .01, .415, d - .01, hide);
-      box(0, .213, d / 4, w - .005, .42, d / 4, walnut);
-      box(0, .213, d * .41, w - .012, .415, d * .15, hide);
-      for (const s of pair) {
-        const x = s * w * .3;
-        box(x, .213, 0, .044, .426, d, walnut);
-        box(x, .324, d / 2, .05, .049, .018, brass, METAL);
-        box(x, .324, d / 2 + .009, .032, .027, .005, walnut);
-        box(s * .069, .439, .017, .024, .062, .033, brass, METAL);
-        box(s * .132, .426, .031, .05, .016, .086, brass, METAL);
-      }
-      box(0, .471, .017, .17, .029, .032, ink);
-      break;
-    }
-    case 'flask':
-      rod(0, .128, 0, .116, .249, r.pick([0x395344, 0x814636, 0x47576b]));
-      for (const y of [.013, .244]) rod(0, y, 0, .122, .026);
-      rod(0, .286, 0, .104, .072, enamel);
-      rod(0, .262, 0, .107, .009, ink);
-      break;
-    case 'fan': {
-      const plastic = r.pick([enamel, 0x8fa09a, 0xa99e85]);
-      rod(0, .019, 0, .228, .038, plastic);
-      box(0, .15, -.034, .044, .24, .06, plastic);
-      for (let j = -1; j <= 1; j++) box(j * .029, .04, .054, .023, .017, .032, j ? paper : ink);
-      rod(0, .298, -.039, .124, .133, plastic, PI / 2);
-      rod(0, .298, .042, .334, .06, chrome, PI / 2);
-      rod(0, .298, .07, .302, .01, ink, PI / 2);
-      // Three broad vanes behind a radial wire guard.
-      for (let j = 0; j < 3; j++) {
-        const a = 2 * PI * j / 3;
-        rod(.083 * Math.sin(a), .298 + .083 * Math.cos(a), .076, .125, .006, 0x537477, PI / 2);
-      }
-      for (let j = 0; j < 13; j++) rod(0, .298, .08, .005, .319, chrome, j * PI / 13, PI / 2);
-      rod(0, .298, .083, .09, .033, plastic, PI / 2);
-      break;
-    }
     case 'doorframe': {   // (an opening `w` wide in a wall that does not come up to its head)
       const trim = 0x755a3c;
       for (const s of pair) box(s * (w / 2 + .024), h / 2, 0, .075, h, .13, trim, WOOD);
       box(0, h + .036, 0, w + .15, .075, .15, trim, WOOD);
-      break;
-    }
-    case 'sheet':
-      box(0, .003, 0, Math.min(w, .21), .002, Math.min(d, .297), r.pick([paper, 0xe9e6da, 0xe9e6da, 0xd9d2a6]));
-      break;
-    case 'cartons':
-      for (const s of pair) for (let j = 0; j < (s === 1 ? 2 : 1); j++) {
-        const x = s * .24, y = .205 + j * .42, a = r.range(-.062, .062);
-        box(x, y, 0, .437, .41, .435, j ? 0x9b7856 : 0xb79470, 0, a);
-        box(x, y + .181, 0, .45, .068, .45, 0xc3a17b, 0, a);
-        for (const t of pair) box(x + t * .218 * Math.sin(a), y + .056, t * .218 * Math.cos(a),
-          .145, .036, .01, walnut, 0, a);
-      }
-      break;
-    case 'copier':
-      box(0, .42, 0, .82, .84, .81, 0x807d72);
-      drawers(0, .409, .79, 3, .66, enamel, 0);
-      box(0, .84, 0, .96, .18, .92, enamel);
-      box(0, .96, -.09, .82, .074, .63, ink, METAL);
-      box(0, 1.034, -.09, .84, .095, .65, enamel);
-      box(-.11, 1.117, -.1, .51, .08, .54, 0xada99d);
-      box(.22, .937, .357, .32, .03, .165, ink, 0, 0, .12);
-      for (let i = 0; i < 5; i++) box(.13 + i * .047, .954, .37, .032, .012, .046, i === 4 ? 0x627560 : enamel, 0, 0, .12);
-      box(-.2, .932, .36, .29, .017, .121, 0x394040);
-      box(0, .706, .406, .662, .072, .023, ink);
-      box(0, .674, .433, .679, .019, .108, enamel);
-      for (let j = 0; j < 8; j++) box(.411, .507 + j * .022, -.21, .008, .01, .225, ink);
-      // the side nobody was meant to see: a plate with screws in it, slots for the heat, the lead
-      box(0, .45, -.41, .7, .6, .012, 0x8f8b7e);
-      for (let j = 0; j < 9; j++) box(.12, .5 + j * .02, -.418, .3, .008, .006, ink);
-      for (const s of pair) for (const t of pair) rod(s * .32, .45 + t * .27, -.418, .014, .006, chrome, PI / 2);
-      box(-.2, .3, -.424, .1, .07, .03, ink); rod(-.2, .14, -.43, .014, .28, ink);
-      box(-.18, .6, -.418, .14, .09, .003, paper);
-      break;
-    case 'sofa': {
-      legs(.12, .085, walnut);
-      box(0, .232, 0, w - .04, .25, .92, cloth, FABRIC);
-      box(0, .583, -.35, w - .07, .69, .211, cloth, FABRIC, 0, -.10);
-      for (const s of pair) box(s * (w / 2 - .122), .45, .015, .205, .46, .94, cloth, FABRIC);
-      const n = w > 2 ? 3 : 2, p = (w - .442) / n;
-      for (let i = 0; i < n; i++) {
-        const x = (i - (n - 1) / 2) * p;
-        box(x, .416, .11, p - .004, .16, .748, cloth, FABRIC);
-        box(x, .70, -.181, p - .006, .504, .19, cloth, FABRIC, 0, -.16);
-      }
-      if (r() < .59) {
-        const s = r.pick(pair);
-        box(s * (w / 2 - .45), .656, .076, .376, .356, .163,
-          r.pick([0x958669, 0x746357, 0x695a4b]), FABRIC, -.43 * s, -.32);
-      }
       break;
     }
     case 'bed':
@@ -263,14 +155,6 @@ export function model(name, w, d, h, r, box) {
           .127, len, .016, r.pick([0x425835, 0x2d452b, 0x66714a, 0x566039]), 6, a, bend);
       }
       break;
-    case 'ladder':
-      for (const s of pair) for (const t of pair) box(s * .179, .75, t * .1, .04, 1.51, .048, chrome, METAL, 0, -t * .122);
-      for (let j = 1; j < 7; j++) box(0, .23 * j, .192 - j * .0282, .39, .03, .071, chrome, METAL);
-      for (const s of pair) {
-        box(s * .179, .716, 0, .029, .028, .235, ink, METAL);
-        for (const t of pair) box(s * .179, .027, t * .188, .049, .054, .057, rubber);
-      }
-      box(0, 1.5, 0, .45, .061, .191, 0xa88e52);
       break;
     case 'shower': {
       const y = Math.min(2.31, h - .11), wall = -d / 2;

@@ -39,6 +39,25 @@ function lay(R, n, name, w, d, h, turn = 3.1) {
     R.take(x, z, x + w, z + d); n--;
   }
 }
+// `name` flat on the floor like that, but where somebody would have put it: against a wall, w cells of it along and d out from it,
+// its back to the wall (or in a corner), a cell clear before and beside it
+function byWall(R, n, name, w, d, h, turn = .25) {
+  const { c, r } = R;
+  for (let t = 0; n > 0 && t < 90; t++) {
+    const s = r.int(0, 3), [fx, fz] = SIDE[s], W = fx ? d : w, D = fx ? w : d;
+    let x = r.int(2, c.W - 3 - W), z = r.int(2, c.D - 3 - D);
+    for (let k = 0; k < 24 && c.inb(x - fx, z - fz) && !c.sol(x - fx, z - fz); k++) { x -= fx; z -= fz; }
+    let back = true;
+    for (let q = 0; q < w; q++) back &&= c.sol(x + (fx ? (fx > 0 ? -1 : W) : q), z + (fx ? q : fz > 0 ? -1 : D));
+    const x0 = x - (fx < 0 || !fx ? 1 : 0), z0 = z - (fz < 0 || !fz ? 1 : 0), x1 = x + W + (fx > 0 || !fx ? 1 : 0), z1 = z + D + (fz > 0 || !fz ? 1 : 0);
+    if (!back || R.floor(x, z, x + W, z + D) === null || !R.free(x, z, x + W, z + D) || c.anyKeep(x0, z0, x1, z1)) continue;
+    let clear = true;   // (nothing solid in the way past it, and no doorway beside it)
+    for (let v = z0; v < z1; v++) for (let u = x0; u < x1; u++) if (!(u >= x && u < x + W && v >= z && v < z + D) && (c.sol(u, v) || c.dd[c.i(u, v)])) clear = false;
+    if (!clear) continue;
+    R.mark(name, [x, z], [x + W - 1, z + D - 1], SIDE[s], c.F[c.i(x, z)], h, r.range(-turn, turn));
+    R.take(x, z, x + W, z + D); n--;
+  }
+}
 // `name` on a wall, n cells of it
 function onWall(R, many, name, n, h) {
   const { c, r } = R;
@@ -67,21 +86,22 @@ export function officeThings(R, state) {
   const { c } = R, { arch } = c.zd;
   if (!R || c.zd.isExit || ['void', 'nested', 'hills', 'terrace', 'plinths'].includes(arch)) return;
   const hall = arch === 'pillars' || arch === 'arcade', k = arch === 'records' ? .3 : 1, some = (p) => count(R, p * k);
-  if (state === 'moving') { stand(R, some(2.5), 'archive', 2, 1, 1.16, true); stand(R, some(2), 'archive', 4, 1, .87); stand(R, some(1.2), 'cartons', 2, 1, .84); lay(R, some(2), 'binders', 2, 2, .1); stand(R, some(.8), 'posttrolley', 2, 2, 1); }
-  if (state === 'painting') { lay(R, some(2.5), 'paintpots', 2, 2, .3); stand(R, some(1.2), 'ladder', 1, 1, 1.5); }
-  if (state === 'damp') { lay(R, some(3.5), 'bucket', 1, 1, .27); lay(R, some(1), 'deadplant', 1, 1, 1.1); }
-  if (state === 'unfinished') { stand(R, some(2.5), 'tilestack', 2, 2, .4); stand(R, some(1.2), 'ladder', 1, 1, 1.5); stand(R, some(.8), 'partitions', 4, 1, 1.5); lay(R, some(.7), 'paintpots', 2, 2, .3); }
+  if (state === 'moving') { stand(R, some(2.5), 'archive', 2, 1, 1.16, true); stand(R, some(2), 'archive', 4, 1, .87); stand(R, some(1.2), 'cartons', 2, 1, .84); lay(R, some(2), 'binders', 2, 2, .1); stand(R, some(.8), 'posttrolley', 2, 2, 1); byWall(R, some(1), 'suitcase', 2, 1, .5); }
+  if (state === 'painting') { byWall(R, some(2.5), 'paintpots', 2, 2, .3); stand(R, some(1.2), 'ladder', 1, 1, 1.5); }
+  if (state === 'damp') { lay(R, some(3.5), 'bucket', 1, 1, .27); byWall(R, some(1), 'deadplant', 1, 2, 1.1, 3.1); }
+  if (state === 'unfinished') { stand(R, some(2.5), 'tilestack', 2, 2, .4); stand(R, some(1.2), 'ladder', 1, 1, 1.5); stand(R, some(.8), 'partitions', 4, 1, 1.5, !hall); byWall(R, some(.7), 'paintpots', 2, 2, .3); }
   // ---- and on any floor, now and then
   stand(R, some(hall ? .2 : .45), 'watercooler', 1, 1, 1.5, true);
-  stand(R, some(.4), 'whiteboard', 4, 1, 1.9, !hall && R.r() < .5);
+  stand(R, some(.9), 'whiteboard', 4, 1, 1.9, true);   // (its back to a wall, facing the room)
   stand(R, some(hall ? .15 : .3), 'copieropen', 2, 2, 1.16, true);
   stand(R, some(.35), 'partitions', 4, 1, 1.5, !hall);
   stand(R, some(.3), 'posttrolley', 2, 2, 1);
+  byWall(R, some(.15), 'suitcase', 2, 1, .5);   // (somebody's, packed, and not taken)
   stand(R, some(.25), 'tilestack', 2, 2, .4, !hall);
   stand(R, some(.35), 'archive', 2, 1, 1.16, true);
-  lay(R, some(.5), 'coatstand', 1, 1, 1.75);
+  byWall(R, some(.5), 'coatstand', 1, 2, 1.75, 3.1);
   lay(R, some(.55), 'binders', 2, 2, .1);
-  lay(R, some(.6), 'deadplant', 1, 1, 1.1);
+  byWall(R, some(.6), 'deadplant', 1, 2, 1.1, 3.1);
 }
 
 // ------------------------------------------------------------------------------------------ the baths

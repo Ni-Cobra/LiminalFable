@@ -2,6 +2,7 @@
 // bay into one of a few ways of being left: what is on it is part of it, so that the light that does not get in under a board does not get to the goods.
 import { poly } from './kit.js';
 import { PRINTS } from './finishes.js';
+import { carton } from './craft-lived.js';
 
 const PI = Math.PI, pair = [-1, 1];
 const PACKS = [0x9c4438, 0x3b5e86, 0x4f7350, 0xc49a3e, 0xd8d2c0, 0x6c4a6e, 0x2f7270, 0xc0673a, 0x8c8a80];
@@ -181,16 +182,15 @@ function rackBay(k, { w, d, h }, variant, r) {
   if (r() < .5 && h > 1.4) { const fw = Math.min(.42, W * .58); things.push([r.range(-1, 1) * Math.max(0, W / 2 - fw / 2 - .09), 0, r.range(-.04, .05), fw, r.range(.22, .3), Math.min(.32, D - .14), r.range(-.2, .2), r()]); }
   cartonsOfStock(k, things);
 }
-// brown cartons with their tape, a label, and now and then their flaps up
+// brown cartons (craft-lived.js `carton`), one now and then with a corner crushed; from across the room a box with its tape
 function cartonsOfStock(k, things) {
   const card = k.of('card', 0xa98960, { wear: 1.5, grime: .6 }), other = k.of('card', 0x93774f, { wear: 1.5, grime: .7 }), tape = k.of('gloss', 0x7a6444, { wear: .6 });
   for (const [x, y, z, w, h, d, yaw, q] of things) k.at([x, y, z], [yaw], () => {
     const f = q < .5 ? card : other;
+    if (!k.lod) { carton(k, k.r, { W: w, H: h, D: d, card: f, dent: q > .72 && w > .34 && d > .34 ? .02 : 0, corner: q > .86 ? 1 : 0, mark: q < .5 ? 0xa98960 : 0x93774f }); return; }
     k.box(f, [0, h / 2, 0], [w, h, d], { r: .006 });
     if (k.lod > 2) return;
-    if (q < .82) { k.box(tape, [0, h + .0004, 0], [.052, .0016, d + .0014], { r: 0 }); for (const s of pair) k.box(tape, [0, h - .05, s * (d / 2 + .0004)], [.052, .1, .0016], { r: 0 }); }
-    else for (const s of pair) { k.at([0, h - .002, s * (d / 2 - .002)], [0, s * -.45], () => k.box(f, [0, .062, 0], [w - .006, .125, .004], { r: .001 })); k.at([s * (w / 2 - .002), h - .002, 0], [0, 0, s * -.42], () => k.box(f, [0, .062, 0], [.004, .125, d - .012], { r: .001 })); }
-    k.near(1, () => { if (q < .66) k.print([-w * .28, h * .52, d / 2 + .0006], [Math.min(.12, w * .34), .09], q < .3 ? PRINTS.barcode : PRINTS.stamp, { paper: 0xd8d2bf }); });
+    k.box(tape, [0, h + .0004, 0], [.052, .0016, d + .0014], { r: 0 }); for (const s of pair) k.box(tape, [0, h - .05, s * (d / 2 + .0004)], [.052, .1, .0016], { r: 0 });
   });
 }
 

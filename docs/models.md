@@ -58,6 +58,8 @@ Do, and do not:
    | Bent wood, a seat of plywood or plastic | `cafechair` |
    | A moulded casing: machines, appliances, screens | `monitor`, `watercooler`, `treadmill` |
    | Glass, bottles, clear plastic | `watercooler` |
+   | Cardboard | `carton` (`craft-lived.js`; use it, do not draw another) |
+   | Leaves, anything painted in soft patches | `deadplant`, `picture` (`craft-rooms.js`) |
    | Round and hollow: bins, pots, pails, mugs | `basket` shape 0 |
    | Wire | `trolley`, `basket` shape 1 |
    | Cloth lying or hanging about | `lounger` shape 2, `treadmill` shape 1; a curtain is `k.curtain` |
@@ -120,7 +122,8 @@ Put it in the `craft-*.js` of its level. It is there at once, wherever `model('b
 
 - `sized: true`: it is made to the measure it is asked for (`w`, `d`, `h` in `make`). Add the sizes it comes in to `SIZES` in the test. Without it every one is as large as it is.
 - `split`: what is really a row of them. Never one long model. A part may be another prop (the eighth number of it: its name). Every size and every shape that is in
-  sight is a draw call of its own: keep a row to two or three shapes and to the sizes it really needs (the mall's shelving is made in bays of a metre and in two heights, whatever
+  sight is a draw call of its own, and takes one of `NSLOTS` places: never make to measure what comes in any length (`picture` is three
+  sizes, whatever wall it hangs on): keep a row to two or three shapes and to the sizes it really needs (the mall's shelving is made in bays of a metre and in two heights, whatever
   is asked for, `craft-shelves.js`).
 - `with`: what comes with it, each a prop of its own (the screen on a desk), and if it matters which of its shapes (the sets on the display table).
 - `r` must be asked for as many numbers at every level of detail: draw them before a `k.near`, never in one. The test checks.
@@ -142,6 +145,8 @@ cloths, leather, foam, card, paper, ceramic, glass. Leave the options out and it
 | Cloth | `cloth(f, at, [w, d], { solids, pins, crumpled })`: it is let fall and lies where it lands. Tell it what is there |
 | Curved wood, a dished seat | make it flat inside `k.bend(([x, y, z]) => [...], radius, () => ...)`. A single strip is cheaper as a `tube` with a `section` |
 | A curtain | `curtain(f, [x, y, z], width, height, { drawn, folds })`: hanging down from there, pulled together or not |
+| A sheet of paper, a label round a tin, anything printed that is not flat | `page(k.of('print', paper), nu, nv, (u, v) => [x, y, z], PRINTS.letter)` |
+| A stain, a smear, a wiped board, a picture painted in soft patches | `grid(..., { tint: (i, j) => 0.9 })`: a number or [r, g, b] times its colour |
 | Wire baskets, grilles | `mesh(f, quad, nu, nv, d)`: far off it becomes a veil by itself |
 | Pieces | `castor`, `wheel`, `screw`, `vent`, `lock`, `wad` (crumpled paper), `print(at, [w, h], PRINTS.form)` |
 | Where | `lying(place, f)`: what is drawn in x and y lies flat and faces up; `side(place, f)`: it is a profile, x to the front; `at(place, [yaw, pitch, roll], f)`, `mirror`, `ring`, `row`, `near(level, f)`, `beyond(level, f)` |

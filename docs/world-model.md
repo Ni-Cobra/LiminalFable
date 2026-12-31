@@ -196,11 +196,13 @@ finish, baked light and incident light, in that order. The shader uses the same
 rotation for the chamfered positions and normals.
 
 Radios, push-button phones, fans, flasks and suitcases can stand upright on
-furniture. Some objects in the offices, mall, sports centre and estate sink into the floor or
-a solid wall. In the offices they can also hang out of the ceiling. These are
-visual details with no collision cells. The rotated bounds limit the exposed
-part to 15 cm above the floor or out from the wall, and 59 cm below a ceiling
+furniture. Some objects in the mall, sports centre and estate sink into the floor or
+a solid wall. These are visual details with no collision cells. The rotated bounds limit the
+exposed part to 15 cm above the floor or out from the wall, and 59 cm below a ceiling
 over 2.94 m high. An upright flask by the skirting stays close to the wall.
+Not in the offices (`fit.meant`): props that look real and are half in a wall read as a mistake,
+so nothing there is in a wall or a ceiling, and the one thing in a floor is plainly meant, a chair
+down to its seat in the carpet, seldom.
 The sports centre has more of them (`lost` and `stuck` in details.js): balls, plates, shoes, bats and cones lying about or
 half swallowed, javelins standing in a field, things hanging out of ceilings, hoops on walls. It allows a little more of them to show
 (`o` of `loose`), still under a step.

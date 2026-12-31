@@ -23,28 +23,6 @@ const hung = (clean) => (w, d, h, r, box, rod) => {
   };
 export const TRACES = {
   stood: stood(0xe6d2a0), stoodcool: stood(0x8fb0ac), hung: hung(0xe6dcc2), hungcool: hung(0xdde6bc), hungwarm: hung(0xe0aa74),
-  // One that is still there: a frame, and behind the glass a field and a sky, or water, or a wall. Nobody has straightened it
-  picture(w, d, h, r, box) {
-    const z = .02 - d / 2, a = r.range(-.05, .05) + (r() < .25 ? r.pick(pair) * r.range(.1, .3) : 0), W = w - .3, frame = r.pick([0x3b291a, 0x55402a, 0x8a7443]);
-    const low = r.pick([0x5e6248, 0x6d5c40, 0x4c5a60]), high = r.pick([0x9fa396, 0xa89a7c, 0x8d989c]), k = r.range(.3, .6);
-    const ca = Math.cos(a), sa = Math.sin(a), q = [0, 0, Math.sin(a / 2), Math.cos(a / 2)];   // (turned about its middle)
-    const part = (x, y, dz, bw, bh, bd, c, m = 0) => box(ca * x - sa * y, h / 2 + sa * x + ca * y, z + dz, bw, bh, bd, c, m, 0, 0, false, q);
-    for (const s of pair) { part(0, s * (h / 2 - .02), 0, W, .045, .03, frame, WOOD); part(s * (W / 2 - .02), 0, 0, .045, h, .032, frame, WOOD); }
-    part(0, -h / 2 + h * k / 2, -.008, W - .06, h * k, .01, low); part(0, h / 2 - h * (1 - k) / 2, -.008, W - .06, h * (1 - k), .01, high);
-    if (r() < .5) part(r.range(-.3, .3) * W, -h / 2 + h * k + .03, -.004, r.range(.05, .2), .06, .008, 0x3c4334);
-    part(0, 0, .008, W - .08, h - .08, .003, 0x8fa0a0, GLASS);
-  },
-  // A plate let into the floor, its lid up, and the cable that went to whatever stood there
-  socket(w, d, h, r, box, rod) {
-    box(0, .004, 0, .17, .008, .17, 0x6c6a60, METAL); box(0, .009, 0, .12, .004, .12, rubber);
-    if (r() < .6) box(-.075, .055, 0, .008, .1, .12, 0x7c7a70, METAL, 0, 0);
-    let x = .02, z = .02, a = r.range(-PI, PI), turn = r.range(-.9, .9);
-    const c = r.pick([0x1c1c1c, 0x1c1c1c, 0x8f8a78]);
-    rod(x, .03, z, .013, .05, c);
-    for (let k = r.int(4, 9); k > 0; k--) { const l = r.range(.08, .17); x += Math.sin(a) * l / 2; z += Math.cos(a) * l / 2; rod(x, .009, z, .012, l + .012, c, PI / 2, a); x += Math.sin(a) * l / 2; z += Math.cos(a) * l / 2; a += turn; turn = Math.max(-1, Math.min(1, turn + r.range(-.5, .5))); }
-    box(x, .014, z, .03, .022, .045, c === 0x1c1c1c ? 0x2a2a2a : 0xa8a28e, 0, a);
-  },
-
   // ---- the baths
   bathchair(w, d, h, r, box) {   // the white plastic chair there is one of everywhere
     const c = r.pick(plastic);
@@ -88,11 +66,6 @@ export const TRACES = {
     const c = r.pick([0x2f5f78, 0x23262a, 0xa4503c]), s = r.pick(pair);
     box(0, .012, -.03, .085, .024, .2, c); box(0, .012, .09, .095, .024, .08, c); box(s * .036, .038, .045, .014, .04, .07, 0x1b1c1e, 0, s * .3, .5); box(-s * .036, .038, .045, .014, .04, .07, 0x1b1c1e, 0, -s * .3, .5); box(0, .056, .055, .07, .01, .035, 0x1b1c1e);
   },
-  bucket(w, d, h, r, box, rod) {
-    const c = r.pick([0x35607c, 0x8f3d30, 0x5a5d58]);
-    rod(0, .13, 0, .25, .24, c); rod(0, .255, 0, .285, .022, c); box(0, .268, 0, .235, .004, .235, 0x101416, 0, 0, 0, true); rod(0, .018, 0, .235, .03, c);
-    rod(0, .28, .03, .009, .27, chrome, PI / 2, PI / 2 + .3);
-  },
   // ---- the sports centre
   courtwall(w, d, h, r, box) {   // the front wall of a squash court (it is behind the piece). h: how high it is
     const z = -d / 2, red = 0xa8322a;
@@ -130,6 +103,4 @@ export const TRACES = {
     rod(0, .015, 0, .27, .03, brass); rod(0, h / 2, 0, .022, h - .1, brass); box(0, h - .16, 0, .36, .27, .36, 0xe8c48e, OPAL, 0, 0, true); rod(0, h - .02, 0, .34, .012, brass); rod(0, h - .3, 0, .37, .012, brass);
     let x = 0, z = -.13, t = PI + r.range(-.6, .6); for (let k = 0; k < 6; k++) { x += .08 * Math.sin(t); z += .08 * Math.cos(t); rod(x, .008, z, .009, .18, 0x3a2c20, PI / 2, t); x += .08 * Math.sin(t); z += .08 * Math.cos(t); t += r.range(-.6, .6); }
   },
-  mug(w, d, h, r, box, rod) { const c = r.pick([0xd9d4c4, 0xd9d4c4, 0x7c4636, 0x3f5a5c]); rod(0, .048, 0, .078, .095, c); box(0, .094, 0, .064, .004, .064, 0x1a120c, 0, 0, 0, true); box(.052, .05, 0, .03, .055, .012, c); },
-  pencils(w, d, h, r, box, rod) { rod(0, .05, 0, .075, .1, r.pick([0x2b2d30, 0x6a4b36, 0x4d5b55])); for (let k = r.int(1, 4); k > 0; k--) rod(r.range(-.02, .02), .1, r.range(-.02, .02), .008, .13, r.pick([0xb8952c, 0x8c3a2c, 0x29456a]), r.range(-.22, .22), r.range(-PI, PI)); },
 };

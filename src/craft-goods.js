@@ -85,6 +85,11 @@ export const GOODS = {
       });
     },
   },
+  // one by itself, wherever it has ended up. 0: a moulded shell, 1: canvas with its straps
+  suitcase: {
+    size: [.68, .5, .26], shapes: 2, dress: (r, n) => [r.pick(n ? [0x6e5a3c, 0x42524a, 0x34485e, 0x5a4a3a] : CASES)],
+    make(k, { shape }) { const f = shape ? k.of('canvas', 0xffffff, { tint: 1, wear: 1.2, grime: .6 }) : k.of('plastic', 0xffffff, { tint: 1, wear: 1.3, grime: .6, gloss: .2 }); k.at([0, .013, 0], [0], () => suitcase(k, f, .64, .428, .2, shape === 1)); },
+  },
   // suitcases on a low stand, biggest at the bottom: 0 to 2 are three such stands
   casestack: {
     size: (w, d, h) => [w, h + .08, d], sized: true, shapes: 3, dress: (r) => { const a = r.int(0, CASES.length - 1); return [CASES[a], CASES[(a + 1 + r.int(0, CASES.length - 2)) % CASES.length]]; },

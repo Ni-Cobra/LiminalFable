@@ -106,7 +106,7 @@ export const LEVELS = [
     light: { ambient: [0.016, 0.014, 0.009], bounce: 0.39, gain: 0.38 },
     lamps(zd, r) { zd.lsize = r.pick([[2, 2], [2, 2], [1, 4], [4, 1], [2, 4]]); },
     fit: {
-      frames: 0x705038, wood: true, openings: 0x755a3c, skirting: 0x604832, indoors: true, lived: true, clutter: 0.008, sunk: 0.055, windows: true, stained: true, silhouettes: true,
+      frames: 0x705038, wood: true, openings: 0x755a3c, skirting: 0x604832, indoors: true, lived: true, clutter: 0.008, meant: true, sunk: 0.055, windows: true, stained: true, silhouettes: true,
       damp: [0, 1, 11, 12], tiles: 4, papered: [2, 3], beams: { arcade: .25, pillars: .85, nested: 0 },
     },
     hears: stairwell, happens: ['row', 'tube', 'still', 'phone', 'lift'],

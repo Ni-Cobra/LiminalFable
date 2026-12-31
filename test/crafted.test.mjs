@@ -9,7 +9,7 @@ import { modelled, faults } from './lib/faults.mjs';
 
 // the most triangles there may be of one of them, at each level of detail; and kB on the GPU
 const MOST = [14000, 4500, 1800, 850], KB = 520;
-const SIZES = { files: [[.5, .5, 1.36], [.5, .5, 1.98]], desk: [[2, 1, .8]], bench: [[1.5, .5, .45], [3, 1, .45]], lifering: [[1, .5, 1.42]], table: [[1, 1, .75], [1.5, 1.5, .75], [1.5, 1, .8]], counter: [[1, 1, 1.05], [.5, .5, 1.05], [1, 1, .9], [1.5, .5, 1]], retail: [[1, .5, 2], [.5, .5, 2], [1, .5, 2.9]], bookcase: [[1, .5, 2.2], [.5, .5, 2.2]], shelf: [[1, .5, 1.6], [.5, .5, 2], [1, .5, 2.9]], rack: [[2, .5, 1.3], [1, 1, 1.3], [1.5, .5, 1.35]], wardrobe: [[1, 1, 2]], chest: [[1, .5, .9]], display: [[2.5, 1.5, .9]], casestack: [[2, 1, .8], [1, 1, .8]] };
+const SIZES = { files: [[.5, .5, 1.36], [.5, .5, 1.98]], desk: [[2, 1, .8]], bench: [[1.5, .5, .45], [3, 1, .45]], lifering: [[1, .5, 1.42]], table: [[1, 1, .75], [1.5, 1.5, .75], [1.5, 1, .8]], counter: [[1, 1, 1.05], [.5, .5, 1.05], [1, 1, .9], [1.5, .5, 1]], retail: [[1, .5, 2], [.5, .5, 2], [1, .5, 2.9]], bookcase: [[1, .5, 2.2], [.5, .5, 2.2]], shelf: [[1, .5, 1.6], [.5, .5, 2], [1, .5, 2.9]], rack: [[2, .5, 1.3], [1, 1, 1.3], [1.5, .5, 1.35]], wardrobe: [[1, 1, 2]], chest: [[1, .5, .9]], display: [[2.5, 1.5, .9]], casestack: [[2, 1, .8], [1, 1, .8]], archive: [[1, .5, 1.16], [2, .5, .87]], sofa: [[2, 1, .45], [2.5, 1, .5]] };
 const only = process.argv.slice(2); let made = 0, ms = 0; const sum = [0, 0, 0, 0];
 for (const [name, c] of Object.entries(CRAFTED)) {
   if (only.length && !only.includes(name)) continue;

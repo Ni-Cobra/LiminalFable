@@ -11,40 +11,16 @@ What stands beside the new ones and gives the old quality away most, in the orde
 
 1. **Tables**: `pupil` with `smallchair` (playground, 3.9 and 4.3). The mall's tables and counters are done.
 2. **Lockers**: `lockers` (baths and sports centre, 2 a block), single columns; `lowlockers` in the playground from the same recipe.
-3. **What is on and round the desks**: `cartons` and `archive`, `mug`, `flask`, `fan`, `radio`, `sheet`, `binders`, `copier`: small, near the new desks, and seen from a metre.
-4. **Partitions**: `partitions`, `whiteboard` (offices).
-5. **Curtains and cloth**: the curtain of `photobooth` and of `playtheatre` (`k.curtain`), `towel`, `sofa`, `bed`.
-6. **Next to the treadmills**: `press`, `legpress`, `squat`, `cable`, `pulldown`, `bike`: frame, cushion and stack of weights made once for all of them.
-7. **Next to the loungers**: `bathchair`, `slipper`, `float`, `shower`, `hooks`.
+3. **Curtains and cloth**: the curtain of `photobooth` and of `playtheatre` (`k.curtain`), `towel`, `bed`.
+4. **Next to the treadmills**: `press`, `legpress`, `squat`, `cable`, `pulldown`, `bike`: frame, cushion and stack of weights made once for all of them.
+5. **Next to the loungers**: `bathchair`, `slipper`, `float`, `shower`, `hooks`.
 
 ## The offices (level 0)
 
-Done: `chair`, `desk`, `monitor`, `keyboard`, `papers`, `files`, `basket`, `phone`, `watercooler`.
+Done: `chair`, `desk`, `monitor`, `keyboard`, `papers`, `files`, `basket`, `phone`, `watercooler`; on and round the desks `cartons` (the mall's racking is stacked with them too), `archive`, `sheet`, `binders`, `mug`, `flask`, `fan`, `radio`, `pencils`, `copier`, `copieropen` (`craft-desktop.js`, `craft-lived.js`); in the rooms `partitions`, `whiteboard`, `sofa`, `picture`, `deadplant`, `coatstand`, `posttrolley`, `socket` (`craft-rooms.js`); left by whoever was working there `paintpots`, `tilestack`, `bucket`, `ladder` (`craft-works.js`); `suitcase` (`craft-goods.js`).
 
 | Prop | a block | Verdict | What is wrong, what it should be |
 | --- | --- | --- | --- |
-| `cartons` | 1.57 | rebuild | Three cubes with lids. Board with a printed joint, tape, a crushed corner, flaps; one open. Also `archive`: the same boxes |
-| `sheet` | 1.83 | rebuild | A white slab. A sheet with one corner up and something typed on it (`print`); two or three shapes |
-| `binders` | 0.77 | rebuild | Flat bricks that flicker (9,000 cm2). Lever arch files: a spine with a ring hole and a label, the ring inside, one fallen open |
-| `sofa` | 0.25 | rebuild | Boxes in cloth. `cushion` for seats and backs, sagging where one sits, piping, turned or steel feet. Also in the mall |
-| `copier` | 0.53 | rebuild | Two boxes with grey drawers. Moulded casing (`loft`), a lid with a feeder, a panel of keys, paper trays with a grip, a bypass tray. `copieropen` with it: one recipe, two shapes |
-| `picture` | 0.69 | rebuild | A field of two colours in four sticks. A mitred frame (`sweep` of a moulding), a mount, glass that mirrors, a printed landscape too faded to make out |
-| `mug` | 0.51 | rebuild | A cylinder with a brick for a handle. `lathe` and a `tube` handle, a rim, a tide mark of coffee. Seen everywhere |
-| `flask` | 0.59 | rebuild | Three cylinders. `lathe` with a shoulder, a cup for a lid with its handle |
-| `suitcase` | 0.40 | rebuild | Slabs in slabs (flickers). A shell with rounded corners, stitched edges, corner caps, two latches, a handle that lies down |
-| `radio` | 0.38 | rebuild | Rings on a box. Perforated grilles, a tape door, a dial, a handle that turns. A sheet of its own: it is looked at |
-| `fan` | 0.62 | rebuild | Good outline, crude blades and a guard that is a drum. Bent wire guard (`tube`), three pressed blades, a neck that tilts |
-| `deadplant` | 0.42 | rebuild | Sticks. A plastic pot with a rim and dry soil, bent stems, curled leaves (`grid`), some on the floor |
-| `coatstand` | 0.26 | rebuild | Passes far off. Turned pole, bentwood hooks (`tube`), a coat on one shape |
-| `posttrolley` | 0.23 | rebuild | Passes far off. Pressed trays, tube frame with bends, castors, bundles of envelopes |
-| `whiteboard` | 0.14 | rebuild | Aluminium frame with plastic corners, a tray with pens, a tube stand; what was wiped off as a smear |
-| `partitions` | 0.14 | rebuild | Cloth panels with a real edge trim, feet, one pin-board with holes and a pin |
-| `pencils` | 0.35 | rebuild | A pot with four sticks: hexagonal pencils, a pen, a rubber |
-| `paintpots` | 0.09 | rebuild | Tins with a rim, a wire handle and drips; a tray; a roller; a dust sheet of `cloth` |
-| `tilestack` | 0.11 | rebuild | Ceiling tiles: chipped edges, fissured faces, a carton sleeve round some |
-| `bucket` | 0.09 | rebuild | A pail with a wire handle and a rolled rim (`lathe`), a mark where the water stood |
-| `ladder` | 0.05 | rebuild | Folded aluminium: stiles of a U section, treads with a grip, rivets, feet, a strap |
-| `socket` | 2.59 | rebuild | Small and low; a floor box with a hinged lid and a cable that lies in curves (`cable`) |
 | `doorframe` | 0.31 | good | Architecture |
 | `stood`, `hung` | 6.07, 3.49 | good | Marks, not things |
 
@@ -67,7 +43,7 @@ Done: `lounger`, `lifering`.
 | `wetsign` | 0.41 | rebuild | Good at a distance. A moulded A of two shells with a hinge and a grip, a worn pictogram |
 | `weighscale` | 0.27 | rebuild | Cast iron plate, a column, a beam with two weights that slide |
 | `tilebench` | 0.19 | rebuild | Use the kit of `bench` (craft-sport.js): slats on wall brackets, or tiled concrete |
-| `tileboxes` | 0.12 | rebuild | With `cartons` |
+| `tileboxes` | 0.12 | rebuild | With `cartons` (`carton` in craft-lived.js) |
 | `laundrycart` | 0.07 | rebuild | A canvas bag in a tube frame (`cloth` or `loft`), castors |
 | `lanereel` | 0.04 | rebuild | Passes; discs on a line are right, the frame is not |
 | `highchair` | 0.04 | rebuild | Bent tube, a moulded seat, treads; it is looked up at |
@@ -79,7 +55,7 @@ Done: `cafechair`, `upchair`, `trolley`; `table` (a café table on a cast foot, 
 | Prop | a block | Verdict | What is wrong, what it should be |
 | --- | --- | --- | --- |
 | `front` | 1.57 | good | A shop front: architecture |
-| `mug`, `bottle` | 1.31, 0.42 | rebuild | See level 0; the bottle on the floors is a cylinder with a cap (`softbottle` in craft-goods.js is done, but the climbing gym cannot draw a crafted one) |
+| `bottle` | 0.42 | rebuild | The bottle on the floors is a cylinder with a cap (`softbottle` in craft-goods.js is done, but the climbing gym cannot draw a crafted one) |
 | `servery`, `galley` | 0.77, 0.38 | rebuild | Stainless steel: folded edges, a tray rail of tube, a sneeze guard on posts, wells with pans |
 | `menu`, `marquee`, `poster` | 0.77, 0.05, 0.09 | rebuild | A light box with a real frame, a diffuser that is brighter over its tubes, one tube out |
 | `fakeplant`, `planter` | 0.38, 0.06 | rebuild | Leaves are bent blades (`grid`), a moss of foam, a pot with a rim |

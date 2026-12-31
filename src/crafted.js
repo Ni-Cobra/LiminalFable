@@ -18,13 +18,17 @@ import { OFFICE } from './craft-office.js';
 import { POOL } from './craft-pool.js';
 import { SHOPS } from './craft-shops.js';
 import { SPORT } from './craft-sport.js';
+import { DESKTOP } from './craft-desktop.js';
+import { LIVED } from './craft-lived.js';
+import { ROOMS } from './craft-rooms.js';
+import { WORKS } from './craft-works.js';
 import { TABLES } from './craft-tables.js';
 import { SHELVES } from './craft-shelves.js';
 import { CLOTHES } from './craft-clothes.js';
 import { HOME } from './craft-home.js';
 import { GOODS } from './craft-goods.js';
 
-export const CRAFTED = { ...OFFICE, ...POOL, ...SHOPS, ...SPORT, ...TABLES, ...SHELVES, ...CLOTHES, ...HOME, ...GOODS };
+export const CRAFTED = { ...OFFICE, ...DESKTOP, ...LIVED, ...ROOMS, ...WORKS, ...POOL, ...SHOPS, ...SPORT, ...TABLES, ...SHELVES, ...CLOTHES, ...HOME, ...GOODS };
 // `round` of a part that is a whole prop: emit(x, y, z, scale, second colour, seed, first colour, key, yaw, pitch, WHOLE, local)
 export const WHOLE = 3;
 export const PROP_FLOATS = 28;   // of one in a block: where [0..2], how it is turned [3..6], scale [7], which [8], colours [9..11] [12..14], seed [15], light [16..19], where that is from [20..22], floor [23], how the light changes along x, y, z [24..26], is it on the floor [27]
