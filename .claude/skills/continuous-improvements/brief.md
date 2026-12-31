@@ -54,5 +54,7 @@ new container. The orchestrator reads it before every round, and keeps "Where it
 
 - Finding: every prop (about 230) was assembled from three shapes (chamfered box, cylinder, ball) in flat colours. So the foundation comes first
   (a modelling kit, materials, drawing with levels of detail, an audit tool, a standard in docs/models.md, a first dozen), then the props level by level.
-- In progress: the foundation; the climbing gym and the stadium roofs.
-- Next: props of the offices, baths and mall, sports centre, playground; a z-fighting detector; the playground's worldgen.
+- Done: the climbing gym rebuilt as a building (halls, designed walls, routes) and the stadiums with roofs that span (0d00b7f).
+  Left there: panels too streaky, holds too dark and small to read as routes, a few drops of 25 to 30 m, rods and ropes only drawn.
+- In progress: the foundation of the props; the playground's rooms, with a check for z-fighting.
+- Next: props of the offices, baths and mall, sports centre, playground; z-fighting on the other levels with that check; worldgen of the offices, baths, mall.
