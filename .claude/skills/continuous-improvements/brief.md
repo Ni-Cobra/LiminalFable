@@ -34,10 +34,16 @@ new container. The orchestrator reads it before every round, and keeps "Where it
 > Thinking about it, you can go up to 70% actually. At 70%, finish the current loop and don't start another
 >
 > Btw, know that if you press V in debug mode it removes the VHS filter, maybe easier for you to see things ?
+>
+> I haven't played myself but from the screenshot I can see in the conversation you seem to have been doing a good job
+>
+> If you don't know what else to do, you can start tackling the airport
+> I don't really have time to explain everything but this severely need some SERIOUS improvements, not just props but especially structural, worldgen, shape of the rooms, structures (like columns) that don't consider that the ceiling is supposed to be open, everything... Be very critical about it and have full creative liberties, I want to be impressed when I get back
 
 ## What follows from it
 
-- **Leave the airport (level 6) alone**: it will have a session of its own.
+- **The airport (level 6)** was first set aside, and is now wanted: a serious redesign with full creative liberty (structure, shapes of rooms, columns that take account
+  of the open roof, then props). It comes before z-fighting and the worldgen of the offices, baths and mall. "I want to be impressed when I get back."
 - **Better, not more.** No new props or room variants until those that exist are good. What cannot be made good is taken out.
 - Order of importance: props; worldgen; the sports centre (climbing gym, stadium roof); the playground; z-fighting everywhere; then the rest.
 - Better models are set out slightly less often, so that the cost in triangles stays about the same.
