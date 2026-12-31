@@ -2,7 +2,7 @@
 import { hash } from './rng.js';
 
 // how many of each are taken away again (0..1). A prop that is rebuilt gets a line here (docs/models.md)
-export const FEWER = { desk: .34, files: .34, chair: .34, watercooler: .34, bench: .34, treadmill: .34, lounger: .3, lifering: .34, trolley: .34 };
+export const FEWER = { desk: .34, files: .34, chair: .34, watercooler: .34, bench: .34, treadmill: .34, lounger: .3, lifering: .34, trolley: .34, table: .34, mealtable: .3, counter: .2, retail: .3, bookcase: .3, shelf: .3, rack: .34, wardrobe: .34, shopbaskets: .34, casestack: .25, dressform: .34 };
 
 export function thinOut(c, seed) {
   c.props = c.props.filter((p) => {

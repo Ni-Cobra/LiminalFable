@@ -277,31 +277,14 @@ export const LIVED = {
       if (r() < .3) box(x + r.range(-.2, .2), .02, r.range(.18, .24), .04, .036, .04, r.pick(hues), 0, 0, 0, true);
     }
   },
-  coinhorse(w, d, h, r, box, rod) {   // twenty pence a go, when it went
-    const coat = r.pick([0xd9d2c0, 0x8a4f2c, 0x35353a]), mane = coat === 0x35353a ? 0xc9c2ae : 0x2c2018, base = r.pick([0x9c2e28, 0x2a5d8c, 0x2f6a4a]);
-    box(0, .09, 0, w - .18, .18, d - .16, base, METAL); box(0, .19, 0, w - .24, .02, d - .22, rubber);
-    rod(0, .38, 0, .13, .4, chrome); box(0, .26, 0, .28, .12, .22, 0x3a3d40);
-    box(0, .72, 0, .66, .28, .25, coat); box(-.3, .73, 0, .14, .3, .27, coat);
-    box(.33, .93, 0, .18, .42, .17, coat, 0, 0, 0, false, [0, 0, Math.sin(-.28), Math.cos(-.28)]);
-    box(.48, 1.11, 0, .3, .17, .16, coat, 0, 0, 0, false, [0, 0, Math.sin(-.14), Math.cos(-.14)]);
-    for (const s of pair) { box(.39, 1.23, s * .05, .04, .1, .035, coat); box(.49, 1.14, s * .083, .03, .03, .008, ink); }
-    for (let k = 0; k < 6; k++) box(.24 + k * .03, .87 + k * .055, 0, .11, .07, .05, mane, FABRIC, 0, 0, false, [0, 0, Math.sin(-.3), Math.cos(-.3)]);
-    for (let k = 0; k < 4; k++) box(-.39 - k * .02, .73 - k * .075, 0, .06, .1, .09 - k * .012, mane, FABRIC);
-    for (const s of pair) for (const t of pair) { bar(rod, t * .25, .64, s * .09, t * .33 + .05, .43, s * .11, .075, coat); bar(rod, t * .33 + .05, .43, s * .11, t * .31, .25, s * .11, .05, coat); box(t * .31, .225, s * .11, .08, .05, .06, ink); }
-    box(.02, .875, 0, .26, .05, .27, 0x6e2a28); box(-.1, .91, 0, .05, .08, .2, 0x6e2a28); box(.14, .91, 0, .05, .09, .14, 0x6e2a28);
-    for (const s of pair) { box(.02, .76, s * .135, .09, .22, .008, 0x4a2a20); box(.02, .62, s * .15, .09, .03, .06, chrome, METAL); bar(rod, .46, 1.05, s * .09, .14, .93, s * .05, .012, ink); }
-    rod(.34, .97, 0, .025, .3, chrome, PI / 2);
-    // the post with the slot
-    rod(-w / 2 + .2, .5, d / 2 - .16, .06, .66, chrome); box(-w / 2 + .2, .9, d / 2 - .16, .16, .22, .11, base, METAL); box(-w / 2 + .2, .95, d / 2 - .1, .05, .012, .006, ink); box(-w / 2 + .2, .86, d / 2 - .1, .09, .05, .006, paper);
-  },
   photobooth(w, d, h, r, box, rod) {   // a stool, a curtain half drawn, and nobody behind it
     const c = r.pick([0x59656e, 0x7c2c28, 0x3b4a40, 0x8a8478]), W = w - .08, D = d - .1, X = W / 2, Z = D / 2;
     box(0, .03, 0, W, .06, D, ink, METAL);
-    box(0, h / 2 + .03, -Z + .02, W, h - .06, .04, c, METAL);
-    box(-X + .02, h / 2 + .03, 0, .04, h - .06, D, c, METAL);
-    box(X - .2, h / 2 + .03, 0, .4, h - .06, D, c, METAL);   // the machine in it
+    box(0, h / 2 + .0275, -Z + .02, W - .006, h - .067, .04, c, METAL);
+    box(-X + .02, h / 2 + .0255, .003, .04, h - .07, D - .006, c, METAL);
+    box(X - .202, h / 2 + .023, 0, .396, h - .074, D - .012, c, METAL);   // the machine in it
     box(0, h - .03, 0, W + .02, .06, D + .02, c, METAL);
-    box(0, h - .2, Z - .02, W, .26, .05, c, METAL); box(0, h - .2, Z + .008, W - .16, .18, .008, 0xd9d2bc, OPAL);
+    box(0, h - .2, Z - .022, W - .012, .26, .05, c, METAL); box(0, h - .2, Z + .008, W - .16, .18, .008, 0xd9d2bc, OPAL);
     const ix = X - .405;   // the face of the machine inside
     box(ix, 1.28, 0, .012, .52, D * .6, 0x2b2d2e); box(ix - .008, 1.38, 0, .006, .2, .24, 0x18242a, METAL); box(ix - .01, 1.38, 0, .004, .05, .05, 0x8fa0a8, METAL);
     box(ix - .008, 1.1, .08, .01, .04, .12, chrome, METAL);
@@ -314,19 +297,6 @@ export const LIVED = {
     box(X - .2, .95, Z + .008, .22, .2, .012, ink); box(X - .2, .9, Z + .016, .16, .02, .008, chrome, METAL);
     if (r() < .5) box(X - .2, .84, Z + .02, .055, .16, .002, paper);
     box(X - .2, 1.55, Z + .006, .28, .4, .008, 0x9fa6a4, OPAL);
-  },
-  standee(w, d, h, r, box, rod) {   // a cut-out on a strut; what it was advertising has faded right off it
-    const c = r.pick([0xb8573f, 0x3f7a86, 0xc9a23a, 0x7a5c8c]), H = h - .06, lean = .1;
-    const front = (x, y, W, H2, col, dz = 0, round = false) => box(x, y * Math.cos(lean), .04 - y * Math.sin(lean) + dz, W, H2, .012, col, 0, 0, -lean, round);
-    front(0, H * .3, .46, H * .6, c);
-    front(0, H * .68, .34, H * .2, c);
-    front(0, H * .87, .16, H * .2, c);
-    front(0, H * .985, .11, .05, enamel);
-    front(0, H * .36, .38, H * .22, 0xd9d2bc, .008);
-    front(.04, H * .66, .2, .06, 0xd9d2bc, .008);
-    front(-.07, H * .13, .22, .09, enamel, .008);
-    bar(rod, 0, H * .62, -.05, 0, .02, -.24, .02, 0xa67d55);
-    box(0, .012, .05, .5, .024, .1, 0x9b7856);
   },
   foldtables(w, d, h, r, box, rod) {   // trestles folded and leant together at the end of the day
     const W = w - .1, n = r.int(3, 5), lean = .08;
@@ -351,47 +321,5 @@ export const LIVED = {
     for (const s of pair) bar(rod, s * .14, .24, -.38, s * .24, .1, -.54, .02, steel);
     // its lead, round and round on the floor
     let x = .25, z = -.4; for (let k = 0; k < 16; k++) { const a = k * .7 + r.range(-.2, .2), l = .11 + k * .004, X = x + Math.sin(a) * l, Z = z + Math.cos(a) * l; if (Math.abs(X) < w / 2 - .03 && Math.abs(Z) < d / 2 - .03) { bar(rod, x, .009, z, X, .009, Z, .014, 0xc9601e); x = X; z = Z; } }
-  },
-  shopbaskets(w, d, h, r, box, rod) {   // a stack of them by the door
-    const c = r.pick([0x9c2e28, 0x27508c, 0x2f6a4a]), n = r.int(5, 11);
-    const one = (y, a, x) => {
-      const co = Math.cos(a), si = Math.sin(a), part = (u, v, t, W, H, D, m = 0) => box(x + u * co + t * si, v, t * co - u * si, W, H, D, c, m, a);
-      part(0, y + .012, 0, .34, .016, .22);
-      for (const s of pair) { part(s * .19, y + .12, 0, .016, .2, .27); part(0, y + .12, s * .135, .38, .2, .016, 9); part(0, y + .222, s * .14, .42, .022, .022); part(s * .2, y + .222, 0, .022, .022, .28); }
-    };
-    let x = 0;
-    for (let k = 0; k < n; k++) { x = r.range(-.012, .012); one(k * .055, r.range(-.07, .07), x); }
-    const y = (n - 1) * .055 + .22, a = r.range(-.4, .4);
-    for (const s of pair) { bar(rod, x - .15, y, s * .14, x - .15, y + .1, s * .05, .012, ink); bar(rod, x + .15, y, s * .14, x + .15, y + .1, s * .05, .012, ink); bar(rod, x - .15, y + .1, s * .05, x + .15, y + .1, s * .05, .016, ink); }
-  },
-  shopbasket(w, d, h, r, box, rod) {   // one that got away
-    const c = r.pick([0x9c2e28, 0x27508c, 0x2f6a4a]);
-    box(0, .012, 0, .34, .016, .22, c);
-    for (const s of pair) { box(s * .19, .12, 0, .016, .2, .27, c); box(0, .12, s * .135, .38, .2, .016, c, 9); box(0, .222, s * .14, .42, .022, .022, c); box(s * .2, .222, 0, .022, .022, .28, c); bar(rod, -.15, .22, s * .14, -.15, .3, s * .19, .012, ink); bar(rod, .15, .22, s * .14, .15, .3, s * .19, .012, ink); bar(rod, -.15, .3, s * .19, .15, .3, s * .19, .016, ink); }
-    if (r() < .5) box(r.range(-.06, .06), .035, r.range(-.04, .04), .14, .03, .1, paper, 0, r.range(-1, 1));
-  },
-  fakeplant(w, d, h, r, box, rod) {   // as green as the day it was moulded, under its dust
-    const pot = r.pick([0x8d8a80, 0x3a3d40, 0x9a6248]), green = r.pick([0x2f6a2c, 0x3d7a34, 0x276040]), H = h - .42;
-    rod(0, .19, 0, .34, .38, pot); rod(0, .39, 0, .38, .04, pot); box(0, .41, 0, .32, .01, .32, 0x4a3a28, 0, 0, 0, true);
-    rod(0, .4 + H / 2, 0, .022, H, 0x6a5232);
-    // one leaf, moulded once, many times over, at even turns
-    const n = 34;
-    for (let k = 0; k < n; k++) { const t = k / n, a = k * 2.399, y = .48 + H * t * .9, L = .26 * (1 - .45 * t); box(Math.sin(a) * L * .48, y + L * .22, Math.cos(a) * L * .48, L * .42, L, .008, green, LEAF, a, 1.0 - .5 * t); }
-    box(0, .42 + H, 0, .08, .16, .008, green, LEAF, 0, 0); box(0, .42 + H, 0, .08, .16, .008, green, LEAF, PI / 2, 0);
-  },
-  casestack(w, d, h, r, box, rod) {   // suitcases on a low stand, biggest at the bottom
-    box(0, .05, 0, w - .06, .1, d - .08, 0x3a3029, WOOD);
-    const n = Math.max(1, Math.round(w / .75));
-    for (let i = 0; i < n; i++) {
-      let y = .1; const x = (i + .5) * w / n - w / 2;
-      for (let k = 0; k < 3 && y < h - .18; k++) {
-        const W = Math.min(w / n - .1, .66 - k * .13), H = Math.min(h - y, r.range(.17, .24)), a = r.range(-.09, .09), c = r.pick([0x894a30, 0x3c5268, 0x43504a, 0x7c2c28, 0x695748, 0x22262c]);
-        box(x, y + H / 2, 0, W, H - .008, Math.min(d - .14, .4) - k * .03, c, 0, a);
-        box(x, y + H / 2, 0, W * .06, H - .004, Math.min(d - .14, .4) - k * .03 + .006, 0x2c2420, 0, a);
-        for (const s of pair) box(x + s * W * .3, y + H / 2, 0, .03, H - .002, Math.min(d - .14, .4) - k * .03 + .01, 0x6a4a2c, 0, a);
-        box(x, y + H / 2 + .02, (Math.min(d - .14, .4) - k * .03) / 2 + .016, .13, .025, .025, ink, 0, a);
-        y += H;
-      }
-    }
   },
 };

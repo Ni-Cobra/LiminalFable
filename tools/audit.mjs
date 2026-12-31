@@ -2,7 +2,7 @@
 //   node tools/audit.mjs 0                       every prop of level 0: figures, how often each is set out, and a sheet with one picture of each off the tape
 //   node tools/audit.mjs chair desk:1 lounger    these, one sheet each: from three sides, off the tape at 1.5 m and at 6 m beside somebody 1.75 m tall, and by the lamp. name:shape, or name for all of its shapes
 //   node tools/audit.mjs all                     every prop there is, level by level
-// --out=DIR (./audit by default: do not commit it)   --figures: no pictures   --level=N: whose floor and walls (else the level where it is most common)   --seed=N   --md: the figures as a table
+// --out=DIR (./audit by default: do not commit it)   --size=WxDxH: at that size, for what is made to measure   --figures: no pictures   --level=N: whose floor and walls (else the level where it is most common)   --seed=N   --md: the figures as a table
 // The pictures need Playwright's Chromium (installed for all: npm i -g playwright). The figures need nothing.
 import { spawn, execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -16,6 +16,7 @@ import { rotation } from '../src/props.js';
 import { makeRng } from '../src/rng.js';
 
 const args = process.argv.slice(2), opt = (n, d) => { const a = args.find((v) => v === '--' + n || v.startsWith(`--${n}=`)); return a ? a.split('=')[1] ?? true : d; };
+const sized = opt('size', '');
 const what = args.filter((a) => !a.startsWith('--')), seed = +opt('seed', 1234), out = opt('out', 'audit'), LEVELS = [0, 1, 2, 3, 5];
 if (!what.length) { console.log('what? a level (0, 1, 2, 3, 5), names of props, or all'); process.exit(1); }
 
@@ -48,7 +49,7 @@ const jobs = [], sizeOf = (name) => { let best = null; for (const l of LEVELS) {
 const seedFor = (name, shape) => { const n = CRAFTED[name].shapes || 1; let s = 1; while (n > 1 && makeRng(s).int(0, n - 1) !== shape) s++; return s; };
 const keyOf = (name, shape, [w, d, h]) => (CRAFTED[name].sized ? `${name}|${shape}|${w}|${d}|${h}` : `${name}|${shape}`);
 for (const l of wantsLevels) for (const [name, e] of Object.entries(seen[l]).sort((a, b) => b[1].often - a[1].often)) jobs.push({ sheet: false, level: l, name, shape: 0, size: e.size, often: e.often });
-for (const a of names) { const [name, s] = a.split(':'), e = sizeOf(name); for (const shape of s !== undefined ? [+s] : isCrafted(name) ? [...Array(CRAFTED[name].shapes || 1).keys()] : [0]) jobs.push({ sheet: true, level: +opt('level', e.level), name, shape, size: e.size, often: e.often }); }
+for (const a of names) { const [name, s] = a.split(':'), e = { ...sizeOf(name) }; if (sized) e.size = sized.split('x').map(Number); for (const shape of s !== undefined ? [+s] : isCrafted(name) ? [...Array(CRAFTED[name].shapes || 1).keys()] : [0]) jobs.push({ sheet: true, asked: s !== undefined, level: +opt('level', e.level), name, shape, size: e.size, often: e.often }); }
 
 const row = (v, w) => v.map((q, i) => String(q).padEnd(w[i])).join(' '), md = opt('md');
 const head = ['prop', 'level', 'a block', 'size (m)', 'triangles near / middle / far', 'parts', 'boxes', 'flicker cm2', 'open m', 'floating', 'inside out', 'under mm', 'kB', 'finishes'], width = [18, 5, 7, 16, 30, 6, 6, 11, 7, 8, 10, 8, 5, 10];
@@ -75,7 +76,7 @@ try {
   for (const level of [...new Set(jobs.map((j) => j.level))]) {
     await page.evaluate((n) => audit.level(n), level); const all = [];
     for (const j of jobs.filter((j) => j.level === level && j.box)) {
-      const o = { name: j.name, w: j.size[0], d: j.size[1], h: j.size[2], seed: j.seed ?? 5, shape: j.shape, box: j.box, label: `${j.name}${isCrafted(j.name) ? ':' + j.shape : ''}  ${j.size.join(' x ')} m  level ${level}` };
+      const o = { name: j.name, w: j.size[0], d: j.size[1], h: j.size[2], seed: j.seed ?? 5, shape: j.shape, box: j.box, key: j.asked && CRAFTED[j.name]?.split ? keyOf(j.name, j.shape, j.size) : null, label: `${j.name}${isCrafted(j.name) ? ':' + j.shape : ''}  ${j.size.join(' x ')} m  level ${level}` };
       if (j.sheet) save(`${j.name}-${j.shape}.png`, await page.evaluate((o) => audit.sheet(o), o)); else all.push([j.name, j.often, await page.evaluate((o) => audit.glance(o), o)]);
     }
     // everything on one sheet (or a few), the most common first

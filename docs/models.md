@@ -49,7 +49,9 @@ Do, and do not:
 
    | It is | Start from |
    | --- | --- |
-   | A steel cupboard, locker, shelf, a row of anything | `files` (gaps, folded edges, `split`) |
+   | A steel cupboard, locker, a row of anything | `files` (gaps, folded edges, `split`) |
+   | Shelving, and what is left on it | `retail`, `bookcase` (`craft-shelves.js`: what there is is chosen first, from `r`, and then drawn) |
+   | Anything that hangs | `rack` (`craft-clothes.js`) |
    | A table, counter, carcass of wood or board | `desk` (a top with another edge, `with` for what lies on it) |
    | A frame of bent tube | `cafechair`, `trolley` |
    | Anything stuffed | `chair` |
@@ -117,8 +119,10 @@ bin: {
 Put it in the `craft-*.js` of its level. It is there at once, wherever `model('bin', ...)` is asked for. The rest of what a recipe can say is at the top of `crafted.js`:
 
 - `sized: true`: it is made to the measure it is asked for (`w`, `d`, `h` in `make`). Add the sizes it comes in to `SIZES` in the test. Without it every one is as large as it is.
-- `split`: what is really a row of them. Never one long model.
-- `with`: what comes with it, each a prop of its own (the screen on a desk).
+- `split`: what is really a row of them. Never one long model. A part may be another prop (the eighth number of it: its name). Every size and every shape that is in
+  sight is a draw call of its own: keep a row to two or three shapes and to the sizes it really needs (the mall's shelving is made in bays of a metre and in two heights, whatever
+  is asked for, `craft-shelves.js`).
+- `with`: what comes with it, each a prop of its own (the screen on a desk), and if it matters which of its shapes (the sets on the display table).
 - `r` must be asked for as many numbers at every level of detail: draw them before a `k.near`, never in one. The test checks.
 
 ## The kit
@@ -150,6 +154,6 @@ several props would want belongs in the kit, not in a recipe.
 - A block says which props it has and how each stands (`whole` in details.js, `PROP_FLOATS` numbers each), with the baked light there. Chunks.js asks a worker for every model nobody has made yet (`craft`): once a level, however many there are.
 - `craft` runs the recipe for four levels of detail (`LODS` in kit.js: up to 3, 9 and 24 m) and works out how much light gets to every place in and round it (occlusion.js: 32 x 32 x 32 places). The shader looks that up, so
   it is dark under a seat and between drawers without a triangle spent on it, and the bottom of the same volume is the shadow on the floor.
-- crafted-view.js draws them: one call for every model and level of detail in sight, over all the blocks; what is behind a wall (seen.js), beside the lens or smaller than three pixels is not in it. A batch goes to the GPU only when it changes. In mirrors each is a level simpler.
+- crafted-view.js draws them: one call for every model and level of detail in sight, over all the blocks; what is behind a wall (seen.js), beside the lens or smaller than three pixels is not in it. A batch goes to the GPU only when it changes; a few of a coarser level are drawn with the finer one where that is less work than a call of their own (`CALL`). In mirrors each is a level simpler, and only what is within 9 m is in them.
 - crafted-material.js lights them, all with one shader: the baked light with its direction, the camcorder's lamp, `power`, `dark` and the haze like everything else; and a room to mirror (long lamps, a wall, a floor), which is what makes chrome chrome.
 - There is room for `NSLOTS` models at a time, of two levels. A shape costs 100 to 400 kB on the GPU and 64 kB of light.

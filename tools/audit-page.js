@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { makeWorldMaterial, applyLook, LOOK } from '../src/materials.js';
 import { instanceFactory } from '../src/instances.js';
 import { CraftView } from '../src/crafted-view.js';
-import { craft, isCrafted, put, boundsOf, WHOLE } from '../src/crafted.js';
+import { craft, isCrafted, put, boundsOf, WHOLE, CRAFTED } from '../src/crafted.js';
 import { batch, INSTANCE_FLOATS } from '../src/details.js';
 import { rotation } from '../src/props.js';
 import { model } from '../src/models.js';
@@ -57,7 +57,7 @@ let things = [];
 function place(list) {
   for (const m of things) { scene.remove(m); m.geometry.dispose(); } things = [];
   const sets = [[], [], [], [], [], []], props = [], crafts = [];
-  for (const { name, w, d, h, seed, shape, at = [0, 0, 0], yaw = 0 } of list) {
+  for (const { name, w, d, h, seed, shape, key, at = [0, 0, 0], yaw = 0 } of list) {
     const co = Math.cos(yaw), si = Math.sin(yaw), l = light(at[0], .6, at[2]), full = [...l, at[1]];
     const emit = (x, y, z, W, H, D, c, mat = 0, turn = 0, pitch = 0, round = false, local) => {
       const p = [at[0] + co * x + si * z, at[1] + y, at[2] + co * z - si * x], q = local ? mul(rotation(yaw), local) : rotation(yaw + turn, pitch);
@@ -65,7 +65,9 @@ function place(list) {
       const S = mat === 5 || mat === 8 || mat === 9 || mat === 27 ? 2 : mat === 6 ? 3 : round === 2 ? 5 : round ? 1 : 0;
       sets[S].push(...p, W, H, D, ...q, ...linear(c), mat, ...full);
     };
-    model(name, w, d, h, makeRng(seed), emit);
+    // (a row of parts, with a shape asked for by name: that one of them, whole)
+    if (key) { const r = makeRng(seed), [a = 0xffffff, b = 0xffffff] = CRAFTED[name].dress?.(r, shape) || []; emit(0, 0, 0, 1, b, r(), a, key, 0, 0, WHOLE); }
+    else model(name, w, d, h, makeRng(seed), emit);
   }
   const ball = new THREE.Sphere(new THREE.Vector3(), 20);
   sets.forEach((s, k) => { if (!s.length) return; const counts = [], m = instances(batch(s, counts), k, ball, counts[0], null); m.geometry.instanceCount = counts[0][0]; if (k < 1 || k === 1) m.geometry.setDrawRange(...m.geometry.userData.ranges[0]); if (k === 0) m.material = instances.materials[0]; m.frustumCulled = false; scene.add(m); things.push(m); });
@@ -96,10 +98,10 @@ const sheet = document.createElement('canvas'), pen = sheet.getContext('2d');
 window.audit = {
   level: setLevel, craft, isCrafted, view, renderer, shoot, place, post,
   // six pictures of one: from three quarters, from the front and the side; at 1.5 m and at 6 m off the tape, beside somebody 1.75 m tall; by the light of the lamp alone
-  async sheet({ name, w, d, h, seed = 5, shape = 0, box, label = '' }) {
+  async sheet({ name, w, d, h, seed = 5, shape = 0, box, key = null, label = '' }) {
     HIGH = Math.max(2.7, box[4] + .5);
     const wall = box[2] < -.01 && Math.abs(box[5] + d / 2) < .3 && box[1] > .3; bright = 1; build(FLOORS[level] || FLOORS[0], wall ? -d / 2 : Math.min(-2.2, box[2] - 1.2));
-    const one = { name, w, d, h, seed, shape }; place([one]);
+    const one = { name, w, d, h, seed, shape, key }; place([one]);
     const mid = [0, 1, 2].map((k) => (box[k] + box[k + 3]) / 2), r = .5 * Math.hypot(box[3] - box[0], box[4] - box[1], box[5] - box[2]), far = Math.max(.35, r / Math.sin(.39));
     const W2 = 480, H2 = 360; sheet.width = W2 * 3; sheet.height = H2 * 2 + 22; pen.fillStyle = '#111'; pen.fillRect(0, 0, sheet.width, sheet.height);
     const put2 = (i, text) => { pen.drawImage(canvas, (i % 3) * W2, 22 + (i / 3 | 0) * H2, W2, H2); pen.fillStyle = '#ddd'; pen.font = '12px monospace'; pen.fillText(text, (i % 3) * W2 + 6, 22 + (i / 3 | 0) * H2 + 14); };

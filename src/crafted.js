@@ -6,8 +6,9 @@
 //     shapes: 3,                  how many different ones there are (`shape` in make: 0, 1, 2). Every one costs memory: 2 to 4
 //     sized: true,                it is made to the measure it is asked for (w, d, h in make). Without it they are all as large as they are
 //     dress(r) { return [a, b] }, the one or two colours one of them has: what is made `of(..., { tint: 1 })` takes the first, tint 2 the second. These cost nothing: be generous
-//     split(r, { w, d, h }, shape) { return [[x, z, yaw, shape, w, d, h], ...] },   what is really a row of them: where each one stands (and which it is, and how large). Never make one long one
-//     with(r, { w, d, h }, shape) { return [[name, x, y, z, yaw], ...] },   what comes with it, each a crafted prop of its own (what stands on a desk)
+//     split(r, { w, d, h }, shape) { return [[x, z, yaw, shape, w, d, h, name], ...] },   what is really a row of them: where each one stands (and which it is, how large, and, if it is
+//                                  another prop, which). Never make one long one
+//     with(r, { w, d, h }, shape) { return [[name, x, y, z, yaw, shape], ...] },   what comes with it, each a crafted prop of its own (what stands on a desk)
 //     make(k, { shape, w, d, h, r }) { ... },   what it is made of, with the kit (kit.js). r: always the same for the same shape
 //   }
 import { Kit, LODS } from './kit.js';
@@ -17,8 +18,13 @@ import { OFFICE } from './craft-office.js';
 import { POOL } from './craft-pool.js';
 import { SHOPS } from './craft-shops.js';
 import { SPORT } from './craft-sport.js';
+import { TABLES } from './craft-tables.js';
+import { SHELVES } from './craft-shelves.js';
+import { CLOTHES } from './craft-clothes.js';
+import { HOME } from './craft-home.js';
+import { GOODS } from './craft-goods.js';
 
-export const CRAFTED = { ...OFFICE, ...POOL, ...SHOPS, ...SPORT };
+export const CRAFTED = { ...OFFICE, ...POOL, ...SHOPS, ...SPORT, ...TABLES, ...SHELVES, ...CLOTHES, ...HOME, ...GOODS };
 // `round` of a part that is a whole prop: emit(x, y, z, scale, second colour, seed, first colour, key, yaw, pitch, WHOLE, local)
 export const WHOLE = 3;
 export const PROP_FLOATS = 28;   // of one in a block: where [0..2], how it is turned [3..6], scale [7], which [8], colours [9..11] [12..14], seed [15], light [16..19], where that is from [20..22], floor [23], how the light changes along x, y, z [24..26], is it on the floor [27]
@@ -30,9 +36,9 @@ export function put(name, w, d, h, r, emit, shape = null) {
   const c = CRAFTED[name], any = (c) => (c.shapes > 1 ? r.int(0, c.shapes - 1) : 0), dressed = (c, n) => (c.dress ? c.dress(r, n) : []);
   const one = (name, n, [a = 0xffffff, b = 0xffffff], x, y, z, yaw, w, d, h) => emit(x, y, z, 1, b, r(), a, CRAFTED[name].sized ? `${name}|${n}|${cm(w)}|${cm(d)}|${cm(h)}` : `${name}|${n}`, yaw, 0, WHOLE);
   const n = shape ?? any(c), colours = dressed(c, n);
-  if (c.split) for (const [x, z, yaw, k = n, W = w, D = d, H = h] of c.split(r, { w, d, h }, n)) one(name, k, colours, x, 0, z, yaw, W, D, H);
+  if (c.split) for (const [x, z, yaw, k = n, W = w, D = d, H = h, other] of c.split(r, { w, d, h }, n)) one(other || name, k, other ? dressed(CRAFTED[other], k) : colours, x, 0, z, yaw, W, D, H);
   else one(name, n, colours, 0, 0, 0, 0, w, d, h);
-  for (const [other, x, y, z, yaw = 0] of c.with?.(r, { w, d, h }, n) || []) { const k = any(CRAFTED[other]); one(other, k, dressed(CRAFTED[other], k), x, y, z, yaw, w, d, h); }
+  for (const [other, x, y, z, yaw = 0, which] of c.with?.(r, { w, d, h }, n) || []) { const k = which ?? any(CRAFTED[other]); one(other, k, dressed(CRAFTED[other], k), x, y, z, yaw, w, d, h); }
 }
 const known = new Map();
 // how far it reaches: [x0, y0, z0, x1, y1, z1]

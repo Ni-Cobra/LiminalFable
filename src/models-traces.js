@@ -114,7 +114,7 @@ export const TRACES = {
   },
   freezer(w, d, h, r, box, rod) {   // to lean over, its glass slid half open and frost where the bags were
     box(0, h * .45, 0, w - .06, h * .82, d - .1, 0xc9ccc6); box(0, .05, 0, w - .14, .1, d - .2, ink); box(0, h * .3, 0, w - .04, .06, d - .07, 0x5c6a72, METAL);
-    for (const s of pair) { box(0, h - .05, s * (d / 2 - .07), w - .04, .1, .07, 0xb6bab4, METAL); box(s * (w / 2 - .06), h - .05, 0, .07, .1, d - .1, 0xb6bab4, METAL); }
+    for (const s of pair) { box(0, h - .05, s * (d / 2 - .07), w - .04, .1, .07, 0xb6bab4, METAL); box(s * (w / 2 - .06), h - .053, 0, .07, .1, d - .1, 0xb6bab4, METAL); }
     box(0, h - .16, 0, w - .18, .02, d - .22, 0xd9e2e2, OPAL);
     for (let k = -1; k <= 1; k++) box(k * w * .28, h - .12, 0, .012, .09, d - .22, chrome, METAL);
     const x = r.range(.05, .2) * w; box(-w / 4 + x, h - .01, 0, w / 2, .012, d - .18, 0x9fb4b4, GLASS); box(-w / 4 + x + w / 4, h - .005, 0, .03, .025, d - .18, chrome, METAL);
@@ -129,15 +129,6 @@ export const TRACES = {
   floorlamp(w, d, h, r, box, rod) {   // in a room set, and on, for whoever was to imagine living there
     rod(0, .015, 0, .27, .03, brass); rod(0, h / 2, 0, .022, h - .1, brass); box(0, h - .16, 0, .36, .27, .36, 0xe8c48e, OPAL, 0, 0, true); rod(0, h - .02, 0, .34, .012, brass); rod(0, h - .3, 0, .37, .012, brass);
     let x = 0, z = -.13, t = PI + r.range(-.6, .6); for (let k = 0; k < 6; k++) { x += .08 * Math.sin(t); z += .08 * Math.cos(t); rod(x, .008, z, .009, .18, 0x3a2c20, PI / 2, t); x += .08 * Math.sin(t); z += .08 * Math.cos(t); t += r.range(-.6, .6); }
-  },
-  dressform(w, d, h, r, box, rod) {   // to pin a dress on: no head, no arms, one foot
-    const c = r.pick([0xb7a88c, 0xb7a88c, 0x6a6660, 0x4b3a38]), a = r.range(-.5, .5), y = h - .82;
-    for (let k = 0; k < 3; k++) rod(.13 * Math.sin(a + k * 2.094), .05, .13 * Math.cos(a + k * 2.094), .028, .3, 0x3b2a1e, PI / 2 + .16, a + k * 2.094);
-    rod(0, y / 2 + .04, 0, .034, y, 0x3b2a1e);
-    // hips, waist, chest, shoulders and a neck, in rounds of cloth three centimetres high: how far up, how wide, how deep
-    const P = [[0, .285, .2], [.09, .335, .238], [.17, .335, .23], [.32, .262, .182], [.41, .28, .2], [.53, .335, .235], [.62, .352, .21], [.67, .33, .175], [.7, .23, .145], [.725, .135, .12], [.81, .108, .108]];
-    for (let v = .015, k = 0; v < .8; v += .03) { while (P[k + 1][0] < v) k++; const t = (v - P[k][0]) / (P[k + 1][0] - P[k][0]); box(0, y + v, 0, P[k][1] + (P[k + 1][1] - P[k][1]) * t, .031, P[k][2] + (P[k + 1][2] - P[k][2]) * t, c, FABRIC, 0, 0, true); }
-    rod(0, y + .81, 0, .1, .02, 0x3b2a1e);
   },
   mug(w, d, h, r, box, rod) { const c = r.pick([0xd9d4c4, 0xd9d4c4, 0x7c4636, 0x3f5a5c]); rod(0, .048, 0, .078, .095, c); box(0, .094, 0, .064, .004, .064, 0x1a120c, 0, 0, 0, true); box(.052, .05, 0, .03, .055, .012, c); },
   pencils(w, d, h, r, box, rod) { rod(0, .05, 0, .075, .1, r.pick([0x2b2d30, 0x6a4b36, 0x4d5b55])); for (let k = r.int(1, 4); k > 0; k--) rod(r.range(-.02, .02), .1, r.range(-.02, .02), .008, .13, r.pick([0xb8952c, 0x8c3a2c, 0x29456a]), r.range(-.22, .22), r.range(-PI, PI)); },

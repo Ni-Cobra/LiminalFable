@@ -130,15 +130,13 @@ export function mallThings(R) {
   if (hall) {
     const state = r.weighted([['', 62], ['cleaning', 20], ['cleared', 18]]);
     if (state === 'cleaning') { stand(R, 1, 'scrubber', 2, 3, 1.1); lay(R, count(R, 2), 'wetsign', 1, 1, .62); lay(R, count(R, 1), 'mopbucket', 1, 1, .5); }
-    if (state === 'cleared') { stand(R, count(R, 2.5), 'foldtables', 4, 1, .95); stand(R, count(R, 1.2), 'archive', 4, 1, .87); lay(R, count(R, 1.5), 'standee', 1, 1, 1.4, .5); }
+    if (state === 'cleared') { stand(R, count(R, 2.5), 'foldtables', 4, 1, .95); stand(R, count(R, 1.2), 'archive', 4, 1, .87); }
   }
   stand(R, count(R, hall ? .6 : .12), 'gumball', r.int(1, 3), 1, 1.3, true);
-  stand(R, count(R, hall ? .4 : .05), 'coinhorse', 3, 2, 1.3);
   stand(R, count(R, hall ? .35 : .04), 'photobooth', 3, 3, 2.1, true);
   stand(R, count(R, hall ? .3 : .12), 'foldtables', 4, 1, .95, true);
   stand(R, count(R, hall ? .1 : .03), 'scrubber', 2, 3, 1.1);
   stand(R, count(R, hall ? .4 : .25), 'shopbaskets', 1, 1, .9, true);
-  lay(R, count(R, hall ? .7 : .5), 'standee', 1, 1, 1.4, .5);
   lay(R, count(R, hall ? .9 : .25), 'fakeplant', 1, 1, 1.4);
   lay(R, count(R, hall ? .3 : .5), 'shopbasket', 1, 1, .3);
   lay(R, count(R, hall ? .25 : .1), 'wetsign', 1, 1, .62);

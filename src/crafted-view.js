@@ -154,11 +154,11 @@ export class CraftView {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-.5, 0, -.5, -.5, 0, .5, .5, 0, .5, .5, 0, -.5], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
     return new Batch(this, g, [0, 6, 0, 0], [this.share.shadow, null], 'shadow');
   }
-  // in a mirror: one level simpler, and nothing that is small or far off (chunks.js `coarse`)
+  // in a mirror: one level simpler, and nothing that is small or from 9 m off, which a floor gives back as a smear (chunks.js `coarse`)
   coarse(on) {
     for (const m of this.list) for (const [l, b] of m.batches.entries()) if (b?.n) for (const q of b.meshes) {
       const r = on ? m.ranges[Math.min(3, l + 1)] : b.range, k = q.userData.part;
-      q.geometry.setDrawRange(r[k], r[k + 1]); q.visible = !on || (m.r > SMALL && l < (m.r > LARGE ? 3 : 2) && r[k + 1] > 0 && !k);
+      q.geometry.setDrawRange(r[k], r[k + 1]); q.visible = !on || (m.r > SMALL && l < 2 && r[k + 1] > 0 && !k);
     }
   }
   clear() {

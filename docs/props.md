@@ -3,21 +3,19 @@
 What `node tools/audit.mjs all` shows of every prop of the levels that are worked on (not the airport), with a verdict: **good**, **rebuild** to the standard in [models.md](models.md), or **remove**.
 In each level the worst and the most seen come first; across the levels, begin with the list below. *a block*: how many there are to 24 x 24 m, seed 1234. When one is done, take its line out and add it to what is done; if one becomes good by itself, say so.
 
-Props that several levels share are done once, by whoever has the level they are listed under first: `sofa`, `cartons`, `archive`, `mug`, `flask`, `radio`, `suitcase`, `fan`, `paintpots`, `tilestack`, `bucket`, `ladder` (offices), `lockers`, `shower`, `wetsign`, `mopbucket`, `kickboards` (baths), `rack`, `vending`, `scrubber`, `bottle` (mall).
+Props that several levels share are done once, by whoever has the level they are listed under first: `sofa`, `cartons`, `archive`, `mug`, `flask`, `radio`, `suitcase`, `fan`, `paintpots`, `tilestack`, `bucket`, `ladder` (offices), `lockers`, `shower`, `wetsign`, `mopbucket`, `kickboards` (baths), `vending`, `scrubber` (mall).
 
 ## First of all
 
 What stands beside the new ones and gives the old quality away most, in the order in which it does. One to a line is one piece of work; whoever takes a level does its share of these before anything else.
 
-1. **Tables**: `table` and `mealtable` (mall, 4.5 and 4.7 a block). Every new cafe chair stands at one. Then `pupil` with `smallchair` (playground, 3.9 and 4.3), and `counter`.
-2. **Shelves**: `retail`, `bookcase`, `shelf` (mall, 23 a block together). One steel and one wooden bay of a metre, `split` into rows.
-3. **What is on them**: apart from the shelf, each a crafted prop that `with` puts there: a row of books (`loft`s with round spines, some leaning), cartons, tins, folded cloth, a few things alone on a board. Four or five kinds in two shapes are enough, and most of a shelf is empty.
-4. **Lockers**: `lockers` (baths and sports centre, 2 a block), single columns; `lowlockers` in the playground from the same recipe.
-5. **What is on and round the desks**: `cartons` and `archive`, `mug`, `flask`, `fan`, `radio`, `sheet`, `binders`, `copier`: small, near the new desks, and seen from a metre.
-6. **Partitions**: `partitions`, `whiteboard` (offices).
-7. **Curtains and cloth**: garments on `rack`, the curtain of `photobooth` and of `playtheatre` (`k.curtain`), `towel`, `sofa`, `bed`.
-8. **Next to the treadmills**: `press`, `legpress`, `squat`, `cable`, `pulldown`, `bike`: frame, cushion and stack of weights made once for all of them.
-9. **Next to the loungers**: `bathchair`, `slipper`, `float`, `shower`, `hooks`.
+1. **Tables**: `pupil` with `smallchair` (playground, 3.9 and 4.3). The mall's tables and counters are done.
+2. **Lockers**: `lockers` (baths and sports centre, 2 a block), single columns; `lowlockers` in the playground from the same recipe.
+3. **What is on and round the desks**: `cartons` and `archive`, `mug`, `flask`, `fan`, `radio`, `sheet`, `binders`, `copier`: small, near the new desks, and seen from a metre.
+4. **Partitions**: `partitions`, `whiteboard` (offices).
+5. **Curtains and cloth**: the curtain of `photobooth` and of `playtheatre` (`k.curtain`), `towel`, `sofa`, `bed`.
+6. **Next to the treadmills**: `press`, `legpress`, `squat`, `cable`, `pulldown`, `bike`: frame, cushion and stack of weights made once for all of them.
+7. **Next to the loungers**: `bathchair`, `slipper`, `float`, `shower`, `hooks`.
 
 ## The offices (level 0)
 
@@ -76,30 +74,18 @@ Done: `lounger`, `lifering`.
 
 ## The mall (level 2)
 
-Done: cafechair upchair trolley (and bench, phone, files).
+Done: `cafechair`, `upchair`, `trolley`; `table` (a café table on a cast foot, a canteen one, a kitchen one), `mealtable` (with a `tray` left on one now and then), `counter` (three fronts, a plinth with shoes, a checkout) with its `till`; `retail`, `bookcase`, `shelf` (bays of a metre with what is left on them built in: `craft-shelves.js`); `rack` (garments on hangers); `wardrobe`, `chest`; `display` (now single `television`s and recorders); `seats` (single `seat`s); `casestack`, `shopbasket`, `shopbaskets`, `dressform`, `softbottle` (the one on a table) (and `bench`, `phone`, `files`). Removed: `standee`, `coinhorse`.
 
 | Prop | a block | Verdict | What is wrong, what it should be |
 | --- | --- | --- | --- |
-| `retail` | 11.20 | rebuild | 11 a block. Coloured cubes on planks. Gondola shelving: uprights with slots, steel shelves with a price rail, a back of pegboard, a kick plate; mostly empty, with a few things that are something. `split` into bays of 1 m |
-| `bookcase`, `shelf` | 8.65, 3.59 | rebuild | 8.6 and 3.6 a block. The same as `retail` in wood: boards with a lipping, shelf pins, a back that has come loose; rows of books as `loft`s with rounded spines, some leaning. `split` by the metre |
-| `mealtable` | 4.74 | rebuild | A slab with discs. A moulded table top with a steel edge, a cast foot, four seats on bent arms |
-| `table` | 4.49 | rebuild | A heavy kitchen table in a cafe. A laminate top with a lipping on a cast foot, or on four steel legs; rings of cups |
-| `counter` | 1.88 | rebuild | Doors drawn on a box. Panels, a plinth, a worktop with a radius, a till place, a shelf behind. `wardrobe` is the same carcass |
-| `rack` | 1.94 | rebuild | Planks on a rail. A chrome rail with end stops, hangers of wire and wood, garments as `cloth` pinned at the shoulders (two or three shapes, `with`) |
-| `seats` | 1.07 | rebuild | Cinema seats: `cushion` on a tipping frame, an arm with a cup, cast feet. `split` into single ones |
 | `front` | 1.57 | good | A shop front: architecture |
-| `mug`, `bottle` | 1.31, 0.42 | rebuild | See level 0; the bottle is a cylinder with a cap |
+| `mug`, `bottle` | 1.31, 0.42 | rebuild | See level 0; the bottle on the floors is a cylinder with a cap (`softbottle` in craft-goods.js is done, but the climbing gym cannot draw a crafted one) |
 | `servery`, `galley` | 0.77, 0.38 | rebuild | Stainless steel: folded edges, a tray rail of tube, a sneeze guard on posts, wells with pans |
-| `menu`, `marquee`, `poster` | 0.77, 0.05, 0.09 | rebuild | A light box with a real frame, a diffuser that is brighter over its tubes, one tube out. `poster` flickers (2,400 cm2) |
-| `standee` | 0.68 | remove | A bottle out of yellow bricks. Or an outline cut out of card (`extrude`) with a strut behind it |
-| `dressform` | 0.25 | rebuild | Stacked boxes. A `loft` with smooth sections in linen, a turned foot and cap |
-| `coinhorse` | 0.12 | remove | The worst model of all. Only worth having if it is really modelled: a moulded horse of `loft`s, 6,000 triangles |
-| `casestack`, `display` | 0.54, 0.44 | rebuild | Rows of the same thing: `split`, and one good suitcase, one good television |
-| `shopbasket`, `shopbaskets` | 0.44, 0.17 | rebuild | A moulded basket with slots and two handles (`loft` with a wall, `mesh`); the stack flickers and has 12,000 triangles of boxes: `split` |
+| `menu`, `marquee`, `poster` | 0.77, 0.05, 0.09 | rebuild | A light box with a real frame, a diffuser that is brighter over its tubes, one tube out |
 | `fakeplant`, `planter` | 0.38, 0.06 | rebuild | Leaves are bent blades (`grid`), a moss of foam, a pot with a rim |
 | `vending` | 0.21 | rebuild | Rounded door, a real window with coils (`coil`) and shelves behind it, a keypad, a flap. It hums and is walked up to |
-| `photobooth` | 0.05 | rebuild | Flickers over 1.8 m2. A curtain of `cloth`, a stool, a panel with sample strips |
-| `freezer` | 0.15 | rebuild | Curved sliding lids, a bumper, a grille; flickers |
+| `photobooth` | 0.05 | rebuild | A curtain of `cloth`, a stool, a panel with sample strips |
+| `freezer` | 0.15 | rebuild | Curved sliding lids, a bumper, a grille |
 | `foldtables` | 0.28 | rebuild | Folded legs in outline, a trolley under them |
 | `worklamp`, `floorlamp` | 0.21, 0.05 | rebuild | A tripod of tube, a caged lamp with a lead; a shade that is a `lathe` of cloth, thin |
 | `rollcage` | 0.14 | rebuild | Welded mesh (`mesh`), a base of wood, castors |
@@ -136,7 +122,7 @@ Done: `treadmill`, `bench`.
 | `gymrack`, `cart` | 0.14, 0.09 | rebuild | Balls are good. Bent tube, castors |
 | `gymcouch` | 0.09 | rebuild | A folding couch: `cushion`, a face hole, a paper roll |
 | `gymscrub` | 0.01 | rebuild | With `scrubber` |
-| `bottle`, `skipping`, `javelin` | 0.19, 0.16, 0.32 | rebuild | Small; a rope lies in curves (`cable`) |
+| `skipping`, `javelin` | 0.16, 0.32 | rebuild | Small; a rope lies in curves (`cable`) |
 | `football`, `basketball`, `volleyball`, `tennis`, `bowling`, `medicine` | 0.28, 0.38, 0.42, 0.17, 0.31 | good | Drawn by the pixel, and right |
 | `gymfuses`, `gymvalves`, `gymrun`, `gymduct`, `pipes` | 0.65, 0.19, 0.70, 0.20 | good | Services on walls, architecture. `gymfuses` could do with a lip round its doors |
 | `gymboard`, `courtwall`, `gymstencil`, `goal` | 0.05, 0.05, 1.04, 0.01 | good | Flat, as they are |

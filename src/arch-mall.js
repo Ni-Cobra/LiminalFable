@@ -216,9 +216,8 @@ function furnish(c, r, S) {
     if (bx <= ax || bz <= az || c.anyKeep(ax - 2, az - 2, bx + 2, bz + 2)) return false;
     for (let z = az; z < bz; z++) for (let x = ax; x < bx; x++) { const i = c.i(x, z); c.F[i] = base + h; c.fm[i] = top; }
     if (st.kind === 'tech' && !as) {
-      // The emissive worktop stays in the bake. The displays stand on top.
-      piece(c, 'display', [ax, az], [bx - 1, bz - 1], bz - az > bx - ax ? [1, 0] : [0, 1], base + h, .55, null);
-      for (let z = az - 1; z <= bz; z++) for (let x = ax - 1; x <= bx; x++) if (floor(x, z)) c.wm[c.i(x, z)] = side;
+      // A lit table with sets on it (craft-home.js), all of it modelled: the cells under it are only what is solid.
+      piece(c, 'display', [ax, az], [bx - 1, bz - 1], bz - az > bx - ax ? [1, 0] : [0, 1], base, h, st.fl);
     } else {
       const name = as ? as : st.kind === 'empty' ? 'ladder' : h === .45 ? 'bench' : h === .5 ? 'sofa' :
         h === .55 ? 'bed' : h === .75 || h === .8 ? 'table' : h === 2 && st.kind === 'furniture' ? 'wardrobe' :
@@ -226,10 +225,15 @@ function furnish(c, r, S) {
       const alongZ = name === 'bed' ? bz - az < bx - ax : bz - az > bx - ax;
       // Separate long gondolas into bays. Every lighting sample for a bay
       // must fit in the baked margin of the block that owns its centre.
-      const length = alongZ ? bz - az : bx - ax;
+      let length = alongZ ? bz - az : bx - ax;
+      // Shelving is made in whole metres (craft-shelves.js): a half left over is floor again.
+      if (name === 'shelf' && length & 1 && length > 1) {
+        length--;
+        for (let z = alongZ ? bz - 1 : az; z < bz; z++) for (let x = alongZ ? ax : bx - 1; x < bx; x++) { const i = c.i(x, z); c.F[i] = base; c.fm[i] = st.fl; }
+      }
       const n = Math.ceil(length / 8);
       for (let k = 0; k < n; k++) {
-        const a = Math.floor(k * length / n), b = Math.floor((k + 1) * length / n) - 1;
+        const cut = name === 'shelf' ? 2 : 1, a = cut * Math.floor(k * length / n / cut), b = k === n - 1 ? length - 1 : cut * Math.floor((k + 1) * length / n / cut) - 1;
         if (alongZ) piece(c, name, [ax, az + a], [bx - 1, az + b], [1, 0], base, h, st.fl);
         else piece(c, name, [ax + a, az], [ax + b, bz - 1], [0, 1], base, h, st.fl);
       }
@@ -264,7 +268,10 @@ function furnish(c, r, S) {
         }
         if (start === v) { v++; continue; }
         const name = face !== GOODS ? 'counter' : top === WOOD ? 'bookcase' : 'retail';
-        piece(c, name, at(start), at(v - 1), front, base, h, st.fl);
+        // in whole metres, as it is made: a half left over is floor again
+        const long = name === 'counter' ? v - start : (v - start) & ~1;
+        if (long < v - start) { const i = c.i(...at(v - 1)); c.F[i] = base; c.fm[i] = st.fl; }
+        if (long) piece(c, name, at(start), at(start + long - 1), front, base, h, st.fl);
       }
     }
   };
@@ -361,7 +368,7 @@ function furnish(c, r, S) {
     case 'tech': {     // islands with screens glowing on them, in the dark
       shelves(1.8, METAL, GOODS, 0.5);
       grid(ax ? 5 : 3, ax ? 3 : 5, 3, 3, 0.9, DARK, METAL, (x, z) => {
-        if (r() < 0.8) c.light(x, z, ax ? 5 : 3, ax ? 3 : 5, { floor: true, well: 0, col: BLUE, E: 0.22, emi: 0.45, stay: true, flick: r() < 0.15 });
+        if (r() < 0.8) c.light(x, z, ax ? 5 : 3, ax ? 3 : 5, { ghost: true, y: c.base + 1.3, col: BLUE, E: 0.22 });
       });
       lamps(7, 2, 2, 0.55);
       break;
@@ -375,7 +382,7 @@ function furnish(c, r, S) {
     case 'pharmacy': { // a counter at the back, short gondolas in front of it
       shelves(2.0, METAL, GOODS, 1);
       counter(back, 2, 1.05, METAL, st.wl);
-      grid(ax ? 5 : 2, ax ? 2 : 5, 3, 3, 1.5, METAL, GOODS);
+      grid(ax ? 4 : 2, ax ? 2 : 4, 3, 3, 1.5, METAL, GOODS);
       lamps(5, 2, 2, 0.85);
       break;
     }

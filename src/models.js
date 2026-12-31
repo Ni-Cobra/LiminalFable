@@ -202,76 +202,6 @@ export function model(name, w, d, h, r, box) {
       box(0, .934, .05 - d / 2, w - .012, .045, .099, walnut, WOOD);
       box(0, .626, .48 - d / 2 + .36, w - .029, .08, .195, 0xb7aa91, FABRIC);
       break;
-    case 'table':
-      legs(h - .06, .065, walnut);
-      for (const s of pair) {
-        box(0, h - .102, s * (d / 2 - .09), w - .18, .092, .032, wood, WOOD);
-        box(s * (w / 2 - .09), h - .102, 0, .032, .092, d - .18, wood, WOOD);
-      }
-      box(0, h - .034, 0, w - .01, .068, d - .01, wood, WOOD);
-      break;
-    case 'counter':
-    case 'wardrobe':
-    case 'chest': {
-      box(0, .032, -.025, w - .115, .064, d - .134, walnut, WOOD);
-      box(0, h / 2 + .005, -.025, w - .04, h - .09, d - .07, walnut, WOOD);
-      if (name === 'chest') drawers(0, d / 2 - .052, w - .03, 4, h, wood, WOOD);
-      else {
-        const n = Math.round(w / .5), p = (w - .05) / n;
-        for (let j = 0; j < n; j++) {
-          const x = (j - (n - 1) / 2) * p;
-          box(x, h / 2 + .012, d / 2 - .044, p - .009, h - .135, .04, wood, WOOD);
-          const hx = x + (j % 2 ? -1 : 1) * (p / 2 - .057), hy = Math.min(1.05, h - .24);
-          for (const t of pair) box(hx, hy + t * .059, d / 2 - .017, .015, .015, .029, brass, METAL);
-          box(hx, hy, d / 2 - .008, .016, .146, .016, brass, METAL);
-        }
-      }
-      box(0, h - .028, 0, w - .006, .056, d - .005, name === 'counter' ? enamel : wood, name === 'counter' ? 0 : WOOD);
-      break;
-    }
-    case 'display': {
-      // Outward-facing ranks of televisions on the cold light table.
-      for (const s of pair) for (let j = -1; j <= 1; j++) {
-        const x = j * .78, a = s < 0 ? PI : 0;
-        const plastic = r.pick([ink, 0x4c4946, 0x5b5e60]);
-        box(x, .043, s * .32, .48, .086, .41, plastic);
-        box(x, .283, s * .302, .58, .421, .423, plastic);
-        box(x, .294, s * .527, .69, .468, .115, plastic);
-        box(x, .302, s * .584, .558, .396, .018, rubber);
-        box(x, .302, s * .595, .52, .369, .018, r() < .18 ? 0x86a9be : 0x18272b, METAL);
-        for (let i = 0; i < 5; i++) box(x - s * .31, .237 + i * .019, s * .585, .046, .007, .009, rubber);
-        rod(x + s * .31, .213, s * .59, .027, .022, chrome, PI / 2, a);
-      }
-      break;
-    }
-    case 'bookcase':
-    case 'retail':
-    case 'shelf': {
-      const retail = name === 'retail', backed = name !== 'shelf' || d < .75;
-      const n = Math.max(3, Math.round(h / (retail ? .43 : .34))), p = (h - .04) / n;
-      const col = retail ? 0x96948c : wood, frame = retail ? METAL : WOOD;
-      for (const s of pair) box(s * (w / 2 - .025), h / 2, 0, .039, h, d - .014, col, frame);
-      box(0, h / 2, backed ? .022 - d / 2 : 0, w - .063, h - .026, .032, retail ? 0x4a4b46 : walnut, frame);
-      for (let j = 0; j <= n; j++) {
-        const y = .02 + p * j;
-        box(0, y, 0, w - .06, .04, d - .006, col, frame);
-        if (j === n) continue;
-        const density = r.range(.22, .95);
-        for (let x = -.5 * w + .06; x < w * .5 - .27;) {
-          const span = Math.min(r.range(.22, .47), w * .5 - .06 - x);
-          if (r() < density) {
-            const ht = r.range(.49, .81) * p;
-            const tint = r.pick([cloth, 0x986857, paper, 0x57524c, 0x88765e, 0x40515a]);
-            const depth = (backed ? d - .05 : d * .5 - .03) * r.range(.58, .92);
-            for (const s of backed ? [1] : pair)
-              box(x + span / 2, y + .019 + ht / 2, s * (d / 2 - .025 - depth / 2), span - .017, ht,
-                depth, tint, retail ? 0 : 7);
-          }
-          x += span;
-        }
-      }
-      break;
-    }
     case 'machine':
       box(0, h / 2, -.02, .49, h - .05, .45, enamel);
       box(0, .021, -.02, .463, .042, .422, ink);
@@ -331,20 +261,6 @@ export function model(name, w, d, h, r, box) {
         const offset = len * Math.sin(bend) * .5;
         box((j-1)*.36 + Math.sin(a) * offset, .695 + len * Math.cos(bend) * .5, Math.cos(a) * offset,
           .127, len, .016, r.pick([0x425835, 0x2d452b, 0x66714a, 0x566039]), 6, a, bend);
-      }
-      break;
-    case 'rack':
-      for (const s of pair) {
-        rod(s * (w / 2 - .06), .65, 0, .035, 1.3);
-        box(s * (w / 2 - .06), .048, 0, .063, .096, d - .04, ink, METAL);
-      }
-      rod(0, 1.29, 0, .04, w - .05, chrome, PI / 2, PI / 2);
-      for (let x = -w / 2 + .13; x < w / 2 - .11; x += .095) if (r() < .77) {
-        const tint = r.pick([cloth, enamel, ink, walnut]), len = r.range(.58, .91), a = r.range(-.048, .048);
-        box(x, 1.15 - len / 2, 0, .071, len, .405, tint, FABRIC, a);
-        box(x, 1.166, 0, .075, .091, .316, tint, FABRIC, a);
-        box(x, 1.211, 0, .069, .05, .156, tint, FABRIC, a);
-        rod(x, 1.257, 0, .012, .084);
       }
       break;
     case 'ladder':
@@ -428,13 +344,13 @@ export function model(name, w, d, h, r, box) {
       const n = Math.max(1, Math.round(w / 1.3)), p = w / n, tint = r.pick([0x9c958a, 0x9c958a, 0x8f979c, 0x9c8a72, 0x98a08e]);
       box(0, h / 2, -.05, w, h, .1, ink, METAL);
       for (let j = 0; j < n; j++) box((j - (n - 1) / 2) * p, h / 2, .012, p - .07, h - .09, .05, tint, OPAL);
-      for (const s of pair) { box(0, h / 2 + s * (h / 2 - .01), .02, w, .03, .09, chrome, METAL); rod(s * (w / 2 - .4), h + .2, -.03, .022, .42, ink); }   // (what it hangs by goes on up into the ceiling)
+      for (const s of pair) { box(0, h / 2 + s * (h / 2 - .01), .02, w + .008, .03, .09, chrome, METAL); rod(s * (w / 2 - .4), h + .2, -.03, .022, .42, ink); }   // (what it hangs by goes on up into the ceiling)
       break;
     }
     case 'poster': {   // a frame with a tube behind it and no picture in it
       box(0, h / 2, .03 - d / 2, w, h, .06, 0x3a3029, METAL);
       box(0, h / 2, .065 - d / 2, w - .12, h - .12, .03, 0x8e8b82, OPAL);
-      for (const s of pair) { box(s * (w / 2 - .03), h / 2, .07 - d / 2, .06, h, .07, brass, METAL); box(0, h / 2 + s * (h / 2 - .03), .07 - d / 2, w, .06, .07, brass, METAL); }
+      for (const s of pair) { box(s * (w / 2 - .027), h / 2, .07 - d / 2, .06, h + .008, .07, brass, METAL); box(0, h / 2 + s * (h / 2 - .027), .068 - d / 2, w - .004, .06, .068, brass, METAL); }
       break;
     }
     case 'marquee': {   // the sign over the way in to a screen, blank as well
@@ -469,29 +385,13 @@ export function model(name, w, d, h, r, box) {
       for (let x = -w / 2 + .5; x < w / 2; x += 1) { box(x, h * .45, d / 2 - .02, .94, h * .62, .02, 0x9a9d9b, METAL); box(x, h * .72, d / 2 + .005, .5, .02, .03, chrome, METAL); }
       box(0, 2.3, .05, w - .1, .42, d + .1, 0x929592, METAL);
       break;
-    case 'mealtable': {   // table and stools in one piece, bolted down
-      const top = 0xbfb7a4, stool = [0xa8452f, 0x2f6a66, 0xb98a35][Math.round(h * 1000) % 3], a0 = PI / 4;
-      rod(0, h / 2, 0, .11, h - .04, ink); rod(0, .012, 0, .5, .024, ink);
-      box(0, h - .02, 0, .86, .04, .86, top); box(0, h - .025, 0, .875, .028, .875, 0x5a4b3c);
-      for (let k = 0; k < 4; k++) {
-        const a = a0 + k * PI / 2 + PI / 4, x = Math.sin(a) * .6, z = Math.cos(a) * .6;
-        rod(x / 2, .2, z / 2, .05, .6, ink, PI / 2, a); rod(x, .31, z, .055, .24, ink);
-        rod(x, .445, z, .35, .045, stool); rod(x, .42, z, .3, .03, ink);
-      }
-      const q = r();
-      if (q < .05) { box(.1, h + .012, .05, .42, .022, .32, 0x7a3326, 0, r.range(-.4, .4)); rod(.16, h + .07, .02, .075, .1, enamel); }
-      else if (q < .09) rod(-.2, h + .055, .14, .075, .11, enamel);
-      break;
-    }
-    case 'seats': {   // a stretch of a row, the seats tipped up. Now and then one is down
-      const n = Math.round(w / .5), plush = 0x6a2024, wing = 0x2a2526;
+    case 'seats': {
+      // A stretch of a row, the seats tipped up, now and then one down: each a crafted thing of its own (craft-goods.js).
+      const n = Math.max(1, Math.round(w / .5));
       for (let j = 0; j < n; j++) {
-        const x = (j - (n - 1) / 2) * .5, down = r() < .012;
-        box(x, .68, -.13, .45, .62, .1, plush, FABRIC, 0, -.13);
-        if (down) box(x, .45, .1, .43, .1, .42, plush, FABRIC); else box(x, .58, .02, .42, .4, .11, plush, FABRIC, 0, .16);
-        box(x - .25, .3, -.04, .045, .6, .2, wing); box(x - .25, .62, .03, .055, .04, .36, wing);
+        const what = (r() < .04 ? 1 : 0) + (j === n - 1 ? 2 : 0), X = (j - (n - 1) / 2) * .5;
+        put('seat', .5, .5, 1, r, (x, y, z, ...rest) => box(X + x, y, z, ...rest), what);
       }
-      box(w / 2, .3, -.04, .045, .6, .2, wing); box(w / 2, .62, .03, .055, .04, .36, wing);
       break;
     }
     case 'ropes': {   // posts and a rope to queue along

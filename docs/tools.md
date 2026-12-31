@@ -122,6 +122,6 @@ node tools/audit.mjs all --figures --md      # every level, only the figures, as
 node test/crafted.test.mjs [names]           # every shape of every crafted prop: triangles, size, memory
 ```
 
-`--out=DIR` (`audit` in the working directory otherwise: keep it out of the repository), `--level=N` (whose floor, walls and light), `--seed=N`. The room it stands them in is `tools/audit-page.js`: the game's own materials, props, haze and camcorder, round one lamp; it is not
+`--out=DIR` (`audit` in the working directory otherwise: keep it out of the repository), `--level=N` (whose floor, walls and light), `--seed=N`, `--size=WxDxH` (a prop made to measure, at that size). With `name:shape`, a prop that is split into parts is shown as that one shape of a part, whole. The room it stands them in is `tools/audit-page.js`: the game's own materials, props, haze and camcorder, round one lamp; it is not
 the game, and takes a few seconds to start. The figures: *a block*, how many there are to a block of the level; *triangles* near by and further off; *boxes*, how much of an old model is nothing but boxes; *flicker*, the area where faces of two parts
 lie in one plane (z-fighting); *open*, edges with nothing on their other side; *floating*, parts that touch no other and not the floor; *inside out*, closed parts whose faces look inwards (it says where, as it does for what flickers); *under*, how far it reaches below the floor. What a prop must have is in [models.md](models.md), what each of them is like in [props.md](props.md).

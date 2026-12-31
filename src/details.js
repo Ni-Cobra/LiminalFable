@@ -182,7 +182,7 @@ export function fitOut(world, reg, bi, bj, lighting, roof = null) {
           if (up) { const a = rng.int(0, 1) * PI / 2; for (const s of pair) if (rng() < .92) { const t = a + (s > 0 ? PI : 0) + rng.range(-.08, .08), l = .31; model('upchair', .4, .4, .5, rng, (x, y, z, w, h, d, c, m, yw = 0, pt = 0, o) => part(-l * Math.sin(t) + Math.cos(t) * x + Math.sin(t) * z, p.h + y, -l * Math.cos(t) + Math.cos(t) * z - Math.sin(t) * x, w, h, d, c, m, yw + t, pt, o)); } }
           else {
             if (small) for (let k = 0, a = rng.int(0, 3); k < 4; k++, a++) if (rng() < [.75, .15, .65, .15][k]) { const t = a * PI / 2, l = rng.range(.6, .82); standing('cafechair', .4, .4, .8, l * Math.sin(t) + rng.range(-.08, .08), l * Math.cos(t) + rng.range(-.08, .08), t + PI + rng.range(-.35, .35), rng); }
-            if (rng() < .55) { const u = rng.range(-.25, .25) * width * CELL, v = rng.range(-.25, .25) * depth * CELL; if (rng() < .75) atop('mug', u, v); else atop('deskbottle', u, v, (e) => model('bottle', .075, .075, .24, rng, e)); }
+            if (rng() < .55) { const u = rng.range(-.25, .25) * width * CELL, v = rng.range(-.25, .25) * depth * CELL; if (rng() < .75) atop('mug', u, v); else atop('deskbottle', u, v, (e) => model('softbottle', .075, .075, .24, rng, e)); }
           }
         }
         if (width >= 2 && (p.name === 'table' || p.name === 'counter' || p.name === 'chest') && rng() < .25)
