@@ -76,3 +76,6 @@ new container. The orchestrator reads it before every round, and keeps "Where it
 - In progress: the baths' props and the rest of the mall's (Sonnet); the playground's, with what is left of its rooms (Sonnet).
 - Next: z-fighting with `parts` on all levels (stadium roofs first); worldgen of the offices, baths and mall: layouts, proportions, joints, placing.
 - Props half sunk in walls or floors read as mistakes now that they look real: `fit.meant` stops it on levels 0 and 3; do the same on the others.
+- **Paused** by the owner on 1 January 2027 (they need their usage for something else), at about 54% of the week. To take up again, when they say so: turn the hourly check
+  back on; resume the two Sonnet developers (baths' props and the mall's rest: worktree-agent-a4e7646331f250a7f; the playground's props: worktree-agent-adc64df56a1e30d7b;
+  both unreviewed since they were cut off); and give the airport (airport.md, Opus, high) the first free place.
